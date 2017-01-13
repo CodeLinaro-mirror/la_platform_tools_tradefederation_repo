@@ -447,4 +447,15 @@ public class GTestTest extends TestCase {
                 .andReturn(fakeContent);
         doTestFilter("");
     }
+
+    /**
+     * Test GTest command line string for sharded tests.
+     */
+    public void testGetGTestCmdLine_testShard() {
+        mGTest.setShardIndex(1);
+        mGTest.setShardCount(3);
+
+        String cmd_line = mGTest.getGTestCmdLine("test_path", "flags");
+        assertEquals("GTEST_SHARD_INDEX=1 GTEST_TOTAL_SHARDS=3 test_path flags", cmd_line);
+    }
 }

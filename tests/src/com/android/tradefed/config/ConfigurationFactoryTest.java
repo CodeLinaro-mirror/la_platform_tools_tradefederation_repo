@@ -199,7 +199,7 @@ public class ConfigurationFactoryTest extends TestCase {
             // check reading it again - should grab the cached version
             assertConfigValid(tmpFile.getAbsolutePath());
         } finally {
-            tmpFile.delete();
+            FileUtil.deleteFile(tmpFile);
         }
     }
 
@@ -224,7 +224,7 @@ public class ConfigurationFactoryTest extends TestCase {
             // check reading it again - should grab the cached version
             assertGlobalConfigValid(tmpFile.getAbsolutePath());
         } finally {
-            tmpFile.delete();
+            FileUtil.deleteFile(tmpFile);
         }
     }
 
@@ -349,6 +349,23 @@ public class ConfigurationFactoryTest extends TestCase {
         assertTrue(listConfigs.contains("empty"));
         assertTrue(listConfigs.contains("host"));
         assertTrue(listConfigs.contains("instrument"));
+    }
+
+    /**
+     * Test {@link ConfigurationFactory#getConfigList(String)} where we list the config in a sub
+     * path only
+     */
+    public void testListSubConfig() {
+        final String subDir = "suite/";
+        List<String> listConfigs = mFactory.getConfigList(subDir);
+        assertTrue(listConfigs.size() != 0);
+        // Check that our basic configs are always here
+        assertTrue(listConfigs.contains("suite/stub1"));
+        assertTrue(listConfigs.contains("suite/stub2"));
+        // Validate that all listed config are indeed from the subdir.
+        for (String config : listConfigs) {
+            assertTrue(config.startsWith(subDir));
+        }
     }
 
     /**
@@ -511,7 +528,7 @@ public class ConfigurationFactoryTest extends TestCase {
             assertEquals("valueFromTestConfig", fromTestConfig.mOption);
             assertEquals("valueFromIncludeConfig", fromIncludeConfig.mOption);
         } finally {
-            tmpConfig.delete();
+            FileUtil.deleteFile(tmpConfig);
         }
     }
 
@@ -761,7 +778,7 @@ public class ConfigurationFactoryTest extends TestCase {
             test = (StubOptionTest)config.getTests().get(0);
             assertEquals("valueFromUpdatedConfig", test.mOption);
         } finally {
-            localConfigFile.delete();
+            FileUtil.deleteFile(localConfigFile);
         }
     }
 

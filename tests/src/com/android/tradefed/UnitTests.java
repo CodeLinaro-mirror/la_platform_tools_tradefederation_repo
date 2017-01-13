@@ -27,6 +27,7 @@ import com.android.tradefed.build.SdkBuildInfoTest;
 import com.android.tradefed.command.CommandFileParserTest;
 import com.android.tradefed.command.CommandFileWatcherTest;
 import com.android.tradefed.command.CommandOptionsTest;
+import com.android.tradefed.command.CommandRunnerTest;
 import com.android.tradefed.command.CommandSchedulerTest;
 import com.android.tradefed.command.ConsoleTest;
 import com.android.tradefed.command.VerifyTest;
@@ -68,16 +69,19 @@ import com.android.tradefed.result.DeviceFileReporterTest;
 import com.android.tradefed.result.DeviceUnavailEmailResultReporterTest;
 import com.android.tradefed.result.EmailResultReporterTest;
 import com.android.tradefed.result.FailureEmailResultReporterTest;
+import com.android.tradefed.result.FileMetadataCollectorTest;
 import com.android.tradefed.result.FileSystemLogSaverTest;
 import com.android.tradefed.result.InvocationFailureEmailResultReporterTest;
 import com.android.tradefed.result.InvocationToJUnitResultForwarderTest;
 import com.android.tradefed.result.JUnitToInvocationResultForwarderTest;
 import com.android.tradefed.result.LogFileSaverTest;
 import com.android.tradefed.result.SnapshotInputStreamSourceTest;
+import com.android.tradefed.result.SubprocessResultsReporterTest;
 import com.android.tradefed.result.TestFailureEmailResultReporterTest;
 import com.android.tradefed.result.TestSummaryTest;
 import com.android.tradefed.result.XmlResultReporterTest;
 import com.android.tradefed.targetprep.AllTestAppsInstallSetupTest;
+import com.android.tradefed.targetprep.AppSetupTest;
 import com.android.tradefed.targetprep.BuildInfoAttributePreparerTest;
 import com.android.tradefed.targetprep.DefaultTestsZipInstallerTest;
 import com.android.tradefed.targetprep.DeviceFlashPreparerTest;
@@ -112,12 +116,17 @@ import com.android.tradefed.testtype.InstrumentationFileTestTest;
 import com.android.tradefed.testtype.InstrumentationSerialTestTest;
 import com.android.tradefed.testtype.InstrumentationTestTest;
 import com.android.tradefed.testtype.JackCodeCoverageTestTest;
+import com.android.tradefed.testtype.JacocoCodeCoverageTestTest;
 import com.android.tradefed.testtype.NativeBenchmarkTestParserTest;
 import com.android.tradefed.testtype.NativeBenchmarkTestTest;
 import com.android.tradefed.testtype.NativeStressTestParserTest;
 import com.android.tradefed.testtype.NativeStressTestTest;
 import com.android.tradefed.testtype.PythonUnitTestResultParserTest;
 import com.android.tradefed.testtype.PythonUnitTestRunnerTest;
+import com.android.tradefed.testtype.suite.ITestSuiteTest;
+import com.android.tradefed.testtype.suite.ModuleDefinitionTest;
+import com.android.tradefed.testtype.suite.TestFailureListenerTest;
+import com.android.tradefed.testtype.suite.TfSuiteRunnerTest;
 import com.android.tradefed.testtype.testdefs.XmlDefsParserTest;
 import com.android.tradefed.testtype.testdefs.XmlDefsTestTest;
 import com.android.tradefed.util.AaptParserTest;
@@ -147,6 +156,8 @@ import com.android.tradefed.util.PsParserTest;
 import com.android.tradefed.util.QuotationAwareTokenizerTest;
 import com.android.tradefed.util.RegexTrieTest;
 import com.android.tradefed.util.RunUtilTest;
+import com.android.tradefed.util.SimplePerfStatResultParserTest;
+import com.android.tradefed.util.SimplePerfUtilTest;
 import com.android.tradefed.util.SimpleStatsTest;
 import com.android.tradefed.util.SizeLimitedOutputStreamTest;
 import com.android.tradefed.util.StreamUtilTest;
@@ -157,11 +168,14 @@ import com.android.tradefed.util.TarUtilTest;
 import com.android.tradefed.util.TestLoaderTest;
 import com.android.tradefed.util.TimeUtilTest;
 import com.android.tradefed.util.TimeValTest;
+import com.android.tradefed.util.ZipUtil2Test;
 import com.android.tradefed.util.ZipUtilTest;
 import com.android.tradefed.util.keystore.JSONFileKeyStoreClientTest;
 import com.android.tradefed.util.net.HttpHelperTest;
 import com.android.tradefed.util.net.HttpMultipartPostTest;
 import com.android.tradefed.util.net.XmlRpcHelperTest;
+import com.android.tradefed.util.sl4a.Sl4aClientTest;
+import com.android.tradefed.util.sl4a.Sl4aEventDispatcherTest;
 import com.android.tradefed.util.xml.AndroidManifestWriterTest;
 
 import org.junit.runner.RunWith;
@@ -190,8 +204,9 @@ import org.junit.runners.Suite.SuiteClasses;
     // command
     CommandFileParserTest.class,
     CommandFileWatcherTest.class,
-    CommandSchedulerTest.class,
     CommandOptionsTest.class,
+    CommandRunnerTest.class,
+    CommandSchedulerTest.class,
     ConsoleTest.class,
     VerifyTest.class,
 
@@ -246,18 +261,21 @@ import org.junit.runners.Suite.SuiteClasses;
     EmailResultReporterTest.class,
     EmmaXmlReporterParserTest.class,
     FailureEmailResultReporterTest.class,
+    FileMetadataCollectorTest.class,
     FileSystemLogSaverTest.class,
     InvocationFailureEmailResultReporterTest.class,
     InvocationToJUnitResultForwarderTest.class,
     JUnitToInvocationResultForwarderTest.class,
     LogFileSaverTest.class,
     SnapshotInputStreamSourceTest.class,
+    SubprocessResultsReporterTest.class,
     TestSummaryTest.class,
     TestFailureEmailResultReporterTest.class,
     XmlResultReporterTest.class,
 
     // targetprep
     AllTestAppsInstallSetupTest.class,
+    AppSetupTest.class,
     BuildInfoAttributePreparerTest.class,
     DefaultTestsZipInstallerTest.class,
     DeviceFlashPreparerTest.class,
@@ -294,12 +312,19 @@ import org.junit.runners.Suite.SuiteClasses;
     InstrumentationFileTestTest.class,
     InstrumentationTestTest.class,
     JackCodeCoverageTestTest.class,
+    JacocoCodeCoverageTestTest.class,
     NativeBenchmarkTestParserTest.class,
     NativeBenchmarkTestTest.class,
     NativeStressTestParserTest.class,
     NativeStressTestTest.class,
     PythonUnitTestResultParserTest.class,
     PythonUnitTestRunnerTest.class,
+
+    // testtype/suite
+    TestFailureListenerTest.class,
+    ITestSuiteTest.class,
+    ModuleDefinitionTest.class,
+    TfSuiteRunnerTest.class,
 
     // testtype/testdefs
     XmlDefsParserTest.class,
@@ -333,25 +358,29 @@ import org.junit.runners.Suite.SuiteClasses;
     QuotationAwareTokenizerTest.class,
     RegexTrieTest.class,
     RunUtilTest.class,
+    SimplePerfStatResultParserTest.class,
+    SimplePerfUtilTest.class,
+    SimpleStatsTest.class,
     SizeLimitedOutputStreamTest.class,
     StreamUtilTest.class,
+    StringEscapeUtilsTest.class,
     SubprocessTestResultsParserTest.class,
     TableFormatterTest.class,
     TarUtilTest.class,
     TestLoaderTest.class,
     TimeUtilTest.class,
     TimeValTest.class,
-    SimpleStatsTest.class,
-    StringEscapeUtilsTest.class,
     XmlRpcHelperTest.class,
     ZipUtilTest.class,
+    ZipUtil2Test.class,
 
     // util subdirs
     AndroidManifestWriterTest.class,
+    Sl4aClientTest.class,
+    Sl4aEventDispatcherTest.class,
 
     // util/keystore
     JSONFileKeyStoreClientTest.class,
-
 })
 public class UnitTests {
     // empty of purpose

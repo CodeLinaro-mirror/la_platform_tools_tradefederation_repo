@@ -15,6 +15,7 @@
  */
 package com.android.tradefed;
 
+import com.android.ddmlib.testrunner.TestIdentifier;
 import com.android.tradefed.build.IBuildInfo;
 import com.android.tradefed.build.IFolderBuildInfo;
 import com.android.tradefed.config.Option;
@@ -34,6 +35,7 @@ import com.android.tradefed.util.IRunUtil.EnvPriority;
 import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.StreamUtil;
 import com.android.tradefed.util.SubprocessTestResultsParser;
+import com.android.tradefed.util.TimeUtil;
 
 import junit.framework.Assert;
 
@@ -42,6 +44,8 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -121,6 +125,16 @@ public class TfTestLauncher implements IRemoteTest, IBuildReceiver {
 
         List<String> args = new ArrayList<String>();
         args.add("java");
+
+        File tmpDir = null;
+        try {
+            tmpDir = FileUtil.createTempDir("subprocess-" + tfBuild.getBuildId());
+            args.add(String.format("-Djava.io.tmpdir=%s", tmpDir.getAbsolutePath()));
+        } catch (IOException e) {
+            CLog.e(e);
+            throw new RuntimeException(e);
+        }
+
         File destCoverageFile = null;
         File agent = null;
         if (mEnableCoverage) {
@@ -216,7 +230,10 @@ public class TfTestLauncher implements IRemoteTest, IBuildReceiver {
             CommandResult result = runUtil.runTimedCmd(mMaxTfRunTimeMin * 60 * 1000, stdout, stderr,
                     args.toArray(new String[0]));
             // We possibly allow for a little more time if the thread is still processing events.
-            eventParser.joinReceiver(EVENT_THREAD_JOIN_TIMEOUT_MS);
+            if (!eventParser.joinReceiver(EVENT_THREAD_JOIN_TIMEOUT_MS)) {
+                throw new RuntimeException(String.format("Event receiver thread did not complete:"
+                        + "\n%s", FileUtil.readStringFromFile(stderrFile)));
+            }
             if (result.getStatus().equals(CommandStatus.SUCCESS)) {
                 CLog.d("Successfully ran TF tests for build %s", mBuildInfo.getBuildId());
             } else {
@@ -225,9 +242,16 @@ public class TfTestLauncher implements IRemoteTest, IBuildReceiver {
                 CLog.v("TF tests output:\nstdout:\n%s\nstderror:\n%s",
                         result.getStdout(), result.getStderr());
                 exception = true;
+                String errMessage = null;
+                if (result.getStatus().equals(CommandStatus.TIMED_OUT)) {
+                    errMessage = String.format("Timeout after %s",
+                            TimeUtil.formatElapsedTime(mMaxTfRunTimeMin * 60 * 1000));
+                } else {
+                    errMessage = FileUtil.readStringFromFile(stderrFile);
+                }
                 throw new RuntimeException(
-                        String.format("%s Tests subprocess failed due to: %s\n", mConfigName,
-                                result.getStatus()));
+                        String.format("%s Tests subprocess failed due to:\n %s\n", mConfigName,
+                                errMessage));
             }
         } catch (IOException e) {
             exception = true;
@@ -243,6 +267,11 @@ public class TfTestLauncher implements IRemoteTest, IBuildReceiver {
             }
             StreamUtil.close(eventParser);
             FileUtil.deleteFile(agent);
+
+            if (tmpDir != null) {
+                testTmpDirClean(tmpDir, listener);
+            }
+
             // Evaluate coverage from the subprocess
             if (mEnableCoverage) {
                 InputStreamSource coverage = null;
@@ -353,5 +382,26 @@ public class TfTestLauncher implements IRemoteTest, IBuildReceiver {
             FileUtil.deleteFile(antConfig);
             FileUtil.deleteFile(jacocoAnt);
         }
+    }
+
+    /**
+     * Extra test to ensure no files are created by the unit tests in the subprocess and not
+     * cleaned.
+     *
+     * @param tmpDir the temporary dir of the subprocess.
+     * @param listener the {@link ITestInvocationListener} where to report the test.
+     */
+    private void testTmpDirClean(File tmpDir, ITestInvocationListener listener) {
+        TestIdentifier tid = new TestIdentifier("temporary-files", "testIfClean");
+        listener.testStarted(tid);
+        String[] listFiles = tmpDir.list();
+        if (listFiles.length > 2) {
+            String trace = String.format("Found '%d' temporary files: %s\n, only 2 are expected: "
+                    + "inv_*, tradefed_global_log_*", listFiles.length,
+                    Arrays.asList(listFiles));
+            listener.testFailed(tid, trace);
+        }
+        listener.testEnded(tid, Collections.emptyMap());
+        FileUtil.recursiveDelete(tmpDir);
     }
 }

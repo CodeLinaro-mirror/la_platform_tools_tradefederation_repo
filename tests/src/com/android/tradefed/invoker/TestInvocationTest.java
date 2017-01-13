@@ -18,7 +18,11 @@ package com.android.tradefed.invoker;
 import com.android.tradefed.build.BuildRetrievalError;
 import com.android.tradefed.build.IBuildInfo;
 import com.android.tradefed.build.IBuildProvider;
+import com.android.tradefed.build.IDeviceBuildProvider;
+import com.android.tradefed.command.CommandOptions;
+import com.android.tradefed.command.CommandRunner.ExitCode;
 import com.android.tradefed.command.FatalHostError;
+import com.android.tradefed.command.ICommandOptions;
 import com.android.tradefed.command.remote.DeviceDescriptor;
 import com.android.tradefed.config.Configuration;
 import com.android.tradefed.config.ConfigurationDef;
@@ -48,16 +52,15 @@ import com.android.tradefed.targetprep.BuildError;
 import com.android.tradefed.targetprep.ITargetCleaner;
 import com.android.tradefed.targetprep.ITargetPreparer;
 import com.android.tradefed.testtype.IDeviceTest;
+import com.android.tradefed.testtype.IInvocationContextReceiver;
 import com.android.tradefed.testtype.IRemoteTest;
 import com.android.tradefed.testtype.IResumableTest;
 import com.android.tradefed.testtype.IRetriableTest;
+import com.android.tradefed.testtype.IShardableTest;
 import com.android.tradefed.testtype.IStrictShardableTest;
 
 import junit.framework.Test;
 import junit.framework.TestCase;
-
-import org.easymock.Capture;
-import org.easymock.EasyMock;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -65,6 +68,9 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+
+import org.easymock.Capture;
+import org.easymock.EasyMock;
 
 /**
  * Unit tests for {@link TestInvocation}.
@@ -188,7 +194,7 @@ public class TestInvocationTest extends TestCase {
                 return mMockConfigFactory;
             }
             @Override
-            protected void setExitCode(int code) {
+            protected void setExitCode(ExitCode code, Throwable stack) {
                 // empty on purpose
             }
         };
@@ -261,18 +267,24 @@ public class TestInvocationTest extends TestCase {
     public void testInvoke_buildFailed() throws Throwable  {
         BuildRetrievalError exception = new BuildRetrievalError("error", null, mMockBuildInfo);
         EasyMock.expect(mMockBuildProvider.getBuild()).andThrow(exception);
-        EasyMock.expect(mMockBuildInfo.getTestTag()).andStubReturn("");
+        EasyMock.expect(mMockBuildInfo.getTestTag()).andStubReturn(null);
         setupMockFailureListeners(exception);
         setupInvoke();
         IRemoteTest test = EasyMock.createMock(IRemoteTest.class);
+        CommandOptions cmdOptions = new CommandOptions();
+        final String expectedTestTag = "TEST_TAG";
+        cmdOptions.setTestTag(expectedTestTag);
+        mStubConfiguration.setCommandOptions(cmdOptions);
         mStubConfiguration.setTest(test);
         EasyMock.expect(mMockLogger.getLog())
-        .andReturn(new ByteArrayInputStreamSource(new byte[0]));
+                .andReturn(new ByteArrayInputStreamSource(new byte[0]));
         EasyMock.expect(mMockDevice.getLogcat())
-        .andReturn(new ByteArrayInputStreamSource(new byte[0])).times(2);
+                .andReturn(new ByteArrayInputStreamSource(new byte[0])).times(2);
         replayMocks(test, mockRescheduler);
         mTestInvocation.invoke(mStubInvocationMetadata, mStubConfiguration, mockRescheduler);
         verifyMocks(test, mockRescheduler);
+        // invocation test tag was updated.
+        assertEquals(expectedTestTag, mStubInvocationMetadata.getTestTag());
     }
 
     /**
@@ -885,6 +897,46 @@ public class TestInvocationTest extends TestCase {
         mTestInvocation.invoke(mStubInvocationMetadata, mStubConfiguration, mockRescheduler);
         verifyMocks();
     }
+
+    /**
+     * Helper tests class to expose all the interfaces needed for the tests.
+     */
+    private interface IFakeBuildProvider extends IDeviceBuildProvider, IInvocationContextReceiver {
+    }
+
+    /**
+     * Test the injection of test-tag from TestInvocation to the build provider via the
+     * {@link IInvocationContextReceiver}.
+     */
+    public void testInvoke_buildProviderNeedTestTag() throws Throwable {
+        final String testTag = "THISISTHETAG";
+        String[] commandLine = {"run", "empty"};
+        mStubConfiguration.setCommandLine(commandLine);
+        ICommandOptions commandOption = new CommandOptions();
+        commandOption.setTestTag(testTag);
+        IFakeBuildProvider mockProvider = EasyMock.createMock(IFakeBuildProvider.class);
+        mStubConfiguration.setBuildProvider(mockProvider);
+        mStubConfiguration.setCommandOptions(commandOption);
+        setupInvoke();
+        EasyMock.expect(mMockDevice.getLogcat())
+                .andReturn(new ByteArrayInputStreamSource(new byte[0])).times(2);
+        EasyMock.expect(mMockLogger.getLog())
+                .andReturn(new ByteArrayInputStreamSource(new byte[0]));
+        mMockBuildInfo.setDeviceSerial(SERIAL);
+        setupMockSuccessListeners();
+        mMockBuildInfo.addBuildAttribute("command_line_args", "run empty");
+        mMockPreparer.setUp(mMockDevice, mMockBuildInfo);
+        EasyMock.expect(mMockBuildInfo.getTestTag()).andStubReturn(null);
+        // Validate proper tag is set on the build.
+        mMockBuildInfo.setTestTag(EasyMock.eq(testTag));
+        mockProvider.setInvocationContext((IInvocationContext)EasyMock.anyObject());
+        EasyMock.expect(mockProvider.getBuild(mMockDevice)).andReturn(mMockBuildInfo);
+        mockProvider.cleanUp(mMockBuildInfo);
+        replayMocks(mockProvider);
+        mTestInvocation.invoke(mStubInvocationMetadata, mStubConfiguration, mockRescheduler);
+        verifyMocks(mockProvider);
+    }
+
     /**
      * Set up expected conditions for normal run up to the part where tests are run.
      *
@@ -998,6 +1050,56 @@ public class TestInvocationTest extends TestCase {
         mMockSummaryListener.putSummary(EasyMock.capture(mUriCapture));
         mMockSummaryListener.invocationEnded(EasyMock.anyLong());
         mMockLogSaver.invocationEnded(EasyMock.anyLong());
+    }
+
+    /**
+     * Test the {@link TestInvocation#invoke(IInvocationContext, IConfiguration, IRescheduler,
+     * ITestInvocationListener[])} scenario with {@link IShardableTest}.
+     */
+    public void testInvoke_shardableTest_legacy() throws Throwable {
+        String[] commandLine = {"config", "arg"};
+        int shardCount = 2;
+        IShardableTest test = EasyMock.createMock(IShardableTest.class);
+        List<IRemoteTest> shards = new ArrayList<>();
+        IRemoteTest shard1 = EasyMock.createMock(IRemoteTest.class);
+        IRemoteTest shard2 = EasyMock.createMock(IRemoteTest.class);
+        shards.add(shard1);
+        shards.add(shard2);
+        EasyMock.expect(test.split()).andReturn(shards);
+        mStubConfiguration.setTest(test);
+        mStubConfiguration.setCommandLine(commandLine);
+
+        setupInvoke();
+        setupNShardInvocation(shardCount);
+
+        replayMocks(test, mockRescheduler, shard1, shard2);
+        mTestInvocation.invoke(mStubInvocationMetadata, mStubConfiguration, mockRescheduler);
+        verifyMocks(test, mockRescheduler, shard1, shard2);
+    }
+
+    /**
+     * Helper to set the expectation for N number of shards.
+     */
+    private void setupNShardInvocation(int numShard) throws Exception {
+        mMockBuildInfo.setTestTag(EasyMock.eq("stub"));
+        EasyMock.expectLastCall();
+        EasyMock.expect(mMockBuildProvider.getBuild()).andReturn(mMockBuildInfo);
+        EasyMock.expect(mMockBuildInfo.getTestTag()).andStubReturn("");
+        mMockBuildInfo.addBuildAttribute("command_line_args", "config arg");
+        mMockLogSaver.invocationStarted((IInvocationContext)EasyMock.anyObject());
+        EasyMock.expectLastCall();
+        mMockTestListener.invocationStarted((IInvocationContext)EasyMock.anyObject());
+        EasyMock.expectLastCall();
+        mMockSummaryListener.invocationStarted((IInvocationContext)EasyMock.anyObject());
+        EasyMock.expectLastCall();
+        EasyMock.expect(mMockLogger.clone()).andReturn(mMockLogger).times(numShard);
+        EasyMock.expect(mMockBuildInfo.clone()).andReturn(mMockBuildInfo).times(numShard);
+        EasyMock.expect(mockRescheduler.scheduleConfig(EasyMock.anyObject()))
+                .andReturn(true).times(numShard);
+        mMockBuildInfo.setDeviceSerial(SERIAL);
+        EasyMock.expectLastCall();
+        mMockBuildProvider.cleanUp(EasyMock.anyObject());
+        EasyMock.expectLastCall();
     }
 
     private void setupMockSuccessListeners() throws IOException {

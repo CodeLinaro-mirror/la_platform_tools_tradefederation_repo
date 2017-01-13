@@ -15,8 +15,17 @@
  */
 package com.android.tradefed.device;
 
+import static org.mockito.Mockito.doThrow;
+
+import com.android.ddmlib.AdbCommandRejectedException;
 import com.android.ddmlib.IDevice;
 import com.android.ddmlib.IShellOutputReceiver;
+import com.android.ddmlib.ShellCommandUnresponsiveException;
+import com.android.ddmlib.SyncException;
+import com.android.ddmlib.SyncException.SyncError;
+import com.android.ddmlib.SyncService;
+import com.android.ddmlib.SyncService.ISyncProgressMonitor;
+import com.android.ddmlib.TimeoutException;
 import com.android.tradefed.build.IBuildInfo;
 import com.android.tradefed.command.remote.DeviceDescriptor;
 import com.android.tradefed.log.ITestLogger;
@@ -33,8 +42,6 @@ import com.android.tradefed.util.StreamUtil;
 
 import junit.framework.TestCase;
 
-import org.easymock.EasyMock;
-
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -45,6 +52,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+
+import org.easymock.EasyMock;
+import org.mockito.Mockito;
 
 /**
  * Unit tests for {@link NativeDevice}.
@@ -947,7 +957,7 @@ public class NativeDeviceTest extends TestCase {
             }
         };
         EasyMock.replay(mMockRecovery, mMockIDevice);
-        assertNull(mTestDevice.getBugreport());
+        assertEquals(0, mTestDevice.getBugreport().size());
         EasyMock.verify(mMockRecovery, mMockIDevice);
     }
 
@@ -1062,15 +1072,13 @@ public class NativeDeviceTest extends TestCase {
 
     /**
      * Test that we can distinguish a newer file even with Timezone on the device.
-     * Magadan is GMT+11.
+     * Seoul is GMT+9.
      */
-    // TODO: Re-enable once this test is no longer flaky.
-    /*
     public void testIsNewer() throws Exception {
         TestableAndroidNativeDevice testDevice = new TestableAndroidNativeDevice() {
             @Override
             public String getProperty(String name) throws DeviceNotAvailableException {
-                return "Asia/Magadan";
+                return "Asia/Seoul";
             }
             @Override
             protected long getDeviceTimeOffset(Date date) throws DeviceNotAvailableException {
@@ -1079,10 +1087,10 @@ public class NativeDeviceTest extends TestCase {
         };
         File localFile = FileUtil.createTempFile("timezonetest", ".txt");
         try {
-            localFile.setLastModified(1470906000000l); // Thu Aug 11 10:00:00 BST 2016
+            localFile.setLastModified(1470906000000l); // Thu Aug 11 09:00:00 GMT 2016
             IFileEntry remoteFile = EasyMock.createMock(IFileEntry.class);
             EasyMock.expect(remoteFile.getDate()).andReturn("2016-08-11");
-            EasyMock.expect(remoteFile.getTime()).andReturn("20:00");
+            EasyMock.expect(remoteFile.getTime()).andReturn("18:00");
             EasyMock.replay(remoteFile);
             assertTrue(testDevice.isNewer(localFile, remoteFile));
             EasyMock.verify(remoteFile);
@@ -1090,31 +1098,28 @@ public class NativeDeviceTest extends TestCase {
             FileUtil.deleteFile(localFile);
         }
     }
-    */
 
     /**
      * Test that we can distinguish a newer file even with Timezone on the device.
-     * Magadan is GMT+11. Clock on device is inaccurate and in advance of host.
+     * Seoul is GMT+9. Clock on device is inaccurate and in advance of host.
      */
-    // TODO: Re-enable once this test is no longer flaky.
-    /*
     public void testIsNewer_timeOffset() throws Exception {
         TestableAndroidNativeDevice testDevice = new TestableAndroidNativeDevice() {
             @Override
             public String getProperty(String name) throws DeviceNotAvailableException {
-                return "Asia/Magadan";
+                return "Asia/Seoul";
             }
             @Override
             protected long getDeviceTimeOffset(Date date) throws DeviceNotAvailableException {
-                return -15 * 60 * 1000; // Device in advance of 15min on host.
+                return -15 * 60 * 1000; // Device in advance of 15m on host.
             }
         };
         File localFile = FileUtil.createTempFile("timezonetest", ".txt");
         try {
-            localFile.setLastModified(1470906000000l); // Thu Aug 11 10:00:00 BST 2016
+            localFile.setLastModified(1470906000000l); // Thu, 11 Aug 2016 09:00:00 GMT
             IFileEntry remoteFile = EasyMock.createMock(IFileEntry.class);
             EasyMock.expect(remoteFile.getDate()).andReturn("2016-08-11");
-            EasyMock.expect(remoteFile.getTime()).andReturn("20:15");
+            EasyMock.expect(remoteFile.getTime()).andReturn("18:15");
             EasyMock.replay(remoteFile);
             // Should sync because after time offset correction, file is older.
             assertTrue(testDevice.isNewer(localFile, remoteFile));
@@ -1123,18 +1128,17 @@ public class NativeDeviceTest extends TestCase {
             FileUtil.deleteFile(localFile);
         }
     }
-    */
 
     /**
      * Test that we can distinguish a newer file even with Timezone on the device.
-     * Magadan is GMT+11.
+     * Seoul is GMT+9.
      * Local file is set to 10min earlier than remoteFile.
      */
     public void testIsNewer_fails() throws Exception {
         TestableAndroidNativeDevice testDevice = new TestableAndroidNativeDevice() {
             @Override
             public String getProperty(String name) throws DeviceNotAvailableException {
-                return "Asia/Magadan";
+                return "Asia/Seoul";
             }
             @Override
             protected long getDeviceTimeOffset(Date date) throws DeviceNotAvailableException {
@@ -1143,10 +1147,10 @@ public class NativeDeviceTest extends TestCase {
         };
         File localFile = FileUtil.createTempFile("timezonetest", ".txt");
         try {
-            localFile.setLastModified(1470906000000l); // Thu Aug 11 10:00:00 BST 2016
+            localFile.setLastModified(1470906000000l); // Thu, 11 Aug 2016 09:00:00 GMT
             IFileEntry remoteFile = EasyMock.createMock(IFileEntry.class);
             EasyMock.expect(remoteFile.getDate()).andReturn("2016-08-11");
-            EasyMock.expect(remoteFile.getTime()).andReturn("20:10");
+            EasyMock.expect(remoteFile.getTime()).andReturn("18:10");
             EasyMock.replay(remoteFile);
             assertFalse(testDevice.isNewer(localFile, remoteFile));
             EasyMock.verify(remoteFile);
@@ -1665,5 +1669,228 @@ public class NativeDeviceTest extends TestCase {
         assertTrue(desc.isStubDevice());
         assertEquals(serial, desc.getSerial());
         assertEquals("StubDevice", desc.getDeviceClass());
+    }
+
+    /**
+     * Test that {@link NativeDevice#pullFile(String, File)} returns true when the pull is
+     * successful.
+     */
+    public void testPullFile() throws Exception {
+        final String fakeRemotePath = "/test/";
+        SyncService s = Mockito.mock(SyncService.class);
+        EasyMock.expect(mMockIDevice.getSyncService()).andReturn(s);
+        EasyMock.replay(mMockIDevice);
+        File tmpFile = FileUtil.createTempFile("pull", ".test");
+        try {
+            boolean res = mTestDevice.pullFile(fakeRemotePath, tmpFile);
+            EasyMock.verify(mMockIDevice);
+            Mockito.verify(s).pullFile(Mockito.eq(fakeRemotePath),
+                    Mockito.eq(tmpFile.getAbsolutePath()),
+                    (ISyncProgressMonitor)Mockito.anyObject());
+            Mockito.verify(s).close();
+            assertTrue(res);
+        } finally {
+            FileUtil.deleteFile(tmpFile);
+        }
+    }
+
+    /**
+     * Test that {@link NativeDevice#pullFile(String, File)} returns false when it fails to
+     * pull the file.
+     */
+    public void testPullFile_fails() throws Exception {
+        final String fakeRemotePath = "/test/";
+        SyncService s = Mockito.mock(SyncService.class);
+        EasyMock.expect(mMockIDevice.getSyncService()).andReturn(s);
+        EasyMock.replay(mMockIDevice);
+        File tmpFile = FileUtil.createTempFile("pull", ".test");
+        doThrow(new SyncException(SyncError.CANCELED)).when(s).pullFile(Mockito.eq(fakeRemotePath),
+                Mockito.eq(tmpFile.getAbsolutePath()),
+                (ISyncProgressMonitor)Mockito.anyObject());
+        try {
+            boolean res = mTestDevice.pullFile(fakeRemotePath, tmpFile);
+            EasyMock.verify(mMockIDevice);
+            Mockito.verify(s).pullFile(Mockito.eq(fakeRemotePath),
+                    Mockito.eq(tmpFile.getAbsolutePath()),
+                    (ISyncProgressMonitor)Mockito.anyObject());
+            Mockito.verify(s).close();
+            assertFalse(res);
+        } finally {
+            FileUtil.deleteFile(tmpFile);
+        }
+    }
+
+    /**
+     * Test that {@link NativeDevice#pullFile(String)} returns a file when succeed pulling the
+     * file.
+     */
+    public void testPullFile_returnFileSuccess() throws Exception {
+        final String fakeRemotePath = "/test/";
+        mTestDevice = new TestableAndroidNativeDevice() {
+            @Override
+            public boolean pullFile(String remoteFilePath, File localFile)
+                    throws DeviceNotAvailableException {
+                return true;
+            }
+        };
+        File res = mTestDevice.pullFile(fakeRemotePath);
+        try {
+            assertNotNull(res);
+        } finally {
+            FileUtil.deleteFile(res);
+        }
+    }
+
+    /**
+     * Test that {@link NativeDevice#pullFile(String)} returns null when failed to pull the file.
+     */
+    public void testPullFile_returnNull() throws Exception {
+        final String fakeRemotePath = "/test/";
+        mTestDevice = new TestableAndroidNativeDevice() {
+            @Override
+            public boolean pullFile(String remoteFilePath, File localFile)
+                    throws DeviceNotAvailableException {
+                return false;
+            }
+        };
+        File res = mTestDevice.pullFile(fakeRemotePath);
+        try {
+            assertNull(res);
+        } finally {
+            FileUtil.deleteFile(res);
+        }
+    }
+
+    /**
+     * Test that {@link NativeDevice#pushFile(File, String)} returns true when the push is
+     * successful.
+     */
+    public void testPushFile() throws Exception {
+        final String fakeRemotePath = "/test/";
+        SyncService s = Mockito.mock(SyncService.class);
+        EasyMock.expect(mMockIDevice.getSyncService()).andReturn(s);
+        EasyMock.replay(mMockIDevice);
+        File tmpFile = FileUtil.createTempFile("push", ".test");
+        try {
+            boolean res = mTestDevice.pushFile(tmpFile, fakeRemotePath);
+            EasyMock.verify(mMockIDevice);
+            Mockito.verify(s).pushFile(Mockito.eq(tmpFile.getAbsolutePath()),
+                    Mockito.eq(fakeRemotePath),
+                    (ISyncProgressMonitor)Mockito.anyObject());
+            Mockito.verify(s).close();
+            assertTrue(res);
+        } finally {
+            FileUtil.deleteFile(tmpFile);
+        }
+    }
+
+    /**
+     * Test that {@link NativeDevice#pushFile(File, String)} returns false when the push is
+     * unsuccessful.
+     */
+    public void testPushFile_fails() throws Exception {
+        final String fakeRemotePath = "/test/";
+        SyncService s = Mockito.mock(SyncService.class);
+        EasyMock.expect(mMockIDevice.getSyncService()).andReturn(s);
+        EasyMock.replay(mMockIDevice);
+        File tmpFile = FileUtil.createTempFile("push", ".test");
+        doThrow(new SyncException(SyncError.CANCELED)).when(s).pushFile(
+                Mockito.eq(tmpFile.getAbsolutePath()),
+                Mockito.eq(fakeRemotePath),
+                (ISyncProgressMonitor)Mockito.anyObject());
+        try {
+            boolean res = mTestDevice.pushFile(tmpFile, fakeRemotePath);
+            EasyMock.verify(mMockIDevice);
+            Mockito.verify(s).pushFile(Mockito.eq(tmpFile.getAbsolutePath()),
+                    Mockito.eq(fakeRemotePath),
+                    (ISyncProgressMonitor)Mockito.anyObject());
+            Mockito.verify(s).close();
+            assertFalse(res);
+        } finally {
+            FileUtil.deleteFile(tmpFile);
+        }
+    }
+
+    /**
+     * Test validating valid MAC addresses
+     */
+    public void testIsMacAddress() {
+        assertTrue(mTestDevice.isMacAddress("00:00:00:00:00:00"));
+        assertTrue(mTestDevice.isMacAddress("00:15:E9:2B:99:3C"));
+        assertTrue(mTestDevice.isMacAddress("FF:FF:FF:FF:FF:FF"));
+        assertTrue(mTestDevice.isMacAddress("58:a2:b5:7d:49:24"));
+    }
+
+    /**
+     * Test validating invalid MAC addresses
+     */
+    public void testIsMacAddress_invalidInput() {
+        assertFalse(mTestDevice.isMacAddress(""));
+        assertFalse(mTestDevice.isMacAddress("00-15-E9-2B-99-3C")); // Invalid delimiter
+    }
+
+    /**
+     * Test querying a device MAC address
+     */
+    public void testGetMacAddress() throws Exception {
+        String address = "58:a2:b5:7d:49:24";
+        IDevice device = new StubDevice(MOCK_DEVICE_SERIAL) {
+            @Override
+            public void executeShellCommand(String command, IShellOutputReceiver receiver)
+                    throws TimeoutException, AdbCommandRejectedException,
+                    ShellCommandUnresponsiveException, IOException {
+                receiver.addOutput(address.getBytes(), 0, address.length());
+            }
+        };
+        mMockIDevice.executeShellCommand(EasyMock.anyObject(), EasyMock.anyObject());
+        EasyMock.expectLastCall().andDelegateTo(device).anyTimes();
+        EasyMock.replay(mMockIDevice);
+        assertEquals(address, mTestDevice.getMacAddress());
+        EasyMock.verify(mMockIDevice);
+    }
+
+    /**
+     * Test querying a device MAC address when the device is in fastboot
+     */
+    public void testGetMacAddress_fastboot() throws Exception {
+        mTestDevice.setDeviceState(TestDeviceState.FASTBOOT);
+        // Will fail if executeShellCommand is called. Which it should not.
+        assertNull(mTestDevice.getMacAddress());
+    }
+
+    /**
+     * Test querying a device MAC address but failing to do so
+     */
+    public void testGetMacAddress_failure() throws Exception {
+        IDevice device = new StubDevice(MOCK_DEVICE_SERIAL) {
+            @Override
+            public void executeShellCommand(String command, IShellOutputReceiver receiver)
+                    throws TimeoutException, AdbCommandRejectedException,
+                    ShellCommandUnresponsiveException, IOException {
+                throw new IOException();
+            }
+        };
+        mMockIDevice.executeShellCommand(EasyMock.anyObject(), EasyMock.anyObject());
+        EasyMock.expectLastCall().andDelegateTo(device).anyTimes();
+        EasyMock.replay(mMockIDevice);
+        assertNull(mTestDevice.getMacAddress());
+        EasyMock.verify(mMockIDevice);
+    }
+
+    /**
+     * Test querying a device MAC address for a stub device
+     */
+    public void testGetMacAddress_stubDevice() throws Exception {
+        String address = "58:a2:b5:7d:49:24";
+        IDevice device = new StubDevice(MOCK_DEVICE_SERIAL) {
+            @Override
+            public void executeShellCommand(String command, IShellOutputReceiver receiver)
+                    throws TimeoutException, AdbCommandRejectedException,
+                    ShellCommandUnresponsiveException, IOException {
+                receiver.addOutput(address.getBytes(), 0, address.length());
+            }
+        };
+        mTestDevice.setIDevice(device);
+        assertNull(mTestDevice.getMacAddress());
     }
 }

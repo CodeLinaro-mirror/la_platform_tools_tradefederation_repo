@@ -52,7 +52,10 @@ import com.android.tradefed.util.PsParser;
 import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.SizeLimitedOutputStream;
 import com.android.tradefed.util.StreamUtil;
-import com.android.tradefed.util.ZipUtil;
+import com.android.tradefed.util.ZipUtil2;
+import com.android.tradefed.util.sl4a.Sl4aClient;
+
+import org.apache.commons.compress.archivers.zip.ZipFile;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -74,7 +77,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.zip.ZipFile;
 
 import javax.annotation.concurrent.GuardedBy;
 
@@ -150,6 +152,9 @@ public class NativeDevice implements IManagedTestDevice {
     static final String BUILD_CODENAME_PROP = "ro.build.version.codename";
     static final String BUILD_TAGS = "ro.build.tags";
     private static final String PS_COMMAND = "ps -A || ps";
+
+    static final String MAC_ADDRESS_PATTERN = "([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}";
+    static final String MAC_ADDRESS_COMMAND = "cat /sys/class/net/wlan0/address";
 
 
     /** The network monitoring interval in ms. */
@@ -810,7 +815,8 @@ public class NativeDevice implements IManagedTestDevice {
                 return localFile;
             }
         } catch (IOException e) {
-            CLog.w("Encountered IOException while trying to pull '%s': %s", remoteFilePath, e);
+            CLog.w("Encountered IOException while trying to pull '%s':", remoteFilePath);
+            CLog.e(e);
         } finally {
             if (!success) {
                 FileUtil.deleteFile(localFile);
@@ -893,9 +899,7 @@ public class NativeDevice implements IManagedTestDevice {
             CLog.e(e);
             return false;
         } finally {
-            if (tmpFile != null) {
-                tmpFile.delete();
-            }
+            FileUtil.deleteFile(tmpFile);
         }
     }
 
@@ -1390,7 +1394,8 @@ public class NativeDevice implements IManagedTestDevice {
     }
 
     /**
-     * Return <code>true</code> if local file is newer than remote file.
+     * Return <code>true</code> if local file is newer than remote file. {@link IFileEntry} being
+     * accurate to the minute, in case of equal times, the file will be considered newer.
      * Exposed for testing.
      */
     protected boolean isNewer(File localFile, IFileEntry entry) {
@@ -1920,10 +1925,10 @@ public class NativeDevice implements IManagedTestDevice {
                 }
                 zip = new ZipFile(bugreportzFile);
                 // We get the main_entry.txt that contains the bugreport name.
-                mainEntry = ZipUtil.extractFileFromZip(zip, "main_entry.txt");
+                mainEntry = ZipUtil2.extractFileFromZip(zip, "main_entry.txt");
                 String bugreportName = FileUtil.readStringFromFile(mainEntry).trim();
                 CLog.d("bugreport name: '%s'", bugreportName);
-                File bugreport = ZipUtil.extractFileFromZip(zip, bugreportName);
+                File bugreport = ZipUtil2.extractFileFromZip(zip, bugreportName);
                 return new FileInputStreamSource(bugreport, true);
             } catch (IOException e) {
                 CLog.e("Error while unzipping bugreportz");
@@ -1948,7 +1953,7 @@ public class NativeDevice implements IManagedTestDevice {
                 for (IFileEntry f : entries.getChildren(false)) {
                     String name = f.getName();
                     CLog.d("bugreport entry: %s", name);
-                    if (name.endsWith(".tmp")) {
+                    if (name.endsWith(".tmp") || name.endsWith(".zip")) {
                         File tmpBugreport = pullFile(BUGREPORTZ_TMP_PATH + name);
                         if (tmpBugreport != null) {
                             return new FileInputStreamSource(tmpBugreport, true);
@@ -1962,7 +1967,7 @@ public class NativeDevice implements IManagedTestDevice {
         } catch (DeviceNotAvailableException e) {
             CLog.e(e);
         }
-        return null;
+        return new ByteArrayInputStreamSource(new byte[] {});
     }
 
     /**
@@ -2331,6 +2336,7 @@ public class NativeDevice implements IManagedTestDevice {
      * Create a {@link WifiHelper} to use
      * <p/>
      * Exposed so unit tests can mock
+     * @throws DeviceNotAvailableException
      */
     IWifiHelper createWifiHelper() throws DeviceNotAvailableException {
         // current wifi helper won't work on AndroidNativeDevice
@@ -2627,6 +2633,7 @@ public class NativeDevice implements IManagedTestDevice {
      * device is back online.
      * Default implementation doesn't include any addition actions.
      * adb root is not guaranteed to be enabled at this stage.
+     * @throws DeviceNotAvailableException
      */
     public void postAdbRootAction() throws DeviceNotAvailableException {
         // Empty on purpose.
@@ -2637,6 +2644,7 @@ public class NativeDevice implements IManagedTestDevice {
      * the device is back online.
      * Default implementation doesn't include any additional actions.
      * adb root is not guaranteed to be disabled at this stage.
+     * @throws DeviceNotAvailableException
      */
     public void postAdbUnrootAction() throws DeviceNotAvailableException {
         // Empty on purpose.
@@ -3598,7 +3606,8 @@ public class NativeDevice implements IManagedTestDevice {
                 getDisplayString(idevice.getProperty("ro.build.version.sdk")),
                 getDisplayString(idevice.getProperty("ro.build.id")),
                 getDisplayString(selector.getBatteryLevel(idevice)),
-                getDeviceClass());
+                getDeviceClass(),
+                getDisplayString(getMacAddress()));
     }
 
     /**
@@ -3628,5 +3637,54 @@ public class NativeDevice implements IManagedTestDevice {
             }
         }
         return null;
+    }
+
+    /**
+     * Validates that the given input is a valid MAC address
+     *
+     * @param address input to validate
+     * @return true if the input is a valid MAC address
+     */
+    boolean isMacAddress(String address) {
+        Pattern macPattern = Pattern.compile(MAC_ADDRESS_PATTERN);
+        Matcher macMatcher = macPattern.matcher(address);
+        return macMatcher.find();
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public String getMacAddress() {
+        if (mIDevice instanceof StubDevice) {
+            // Do not query MAC addresses from stub devices.
+            return null;
+        }
+        if (!TestDeviceState.ONLINE.equals(mState)) {
+            // Only query MAC addresses from online devices.
+            return null;
+        }
+        CollectingOutputReceiver receiver = new CollectingOutputReceiver();
+        try {
+            mIDevice.executeShellCommand(MAC_ADDRESS_COMMAND, receiver);
+        } catch (IOException | TimeoutException | AdbCommandRejectedException |
+                ShellCommandUnresponsiveException e) {
+            CLog.w("Failed to query MAC address for %s", mIDevice.getSerialNumber());
+            CLog.e(e);
+        }
+        String output = receiver.getOutput().trim();
+        if (isMacAddress(output)) {
+            return output;
+        }
+        CLog.d("No valid MAC address queried from device %s", mIDevice.getSerialNumber());
+        return null;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public Sl4aClient startSL4A() throws DeviceNotAvailableException {
+        throw new UnsupportedOperationException("Sl4a is not supported by native device.");
     }
 }

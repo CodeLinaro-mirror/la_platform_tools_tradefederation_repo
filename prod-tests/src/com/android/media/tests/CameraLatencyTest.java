@@ -30,6 +30,7 @@ import com.android.tradefed.result.LogDataType;
 import com.android.tradefed.result.SnapshotInputStreamSource;
 import com.android.tradefed.testtype.IDeviceTest;
 import com.android.tradefed.testtype.IRemoteTest;
+import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.RegexTrie;
 import com.android.tradefed.util.StreamUtil;
 
@@ -212,14 +213,11 @@ public class CameraLatencyTest implements IDeviceTest, IRemoteTest {
             // Parse the output file to upload aggregated metrics
             parseOutputFile(test, new FileInputStream(outputFile), listener);
         } catch (IOException e) {
-            CLog.e("IOException while reading or parsing output file: %s", e);
+            CLog.e("IOException while reading or parsing output file");
+            CLog.e(e);
         } finally {
-            if (outputFile != null) {
-                outputFile.delete();
-            }
-            if (outputSource != null) {
-                outputSource.cancel();
-            }
+            FileUtil.deleteFile(outputFile);
+            StreamUtil.cancel(outputSource);
         }
     }
 
@@ -235,7 +233,8 @@ public class CameraLatencyTest implements IDeviceTest, IRemoteTest {
         try {
             contents = StreamUtil.getStringFromStream(dataStream);
         } catch (IOException e) {
-            CLog.e("Got IOException during %s test processing: %s", test.mTestName, e);
+            CLog.e("Got IOException during %s test processing", test.mTestName);
+            CLog.e(e);
             return;
         }
 

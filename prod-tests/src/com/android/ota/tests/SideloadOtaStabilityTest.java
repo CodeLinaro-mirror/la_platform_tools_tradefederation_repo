@@ -25,7 +25,6 @@ import com.android.ddmlib.TimeoutException;
 import com.android.tradefed.build.IBuildInfo;
 import com.android.tradefed.build.IDeviceBuildInfo;
 import com.android.tradefed.build.OtaDeviceBuildInfo;
-import com.android.tradefed.config.ConfigurationException;
 import com.android.tradefed.config.IConfiguration;
 import com.android.tradefed.config.IConfigurationReceiver;
 import com.android.tradefed.config.Option;
@@ -212,7 +211,7 @@ public class SideloadOtaStabilityTest implements IDeviceTest, IBuildReceiver,
                         mOtaDeviceBuild.getOtaBuild().getOtaPackageVersion(),
                         actualIterations, mIterations);
             }
-        } catch (AssertionFailedError | BuildError | ConfigurationException e) {
+        } catch (AssertionFailedError | BuildError e) {
             CLog.e(e);
         } catch (TargetSetupError e) {
             CLog.i("Encountered TargetSetupError, marking this test as resumable");
@@ -237,7 +236,8 @@ public class SideloadOtaStabilityTest implements IDeviceTest, IBuildReceiver,
                         managedDevice.waitForDeviceAvailable(mMaxRebootTimeSec * 1000);
                         managedDevice.postBootSetup();
                     } catch (TimeoutException | AdbCommandRejectedException | IOException e) {
-                        CLog.e("Failed to reboot due to %s, trying last-ditch recovery", e);
+                        CLog.e("Failed to reboot, trying last-ditch recovery");
+                        CLog.e(e);
                         managedDevice.recoverDevice();
                     }
                 }
@@ -258,8 +258,7 @@ public class SideloadOtaStabilityTest implements IDeviceTest, IBuildReceiver,
      * <p/>
      * Currently does this by re-running {@link ITargetPreparer#setUp(ITestDevice, IBuildInfo)}
      */
-    private void flashDevice() throws TargetSetupError, BuildError, DeviceNotAvailableException,
-            ConfigurationException {
+    private void flashDevice() throws TargetSetupError, BuildError, DeviceNotAvailableException {
         // assume the target preparers will flash the device back to device build
         for (ITargetPreparer preparer : mConfiguration.getTargetPreparers()) {
             preparer.setUp(mDevice, mOtaDeviceBuild);
@@ -325,7 +324,7 @@ public class SideloadOtaStabilityTest implements IDeviceTest, IBuildReceiver,
         } catch (DeviceNotAvailableException e) {
             CLog.e("Device %s did not come back online after recovery", mDevice.getSerialNumber());
             listener.testRunFailed("Device did not come back online after recovery");
-            sendUpdatePackage(listener);
+            sendUpdatePackage(listener, otaBuild);
             throw new AssertionError("Device did not come back online after recovery");
         }
 
@@ -335,7 +334,7 @@ public class SideloadOtaStabilityTest implements IDeviceTest, IBuildReceiver,
             CLog.e("Device %s did not boot up successfully after installing OTA",
                     mDevice.getSerialNumber());
             listener.testRunFailed("Device failed to boot after OTA");
-            sendUpdatePackage(listener);
+            sendUpdatePackage(listener, otaBuild);
             throw new AssertionError("Device failed to boot after OTA");
         }
 
@@ -357,14 +356,15 @@ public class SideloadOtaStabilityTest implements IDeviceTest, IBuildReceiver,
         return null;
     }
 
-    protected void sendUpdatePackage(ITestInvocationListener listener) {
+    protected void sendUpdatePackage(ITestInvocationListener listener, IDeviceBuildInfo otaBuild) {
         InputStreamSource pkgSource = null;
         try {
             pkgSource = new SnapshotInputStreamSource(
-                    new FileInputStream(mOtaDeviceBuild.getOtaPackageFile()));
+                    new FileInputStream(otaBuild.getOtaPackageFile()));
             listener.testLog(mRunName + "_package", LogDataType.ZIP, pkgSource);
-        } catch (FileNotFoundException e) {
-            CLog.w("Couldn't save update package due to exception %s", e);
+        } catch (FileNotFoundException | NullPointerException e) {
+            CLog.w("Couldn't save update package due to exception");
+            CLog.e(e);
             return;
         } finally {
             StreamUtil.cancel(pkgSource);
@@ -375,6 +375,7 @@ public class SideloadOtaStabilityTest implements IDeviceTest, IBuildReceiver,
             throws DeviceNotAvailableException {
         InputStreamSource lastLog = pullLogFile(LOG_RECOV);
         InputStreamSource lastKmsg = pullLogFile(LOG_KMSG);
+        InputStreamSource blockMap = pullLogFile(BLOCK_MAP_PATH.substring(1));
         double elapsedTime = 0;
         // last_log contains a timing metric in its last line, capture it here and return it
         // for the metrics map to report
@@ -390,16 +391,24 @@ public class SideloadOtaStabilityTest implements IDeviceTest, IBuildReceiver,
                 elapsedTime = Double.parseDouble(
                         endLine.substring(endLine.indexOf('[') + 1, endLine.indexOf(']')).trim());
             } catch (IOException | NumberFormatException | NullPointerException e) {
-                CLog.w("Couldn't get elapsed time from last_log due to exception %s", e);
+                CLog.w("Couldn't get elapsed time from last_log due to exception");
+                CLog.e(e);
             }
             listener.testLog(this.mRunName + "_recovery_log", LogDataType.TEXT,
                     lastLog);
             listener.testLog(this.mRunName + "_recovery_kmsg", LogDataType.TEXT,
                     lastKmsg);
+            if (blockMap == null) {
+                CLog.w("Could not find block.map");
+            } else {
+                listener.testLog(this.mRunName + "_block_map", LogDataType.TEXT,
+                    blockMap);
+            }
             return elapsedTime;
         } finally {
             StreamUtil.cancel(lastLog);
             StreamUtil.cancel(lastKmsg);
+            StreamUtil.cancel(blockMap);
         }
     }
 

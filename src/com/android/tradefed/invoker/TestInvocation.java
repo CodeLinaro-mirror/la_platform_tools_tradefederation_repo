@@ -20,7 +20,9 @@ import com.android.ddmlib.Log.LogLevel;
 import com.android.tradefed.build.BuildRetrievalError;
 import com.android.tradefed.build.ExistingBuildProvider;
 import com.android.tradefed.build.IBuildInfo;
+import com.android.tradefed.build.IBuildProvider;
 import com.android.tradefed.build.IDeviceBuildProvider;
+import com.android.tradefed.command.CommandRunner.ExitCode;
 import com.android.tradefed.config.ConfigurationDef;
 import com.android.tradefed.config.ConfigurationException;
 import com.android.tradefed.config.ConfigurationFactory;
@@ -45,6 +47,7 @@ import com.android.tradefed.result.InputStreamSource;
 import com.android.tradefed.result.LogDataType;
 import com.android.tradefed.result.LogSaverResultForwarder;
 import com.android.tradefed.result.ResultForwarder;
+import com.android.tradefed.suite.checker.ISystemStatusCheckerReceiver;
 import com.android.tradefed.targetprep.BuildError;
 import com.android.tradefed.targetprep.DeviceFailedToBootError;
 import com.android.tradefed.targetprep.IHostCleaner;
@@ -368,12 +371,7 @@ public class TestInvocation implements ITestInvocation {
         // providers.
         // When CommandOption is set, it overrides any test-tag from build_providers
         if (!"stub".equals(config.getCommandOptions().getTestTag())) {
-            String testTag = config.getCommandOptions().getTestTag();
-            if (config.getCommandOptions().getTestTagSuffix() != null) {
-                testTag = String.format("%s-%s", testTag,
-                        config.getCommandOptions().getTestTagSuffix());
-            }
-            info.setTestTag(testTag);
+            info.setTestTag(getTestTag(config));
         } else if (info.getTestTag() == null || info.getTestTag().isEmpty()) {
             // We ensure that that a default test-tag is always available.
             info.setTestTag("stub");
@@ -403,12 +401,19 @@ public class TestInvocation implements ITestInvocation {
             context.addInvocationAttribute("shard_index",
                     config.getCommandOptions().getShardIndex().toString());
         }
+        context.setTestTag(getTestTag(config));
+    }
+
+    /**
+     * Helper to create the test tag from the configuration.
+     */
+    private String getTestTag(IConfiguration config) {
         String testTag = config.getCommandOptions().getTestTag();
         if (config.getCommandOptions().getTestTagSuffix() != null) {
             testTag = String.format("%s-%s", testTag,
                     config.getCommandOptions().getTestTagSuffix());
         }
-        context.setTestTag(testTag);
+        return testTag;
     }
 
     /**
@@ -460,15 +465,9 @@ public class TestInvocation implements ITestInvocation {
         msg.append(context.getTestTag());
         msg.append("' with ");
         for (Entry<ITestDevice, IBuildInfo> entry : context.getDeviceBuildMap().entrySet()) {
-            buildInfos.append("[").append(getBuildDescription(entry.getValue())).append("]");
-            if (!IBuildInfo.UNKNOWN_BUILD_ID.equals(entry.getValue().getBuildId())) {
-                msg.append("[build ");
-                msg.append(getBuildDescription(entry.getValue()));
-            }
-            for (String buildAttr : entry.getValue().getBuildAttributes().values()) {
-                msg.append(" ");
-                msg.append(buildAttr);
-            }
+            msg.append("'[ ");
+            msg.append(entry.getValue().toString());
+            buildInfos.append(entry.getValue().toString());
             msg.append(" on device '");
             msg.append(entry.getKey().getSerialNumber());
             msg.append("'] ");
@@ -477,30 +476,6 @@ public class TestInvocation implements ITestInvocation {
         CLog.logAndDisplay(LogLevel.INFO, msg.toString());
         mStatus = String.format("running %s on build(s) '%s'", context.getTestTag(),
                 buildInfos.toString()) + shardSuffix;
-    }
-
-    /**
-     * Returns a user-friendly description of the build
-     */
-    private String getBuildDescription(IBuildInfo info) {
-        return String.format("'%s'", buildSpacedString(info.getBuildBranch(),
-                info.getBuildFlavor(), info.getBuildId()));
-    }
-
-    /**
-     * Helper method for adding space delimited sequence of strings. Will ignore null segments
-     */
-    private String buildSpacedString(String... segments) {
-        StringBuilder sb = new StringBuilder();
-        for (String s : segments) {
-            if (s != null) {
-                if (sb.length() > 0) {
-                    sb.append(' ');
-                }
-                sb.append(s);
-            }
-        }
-        return sb.toString();
     }
 
     /**
@@ -855,13 +830,8 @@ public class TestInvocation implements ITestInvocation {
             listener.testLog(EMULATOR_LOG_NAME, LogDataType.TEXT, emulatorOutput);
         }
         // Clean up after our ISSen
-        if (logcatSource != null) {
-            logcatSource.cancel();
-        }
-        if (emulatorOutput != null) {
-            emulatorOutput.cancel();
-        }
-
+        StreamUtil.cancel(logcatSource);
+        StreamUtil.cancel(emulatorOutput);
     }
 
     private void reportHostLog(ITestInvocationListener listener, ILeveledLogOutput logger) {
@@ -935,6 +905,10 @@ public class TestInvocation implements ITestInvocation {
                 ((IBuildReceiver)test).setBuild(context.getBuildInfo(
                         context.getDevices().get(0)));
             }
+            if (test instanceof ISystemStatusCheckerReceiver) {
+                ((ISystemStatusCheckerReceiver) test).setSystemStatusChecker(
+                        config.getSystemStatusCheckers());
+            }
 
             // TODO: consider adding receivers for only the list of ITestDevice and IBuildInfo.
             if (test instanceof IMultiDeviceTest) {
@@ -1006,17 +980,23 @@ public class TestInvocation implements ITestInvocation {
             if (cmdLineArgs != null) {
                 CLog.i("Invocation was started with cmd: %s", cmdLineArgs);
             }
+            updateInvocationContext(context, config);
             // TODO: evaluate fetching build in parallel
             for (String deviceName : context.getDeviceConfigNames()) {
                 currentDeviceName = deviceName;
                 IBuildInfo info = null;
                 ITestDevice device = context.getDevice(deviceName);
                 IDeviceConfiguration deviceConfig = config.getDeviceConfigByName(deviceName);
-
-                if (deviceConfig.getBuildProvider() instanceof IDeviceBuildProvider) {
-                    info = ((IDeviceBuildProvider)deviceConfig.getBuildProvider()).getBuild(device);
+                IBuildProvider provider = deviceConfig.getBuildProvider();
+                // Set the provider test tag
+                if (provider instanceof IInvocationContextReceiver) {
+                    ((IInvocationContextReceiver)provider).setInvocationContext(context);
+                }
+                // Get the build
+                if (provider instanceof IDeviceBuildProvider) {
+                    info = ((IDeviceBuildProvider)provider).getBuild(device);
                 } else {
-                    info = deviceConfig.getBuildProvider().getBuild();
+                    info = provider.getBuild();
                 }
                 if (info != null) {
                     info.setDeviceSerial(device.getSerialNumber());
@@ -1029,13 +1009,13 @@ public class TestInvocation implements ITestInvocation {
                     // save current log contents to global log
                     getLogRegistry().dumpToGlobalLog(config.getLogOutput());
                     // Set the exit code to error
-                    setExitCode(1);
+                    setExitCode(ExitCode.NO_BUILD,
+                            new BuildRetrievalError("No build found to test."));
                     return;
                 }
                 // TODO: remove build update when reporting is done on context
                 updateBuild(info, config);
             }
-            updateInvocationContext(context, config);
             if (shardConfig(config, context, rescheduler)) {
                 CLog.i("Invocation for %s has been sharded, rescheduling",
                         context.getSerials().toString());
@@ -1045,12 +1025,14 @@ public class TestInvocation implements ITestInvocation {
                     CLog.e("No tests to run");
                 } else {
                     performInvocation(config, context, rescheduler, listener);
+                    setExitCode(ExitCode.NO_ERROR, null);
                 }
             }
         } catch (BuildRetrievalError e) {
             CLog.e(e);
             if (currentDeviceName != null) {
                 context.addDeviceBuildInfo(currentDeviceName, e.getBuildInfo());
+                updateInvocationContext(context, config);
             }
             // report an empty invocation, so this error is sent to listeners
             startInvocation(config, context, listener);
@@ -1077,7 +1059,8 @@ public class TestInvocation implements ITestInvocation {
     /**
      * Helper to set the exit code. Exposed for testing.
      */
-    protected void setExitCode(int code) {
-        GlobalConfiguration.getInstance().getCommandScheduler().setLastInvocationExitCode(code);
+    protected void setExitCode(ExitCode code, Throwable stack) {
+        GlobalConfiguration.getInstance().getCommandScheduler()
+                .setLastInvocationExitCode(code, stack);
     }
 }

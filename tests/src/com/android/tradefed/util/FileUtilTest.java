@@ -19,8 +19,12 @@ import com.android.tradefed.log.LogUtil.CLog;
 
 import junit.framework.TestCase;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.attribute.PosixFilePermission;
+import java.util.Set;
 
 /**
  * Unit tests for {@link FileUtil}
@@ -159,5 +163,168 @@ public class FileUtilTest extends TestCase {
         } finally {
             FileUtil.deleteFile(testFile);
         }
+    }
+
+    /**
+     * Test {@link FileUtil#writeToFile(InputStream, File, boolean)} succeeds overwriting an
+     * existent file.
+     */
+    public void testWriteToFile_overwrites_exists() throws IOException {
+        File testFile = null;
+        try {
+            testFile = File.createTempFile("doesnotmatter", ".txt");
+            FileUtil.writeToFile(new ByteArrayInputStream("write1".getBytes()), testFile, false);
+            assertEquals(FileUtil.readStringFromFile(testFile), "write1");
+            FileUtil.writeToFile(new ByteArrayInputStream("write2".getBytes()), testFile, false);
+            assertEquals(FileUtil.readStringFromFile(testFile), "write2");
+        } finally {
+            FileUtil.deleteFile(testFile);
+        }
+    }
+
+    /**
+     * Test {@link FileUtil#writeToFile(InputStream, File, boolean)} succeeds appending to an
+     * existent file.
+     */
+    public void testWriteToFile_appends_exists() throws IOException {
+        File testFile = null;
+        try {
+            testFile = File.createTempFile("doesnotmatter", ".txt");
+            FileUtil.writeToFile(new ByteArrayInputStream("write1".getBytes()), testFile, true);
+            FileUtil.writeToFile(new ByteArrayInputStream("write2".getBytes()), testFile, true);
+            assertEquals(FileUtil.readStringFromFile(testFile), "write1write2");
+        } finally {
+            FileUtil.deleteFile(testFile);
+        }
+    }
+
+    /**
+     * Test {@link FileUtil#writeToFile(InputStream, File, boolean)} succeeds writing to an
+     * uncreated file.
+     */
+    public void testWriteToFile_overwrites_doesNotExist() throws IOException {
+        File testFile = null;
+        try {
+            testFile = new File("nonexistant");
+            FileUtil.writeToFile(new ByteArrayInputStream("write1".getBytes()), testFile, false);
+            assertEquals(FileUtil.readStringFromFile(testFile), "write1");
+        } finally {
+            FileUtil.deleteFile(testFile);
+        }
+    }
+
+    /**
+     * Test {@link FileUtil#writeToFile(InputStream, File, boolean)} succeeds appending to an
+     * uncreated file.
+     */
+    public void testWriteToFile_appends_doesNotExist() throws IOException {
+        File testFile = null;
+        try {
+            testFile = new File("nonexistant");
+            FileUtil.writeToFile(new ByteArrayInputStream("write1".getBytes()), testFile, true);
+            assertEquals(FileUtil.readStringFromFile(testFile), "write1");
+        } finally {
+            FileUtil.deleteFile(testFile);
+        }
+    }
+
+    /**
+     * Test {@link FileUtil#writeToFile(InputStream, File)} succeeds overwriting to a file.
+     */
+    public void testWriteToFile_stream_overwrites() throws IOException {
+        File testFile = null;
+        try {
+            testFile = File.createTempFile("doesnotmatter", ".txt");
+            FileUtil.writeToFile(new ByteArrayInputStream("write1".getBytes()), testFile);
+            assertEquals(FileUtil.readStringFromFile(testFile), "write1");
+            FileUtil.writeToFile(new ByteArrayInputStream("write2".getBytes()), testFile);
+            assertEquals(FileUtil.readStringFromFile(testFile), "write2");
+        } finally {
+            FileUtil.deleteFile(testFile);
+        }
+    }
+
+    /**
+     * Test {@link FileUtil#writeToFile(String, File, boolean)} succeeds overwriting to a file.
+     */
+    public void testWriteToFile_string_overwrites() throws IOException {
+        File testFile = null;
+        try {
+            testFile = File.createTempFile("doesnotmatter", ".txt");
+            FileUtil.writeToFile("write1", testFile, false);
+            assertEquals(FileUtil.readStringFromFile(testFile), "write1");
+            FileUtil.writeToFile("write2", testFile, false);
+            assertEquals(FileUtil.readStringFromFile(testFile), "write2");
+        } finally {
+            FileUtil.deleteFile(testFile);
+        }
+    }
+
+    /**
+     * Test {@link FileUtil#writeToFile(String, File, boolean)} succeeds appending to a file.
+     */
+    public void testWriteToFile_string_appends() throws IOException {
+        File testFile = null;
+        try {
+            testFile = File.createTempFile("doesnotmatter", ".txt");
+            FileUtil.writeToFile("write1", testFile, true);
+            FileUtil.writeToFile("write2", testFile, true);
+            assertEquals(FileUtil.readStringFromFile(testFile), "write1write2");
+        } finally {
+            FileUtil.deleteFile(testFile);
+        }
+    }
+
+    /**
+     * Test {@link FileUtil#writeToFile(String, File)} succeeds overwriting to a file.
+     */
+    public void testWriteToFile_string_defaultOverwrites() throws IOException {
+        File testFile = null;
+        try {
+            testFile = File.createTempFile("doesnotmatter", ".txt");
+            FileUtil.writeToFile("write1", testFile);
+            assertEquals(FileUtil.readStringFromFile(testFile), "write1");
+            FileUtil.writeToFile("write2", testFile);
+            assertEquals(FileUtil.readStringFromFile(testFile), "write2");
+        } finally {
+            FileUtil.deleteFile(testFile);
+        }
+    }
+
+    /**
+     * Test {@link FileUtil#unixModeToPosix(int)} returns expected results;
+     */
+    public void testUnixModeToPosix() {
+        Set<PosixFilePermission> perms = null;
+        // can't test all 8 * 8 * 8, so just a select few
+        perms = FileUtil.unixModeToPosix(0777);
+        assertTrue("failed unix mode conversion: 0777",
+                perms.remove(PosixFilePermission.OWNER_READ) &&
+                perms.remove(PosixFilePermission.OWNER_WRITE) &&
+                perms.remove(PosixFilePermission.OWNER_EXECUTE) &&
+                perms.remove(PosixFilePermission.GROUP_READ) &&
+                perms.remove(PosixFilePermission.GROUP_WRITE) &&
+                perms.remove(PosixFilePermission.GROUP_EXECUTE) &&
+                perms.remove(PosixFilePermission.OTHERS_READ) &&
+                perms.remove(PosixFilePermission.OTHERS_WRITE) &&
+                perms.remove(PosixFilePermission.OTHERS_EXECUTE) &&
+                perms.isEmpty());
+        perms = FileUtil.unixModeToPosix(0644);
+        assertTrue("failed unix mode conversion: 0644",
+                perms.remove(PosixFilePermission.OWNER_READ) &&
+                perms.remove(PosixFilePermission.OWNER_WRITE) &&
+                perms.remove(PosixFilePermission.GROUP_READ) &&
+                perms.remove(PosixFilePermission.OTHERS_READ) &&
+                perms.isEmpty());
+        perms = FileUtil.unixModeToPosix(0755);
+        assertTrue("failed unix mode conversion: 0755",
+                perms.remove(PosixFilePermission.OWNER_READ) &&
+                perms.remove(PosixFilePermission.OWNER_WRITE) &&
+                perms.remove(PosixFilePermission.OWNER_EXECUTE) &&
+                perms.remove(PosixFilePermission.GROUP_READ) &&
+                perms.remove(PosixFilePermission.GROUP_EXECUTE) &&
+                perms.remove(PosixFilePermission.OTHERS_READ) &&
+                perms.remove(PosixFilePermission.OTHERS_EXECUTE) &&
+                perms.isEmpty());
     }
 }

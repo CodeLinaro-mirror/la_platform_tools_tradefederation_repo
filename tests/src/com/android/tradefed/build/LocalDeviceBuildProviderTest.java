@@ -15,17 +15,20 @@
  */
 package com.android.tradefed.build;
 
-import static org.junit.Assert.*;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 import com.android.tradefed.util.FileUtil;
-import com.android.tradefed.util.ZipUtil;
+import com.android.tradefed.util.ZipUtil2;
 
+import org.apache.commons.compress.archivers.zip.ZipFile;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
 import java.io.File;
-import java.util.zip.ZipFile;
 
 
 /**
@@ -85,6 +88,10 @@ public class LocalDeviceBuildProviderTest {
             void setDeviceImageFile(DeviceBuildInfo buildInfo) {
                 buildInfo.setDeviceImageFile(imgFile, buildInfo.getBuildId());
             }
+            @Override
+            void parseBootloaderAndRadioVersions(DeviceBuildInfo buildInfo) {
+                // do nothing
+            }
         };
         mLocalDeviceBuildProvider.setBuildDir(mBuildDir);
         DeviceBuildInfo info = (DeviceBuildInfo)mLocalDeviceBuildProvider.getBuild();
@@ -99,6 +106,10 @@ public class LocalDeviceBuildProviderTest {
             File createBuildImageZip() throws BuildRetrievalError {
                 return buildImageZip;
             }
+            @Override
+            void parseBootloaderAndRadioVersions(DeviceBuildInfo buildInfo) {
+                // do nothing
+            }
         };
         mLocalDeviceBuildProvider.setBuildDir(mBuildDir);
         DeviceBuildInfo info = (DeviceBuildInfo)mLocalDeviceBuildProvider.getBuild();
@@ -110,7 +121,7 @@ public class LocalDeviceBuildProviderTest {
         File buildImageZip = mLocalDeviceBuildProvider.createBuildImageZip();
         try {
             assertNotNull(buildImageZip);
-            ZipUtil.extractZip(new ZipFile(buildImageZip), mTmpDir);
+            ZipUtil2.extractZip(new ZipFile(buildImageZip), mTmpDir);
             File extractedFile1 = new File(mTmpDir, mAndroidInfo.getName());
             File extractedFile2 = new File(mTmpDir, mBootImg.getName());
             File extractedFile3 = new File(mTmpDir, mSystemImg.getName());
@@ -123,30 +134,6 @@ public class LocalDeviceBuildProviderTest {
         } finally {
             FileUtil.deleteFile(buildImageZip);
         }
-    }
-
-    @Test
-    public void testBootloaderAndRadioParseVersions() throws Exception {
-        mLocalDeviceBuildProvider.parseBootloaderAndRadioVersions();
-        assertEquals("BHZ11h", mLocalDeviceBuildProvider.getBootloaderVersion());
-        assertEquals("M8994F-2.6.36.2.20", mLocalDeviceBuildProvider.getRadioVersion());
-    }
-
-    @Test
-    public void testBootloaderAndRadioParseVersions_noInfoFile() throws Exception {
-        FileUtil.deleteFile(mAndroidInfo);
-        mLocalDeviceBuildProvider.parseBootloaderAndRadioVersions();
-        assertNull(mLocalDeviceBuildProvider.getBootloaderVersion());
-        assertNull(mLocalDeviceBuildProvider.getRadioVersion());
-    }
-
-    @Test
-    public void testBootloaderAndRadioParseVersions_missingVersion() throws Exception {
-        FileUtil.deleteFile(mAndroidInfo);
-        FileUtil.writeToFile("require version-bootloader=BHZ11h", mAndroidInfo);
-        mLocalDeviceBuildProvider.parseBootloaderAndRadioVersions();
-        assertEquals("BHZ11h", mLocalDeviceBuildProvider.getBootloaderVersion());
-        assertNull(mLocalDeviceBuildProvider.getRadioVersion());
     }
 
     @Test
