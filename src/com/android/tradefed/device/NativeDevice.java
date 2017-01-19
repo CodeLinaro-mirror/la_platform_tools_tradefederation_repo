@@ -47,13 +47,13 @@ import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.IRunUtil;
+import com.android.tradefed.util.KeyguardControllerState;
 import com.android.tradefed.util.ProcessInfo;
 import com.android.tradefed.util.PsParser;
 import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.SizeLimitedOutputStream;
 import com.android.tradefed.util.StreamUtil;
 import com.android.tradefed.util.ZipUtil2;
-import com.android.tradefed.util.sl4a.Sl4aClient;
 
 import org.apache.commons.compress.archivers.zip.ZipFile;
 
@@ -1914,7 +1914,6 @@ public class NativeDevice implements IManagedTestDevice {
             return new ByteArrayInputStreamSource(receiver.getOutput());
         } else {
             CLog.d("Api level above 24, using bugreportz instead.");
-            ZipFile zip;
             File mainEntry = null;
             File bugreportzFile = null;
             try {
@@ -1923,13 +1922,14 @@ public class NativeDevice implements IManagedTestDevice {
                     CLog.w("Fail to collect the bugreportz.");
                     return bugreportzFallback();
                 }
-                zip = new ZipFile(bugreportzFile);
-                // We get the main_entry.txt that contains the bugreport name.
-                mainEntry = ZipUtil2.extractFileFromZip(zip, "main_entry.txt");
-                String bugreportName = FileUtil.readStringFromFile(mainEntry).trim();
-                CLog.d("bugreport name: '%s'", bugreportName);
-                File bugreport = ZipUtil2.extractFileFromZip(zip, bugreportName);
-                return new FileInputStreamSource(bugreport, true);
+                try (ZipFile zip = new ZipFile(bugreportzFile)) {
+                    // We get the main_entry.txt that contains the bugreport name.
+                    mainEntry = ZipUtil2.extractFileFromZip(zip, "main_entry.txt");
+                    String bugreportName = FileUtil.readStringFromFile(mainEntry).trim();
+                    CLog.d("bugreport name: '%s'", bugreportName);
+                    File bugreport = ZipUtil2.extractFileFromZip(zip, bugreportName);
+                    return new FileInputStreamSource(bugreport, true);
+                }
             } catch (IOException e) {
                 CLog.e("Error while unzipping bugreportz");
                 CLog.e(e);
@@ -2351,6 +2351,12 @@ public class NativeDevice implements IManagedTestDevice {
     @Override
     public boolean clearErrorDialogs() throws DeviceNotAvailableException {
         throw new UnsupportedOperationException("No support for Screen's features");
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public KeyguardControllerState getKeyguardState() throws DeviceNotAvailableException {
+        throw new UnsupportedOperationException("No support for keyguard querying.");
     }
 
     IDeviceStateMonitor getDeviceStateMonitor() {
@@ -3678,13 +3684,5 @@ public class NativeDevice implements IManagedTestDevice {
         }
         CLog.d("No valid MAC address queried from device %s", mIDevice.getSerialNumber());
         return null;
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    @Override
-    public Sl4aClient startSL4A() throws DeviceNotAvailableException {
-        throw new UnsupportedOperationException("Sl4a is not supported by native device.");
     }
 }

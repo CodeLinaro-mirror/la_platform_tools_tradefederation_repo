@@ -40,9 +40,10 @@ import com.android.tradefed.util.AbiFormatter;
 import com.android.tradefed.util.ListInstrumentationParser;
 import com.android.tradefed.util.ListInstrumentationParser.InstrumentationTarget;
 import com.android.tradefed.util.StringEscapeUtils;
+
 import com.google.common.annotations.VisibleForTesting;
 
-import junit.framework.Assert;
+import org.junit.Assert;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -67,6 +68,9 @@ public class InstrumentationTest implements IDeviceTest, IResumableTest, ITestCo
 
     /** instrumentation test runner argument key used for individual test timeout */
     static final String TEST_TIMEOUT_INST_ARGS_KEY = "timeout_msec";
+
+    /** default timeout for tests collection */
+    static final long TEST_COLLECTION_TIMEOUT_MS = 2 * 60 * 1000;
 
     @Option(name = "package", shortName = 'p',
             description="The manifest package name of the Android test application to run.",
@@ -184,6 +188,13 @@ public class InstrumentationTest implements IDeviceTest, IResumableTest, ITestCo
                     + "cases. All test run callbacks will be triggered, but test execution will "
                     + "not be actually carried out.")
     private boolean mCollectTestsOnly = false;
+
+    @Option(
+        name = "collect-tests-timeout",
+        description = "Timeout for the tests collection operation.",
+        isTimeVal = true
+    )
+    private long mCollectTestTimeout = TEST_COLLECTION_TIMEOUT_MS;
 
     @Option(name = "debug", description = "Wait for debugger before instrumentation starts. Note "
             + "that this should only be used for local debugging, not suitable for automated runs.")
@@ -709,9 +720,9 @@ public class InstrumentationTest implements IDeviceTest, IResumableTest, ITestCo
         if (mDebug) {
             mRunner.setDebug(true);
         }
-        listener = addScreenshotListenerIfEnabled(listener);
         listener = addBugreportListenerIfEnabled(listener);
         listener = addLogcatListenerIfEnabled(listener);
+        listener = addScreenshotListenerIfEnabled(listener);
 
         if (mRemainingTests == null) {
             // Failed to collect the tests or collection is off. Just try to run them all.
@@ -898,6 +909,8 @@ public class InstrumentationTest implements IDeviceTest, IResumableTest, ITestCo
         for (int i=0; i < COLLECT_TESTS_ATTEMPTS; i++) {
             CollectingTestListener collector = new CollectingTestListener();
             boolean instrResult = false;
+            // We allow to override the ddmlib default timeout for collection of tests.
+            runner.setMaxTimeToOutputResponse(mCollectTestTimeout, TimeUnit.MILLISECONDS);
             if (listener == null) {
                 instrResult = mDevice.runInstrumentationTests(runner, collector);
             } else {
@@ -952,8 +965,6 @@ public class InstrumentationTest implements IDeviceTest, IResumableTest, ITestCo
 
         @Override
         public void testFailed(TestIdentifier test, String trace) {
-            super.testFailed(test, trace);
-
             try {
                 InputStreamSource screenSource = mDevice.getScreenshot();
                 super.testLog(String.format("screenshot-%s_%s", test.getClassName(),
@@ -964,6 +975,8 @@ public class InstrumentationTest implements IDeviceTest, IResumableTest, ITestCo
                 CLog.e("Device %s became unavailable while capturing screenshot, %s",
                         mDevice.getSerialNumber(), e.toString());
             }
+
+            super.testFailed(test, trace);
         }
     }
 

@@ -18,7 +18,7 @@ package com.android.tradefed.device;
 
 import com.android.ddmlib.IDevice;
 import com.android.tradefed.result.InputStreamSource;
-import com.android.tradefed.util.sl4a.Sl4aClient;
+import com.android.tradefed.util.KeyguardControllerState;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -326,6 +326,15 @@ public interface ITestDevice extends INativeDevice {
     public boolean clearErrorDialogs() throws DeviceNotAvailableException;
 
     /**
+     * Return an object to get the current state of the keyguard.
+     *
+     * @return a {@link KeyguardControllerState} containing a snapshot of the state of the keyguard.
+     * @throws DeviceNotAvailableException if connection with device is lost and cannot be
+     *     recovered.
+     */
+    public KeyguardControllerState getKeyguardState() throws DeviceNotAvailableException;
+
+    /**
      * Fetch the test options for the device.
      *
      * @return {@link TestDeviceOptions} related to the device under test.
@@ -559,12 +568,4 @@ public interface ITestDevice extends INativeDevice {
      * @throws DeviceNotAvailableException
      */
     public Map<Integer, String> getAndroidIds() throws DeviceNotAvailableException;
-
-    /**
-     * Create and return the sl4a client associated with the ITestDevice.
-     * Use option "--sl4a-apk-path <path>" to specify a particular apk to use.
-     *
-     * @return a {@link Sl4aClient} that is successfully connected and running on the device.
-     */
-    public Sl4aClient startSL4A() throws DeviceNotAvailableException;
 }

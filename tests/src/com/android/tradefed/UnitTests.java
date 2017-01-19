@@ -34,6 +34,7 @@ import com.android.tradefed.command.VerifyTest;
 import com.android.tradefed.command.remote.RemoteOperationTest;
 import com.android.tradefed.config.ArgsOptionParserTest;
 import com.android.tradefed.config.ConfigurationDefTest;
+import com.android.tradefed.config.ConfigurationDescriptorTest;
 import com.android.tradefed.config.ConfigurationFactoryTest;
 import com.android.tradefed.config.ConfigurationTest;
 import com.android.tradefed.config.ConfigurationXmlParserTest;
@@ -93,6 +94,7 @@ import com.android.tradefed.targetprep.InstrumentationPreparerTest;
 import com.android.tradefed.targetprep.KernelFlashPreparerTest;
 import com.android.tradefed.targetprep.PushFilePreparerTest;
 import com.android.tradefed.targetprep.PythonVirtualenvPreparerTest;
+import com.android.tradefed.targetprep.RunCommandTargetPreparerTest;
 import com.android.tradefed.targetprep.SdkAvdPreparerTest;
 import com.android.tradefed.targetprep.StopServicesSetupTest;
 import com.android.tradefed.targetprep.SystemUpdaterDeviceFlasherTest;
@@ -129,6 +131,8 @@ import com.android.tradefed.testtype.suite.TestFailureListenerTest;
 import com.android.tradefed.testtype.suite.TfSuiteRunnerTest;
 import com.android.tradefed.testtype.testdefs.XmlDefsParserTest;
 import com.android.tradefed.testtype.testdefs.XmlDefsTestTest;
+import com.android.tradefed.testtype.TfTestLauncherTest;
+import com.android.tradefed.testtype.VersionedTfLauncherTest;
 import com.android.tradefed.util.AaptParserTest;
 import com.android.tradefed.util.AbiFormatterTest;
 import com.android.tradefed.util.AbiUtilsTest;
@@ -146,6 +150,7 @@ import com.android.tradefed.util.FakeTestsZipFolderTest;
 import com.android.tradefed.util.FileUtilTest;
 import com.android.tradefed.util.FixedByteArrayOutputStreamTest;
 import com.android.tradefed.util.JUnitXmlParserTest;
+import com.android.tradefed.util.KeyguardControllerStateTest;
 import com.android.tradefed.util.ListInstrumentationParserTest;
 import com.android.tradefed.util.LogcatUpdaterEventParserTest;
 import com.android.tradefed.util.MultiMapTest;
@@ -184,8 +189,9 @@ import org.junit.runners.Suite.SuiteClasses;
 
 /**
  * A test suite for all Trade Federation unit tests running under Junit4.
- * <p/>
- * All tests listed here should be self-contained, and should not require any external dependencies.
+ *
+ * <p>All tests listed here should be self-contained, and should not require any external
+ * dependencies.
  */
 @RunWith(Suite.class)
 @SuiteClasses({
@@ -216,6 +222,7 @@ import org.junit.runners.Suite.SuiteClasses;
     // config
     ArgsOptionParserTest.class,
     ConfigurationDefTest.class,
+    ConfigurationDescriptorTest.class,
     ConfigurationFactoryTest.class,
     ConfigurationTest.class,
     ConfigurationXmlParserTest.class,
@@ -287,6 +294,7 @@ import org.junit.runners.Suite.SuiteClasses;
     KernelFlashPreparerTest.class,
     PushFilePreparerTest.class,
     PythonVirtualenvPreparerTest.class,
+    RunCommandTargetPreparerTest.class,
     SdkAvdPreparerTest.class,
     StopServicesSetupTest.class,
     SystemUpdaterDeviceFlasherTest.class,
@@ -319,6 +327,8 @@ import org.junit.runners.Suite.SuiteClasses;
     NativeStressTestTest.class,
     PythonUnitTestResultParserTest.class,
     PythonUnitTestRunnerTest.class,
+    TfTestLauncherTest.class,
+    VersionedTfLauncherTest.class,
 
     // testtype/suite
     TestFailureListenerTest.class,
@@ -349,6 +359,7 @@ import org.junit.runners.Suite.SuiteClasses;
     HttpHelperTest.class,
     HttpMultipartPostTest.class,
     JUnitXmlParserTest.class,
+    KeyguardControllerStateTest.class,
     ListInstrumentationParserTest.class,
     LogcatUpdaterEventParserTest.class,
     MultiMapTest.class,
@@ -385,4 +396,3 @@ import org.junit.runners.Suite.SuiteClasses;
 public class UnitTests {
     // empty of purpose
 }
-
