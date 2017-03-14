@@ -59,8 +59,10 @@ import com.android.tradefed.device.TestDeviceTest;
 import com.android.tradefed.device.TopHelperTest;
 import com.android.tradefed.device.WaitDeviceRecoveryTest;
 import com.android.tradefed.device.WifiHelperTest;
+import com.android.tradefed.invoker.InvocationContextTest;
 import com.android.tradefed.invoker.TestInvocationTest;
 import com.android.tradefed.log.FileLoggerTest;
+import com.android.tradefed.log.HistoryLoggerTest;
 import com.android.tradefed.log.LogRegistryTest;
 import com.android.tradefed.log.TerribleFailureEmailHandlerTest;
 import com.android.tradefed.profiler.AggregatingProfilerTest;
@@ -88,6 +90,7 @@ import com.android.tradefed.result.TestFailureEmailResultReporterTest;
 import com.android.tradefed.result.TestSummaryTest;
 import com.android.tradefed.result.XmlResultReporterTest;
 import com.android.tradefed.suite.checker.KeyguardStatusCheckerTest;
+import com.android.tradefed.suite.checker.SystemServerFileDescriptorCheckerTest;
 import com.android.tradefed.suite.checker.SystemServerStatusCheckerTest;
 import com.android.tradefed.targetprep.AllTestAppsInstallSetupTest;
 import com.android.tradefed.targetprep.AppSetupTest;
@@ -185,6 +188,7 @@ import com.android.tradefed.util.TimeUtilTest;
 import com.android.tradefed.util.TimeValTest;
 import com.android.tradefed.util.ZipUtil2Test;
 import com.android.tradefed.util.ZipUtilTest;
+import com.android.tradefed.util.hostmetric.AbstractHostMonitorTest;
 import com.android.tradefed.util.keystore.JSONFileKeyStoreClientTest;
 import com.android.tradefed.util.net.HttpHelperTest;
 import com.android.tradefed.util.net.HttpMultipartPostTest;
@@ -262,10 +266,12 @@ import org.junit.runners.Suite.SuiteClasses;
     WifiHelperTest.class,
 
     // invoker
+    InvocationContextTest.class,
     TestInvocationTest.class,
 
     // log
     FileLoggerTest.class,
+    HistoryLoggerTest.class,
     LogRegistryTest.class,
     TerribleFailureEmailHandlerTest.class,
 
@@ -321,6 +327,7 @@ import org.junit.runners.Suite.SuiteClasses;
 
     // suite/checker
     KeyguardStatusCheckerTest.class,
+    SystemServerFileDescriptorCheckerTest.class,
     SystemServerStatusCheckerTest.class,
 
     // testtype
@@ -408,6 +415,9 @@ import org.junit.runners.Suite.SuiteClasses;
     XmlRpcHelperTest.class,
     ZipUtilTest.class,
     ZipUtil2Test.class,
+
+    //util/hostmetric
+    AbstractHostMonitorTest.class,
 
     // util subdirs
     AndroidManifestWriterTest.class,

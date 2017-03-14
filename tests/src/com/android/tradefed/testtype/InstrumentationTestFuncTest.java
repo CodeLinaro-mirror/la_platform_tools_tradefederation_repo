@@ -24,6 +24,7 @@ import com.android.tradefed.config.OptionSetter;
 import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.result.CollectingTestListener;
 import com.android.tradefed.result.ITestInvocationListener;
+import com.android.tradefed.util.KeyguardControllerState;
 import com.android.tradefed.util.RunUtil;
 
 import org.easymock.EasyMock;
@@ -193,9 +194,13 @@ public class InstrumentationTestFuncTest extends DeviceTestCase {
         getDevice().waitForDeviceAvailable();
         // Give some time after device available so that keyguard disabled is picked up.
         RunUtil.getDefault().sleep(2000);
-        // now run the ui tests and verify success
-        // done to ensure keyguard is cleared after reboot
-        assertTrue(runUITests());
+        // now we check that the keyguard is dismissed.
+        KeyguardControllerState kcs = getDevice().getKeyguardState();
+        if (kcs != null) {
+            assertFalse("Keyguard is showing when it should not.", kcs.isKeyguardShowing());
+        } else {
+            assertTrue(runUITests());
+        }
     }
 
     /**
@@ -234,33 +239,44 @@ public class InstrumentationTestFuncTest extends DeviceTestCase {
         mMockListener.testRunEnded(EasyMock.anyLong(), (Map<String, String>)EasyMock.anyObject());
         EasyMock.replay(mMockListener);
         // fork off a thread to do the runtime reset
-        Thread resetThread = new Thread() {
-            @Override
-            public void run() {
-                // wait for test run to begin
-                try {
-                    Thread.sleep(2000);
-                    Runtime.getRuntime().exec(
-                            String.format("adb -s %s shell stop", getDevice().getIDevice()
-                                    .getSerialNumber()));
-                    Thread.sleep(500);
-                    Runtime.getRuntime().exec(
-                            String.format("adb -s %s shell start", getDevice().getIDevice()
-                                    .getSerialNumber()));
-                } catch (InterruptedException e) {
-                    Log.w(LOG_TAG, "interrupted");
-                } catch (IOException e) {
-                    Log.w(LOG_TAG, "IOException when rebooting");
-                }
-            }
-        };
+        Thread resetThread =
+                new Thread() {
+                    @Override
+                    public void run() {
+                        // wait for test run to begin
+                        try {
+                            Thread.sleep(1000);
+                            Runtime.getRuntime()
+                                    .exec(
+                                            String.format(
+                                                    "adb -s %s shell stop",
+                                                    getDevice().getIDevice().getSerialNumber()));
+                            Thread.sleep(200);
+                            Runtime.getRuntime()
+                                    .exec(
+                                            String.format(
+                                                    "adb -s %s shell start",
+                                                    getDevice().getIDevice().getSerialNumber()));
+                        } catch (InterruptedException e) {
+                            Log.w(LOG_TAG, "interrupted");
+                        } catch (IOException e) {
+                            Log.w(LOG_TAG, "IOException when rebooting");
+                        }
+                    }
+                };
         resetThread.start();
         mInstrumentationTest.run(mMockListener);
         EasyMock.verify(mMockListener);
         RunUtil.getDefault().sleep(2000);
         getDevice().waitForDeviceAvailable();
         RunUtil.getDefault().sleep(2000);
-        assertTrue(runUITests());
+        // now we check that the keyguard is dismissed.
+        KeyguardControllerState kcs = getDevice().getKeyguardState();
+        if (kcs != null) {
+            assertFalse("Keyguard is showing when it should not.", kcs.isKeyguardShowing());
+        } else {
+            assertTrue(runUITests());
+        }
     }
 
     /**

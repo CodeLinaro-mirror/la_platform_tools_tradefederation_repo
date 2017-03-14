@@ -21,6 +21,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
 
+/** Unit Tests for {@link TraceMetric}. */
 @RunWith(JUnit4.class)
 public class TraceMetricTest {
 
@@ -41,7 +42,7 @@ public class TraceMetricTest {
         Assert.assertEquals("mmc", m.getPrefix());
         Assert.assertEquals("mmc_cmd_rw_start", m.getFuncName());
         Assert.assertEquals("response", m.getParam());
-        Assert.assertEquals(new Double(144), m.getExpectedVal());
+        Assert.assertEquals(Double.valueOf(144), m.getExpectedVal());
         Assert.assertEquals(MetricType.COUNT, m.getMetricType());
     }
 
@@ -52,13 +53,13 @@ public class TraceMetricTest {
         Assert.assertEquals("mmc", m.getPrefix());
         Assert.assertEquals("mmc_cmd_rw_start", m.getFuncName());
         Assert.assertEquals("response", m.getParam());
-        Assert.assertEquals(new Double(90), m.getExpectedVal());
+        Assert.assertEquals(Double.valueOf(90), m.getExpectedVal());
         Assert.assertEquals(MetricType.COUNT, m.getMetricType());
     }
 
     @Test(expected = IllegalArgumentException.class)
     public void testParse_badFmt() {
         String line = "mmc:mmcfoobar:zz;fjdkls";
-        TraceMetric m = TraceMetric.parse(line);
+        TraceMetric.parse(line);
     }
 }

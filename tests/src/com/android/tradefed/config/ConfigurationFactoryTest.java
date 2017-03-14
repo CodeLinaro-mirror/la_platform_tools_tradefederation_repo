@@ -18,6 +18,7 @@ package com.android.tradefed.config;
 import com.android.ddmlib.Log.LogLevel;
 import com.android.tradefed.config.ConfigurationFactory.ConfigId;
 import com.android.tradefed.log.ILeveledLogOutput;
+import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.targetprep.StubTargetPreparer;
 import com.android.tradefed.util.FileUtil;
 
@@ -28,8 +29,8 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintStream;
-import java.util.Arrays;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -479,9 +480,13 @@ public class ConfigurationFactoryTest extends TestCase {
             assertTrue(String.format("Error message should help user to resolve the " +
                     "template-include.  msg was: %s", msg),
                     msg.contains(String.format("--template:map %s", "target")));
-            assertTrue(String.format("Error message should mention the ability to specify a " +
-                    "default resolution.  msg was: %s", msg),
-                    msg.contains(String.format("'default'", configName)));
+            CLog.e(msg);
+            assertTrue(
+                    String.format(
+                            "Error message should mention the ability to specify a "
+                                    + "default resolution.  msg was: %s",
+                            msg),
+                    msg.contains("'default'"));
         }
     }
 
@@ -960,10 +965,68 @@ public class ConfigurationFactoryTest extends TestCase {
     }
 
     /**
-     * Parse a config with 3 different device configuration specified.
-     * And apply a command line to override all attributes.
+     * Parse a config with 3 different device configuration specified. And apply a command line to
+     * override some attributes.
      */
-    public void testCreateConfigurationFromArgs_multidevice_applyCommandLineGlobal() throws Exception {
+    public void testCreateConfigurationFromArgs_multidevice_singletag() throws Exception {
+        IConfiguration config =
+                mFactory.createConfigurationFromArgs(
+                        new String[] {
+                            "multi-device-empty",
+                            "--{device2}build-id",
+                            "20",
+                            "--{device1}null-device",
+                            "--{device3}com.android.tradefed.build.StubBuildProvider:build-id",
+                            "30"
+                        });
+        assertEquals(1, config.getTests().size());
+        assertTrue(config.getTests().get(0) instanceof StubOptionTest);
+        // Verify that all attributes are in the right place:
+        assertNotNull(config.getDeviceConfigByName("device1"));
+        assertEquals(
+                "0",
+                config.getDeviceConfigByName("device1").getBuildProvider().getBuild().getBuildId());
+        assertEquals(
+                "stub",
+                config.getDeviceConfigByName("device1").getBuildProvider().getBuild().getTestTag());
+        assertEquals(0, config.getDeviceConfigByName("device1").getTargetPreparers().size());
+        assertTrue(
+                config.getDeviceConfigByName("device1")
+                        .getDeviceRequirements()
+                        .nullDeviceRequested());
+
+        assertNotNull(config.getDeviceConfigByName("device2"));
+        // Device2 build provider is modified independently
+        assertEquals(
+                "20",
+                config.getDeviceConfigByName("device2").getBuildProvider().getBuild().getBuildId());
+        assertEquals(
+                "stub",
+                config.getDeviceConfigByName("device2").getBuildProvider().getBuild().getTestTag());
+        assertEquals(0, config.getDeviceConfigByName("device2").getTargetPreparers().size());
+        assertFalse(
+                config.getDeviceConfigByName("device2")
+                        .getDeviceRequirements()
+                        .nullDeviceRequested());
+
+        // Device3 build provider is modified independently
+        assertNotNull(config.getDeviceConfigByName("device3"));
+        assertEquals(
+                "30",
+                config.getDeviceConfigByName("device3").getBuildProvider().getBuild().getBuildId());
+        assertEquals(0, config.getDeviceConfigByName("device3").getTargetPreparers().size());
+        assertFalse(
+                config.getDeviceConfigByName("device3")
+                        .getDeviceRequirements()
+                        .nullDeviceRequested());
+    }
+
+    /**
+     * Parse a config with 3 different device configuration specified. And apply a command line to
+     * override all attributes.
+     */
+    public void testCreateConfigurationFromArgs_multidevice_applyCommandLineGlobal()
+            throws Exception {
         IConfiguration config = mFactory.createConfigurationFromArgs(
                 new String[]{"multi-device", "--build-id","20"});
         assertEquals(1, config.getTests().size());
@@ -1142,4 +1205,50 @@ public class ConfigurationFactoryTest extends TestCase {
         assertEquals(Arrays.toString(wantArgs), Arrays.toString(mFactory.reorderArgs(args)));
     }
 
+    /**
+     * Test that when doing a dry-run with keystore arguments, we skip the keystore validation. We
+     * accept the argument, as long as the key exists.
+     */
+    public void testCreateConfigurationFromArgs_dryRun_keystore() throws Exception {
+        IConfiguration res =
+                mFactory.createConfigurationFromArgs(
+                        new String[] {
+                            "test-config",
+                            "--build-id",
+                            "USE_KEYSTORE@test_string",
+                            "--dry-run",
+                            "--online-wait-time=USE_KEYSTORE@test_long",
+                            "--min-battery-after-recovery",
+                            "USE_KEYSTORE@test_int",
+                            "--disable-unresponsive-reboot=USE_KEYSTORE@test_boolean",
+                        });
+        res.validateOptions();
+        // we still throw exception if the option itself doesn't exists.
+        try {
+            mFactory.createConfigurationFromArgs(
+                    new String[] {
+                        "test-config", "--does-not-exists", "USE_KEYSTORE@test_string", "--dry-run"
+                    });
+            fail("Should have thrown an exception.");
+        } catch (ConfigurationException expected) {
+            // expected
+        }
+    }
+
+    /**
+     * Test that when mandatory option are set with a keystore during a dry-run, they can still be
+     * validated.
+     */
+    public void testCreateConfigurationFromArgs_dryRun_keystore_required_arg() throws Exception {
+        IConfiguration res =
+                mFactory.createConfigurationFromArgs(
+                        new String[] {
+                            "mandatory-config",
+                            "--build-dir",
+                            "USE_KEYSTORE@test_string",
+                            "--dry-run",
+                        });
+        // Check that mandatory option was properly set, otherwise it will throw.
+        res.validateOptions();
+    }
 }

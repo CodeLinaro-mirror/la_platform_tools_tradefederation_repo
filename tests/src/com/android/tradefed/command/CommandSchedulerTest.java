@@ -39,6 +39,7 @@ import com.android.tradefed.device.TestDeviceState;
 import com.android.tradefed.invoker.IInvocationContext;
 import com.android.tradefed.invoker.IRescheduler;
 import com.android.tradefed.invoker.ITestInvocation;
+import com.android.tradefed.log.ILogRegistry.EventType;
 import com.android.tradefed.log.ITerribleFailureHandler;
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.result.ITestInvocationListener;
@@ -47,6 +48,12 @@ import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.keystore.IKeyStoreClient;
 
 import junit.framework.TestCase;
+
+import org.easymock.EasyMock;
+import org.easymock.IAnswer;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.junit.Assert;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -58,12 +65,6 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-
-import org.easymock.EasyMock;
-import org.easymock.IAnswer;
-import org.json.JSONArray;
-import org.json.JSONException;
-import org.junit.Assert;
 
 
 /**
@@ -98,43 +99,49 @@ public class CommandSchedulerTest extends TestCase {
         mDeviceOptions = new DeviceSelectionOptions();
         mMockDeviceConfig = new ArrayList<IDeviceConfiguration>();
 
-        mScheduler = new CommandScheduler() {
+        mScheduler =
+                new CommandScheduler() {
 
-            @Override
-            ITestInvocation createRunInstance() {
-                return mMockInvocation;
-            }
+                    @Override
+                    ITestInvocation createRunInstance() {
+                        return mMockInvocation;
+                    }
 
-            @Override
-            IDeviceManager getDeviceManager() {
-                return mMockManager;
-            }
+                    @Override
+                    protected IDeviceManager getDeviceManager() {
+                        return mMockManager;
+                    }
 
-            @Override
-            protected IConfigurationFactory getConfigFactory() {
-                return mMockConfigFactory;
-            }
+                    @Override
+                    protected IConfigurationFactory getConfigFactory() {
+                        return mMockConfigFactory;
+                    }
 
-            @Override
-            void initLogging() {
-                // ignore
-            }
+                    @Override
+                    protected void initLogging() {
+                        // ignore
+                    }
 
-            @Override
-            void cleanUp() {
-                // ignore
-            }
+                    @Override
+                    protected void cleanUp() {
+                        // ignore
+                    }
 
-            @Override
-            void checkInvocations() {
-                // ignore
-            }
+                    @Override
+                    void logEvent(EventType event, Map<String, String> args) {
+                        // ignore
+                    }
 
-            @Override
-            CommandFileParser createCommandFileParser() {
-                return mMockCmdFileParser;
-            }
-        };
+                    @Override
+                    void checkInvocations() {
+                        // ignore
+                    }
+
+                    @Override
+                    CommandFileParser createCommandFileParser() {
+                        return mMockCmdFileParser;
+                    }
+                };
         // not starting the CommandScheduler yet because test methods need to setup mocks first
     }
 
@@ -422,8 +429,11 @@ public class CommandSchedulerTest extends TestCase {
             mScheduler.start();
             mScheduler.addCommand(args);
             // no need to call shutdown explicitly - scheduler should shutdown by itself
-            mScheduler.join(2*1000);
-            verifyMocks(mockGc, mockWtf);
+            mScheduler.join(2 * 1000);
+            // We don't verify the mockManager for this test since after failure, the device might
+            // not have time to go back to list before shutdown on scheduler.
+            EasyMock.verify(
+                    mMockConfigFactory, mMockConfiguration, mMockInvocation, mockGc, mockWtf);
         } finally {
             // reset global config to null, which means 'not overloaded/use default'
             CLog.setGlobalConfigInstance(null);

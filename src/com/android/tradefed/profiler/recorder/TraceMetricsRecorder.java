@@ -105,9 +105,7 @@ public class TraceMetricsRecorder extends NumericMetricsRecorder {
                         continue;
                     }
                     metrics.merge(
-                            matchedMetric.toString(),
-                            new Double(
-                                    descriptor.getFunctionParams().get(matchedMetric.getParam())),
+                            matchedMetric.toString(), Double.valueOf(baseParamValue),
                             mMergeFunctions.get(matchedMetric));
                 }
             }

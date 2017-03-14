@@ -18,6 +18,8 @@ package com.android.tradefed.util;
 
 import com.android.tradefed.log.LogUtil.CLog;
 
+import com.google.common.annotations.VisibleForTesting;
+
 import java.io.BufferedOutputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -500,6 +502,7 @@ public class RunUtil implements IRunUtil {
         RunnableNotifier(IRunUtil.IRunnableResult runnable, boolean logErrors) {
             // Set this thread to be a daemon so that it does not prevent
             // TF from shutting down.
+            setName("RunnableNotifier");
             setDaemon(true);
             mRunnable = runnable;
             mLogErrors = logErrors;
@@ -680,13 +683,21 @@ public class RunUtil implements IRunUtil {
                 }
             }
         });
+        t.setName("inheritIO-runUtil-thread");
         t.start();
         return t;
     }
 
-    /**
-     * Timer that will execute a interrupt on the Thread registered.
-     */
+    /** Allow to stop the Timer Thread for the run util instance if started. */
+    @VisibleForTesting
+    void terminateTimer() {
+        if (mWatchdogInterrupt.get() != null) {
+            mWatchdogInterrupt.get().purge();
+            mWatchdogInterrupt.get().cancel();
+        }
+    }
+
+    /** Timer that will execute a interrupt on the Thread registered. */
     private class InterruptTask extends TimerTask {
 
         private Thread mToInterrupt = null;

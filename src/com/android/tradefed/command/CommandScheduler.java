@@ -55,21 +55,27 @@ import com.android.tradefed.invoker.IRescheduler;
 import com.android.tradefed.invoker.ITestInvocation;
 import com.android.tradefed.invoker.InvocationContext;
 import com.android.tradefed.invoker.TestInvocation;
+import com.android.tradefed.log.ILogRegistry.EventType;
 import com.android.tradefed.log.LogRegistry;
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.result.ITestInvocationListener;
 import com.android.tradefed.result.ResultForwarder;
 import com.android.tradefed.util.ArrayUtil;
 import com.android.tradefed.util.FileUtil;
-import com.android.tradefed.util.IHostMonitor;
 import com.android.tradefed.util.QuotationAwareTokenizer;
 import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.TableFormatter;
+import com.android.tradefed.util.TimeUtil;
+import com.android.tradefed.util.hostmetric.IHostMonitor;
+import com.android.tradefed.util.hostmetric.IHostMonitor.HostDataPoint;
+import com.android.tradefed.util.hostmetric.IHostMonitor.HostMetricType;
 import com.android.tradefed.util.keystore.IKeyStoreClient;
 import com.android.tradefed.util.keystore.IKeyStoreFactory;
 import com.android.tradefed.util.keystore.KeyStoreException;
 
 import com.google.common.annotations.VisibleForTesting;
+
+import org.json.JSONException;
 
 import java.io.File;
 import java.io.IOException;
@@ -94,8 +100,6 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
-
-import org.json.JSONException;
 
 /**
  * A scheduler for running TradeFederation commands across all available devices.
@@ -502,6 +506,8 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
          * for the next iteration of testing.
          */
         private static final long CHECK_WAIT_DEVICE_AVAIL_MS = 30 * 1000;
+        private static final int EXPECTED_THREAD_COUNT = 1;
+
         private final IScheduledInvocationListener[] mListeners;
         private final IInvocationContext mInvocationContext;
         private final ExecutableCommand mCmd;
@@ -595,16 +601,61 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
                     // Reset the recovery mode at the end of the invocation.
                     device.setRecoveryMode(RecoveryMode.AVAILABLE);
                 }
+
+                checkStrayThreads();
+
                 for (final IScheduledInvocationListener listener : mListeners) {
-                    listener.invocationComplete(mInvocationContext, deviceStates);
+                    try {
+                        listener.invocationComplete(mInvocationContext, deviceStates);
+                    } catch (Throwable anyException) {
+                        CLog.e("Exception caught while calling invocationComplete:");
+                        CLog.e(anyException);
+                    }
                 }
                 mCmd.commandFinished(elapsedTime);
+                logInvocationEndedEvent(
+                        mCmd.getCommandTracker().getId(), elapsedTime, mInvocationContext);
             }
         }
 
-        /**
-         * Basic responsiveness check at the end of an invocation.
-         */
+        /** Check the number of thread in the ThreadGroup, only one should exists (itself). */
+        private void checkStrayThreads() {
+            int numThread = this.getThreadGroup().activeCount();
+            if (numThread == EXPECTED_THREAD_COUNT) {
+                // No stray thread detected at the end of invocation
+                return;
+            }
+            List<String> cmd = Arrays.asList(mCmd.getCommandTracker().getArgs());
+            CLog.e(
+                    "Stray thread detected for command %d, %s. %d threads instead of %d",
+                    mCmd.getCommandTracker().getId(), cmd, numThread, EXPECTED_THREAD_COUNT);
+            // This is the best we have for debug, it prints to std out.
+            this.getThreadGroup().list();
+            List<IHostMonitor> hostMonitors = GlobalConfiguration.getHostMonitorInstances();
+            if (hostMonitors != null) {
+                for (IHostMonitor hm : hostMonitors) {
+                    HostDataPoint data = new HostDataPoint("numThread", numThread, cmd.toString());
+                    hm.addHostEvent(HostMetricType.INVOCATION_STRAY_THREAD, data);
+                }
+            }
+            // printing to stderr will help to catch them.
+            System.err.println(
+                    String.format(
+                            "We have %s threads instead of 1. Check the logs for list of threads.",
+                            numThread));
+        }
+
+        /** Helper to log an invocation ended event. */
+        private void logInvocationEndedEvent(
+                int invocId, long elapsedTime, final IInvocationContext context) {
+            Map<String, String> args = new HashMap<>();
+            args.put("id", Integer.toString(invocId));
+            args.put("elapsed time", TimeUtil.formatElapsedTime(elapsedTime));
+            args.put("test-tag", context.getTestTag());
+            logEvent(EventType.INVOCATION_END, args);
+        }
+
+        /** Basic responsiveness check at the end of an invocation. */
         private boolean isDeviceResponsive(ITestDevice device) {
             return device.waitForDeviceShell(CHECK_WAIT_DEVICE_AVAIL_MS);
         }
@@ -808,7 +859,7 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
      *
      * @return the {@link IDeviceManager} to use
      */
-    IDeviceManager getDeviceManager() {
+    protected IDeviceManager getDeviceManager() {
         return GlobalConfiguration.getDeviceManagerInstance();
     }
 
@@ -1277,7 +1328,8 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
             }
             device = manager.allocateDevice(config.getDeviceRequirements());
             if (device == null) {
-                throw new NoDeviceException("no device is available for command: " + args);
+                throw new NoDeviceException(
+                        "no device is available for command: " + Arrays.asList(args));
             }
             context.addAllocatedDevice(config.getDeviceConfig().get(0).getDeviceName(), device);
             CLog.i("Executing '%s' on '%s'", cmdTracker.getArgs()[0], device.getSerialNumber());
@@ -1333,13 +1385,25 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
                 context.getSerials().get(0));
         InvocationThread invocationThread = new InvocationThread(invocationName, context, cmd,
                 listeners);
+        logInvocationStartedEvent(cmd.getCommandTracker(), context);
         invocationThread.start();
         addInvocationThread(invocationThread);
     }
 
-    /**
-     * Removes a {@link InvocationThread} from the active list.
-     */
+    /** Helper to log an invocation started event. */
+    private void logInvocationStartedEvent(CommandTracker tracker, IInvocationContext context) {
+        Map<String, String> args = new HashMap<>();
+        args.put("id", Integer.toString(tracker.getId()));
+        int i = 0;
+        for (String serial : context.getSerials()) {
+            args.put("serial" + i, serial);
+            i++;
+        }
+        args.put("args", ArrayUtil.join(" ", Arrays.asList(tracker.getArgs())));
+        logEvent(EventType.INVOCATION_START, args);
+    }
+
+    /** Removes a {@link InvocationThread} from the active list. */
     private synchronized void removeInvocationThread(InvocationThread invThread) {
         mInvocationThreadMap.remove(invThread.getInvocationContext());
     }
@@ -1378,7 +1442,7 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
         if (!isShuttingDown()) {
             CLog.d("initiating shutdown");
             removeAllCommands();
-            if (mReloadCmdfiles) {
+            if (mCommandFileWatcher != null) {
                 mCommandFileWatcher.cancel();
             }
             if (mCommandTimer != null) {
@@ -1584,27 +1648,31 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
 
     /**
      * Initializes the ddmlib log.
-     * <p />
-     * Exposed so unit tests can mock.
+     *
+     * <p>Exposed so unit tests can mock.
      */
     @SuppressWarnings("deprecation")
-    void initLogging() {
+    protected void initLogging() {
         DdmPreferences.setLogLevel(LogLevel.VERBOSE.getStringValue());
         Log.setLogOutput(LogRegistry.getLogRegistry());
     }
 
     /**
      * Closes the logs and does any other necessary cleanup before we quit.
-     * <p />
-     * Exposed so unit tests can mock.
+     *
+     * <p>Exposed so unit tests can mock.
      */
-    void cleanUp() {
+    protected void cleanUp() {
         LogRegistry.getLogRegistry().closeAndRemoveAllLogs();
     }
 
-    /**
-     * {@inheritDoc}
-     */
+    /** log an event to the registry history logger. */
+    @VisibleForTesting
+    void logEvent(EventType event, Map<String, String> args) {
+        LogRegistry.getLogRegistry().logEvent(LogLevel.DEBUG, event, args);
+    }
+
+    /** {@inheritDoc} */
     @Override
     public void displayInvocationsInfo(PrintWriter printWriter) {
         assertStarted();

@@ -26,6 +26,7 @@ import com.android.tradefed.device.ITestDevice;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 
 /**
@@ -37,6 +38,9 @@ import java.util.Collection;
 @OptionClass(alias = "push-file")
 public class PushFilePreparer implements ITargetCleaner {
     private static final String LOG_TAG = "PushFilePreparer";
+    private static final String MEDIA_SCAN_INTENT =
+            "am broadcast -a android.intent.action.MEDIA_MOUNTED -d file://%s "
+                    + "--receiver-include-background";
 
     @Option(name="push", description=
             "A push-spec, formatted as '/path/to/srcfile.txt->/path/to/destfile.txt' or " +
@@ -126,7 +130,7 @@ public class PushFilePreparer implements ITargetCleaner {
         for (String pushspec : mPushSpecs) {
             String[] pair = pushspec.split("->");
             if (pair.length != 2) {
-                fail(String.format("Invalid pushspec: '%s'"), device);
+                fail(String.format("Invalid pushspec: '%s'", Arrays.asList(pair)), device);
                 continue;
             }
             Log.d(LOG_TAG, String.format("Trying to push local '%s' to remote '%s'", pair[0],
@@ -164,10 +168,8 @@ public class PushFilePreparer implements ITargetCleaner {
         }
 
         if (mTriggerMediaScan) {
-            // send a MEDIA_MOUNTED broadcast
-            device.executeShellCommand(String.format(
-                    "am broadcast -a android.intent.action.MEDIA_MOUNTED -d file://%s",
-                    device.getMountPoint(IDevice.MNT_EXTERNAL_STORAGE)));
+            String mountPoint = device.getMountPoint(IDevice.MNT_EXTERNAL_STORAGE);
+            device.executeShellCommand(String.format(MEDIA_SCAN_INTENT, mountPoint));
         }
     }
 
