@@ -855,31 +855,40 @@ public class NativeDevice implements IManagedTestDevice {
     @Override
     public boolean pushFile(final File localFile, final String remoteFilePath)
             throws DeviceNotAvailableException {
-        DeviceAction pushAction = new DeviceAction() {
-            @Override
-            public boolean run() throws TimeoutException, IOException, AdbCommandRejectedException,
-                    SyncException {
-                SyncService syncService = null;
-                boolean status = false;
-                try {
-                    syncService = getIDevice().getSyncService();
-                    syncService.pushFile(localFile.getAbsolutePath(),
-                        interpolatePathVariables(remoteFilePath),
-                        SyncService.getNullProgressMonitor());
-                    status = true;
-                } catch (SyncException e) {
-                    CLog.w("Failed to push %s to %s on device %s. Message %s",
-                           localFile.getAbsolutePath(), remoteFilePath, getSerialNumber(),
-                           e.getMessage());
-                    throw e;
-                } finally {
-                    if (syncService != null) {
-                        syncService.close();
+        DeviceAction pushAction =
+                new DeviceAction() {
+                    @Override
+                    public boolean run()
+                            throws TimeoutException, IOException, AdbCommandRejectedException,
+                                    SyncException {
+                        SyncService syncService = null;
+                        boolean status = false;
+                        try {
+                            syncService = getIDevice().getSyncService();
+                            if (syncService == null) {
+                                throw new IOException("SyncService returned null.");
+                            }
+                            syncService.pushFile(
+                                    localFile.getAbsolutePath(),
+                                    interpolatePathVariables(remoteFilePath),
+                                    SyncService.getNullProgressMonitor());
+                            status = true;
+                        } catch (SyncException e) {
+                            CLog.w(
+                                    "Failed to push %s to %s on device %s. Message %s",
+                                    localFile.getAbsolutePath(),
+                                    remoteFilePath,
+                                    getSerialNumber(),
+                                    e.getMessage());
+                            throw e;
+                        } finally {
+                            if (syncService != null) {
+                                syncService.close();
+                            }
+                        }
+                        return status;
                     }
-                }
-                return status;
-            }
-        };
+                };
         return performDeviceAction(String.format("push %s to %s", localFile.getAbsolutePath(),
                 remoteFilePath), pushAction, MAX_RETRY_ATTEMPTS);
     }
@@ -3579,9 +3588,35 @@ public class NativeDevice implements IManagedTestDevice {
         throw new UnsupportedOperationException("No support for user's feature.");
     }
 
+    /** {@inheritDoc} */
+    @Override
+    public boolean setDeviceOwner(String componentName, int userId)
+            throws DeviceNotAvailableException {
+        throw new UnsupportedOperationException("No support for user's feature.");
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public boolean removeAdmin(String componentName, int userId)
+            throws DeviceNotAvailableException {
+        throw new UnsupportedOperationException("No support for user's feature.");
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void removeOwners() throws DeviceNotAvailableException {
+        throw new UnsupportedOperationException("No support for user's feature.");
+    }
+
     /**
      * {@inheritDoc}
      */
+    @Override
+    public void disableKeyguard() throws DeviceNotAvailableException {
+        throw new UnsupportedOperationException("No support for Window Manager's features");
+    }
+
+    /** {@inheritDoc} */
     @Override
     public String getDeviceClass() {
         IDevice device = getIDevice();
