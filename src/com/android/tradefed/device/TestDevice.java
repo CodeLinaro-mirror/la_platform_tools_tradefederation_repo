@@ -459,14 +459,10 @@ public class TestDevice extends NativeDevice {
     }
 
     /**
-     * Attempts to disable the keyguard.
-     * <p>
-     * First wait for the input dispatch to become ready, this happens around the same time when the
-     * device reports BOOT_COMPLETE, apparently asynchronously, because current framework
-     * implementation has occasional race condition. Then command is sent to dismiss keyguard (works
-     * on non-secure ones only)
+     * {@inheritDoc}
      */
-    void disableKeyguard() throws DeviceNotAvailableException {
+    @Override
+    public void disableKeyguard() throws DeviceNotAvailableException {
         long start = System.currentTimeMillis();
         while (true) {
             Boolean ready = isDeviceInputReady();
@@ -1138,6 +1134,62 @@ public class TestDevice extends NativeDevice {
     @Override
     IWifiHelper createWifiHelper() throws DeviceNotAvailableException {
         return new WifiHelper(this);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public boolean setDeviceOwner(String componentName, int userId)
+            throws DeviceNotAvailableException {
+        final String command = "dpm set-device-owner --user " + userId + " '" + componentName + "'";
+        final String commandOutput = executeShellCommand(command);
+        return commandOutput.startsWith("Success:");
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public boolean removeAdmin(String componentName, int userId)
+            throws DeviceNotAvailableException {
+        final String command =
+                "dpm remove-active-admin --user " + userId + " '" + componentName + "'";
+        final String commandOutput = executeShellCommand(command);
+        return commandOutput.startsWith("Success:");
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void removeOwners() throws DeviceNotAvailableException {
+        String command = "dumpsys device_policy";
+        String commandOutput = executeShellCommand(command);
+        String[] lines = commandOutput.split("\\r?\\n");
+        for (int i = 0; i < lines.length; ++i) {
+            String line = lines[i].trim();
+            if (line.contains("Profile Owner")) {
+                // Line is "Profile owner (User <id>):
+                String[] tokens = line.split("\\(|\\)| ");
+                int userId = Integer.parseInt(tokens[4]);
+                i++;
+                line = lines[i].trim();
+                // Line is admin=ComponentInfo{<component>}
+                tokens = line.split("\\{|\\}");
+                String componentName = tokens[1];
+                CLog.d("Cleaning up profile owner " + userId + " " + componentName);
+                removeAdmin(componentName, userId);
+            } else if (line.contains("Device Owner:")) {
+                i++;
+                line = lines[i].trim();
+                // Line is admin=ComponentInfo{<component>}
+                String[] tokens = line.split("\\{|\\}");
+                String componentName = tokens[1];
+                // Skip to user id line.
+                i += 3;
+                line = lines[i].trim();
+                // Line is User ID: <N>
+                tokens = line.split(":");
+                int userId = Integer.parseInt(tokens[1].trim());
+                CLog.d("Cleaning up device owner " + userId + " " + componentName);
+                removeAdmin(componentName, userId);
+            }
+        }
     }
 
     /**
