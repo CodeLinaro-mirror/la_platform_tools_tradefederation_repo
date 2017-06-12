@@ -193,6 +193,8 @@ public class AndroidJUnitTestTest extends TestCase {
         setRunTestExpectations();
         EasyMock.expect(mMockTestDevice.pushFile(
                 EasyMock.<File>anyObject(), EasyMock.<String>anyObject())).andReturn(Boolean.TRUE);
+        EasyMock.expect(mMockTestDevice.executeShellCommand(EasyMock.<String>anyObject()))
+                .andReturn("");
         EasyMock.replay(mMockRemoteRunner, mMockTestDevice);
 
         File tmpFile = FileUtil.createTempFile("testFile", ".txt");
@@ -215,6 +217,8 @@ public class AndroidJUnitTestTest extends TestCase {
         setRunTestExpectations();
         EasyMock.expect(mMockTestDevice.pushFile(
                 EasyMock.<File>anyObject(), EasyMock.<String>anyObject())).andReturn(Boolean.TRUE);
+        EasyMock.expect(mMockTestDevice.executeShellCommand(EasyMock.<String>anyObject()))
+                .andReturn("");
         EasyMock.replay(mMockRemoteRunner, mMockTestDevice);
 
         File tmpFile = FileUtil.createTempFile("notTestFile", ".txt");
@@ -241,6 +245,9 @@ public class AndroidJUnitTestTest extends TestCase {
         setRunTestExpectations();
         EasyMock.expect(mMockTestDevice.pushFile(EasyMock.<File>anyObject(),
                 EasyMock.<String>anyObject())).andReturn(Boolean.TRUE).times(2);
+        EasyMock.expect(mMockTestDevice.executeShellCommand(EasyMock.<String>anyObject()))
+                .andReturn("")
+                .times(2);
         EasyMock.replay(mMockRemoteRunner, mMockTestDevice);
 
         File tmpFileInclude = FileUtil.createTempFile("includeFile", ".txt");
@@ -267,8 +274,14 @@ public class AndroidJUnitTestTest extends TestCase {
         mMockRemoteRunner.addInstrumentationArg(
                 EasyMock.eq("notTestFile"), EasyMock.<String>anyObject());
         setRunTestExpectations();
-        EasyMock.expect(mMockTestDevice.pushFile(EasyMock.<File>anyObject(),
-                EasyMock.<String>anyObject())).andReturn(Boolean.TRUE).times(2);
+        EasyMock.expect(
+                        mMockTestDevice.pushFile(
+                                EasyMock.<File>anyObject(), EasyMock.<String>anyObject()))
+                .andReturn(Boolean.TRUE)
+                .times(2);
+        EasyMock.expect(mMockTestDevice.executeShellCommand(EasyMock.<String>anyObject()))
+                .andReturn("")
+                .times(2);
         EasyMock.replay(mMockRemoteRunner, mMockTestDevice);
 
         File tmpFileInclude = FileUtil.createTempFile("includeFile", ".txt");
@@ -321,16 +334,19 @@ public class AndroidJUnitTestTest extends TestCase {
      * Test that {@link AndroidJUnitTest#split()} returns 3 shards when requested to do so.
      */
     public void testSplit_threeShards() throws Exception {
+        mAndroidJUnitTest = new AndroidJUnitTest();
         assertEquals(AndroidJUnitTest.AJUR, mAndroidJUnitTest.getRunnerName());
         OptionSetter setter = new OptionSetter(mAndroidJUnitTest);
-        setter.setOptionValue("shards", "3");
         setter.setOptionValue("runtime-hint", "60s");
-        List<IRemoteTest> res = (List<IRemoteTest>) mAndroidJUnitTest.split();
+        List<IRemoteTest> res = (List<IRemoteTest>) mAndroidJUnitTest.split(3);
         assertNotNull(res);
         assertEquals(3, res.size());
         // Third of the execution time on each shard.
         assertEquals(20000L, ((AndroidJUnitTest)res.get(0)).getRuntimeHint());
         assertEquals(20000L, ((AndroidJUnitTest)res.get(1)).getRuntimeHint());
         assertEquals(20000L, ((AndroidJUnitTest)res.get(2)).getRuntimeHint());
+        // Make sure shards cannot be re-sharded
+        assertNull(((AndroidJUnitTest) res.get(0)).split(2));
+        assertNull(((AndroidJUnitTest) res.get(0)).split());
     }
 }
