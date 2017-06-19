@@ -809,6 +809,12 @@ public class DeviceManager implements IDeviceManager {
 
     /** {@inheritDoc} */
     @Override
+    public synchronized void terminateDeviceMonitor() {
+        mDvcMon.stop();
+    }
+
+    /** {@inheritDoc} */
+    @Override
     public synchronized void terminateHard() {
         checkInit();
         if (!mIsTerminated ) {
@@ -1014,6 +1020,7 @@ public class DeviceManager implements IDeviceManager {
             } else if (DeviceState.OFFLINE.equals(idevice.getState()) ||
                     DeviceState.UNAUTHORIZED.equals(idevice.getState())) {
                 mManagedDeviceList.handleDeviceEvent(testDevice, DeviceEvent.CONNECTED_OFFLINE);
+                logDeviceEvent(EventType.DEVICE_CONNECTED_OFFLINE, testDevice.getSerialNumber());
             }
             mFirstDeviceAdded.countDown();
         }
