@@ -19,18 +19,17 @@ package com.android.tradefed.targetprep;
 import com.android.ddmlib.IDevice;
 import com.android.ddmlib.Log;
 import com.android.tradefed.build.IBuildInfo;
+import com.android.tradefed.build.IDeviceBuildInfo;
 import com.android.tradefed.config.Option;
 import com.android.tradefed.config.OptionClass;
 import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.util.FileUtil;
-import com.android.tradefed.util.SystemUtil;
 
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
-import java.util.List;
 
 /**
  * A {@link ITargetPreparer} that attempts to push any number of files from any host path to any
@@ -89,18 +88,6 @@ public class PushFilePreparer implements ITargetCleaner {
     }
 
     /**
-     * Get a list of {@link File} of the test cases directories
-     *
-     * <p>The wrapper function is for unit test to mock the system calls.
-     *
-     * @return a list of {@link File} of directories of the test cases folder of build output, based
-     *     on the value of environment variables.
-     */
-    List<File> getTestCasesDirs() {
-        return SystemUtil.getTestCasesDirs();
-    }
-
-    /**
      * Resolve relative file path via {@link IBuildInfo} and test cases directories.
      *
      * @param buildInfo the build artifact information
@@ -108,15 +95,17 @@ public class PushFilePreparer implements ITargetCleaner {
      * @return the file from the build info or test cases directories
      */
     public File resolveRelativeFilePath(IBuildInfo buildInfo, String fileName) {
-        File src = buildInfo.getFile(fileName);
-        if (src != null && src.exists()) {
-            return src;
-        }
-        for (File dir : getTestCasesDirs()) {
-            src = FileUtil.getFileForPath(dir, fileName);
+        File src = null;
+        if (buildInfo != null) {
+            src = buildInfo.getFile(fileName);
             if (src != null && src.exists()) {
                 return src;
             }
+        }
+
+        if (buildInfo instanceof IDeviceBuildInfo) {
+            File testsDir = ((IDeviceBuildInfo) buildInfo).getTestsDir();
+            return FileUtil.findFile(testsDir, fileName);
         }
         return null;
     }

@@ -24,6 +24,7 @@ import com.android.tradefed.util.StreamUtil;
 import com.android.tradefed.util.SubprocessEventHelper.BaseTestEventInfo;
 import com.android.tradefed.util.SubprocessEventHelper.FailedTestEventInfo;
 import com.android.tradefed.util.SubprocessEventHelper.InvocationFailedEventInfo;
+import com.android.tradefed.util.SubprocessEventHelper.InvocationStartedEventInfo;
 import com.android.tradefed.util.SubprocessEventHelper.TestEndedEventInfo;
 import com.android.tradefed.util.SubprocessEventHelper.TestLogEventInfo;
 import com.android.tradefed.util.SubprocessEventHelper.TestRunEndedEventInfo;
@@ -56,6 +57,7 @@ public class SubprocessResultsReporter implements ITestInvocationListener, AutoC
     private boolean mOutputTestlog = false;
 
     private Socket mReportSocket = null;
+    private PrintWriter mPrintWriter = null;
 
     private boolean mPrintWarning = true;
 
@@ -156,13 +158,15 @@ public class SubprocessResultsReporter implements ITestInvocationListener, AutoC
      */
     @Override
     public void invocationStarted(IInvocationContext context) {
-        printEvent(SubprocessTestResultsParser.StatusKeys.TEST_TAG, context.getTestTag());
+        InvocationStartedEventInfo info =
+                new InvocationStartedEventInfo(context.getTestTag(), System.currentTimeMillis());
+        printEvent(SubprocessTestResultsParser.StatusKeys.INVOCATION_STARTED, info);
     }
 
     /** {@inheritDoc} */
     @Override
     public void testLog(String dataName, LogDataType dataType, InputStreamSource dataStream) {
-        if (!mOutputTestlog) {
+        if (!mOutputTestlog && (mReportPort == null && mReportFile == null)) {
             return;
         }
         if (dataStream != null && dataStream.size() != 0) {
@@ -232,14 +236,14 @@ public class SubprocessResultsReporter implements ITestInvocationListener, AutoC
             try {
                 if (mReportSocket == null) {
                     mReportSocket = new Socket("localhost", mReportPort.intValue());
+                    mPrintWriter = new PrintWriter(mReportSocket.getOutputStream(), true);
                 }
                 if (!mReportSocket.isConnected()) {
                     throw new RuntimeException("Reporter Socket is not connected");
                 }
-                PrintWriter out = new PrintWriter(mReportSocket.getOutputStream(), true);
                 String eventLog = String.format("%s %s\n", key, event.toString());
-                out.print(eventLog);
-                out.flush();
+                mPrintWriter.print(eventLog);
+                mPrintWriter.flush();
             } catch (IOException e) {
                 throw new RuntimeException(e);
             }
@@ -257,5 +261,6 @@ public class SubprocessResultsReporter implements ITestInvocationListener, AutoC
     @Override
     public void close() {
         StreamUtil.close(mReportSocket);
+        StreamUtil.close(mPrintWriter);
     }
 }

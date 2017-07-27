@@ -26,6 +26,7 @@ import org.easymock.EasyMock;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.Map;
 
 /**
@@ -35,7 +36,10 @@ public class DeviceTestCaseTest extends TestCase {
 
     public static class MockTest extends DeviceTestCase {
 
-        public void test1() {}
+        public void test1() {
+            // test adding a metric during the test.
+            addTestMetric("test", "value");
+        }
         public void test2() {}
     }
 
@@ -45,6 +49,20 @@ public class DeviceTestCaseTest extends TestCase {
         @MyAnnotation1
         public void test1() {}
         @MyAnnotation2
+        public void test2() {}
+    }
+
+    /** A test class that illustrate duplicate names but from only one real test. */
+    public static class DuplicateTest extends DeviceTestCase {
+
+        public void test1() {
+            test1("");
+        }
+
+        private void test1(String arg) {
+            assertTrue(arg.isEmpty());
+        }
+
         public void test2() {}
     }
 
@@ -84,7 +102,9 @@ public class DeviceTestCaseTest extends TestCase {
         final TestIdentifier test1 = new TestIdentifier(MockTest.class.getName(), "test1");
         final TestIdentifier test2 = new TestIdentifier(MockTest.class.getName(), "test2");
         listener.testStarted(test1);
-        listener.testEnded(test1, Collections.EMPTY_MAP);
+        Map<String, String> metrics = new HashMap<>();
+        metrics.put("test", "value");
+        listener.testEnded(test1, metrics);
         listener.testStarted(test2);
         listener.testEnded(test2, Collections.EMPTY_MAP);
         listener.testRunEnded(EasyMock.anyLong(), (Map<String, String>) EasyMock.anyObject());
@@ -106,7 +126,9 @@ public class DeviceTestCaseTest extends TestCase {
         listener.testRunStarted(MockTest.class.getName(), 1);
         final TestIdentifier test1 = new TestIdentifier(MockTest.class.getName(), "test1");
         listener.testStarted(test1);
-        listener.testEnded(test1, Collections.EMPTY_MAP);
+        Map<String, String> metrics = new HashMap<>();
+        metrics.put("test", "value");
+        listener.testEnded(test1, metrics);
         listener.testRunEnded(EasyMock.anyLong(), (Map<String, String>) EasyMock.anyObject());
         EasyMock.replay(listener);
 
@@ -189,7 +211,9 @@ public class DeviceTestCaseTest extends TestCase {
         listener.testRunStarted(MockTest.class.getName(), 1);
         final TestIdentifier test1 = new TestIdentifier(MockTest.class.getName(), "test1");
         listener.testStarted(test1);
-        listener.testEnded(test1, Collections.EMPTY_MAP);
+        Map<String, String> metrics = new HashMap<>();
+        metrics.put("test", "value");
+        listener.testEnded(test1, metrics);
         listener.testRunEnded(EasyMock.anyLong(), (Map<String, String>) EasyMock.anyObject());
         EasyMock.replay(listener);
 
@@ -262,6 +286,28 @@ public class DeviceTestCaseTest extends TestCase {
                 (Map<String, String>)EasyMock.anyObject());
         listener.testRunEnded(EasyMock.anyLong(), (Map<String, String>)EasyMock.anyObject());
         EasyMock.replay(listener);
+        test.run(listener);
+        EasyMock.verify(listener);
+    }
+
+    /**
+     * Test that when a test class has some private method with a method name we properly ignore it
+     * and only consider the actual real method that can execute in the filtering.
+     */
+    public void testRun_duplicateName() throws Exception {
+        DuplicateTest test = new DuplicateTest();
+        ITestInvocationListener listener = EasyMock.createMock(ITestInvocationListener.class);
+
+        listener.testRunStarted(DuplicateTest.class.getName(), 2);
+        final TestIdentifier test1 = new TestIdentifier(DuplicateTest.class.getName(), "test1");
+        final TestIdentifier test2 = new TestIdentifier(DuplicateTest.class.getName(), "test2");
+        listener.testStarted(test1);
+        listener.testEnded(test1, Collections.emptyMap());
+        listener.testStarted(test2);
+        listener.testEnded(test2, Collections.emptyMap());
+        listener.testRunEnded(EasyMock.anyLong(), EasyMock.anyObject());
+        EasyMock.replay(listener);
+
         test.run(listener);
         EasyMock.verify(listener);
     }

@@ -17,6 +17,7 @@ package com.android.tradefed.device;
 
 import com.android.ddmlib.AdbCommandRejectedException;
 import com.android.ddmlib.IDevice;
+import com.android.ddmlib.IDevice.DeviceState;
 import com.android.ddmlib.IShellOutputReceiver;
 import com.android.ddmlib.RawImage;
 import com.android.ddmlib.ShellCommandUnresponsiveException;
@@ -36,6 +37,7 @@ import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.KeyguardControllerState;
 import com.android.tradefed.util.RunUtil;
+import com.android.tradefed.util.StreamUtil;
 import com.android.tradefed.util.ZipUtil2;
 
 import com.google.common.util.concurrent.SettableFuture;
@@ -72,6 +74,7 @@ public class TestDeviceTest extends TestCase {
     // For getCurrentUser, the min api should be 24. We make the stub return 23, the logic should
     // increment it by one.
     private static final int MIN_API_LEVEL_GET_CURRENT_USER = 23;
+    private static final int MIN_API_LEVEL_STOP_USER = 22;
     private static final String RAWIMAGE_RESOURCE = "/testdata/rawImage.zip";
     private IDevice mMockIDevice;
     private IShellOutputReceiver mMockReceiver;
@@ -366,6 +369,7 @@ public class TestDeviceTest extends TestCase {
     public void testGetProductType_adbFail() throws Exception {
         EasyMock.expect(mMockIDevice.getProperty(EasyMock.<String>anyObject())).andStubReturn(null);
         injectSystemProperty("ro.hardware", null).times(3);
+        EasyMock.expect(mMockIDevice.getState()).andReturn(DeviceState.ONLINE).times(2);
         EasyMock.replay(mMockIDevice);
         try {
             mTestDevice.getProductType();
@@ -677,6 +681,7 @@ public class TestDeviceTest extends TestCase {
         for (int i=0; i <= TestDevice.MAX_RETRY_ATTEMPTS; i++) {
             assertRecoverySuccess();
         }
+        EasyMock.expect(mMockIDevice.getState()).andReturn(DeviceState.ONLINE).times(2);
         injectSystemProperty("ro.build.version.sdk", "23").times(3);
         replayMocks();
         try {
@@ -1503,6 +1508,7 @@ public class TestDeviceTest extends TestCase {
             final String property, final String value) {
         SettableFuture<String> valueResponse = SettableFuture.create();
         valueResponse.set(value);
+        EasyMock.expect(mMockIDevice.getState()).andReturn(DeviceState.ONLINE);
         return EasyMock.expect(mMockIDevice.getSystemProperty(property)).andReturn(valueResponse);
     }
 
@@ -2423,20 +2429,29 @@ public class TestDeviceTest extends TestCase {
      * Unit test for {@link TestDevice#stopUser(int)}, cannot stop current user.
      */
     public void testStopUser_notCurrent() throws Exception {
-        mTestDevice = new TestableTestDevice() {
-            @Override
-            public int getCurrentUser() throws DeviceNotAvailableException {
-                return 0;
-            }
-            @Override
-            public int getApiLevel() throws DeviceNotAvailableException {
-                return MIN_API_LEVEL_GET_CURRENT_USER;
-            }
-            @Override
-            public String getProperty(String name) throws DeviceNotAvailableException {
-                return "N\n";
-            }
-        };
+        mTestDevice =
+                new TestableTestDevice() {
+                    @Override
+                    public String executeShellCommand(String command)
+                            throws DeviceNotAvailableException {
+                        return "Can't stop current user";
+                    }
+
+                    @Override
+                    public int getCurrentUser() throws DeviceNotAvailableException {
+                        return 0;
+                    }
+
+                    @Override
+                    public int getApiLevel() throws DeviceNotAvailableException {
+                        return MIN_API_LEVEL_STOP_USER;
+                    }
+
+                    @Override
+                    public String getProperty(String name) throws DeviceNotAvailableException {
+                        return "N\n";
+                    }
+                };
         assertFalse(mTestDevice.stopUser(0));
     }
 
@@ -2444,88 +2459,157 @@ public class TestDeviceTest extends TestCase {
      * Unit test for {@link TestDevice#stopUser(int)}, cannot stop system
      */
     public void testStopUser_notSystem() throws Exception {
-        mTestDevice = new TestableTestDevice() {
-            @Override
-            public String executeShellCommand(String command) throws DeviceNotAvailableException {
-                return "Error: Can't stop system user 0";
-            }
-            @Override
-            public int getCurrentUser() throws DeviceNotAvailableException {
-                return 10;
-            }
-            @Override
-            public int getApiLevel() throws DeviceNotAvailableException {
-                return MIN_API_LEVEL_GET_CURRENT_USER;
-            }
-            @Override
-            public String getProperty(String name) throws DeviceNotAvailableException {
-                return "N\n";
-            }
-        };
+        mTestDevice =
+                new TestableTestDevice() {
+                    @Override
+                    public String executeShellCommand(String command)
+                            throws DeviceNotAvailableException {
+                        return "Error: Can't stop system user 0";
+                    }
+
+                    @Override
+                    public int getCurrentUser() throws DeviceNotAvailableException {
+                        return 10;
+                    }
+
+                    @Override
+                    public int getApiLevel() throws DeviceNotAvailableException {
+                        return MIN_API_LEVEL_STOP_USER;
+                    }
+
+                    @Override
+                    public String getProperty(String name) throws DeviceNotAvailableException {
+                        return "N\n";
+                    }
+                };
         assertFalse(mTestDevice.stopUser(0));
     }
 
     /**
-     * Unit test for {@link TestDevice#stopUser(int, boolean, boolean)}, for a success stop
+     * Unit test for {@link TestDevice#stopUser(int, boolean, boolean)}, for a success stop in API
+     * 22.
      */
-    public void testStopUser_success() throws Exception {
-        mTestDevice = new TestableTestDevice() {
-            @Override
-            public String executeShellCommand(String command) throws DeviceNotAvailableException {
-                if (command.contains("am")) {
-                    assertEquals("am stop-user -w -f 0", command);
-                } else if (command.contains("pm")) {
-                    assertEquals("pm list users", command);
-                } else {
-                    fail("Unexpected command");
-                }
-                return "Users:\n\tUserInfo{0:Test:13}";
-            }
-            @Override
-            public int getCurrentUser() throws DeviceNotAvailableException {
-                return 10;
-            }
-            @Override
-            public int getApiLevel() throws DeviceNotAvailableException {
-                return MIN_API_LEVEL_GET_CURRENT_USER;
-            }
-            @Override
-            public String getProperty(String name) throws DeviceNotAvailableException {
-                return "N\n";
-            }
-        };
-        assertTrue(mTestDevice.stopUser(0, true, true));
+    public void testStopUser_success_api22() throws Exception {
+        verifyStopUserSuccess(22, false, false, "am stop-user 10");
+    }
+
+    /**
+     * Unit test for {@link TestDevice#stopUser(int, boolean, boolean)}, for a success stop in API
+     * 23.
+     */
+    public void testStopUser_success_api23() throws Exception {
+        verifyStopUserSuccess(23, true, false, "am stop-user -w 10");
+    }
+
+    /**
+     * Unit test for {@link TestDevice#stopUser(int, boolean, boolean)}, for a success stop in API
+     * 24.
+     */
+    public void testStopUser_success_api24() throws Exception {
+        verifyStopUserSuccess(24, true, true, "am stop-user -w -f 10");
+    }
+
+    private void verifyStopUserSuccess(
+            int apiLevel, boolean wait, boolean force, String expectedCommand) throws Exception {
+        mTestDevice =
+                new TestableTestDevice() {
+                    @Override
+                    public String executeShellCommand(String command)
+                            throws DeviceNotAvailableException {
+                        if (command.contains("am")) {
+                            assertEquals(expectedCommand, command);
+                        } else if (command.contains("pm")) {
+                            assertEquals("pm list users", command);
+                        } else {
+                            fail("Unexpected command");
+                        }
+                        return "Users:\n\tUserInfo{0:Test:13}";
+                    }
+
+                    @Override
+                    public int getCurrentUser() throws DeviceNotAvailableException {
+                        return 0;
+                    }
+
+                    @Override
+                    public int getApiLevel() throws DeviceNotAvailableException {
+                        return apiLevel;
+                    }
+
+                    @Override
+                    public String getProperty(String name) throws DeviceNotAvailableException {
+                        return "N\n";
+                    }
+                };
+        assertTrue(mTestDevice.stopUser(10, wait, force));
+    }
+
+    public void testStopUser_wait_api22() throws Exception {
+        mTestDevice =
+                new TestableTestDevice() {
+                    @Override
+                    public int getApiLevel() throws DeviceNotAvailableException {
+                        return 22;
+                    }
+                };
+        try {
+            mTestDevice.stopUser(10, true, false);
+            fail("IllegalArgumentException should be thrown");
+        } catch (IllegalArgumentException ex) {
+            // expected
+        }
+    }
+
+    public void testStopUser_force_api22() throws Exception {
+        mTestDevice =
+                new TestableTestDevice() {
+                    @Override
+                    public int getApiLevel() throws DeviceNotAvailableException {
+                        return 22;
+                    }
+                };
+        try {
+            mTestDevice.stopUser(10, false, true);
+            fail("IllegalArgumentException should be thrown");
+        } catch (IllegalArgumentException ex) {
+            // expected
+        }
     }
 
     /**
      * Unit test for {@link TestDevice#stopUser(int)}, for a failed stop
      */
     public void testStopUser_failed() throws Exception {
-        mTestDevice = new TestableTestDevice() {
-            @Override
-            public String executeShellCommand(String command) throws DeviceNotAvailableException {
-                if (command.contains("am")) {
-                    assertEquals("am stop-user 0", command);
-                } else if (command.contains("pm")) {
-                    assertEquals("pm list users", command);
-                } else {
-                    fail("Unexpected command");
-                }
-                return "Users:\n\tUserInfo{0:Test:13} running";
-            }
-            @Override
-            public int getCurrentUser() throws DeviceNotAvailableException {
-                return 10;
-            }
-            @Override
-            public int getApiLevel() throws DeviceNotAvailableException {
-                return MIN_API_LEVEL_GET_CURRENT_USER;
-            }
-            @Override
-            public String getProperty(String name) throws DeviceNotAvailableException {
-                return "N\n";
-            }
-        };
+        mTestDevice =
+                new TestableTestDevice() {
+                    @Override
+                    public String executeShellCommand(String command)
+                            throws DeviceNotAvailableException {
+                        if (command.contains("am")) {
+                            assertEquals("am stop-user 0", command);
+                        } else if (command.contains("pm")) {
+                            assertEquals("pm list users", command);
+                        } else {
+                            fail("Unexpected command");
+                        }
+                        return "Users:\n\tUserInfo{0:Test:13} running";
+                    }
+
+                    @Override
+                    public int getCurrentUser() throws DeviceNotAvailableException {
+                        return 10;
+                    }
+
+                    @Override
+                    public int getApiLevel() throws DeviceNotAvailableException {
+                        return MIN_API_LEVEL_STOP_USER;
+                    }
+
+                    @Override
+                    public String getProperty(String name) throws DeviceNotAvailableException {
+                        return "N\n";
+                    }
+                };
         assertFalse(mTestDevice.stopUser(0));
     }
 
@@ -2859,7 +2943,11 @@ public class TestDeviceTest extends TestCase {
                 return false;
             }
         };
-        assertNull(mTestDevice.getScreenshot());
+        InputStreamSource res = mTestDevice.getScreenshot();
+        assertNotNull(res);
+        assertEquals(
+                "Error: device reported null for screenshot.",
+                StreamUtil.getStringFromStream(res.createInputStream()));
     }
 
     /**
@@ -2929,22 +3017,28 @@ public class TestDeviceTest extends TestCase {
      * image size with different encoding.
      */
     public void testCompressScreenshot() throws Exception {
-        File testImageFile = getTestImageResource();
-        RawImage testImage = prepareRawImage(testImageFile);
+        InputStream imageData = getClass().getResourceAsStream("/testdata/SmallRawImage.raw");
+        File testImageFile = FileUtil.createTempFile("raw-to-buffered", ".raw");
+        FileUtil.writeToFile(imageData, testImageFile);
         try {
+            RawImage testImage = prepareRawImage(testImageFile);
+            // We used the small image so we adapt the size.
+            testImage.height = 25;
+            testImage.size = 2000;
+            testImage.width = 25;
             // Size of the raw test data
-            Assert.assertEquals(12441600, testImage.data.length);
+            Assert.assertEquals(3000, testImage.data.length);
             byte[] result = mTestDevice.compressRawImage(testImage, "PNG", true);
             // Size after compressing
-            Assert.assertEquals(4082, result.length);
+            Assert.assertEquals(107, result.length);
 
             // Do it again with JPEG encoding
-            Assert.assertEquals(12441600, testImage.data.length);
+            Assert.assertEquals(3000, testImage.data.length);
             result = mTestDevice.compressRawImage(testImage, "JPEG", true);
             // Size after compressing as JPEG
-            Assert.assertEquals(119998, result.length);
+            Assert.assertEquals(1041, result.length);
         } finally {
-            FileUtil.recursiveDelete(testImageFile.getParentFile());
+            FileUtil.deleteFile(testImageFile);
         }
     }
 
@@ -2954,10 +3048,15 @@ public class TestDeviceTest extends TestCase {
      * @throws Exception
      */
     public void testRawImageToBufferedImage() throws Exception {
-        File testImageFile = getTestImageResource();
-
+        InputStream imageData = getClass().getResourceAsStream("/testdata/SmallRawImage.raw");
+        File testImageFile = FileUtil.createTempFile("raw-to-buffered", ".raw");
+        FileUtil.writeToFile(imageData, testImageFile);
         try {
             RawImage testImage = prepareRawImage(testImageFile);
+            // We used the small image so we adapt the size.
+            testImage.height = 25;
+            testImage.size = 2000;
+            testImage.width = 25;
 
             // Test PNG format
             BufferedImage bufferedImage = mTestDevice.rawImageToBufferedImage(testImage, "PNG");
@@ -2971,7 +3070,7 @@ public class TestDeviceTest extends TestCase {
             assertEquals(testImage.height, bufferedImage.getHeight());
             assertEquals(BufferedImage.TYPE_3BYTE_BGR, bufferedImage.getType());
         } finally {
-            FileUtil.recursiveDelete(testImageFile.getParentFile());
+            FileUtil.deleteFile(testImageFile);
         }
     }
 
@@ -3001,22 +3100,25 @@ public class TestDeviceTest extends TestCase {
      */
     public void testCompressScreenshotNoRescale() throws Exception {
         File testImageFile = getTestImageResource();
-        final RawImage testImage = prepareRawImage(testImageFile);
+        final RawImage[] testImage = new RawImage[1];
+        testImage[0] = prepareRawImage(testImageFile);
 
         mTestDevice =
                 new TestableTestDevice() {
                     @Override
                     byte[] getImageData(BufferedImage image, String format) {
-                        assertEquals(testImage.width, image.getWidth());
-                        assertEquals(testImage.height, image.getHeight());
+                        assertEquals(testImage[0].width, image.getWidth());
+                        assertEquals(testImage[0].height, image.getHeight());
                         return super.getImageData(image, format);
                     }
                 };
         try {
-            byte[] result = mTestDevice.compressRawImage(testImage, "PNG", false);
+            byte[] result = mTestDevice.compressRawImage(testImage[0], "PNG", false);
             assertNotNull(result);
         } finally {
             FileUtil.recursiveDelete(testImageFile.getParentFile());
+            testImage[0].data = null;
+            testImage[0] = null;
         }
     }
 

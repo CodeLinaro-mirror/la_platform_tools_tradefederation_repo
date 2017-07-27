@@ -29,7 +29,6 @@ import com.android.tradefed.testtype.IAbiReceiver;
 import com.android.tradefed.util.AaptParser;
 import com.android.tradefed.util.AbiFormatter;
 import com.android.tradefed.util.BuildTestsZipUtils;
-import com.android.tradefed.util.SystemUtil;
 
 import java.io.File;
 import java.io.IOException;
@@ -59,6 +58,12 @@ public class TestAppInstallSetup implements ITargetCleaner, IAbiReceiver {
             description = "the name of a test zip file to install on device. Can be repeated.",
             importance = Importance.IF_UNSET)
     private Collection<String> mTestFileNames = new ArrayList<String>();
+
+    @Option(
+        name = "throw-if-not-found",
+        description = "Throw exception if the specified file is not found."
+    )
+    private boolean mThrowIfNoFile = true;
 
     @Option(name = AbiFormatter.FORCE_ABI_STRING,
             description = AbiFormatter.FORCE_ABI_DESCRIPTION,
@@ -99,17 +104,22 @@ public class TestAppInstallSetup implements ITargetCleaner, IAbiReceiver {
         mTestFileNames.add(fileName);
     }
 
+    /** Returns a copy of the list of specified test apk names. */
+    public List<String> getTestsFileName() {
+        return new ArrayList<String>(mTestFileNames);
+    }
+
     /**
      * Resolve the actual apk path based on testing artifact information inside build info.
      *
      * @param buildInfo build artifact information
      * @param apkFileName filename of the apk to install
      * @param device the {@link ITestDevice} being prepared
-     * @return a {@link File} representing the physical apk file on host or {@code null} if the
-     *     file does not exist.
+     * @return a {@link File} representing the physical apk file on host or {@code null} if the file
+     *     does not exist.
      */
-    protected File getLocalPathForFilename(IBuildInfo buildInfo, String apkFileName,
-            ITestDevice device) throws TargetSetupError {
+    protected File getLocalPathForFilename(
+            IBuildInfo buildInfo, String apkFileName, ITestDevice device) throws TargetSetupError {
         try {
             return BuildTestsZipUtils.getApkFile(buildInfo, apkFileName, mAltDirs, mAltDirBehavior,
                     false /* use resource as fallback */,
@@ -118,18 +128,6 @@ public class TestAppInstallSetup implements ITargetCleaner, IAbiReceiver {
             throw new TargetSetupError("failed to resolve apk path", ioe,
                     device.getDeviceDescriptor());
         }
-    }
-
-    /**
-     * Get a list of {@link File} of the test cases directories
-     *
-     * <p>The wrapper function is for unit test to mock the system calls.
-     *
-     * @return a list of {@link File} of directories of the test cases folder of build output, based
-     *     on the value of environment variables.
-     */
-    List<File> getTestCasesDirs() {
-        return SystemUtil.getTestCasesDirs();
     }
 
     /** {@inheritDoc} */
@@ -144,23 +142,30 @@ public class TestAppInstallSetup implements ITargetCleaner, IAbiReceiver {
             mPackagesInstalled = new ArrayList<>();
         }
 
-        // Force to look for apk files in build ouput's test cases directory.
-        for (File testCasesDir : getTestCasesDirs()) {
-            setAltDir(testCasesDir);
-        }
-
         for (String testAppName : mTestFileNames) {
             if (testAppName == null || testAppName.trim().isEmpty()) {
                 continue;
             }
             File testAppFile = getLocalPathForFilename(buildInfo, testAppName, device);
             if (testAppFile == null) {
-                CLog.d("Test app %s was not found", testAppName);
-                continue;
+                if (mThrowIfNoFile) {
+                    throw new TargetSetupError(
+                            String.format("Test app %s was not found.", testAppName),
+                            device.getDeviceDescriptor());
+                } else {
+                    CLog.d("Test app %s was not found.", testAppName);
+                    continue;
+                }
             }
             if (!testAppFile.canRead()) {
-                CLog.d("Could not read file %s", testAppName);
-                continue;
+                if (mThrowIfNoFile) {
+                    throw new TargetSetupError(
+                            String.format("Could not read file %s.", testAppName),
+                            device.getDeviceDescriptor());
+                } else {
+                    CLog.d("Could not read file %s.", testAppName);
+                    continue;
+                }
             }
             // resolve abi flags
             if (mAbi != null && mForceAbi != null) {
@@ -199,6 +204,11 @@ public class TestAppInstallSetup implements ITargetCleaner, IAbiReceiver {
     @Override
     public void setAbi(IAbi abi) {
         mAbi = abi;
+    }
+
+    @Override
+    public IAbi getAbi() {
+        return mAbi;
     }
 
     /**

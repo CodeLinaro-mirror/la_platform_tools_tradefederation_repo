@@ -40,6 +40,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PrintWriter;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -49,6 +50,8 @@ public class DeviceManagerTest extends TestCase {
 
     private static final String DEVICE_SERIAL = "serial";
     private static final String MAC_ADDRESS = "FF:FF:FF:FF:FF:FF";
+    private static final String SIM_STATE = "READY";
+    private static final String SIM_OPERATOR = "operator";
 
     private IAndroidDebugBridge mMockAdbBridge;
     private IDevice mMockIDevice;
@@ -113,7 +116,6 @@ public class DeviceManagerTest extends TestCase {
         public int waitFor() throws InterruptedException {
             return 0;
         }
-
     }
 
     /**
@@ -177,6 +179,8 @@ public class DeviceManagerTest extends TestCase {
         EasyMock.expect(mMockStateMonitor.getSerialNumber()).andStubReturn(DEVICE_SERIAL);
         EasyMock.expect(mMockIDevice.isEmulator()).andStubReturn(Boolean.FALSE);
         EasyMock.expect(mMockTestDevice.getMacAddress()).andStubReturn(MAC_ADDRESS);
+        EasyMock.expect(mMockTestDevice.getSimState()).andStubReturn(SIM_STATE);
+        EasyMock.expect(mMockTestDevice.getSimOperator()).andStubReturn(SIM_OPERATOR);
         final Capture<IDevice> capturedIDevice = new Capture<>();
         mMockTestDevice.setIDevice(EasyMock.capture(capturedIDevice));
         EasyMock.expectLastCall().anyTimes();
@@ -886,6 +890,197 @@ public class DeviceManagerTest extends TestCase {
     }
 
     /**
+     * Test freeing a device that was unable but showing in adb devices. Device will become
+     * Unavailable but still seen by the DeviceManager.
+     */
+    public void testFreeDevice_unavailable() {
+        EasyMock.expect(mMockIDevice.isEmulator()).andStubReturn(Boolean.FALSE);
+        EasyMock.expect(mMockIDevice.getState()).andReturn(DeviceState.ONLINE);
+        EasyMock.expect(mMockStateMonitor.waitForDeviceShell(EasyMock.anyLong()))
+                .andReturn(Boolean.TRUE);
+        mMockStateMonitor.setState(TestDeviceState.NOT_AVAILABLE);
+
+        CommandResult stubAdbDevices = new CommandResult(CommandStatus.SUCCESS);
+        stubAdbDevices.setStdout("List of devices attached\nserial\tdevice\n");
+        EasyMock.expect(
+                        mMockRunUtil.runTimedCmd(
+                                EasyMock.anyLong(), EasyMock.eq("adb"), EasyMock.eq("devices")))
+                .andReturn(stubAdbDevices);
+
+        replayMocks();
+        IManagedTestDevice testDevice = new TestDevice(mMockIDevice, mMockStateMonitor, null);
+        DeviceManager manager = createDeviceManagerNoInit();
+        manager.init(
+                null,
+                null,
+                new ManagedTestDeviceFactory(false, null, null) {
+                    @Override
+                    public IManagedTestDevice createDevice(IDevice idevice) {
+                        mMockTestDevice.setIDevice(idevice);
+                        return testDevice;
+                    }
+
+                    @Override
+                    protected CollectingOutputReceiver createOutputReceiver() {
+                        return new CollectingOutputReceiver() {
+                            @Override
+                            public String getOutput() {
+                                return "/system/bin/pm";
+                            }
+                        };
+                    }
+
+                    @Override
+                    public void setFastbootEnabled(boolean enable) {
+                        // ignore
+                    }
+                });
+
+        mDeviceListener.deviceConnected(mMockIDevice);
+
+        IManagedTestDevice device = (IManagedTestDevice) manager.allocateDevice();
+        assertNotNull(device);
+        // device becomes unavailable
+        device.setDeviceState(TestDeviceState.NOT_AVAILABLE);
+        // a freed 'unavailable' device becomes UNAVAILABLE state
+        manager.freeDevice(device, FreeDeviceState.UNAVAILABLE);
+        // ensure device cannot be allocated again
+        ITestDevice device2 = manager.allocateDevice();
+        assertNull(device2);
+        verifyMocks();
+        // We still have the device in the list
+        assertEquals(1, manager.getDeviceList().size());
+    }
+
+    /**
+     * Test that when freeing an Unavailable device that is not in 'adb devices' we correctly remove
+     * it from our tracking list.
+     */
+    public void testFreeDevice_unknown() {
+        EasyMock.expect(mMockIDevice.isEmulator()).andStubReturn(Boolean.FALSE);
+        EasyMock.expect(mMockIDevice.getState()).andReturn(DeviceState.ONLINE);
+        EasyMock.expect(mMockStateMonitor.waitForDeviceShell(EasyMock.anyLong()))
+                .andReturn(Boolean.TRUE);
+        mMockStateMonitor.setState(TestDeviceState.NOT_AVAILABLE);
+
+        CommandResult stubAdbDevices = new CommandResult(CommandStatus.SUCCESS);
+        // device serial is not in the list
+        stubAdbDevices.setStdout("List of devices attached\n");
+        EasyMock.expect(
+                        mMockRunUtil.runTimedCmd(
+                                EasyMock.anyLong(), EasyMock.eq("adb"), EasyMock.eq("devices")))
+                .andReturn(stubAdbDevices);
+
+        replayMocks();
+        IManagedTestDevice testDevice = new TestDevice(mMockIDevice, mMockStateMonitor, null);
+        DeviceManager manager = createDeviceManagerNoInit();
+        manager.init(
+                null,
+                null,
+                new ManagedTestDeviceFactory(false, null, null) {
+                    @Override
+                    public IManagedTestDevice createDevice(IDevice idevice) {
+                        mMockTestDevice.setIDevice(idevice);
+                        return testDevice;
+                    }
+
+                    @Override
+                    protected CollectingOutputReceiver createOutputReceiver() {
+                        return new CollectingOutputReceiver() {
+                            @Override
+                            public String getOutput() {
+                                return "/system/bin/pm";
+                            }
+                        };
+                    }
+
+                    @Override
+                    public void setFastbootEnabled(boolean enable) {
+                        // ignore
+                    }
+                });
+
+        mDeviceListener.deviceConnected(mMockIDevice);
+
+        IManagedTestDevice device = (IManagedTestDevice) manager.allocateDevice();
+        assertNotNull(device);
+        // device becomes unavailable
+        device.setDeviceState(TestDeviceState.NOT_AVAILABLE);
+        // a freed 'unavailable' device becomes UNAVAILABLE state
+        manager.freeDevice(device, FreeDeviceState.UNAVAILABLE);
+        // ensure device cannot be allocated again
+        ITestDevice device2 = manager.allocateDevice();
+        assertNull(device2);
+        verifyMocks();
+        // We have 0 device in the list since it was removed
+        assertEquals(0, manager.getDeviceList().size());
+    }
+
+    /**
+     * Test that when freeing an Unavailable device that is not in 'adb devices' we correctly remove
+     * it from our tracking list even if its serial is a substring of another serial.
+     */
+    public void testFreeDevice_unknown_subName() {
+        EasyMock.expect(mMockIDevice.isEmulator()).andStubReturn(Boolean.FALSE);
+        EasyMock.expect(mMockIDevice.getState()).andReturn(DeviceState.ONLINE);
+        EasyMock.expect(mMockStateMonitor.waitForDeviceShell(EasyMock.anyLong()))
+                .andReturn(Boolean.TRUE);
+        mMockStateMonitor.setState(TestDeviceState.NOT_AVAILABLE);
+
+        CommandResult stubAdbDevices = new CommandResult(CommandStatus.SUCCESS);
+        // device serial is not in the list
+        stubAdbDevices.setStdout("List of devices attached\n2serial\tdevice\n");
+        EasyMock.expect(
+                        mMockRunUtil.runTimedCmd(
+                                EasyMock.anyLong(), EasyMock.eq("adb"), EasyMock.eq("devices")))
+                .andReturn(stubAdbDevices);
+
+        replayMocks();
+        IManagedTestDevice testDevice = new TestDevice(mMockIDevice, mMockStateMonitor, null);
+        DeviceManager manager = createDeviceManagerNoInit();
+        manager.init(
+                null,
+                null,
+                new ManagedTestDeviceFactory(false, null, null) {
+                    @Override
+                    public IManagedTestDevice createDevice(IDevice idevice) {
+                        mMockTestDevice.setIDevice(idevice);
+                        return testDevice;
+                    }
+
+                    @Override
+                    protected CollectingOutputReceiver createOutputReceiver() {
+                        return new CollectingOutputReceiver() {
+                            @Override
+                            public String getOutput() {
+                                return "/system/bin/pm";
+                            }
+                        };
+                    }
+
+                    @Override
+                    public void setFastbootEnabled(boolean enable) {
+                        // ignore
+                    }
+                });
+
+        mDeviceListener.deviceConnected(mMockIDevice);
+
+        IManagedTestDevice device = (IManagedTestDevice) manager.allocateDevice();
+        assertNotNull(device);
+        // device becomes unavailable
+        device.setDeviceState(TestDeviceState.NOT_AVAILABLE);
+        // a freed 'unavailable' device becomes UNAVAILABLE state
+        manager.freeDevice(device, FreeDeviceState.UNAVAILABLE);
+        // ensure device cannot be allocated again
+        ITestDevice device2 = manager.allocateDevice();
+        assertNull(device2);
+        verifyMocks();
+        // We have 0 device in the list since it was removed
+        assertEquals(0, manager.getDeviceList().size());
+    }
+
+    /**
      * Helper to set the expectation when a {@link DeviceDescriptor} is expected.
      */
     private void setDeviceDescriptorExpectation() {
@@ -913,6 +1108,9 @@ public class DeviceManagerTest extends TestCase {
         List<DeviceDescriptor> res = manager.listAllDevices();
         assertEquals(1, res.size());
         assertEquals("[serial hardware_test:product_test bid_test]", res.get(0).toString());
+        assertEquals(MAC_ADDRESS, res.get(0).getMacAddress());
+        assertEquals(SIM_STATE, res.get(0).getSimState());
+        assertEquals(SIM_OPERATOR, res.get(0).getSimOperator());
         verifyMocks();
     }
 
@@ -933,5 +1131,43 @@ public class DeviceManagerTest extends TestCase {
         assertEquals("Serial  State   Allocation  Product        Variant       Build     Battery  "
                 + "\nserial  ONLINE  Available   hardware_test  product_test  bid_test  50       "
                 + "\n", out.toString());
+    }
+
+    /**
+     * Test that {@link DeviceManager#shouldAdbBridgeBeRestarted()} properly reports the flag state
+     * based on if it was requested or not.
+     */
+    public void testAdbBridgeFlag() throws Exception {
+        setCheckAvailableDeviceExpectations();
+        replayMocks();
+        DeviceManager manager = createDeviceManager(null, mMockIDevice);
+
+        assertFalse(manager.shouldAdbBridgeBeRestarted());
+        manager.stopAdbBridge();
+        assertTrue(manager.shouldAdbBridgeBeRestarted());
+        manager.restartAdbBridge();
+        assertFalse(manager.shouldAdbBridgeBeRestarted());
+
+        verifyMocks();
+    }
+
+    /**
+     * Test that when a {@link IDeviceMonitor} is available in {@link DeviceManager} it properly
+     * goes through its life cycle.
+     */
+    public void testDeviceMonitorLifeCyle() throws Exception {
+        IDeviceMonitor mockMonitor = EasyMock.createMock(IDeviceMonitor.class);
+        List<IDeviceMonitor> monitors = new ArrayList<>();
+        monitors.add(mockMonitor);
+        setCheckAvailableDeviceExpectations();
+
+        mockMonitor.setDeviceLister(EasyMock.anyObject());
+        mockMonitor.run();
+        mockMonitor.stop();
+
+        replayMocks(mockMonitor);
+        DeviceManager manager = createDeviceManager(monitors, mMockIDevice);
+        manager.terminateDeviceMonitor();
+        verifyMocks(mockMonitor);
     }
 }

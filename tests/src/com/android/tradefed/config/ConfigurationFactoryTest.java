@@ -19,6 +19,7 @@ import com.android.ddmlib.Log.LogLevel;
 import com.android.tradefed.config.ConfigurationFactory.ConfigId;
 import com.android.tradefed.log.ILeveledLogOutput;
 import com.android.tradefed.log.LogUtil.CLog;
+import com.android.tradefed.targetprep.DeviceWiper;
 import com.android.tradefed.targetprep.StubTargetPreparer;
 import com.android.tradefed.util.FileUtil;
 
@@ -37,6 +38,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Unit tests for {@link ConfigurationFactory}
@@ -72,12 +74,12 @@ public class ConfigurationFactoryTest extends TestCase {
      */
     public void testLoadAllConfigs() throws ConfigurationException {
         ConfigurationFactory spyFactory = Mockito.spy(mRealFactory);
-        Mockito.doReturn(new HashSet<String>()).when(spyFactory).getConfigNamesFromTestCases();
+        Mockito.doReturn(new HashSet<String>()).when(spyFactory).getConfigNamesFromTestCases(null);
 
         // we dry-run the templates otherwise it will always fail.
         spyFactory.loadAllConfigs(false);
         assertTrue(spyFactory.getMapConfig().size() > 0);
-        Mockito.verify(spyFactory, Mockito.times(1)).getConfigNamesFromTestCases();
+        Mockito.verify(spyFactory, Mockito.times(1)).getConfigNamesFromTestCases(null);
     }
 
     /**
@@ -85,12 +87,12 @@ public class ConfigurationFactoryTest extends TestCase {
      */
     public void testLoadAndPrintAllConfigs() throws ConfigurationException {
         ConfigurationFactory spyFactory = Mockito.spy(mRealFactory);
-        Mockito.doReturn(new HashSet<String>()).when(spyFactory).getConfigNamesFromTestCases();
+        Mockito.doReturn(new HashSet<String>()).when(spyFactory).getConfigNamesFromTestCases(null);
 
         // Printing the help involves more checks since it tries to resolve the config objects.
         spyFactory.loadAndPrintAllConfigs();
         assertTrue(spyFactory.getMapConfig().size() > 0);
-        Mockito.verify(spyFactory, Mockito.times(1)).getConfigNamesFromTestCases();
+        Mockito.verify(spyFactory, Mockito.times(1)).getConfigNamesFromTestCases(null);
     }
 
     /**
@@ -356,7 +358,7 @@ public class ConfigurationFactoryTest extends TestCase {
      * Test {@link ConfigurationFactory#getConfigList()}
      */
     public void testListAllConfigs() {
-        List<String> listConfigs = mFactory.getConfigList();
+        List<String> listConfigs = mRealFactory.getConfigList();
         assertTrue(listConfigs.size() != 0);
         // Check that our basic configs are always here
         assertTrue(listConfigs.contains("empty"));
@@ -370,7 +372,7 @@ public class ConfigurationFactoryTest extends TestCase {
      */
     public void testListSubConfig() {
         final String subDir = "suite/";
-        List<String> listConfigs = mFactory.getConfigList(subDir);
+        List<String> listConfigs = mRealFactory.getConfigList(subDir);
         assertTrue(listConfigs.size() != 0);
         // Check that our basic configs are always here
         assertTrue(listConfigs.contains("suite/stub1"));
@@ -928,8 +930,37 @@ public class ConfigurationFactoryTest extends TestCase {
     }
 
     /**
-     * Parse a config with 3 different device configuration specified.
-     * And apply a command line to override some attributes.
+     * Test that if an object inside a <device> tag is implementing {@link IConfigurationReceiver}
+     * it will receives the config properly like non-device object.
+     */
+    public void testCreateConfigurationFromArgs_injectConfiguration() throws Exception {
+        IConfiguration config = mFactory.createConfigurationFromArgs(new String[] {"multi-device"});
+        assertEquals(1, config.getTests().size());
+
+        assertNotNull(config.getDeviceConfigByName("device2"));
+        assertEquals(1, config.getDeviceConfigByName("device2").getTargetPreparers().size());
+        assertTrue(
+                config.getDeviceConfigByName("device2").getTargetPreparers().get(0)
+                        instanceof StubTargetPreparer);
+        StubTargetPreparer stubDevice2 =
+                (StubTargetPreparer)
+                        config.getDeviceConfigByName("device2").getTargetPreparers().get(0);
+        assertEquals(config, stubDevice2.getConfiguration());
+
+        assertNotNull(config.getDeviceConfigByName("device3"));
+        assertEquals(2, config.getDeviceConfigByName("device3").getTargetPreparers().size());
+        assertTrue(
+                config.getDeviceConfigByName("device3").getTargetPreparers().get(0)
+                        instanceof StubTargetPreparer);
+        StubTargetPreparer stubDevice3 =
+                (StubTargetPreparer)
+                        config.getDeviceConfigByName("device3").getTargetPreparers().get(0);
+        assertEquals(config, stubDevice3.getConfiguration());
+    }
+
+    /**
+     * Parse a config with 3 different device configuration specified. And apply a command line to
+     * override some attributes.
      */
     public void testCreateConfigurationFromArgs_multidevice_applyCommandLine() throws Exception {
         IConfiguration config = mFactory.createConfigurationFromArgs(
@@ -1074,8 +1105,75 @@ public class ConfigurationFactoryTest extends TestCase {
     }
 
     /**
-     * Configuration for multi device is wrong since it contains a build_provider tag outside
-     * the devices tags.
+     * Test that when <device> tags are out of order (device 1 - device 2 - device 1) and an option
+     * is specified in the last device 1 with an increased frequency (a same class object from the
+     * first device 1 or 2), the option is properly found and assigned.
+     */
+    public void testCreateConfigurationFromArgs_frequency() throws Exception {
+        IConfiguration config =
+                mFactory.createConfigurationFromArgs(new String[] {"multi-device-mix"});
+        assertNotNull(config.getDeviceConfigByName("device1"));
+        assertEquals(3, config.getDeviceConfigByName("device1").getTargetPreparers().size());
+        assertTrue(
+                config.getDeviceConfigByName("device1").getTargetPreparers().get(0)
+                        instanceof DeviceWiper);
+        DeviceWiper prep1 =
+                (DeviceWiper) config.getDeviceConfigByName("device1").getTargetPreparers().get(0);
+        assertTrue(prep1.isDisabled());
+        assertTrue(
+                config.getDeviceConfigByName("device1").getTargetPreparers().get(2)
+                        instanceof DeviceWiper);
+        DeviceWiper prep3 =
+                (DeviceWiper) config.getDeviceConfigByName("device1").getTargetPreparers().get(2);
+        assertFalse(prep3.isDisabled());
+
+        assertNotNull(config.getDeviceConfigByName("device2"));
+        assertEquals(1, config.getDeviceConfigByName("device2").getTargetPreparers().size());
+        assertTrue(
+                config.getDeviceConfigByName("device2").getTargetPreparers().get(0)
+                        instanceof DeviceWiper);
+        DeviceWiper prep2 =
+                (DeviceWiper) config.getDeviceConfigByName("device2").getTargetPreparers().get(0);
+        // Only device 1 preparer has been targeted.
+        assertTrue(prep2.isDisabled());
+    }
+
+    /**
+     * Tests a different usage of options for a multi device interleaved config where options are
+     * specified.
+     */
+    public void testCreateConfigurationFromArgs_frequency_withOptionOpen() throws Exception {
+        IConfiguration config =
+                mFactory.createConfigurationFromArgs(new String[] {"multi-device-mix-options"});
+        assertNotNull(config.getDeviceConfigByName("device1"));
+        assertEquals(3, config.getDeviceConfigByName("device1").getTargetPreparers().size());
+        assertTrue(
+                config.getDeviceConfigByName("device1").getTargetPreparers().get(0)
+                        instanceof DeviceWiper);
+        DeviceWiper prep1 =
+                (DeviceWiper) config.getDeviceConfigByName("device1").getTargetPreparers().get(0);
+        assertTrue(prep1.isDisabled());
+        assertTrue(
+                config.getDeviceConfigByName("device1").getTargetPreparers().get(2)
+                        instanceof DeviceWiper);
+        DeviceWiper prep3 =
+                (DeviceWiper) config.getDeviceConfigByName("device1").getTargetPreparers().get(2);
+        assertFalse(prep3.isDisabled());
+
+        assertNotNull(config.getDeviceConfigByName("device2"));
+        assertEquals(1, config.getDeviceConfigByName("device2").getTargetPreparers().size());
+        assertTrue(
+                config.getDeviceConfigByName("device2").getTargetPreparers().get(0)
+                        instanceof DeviceWiper);
+        DeviceWiper prep2 =
+                (DeviceWiper) config.getDeviceConfigByName("device2").getTargetPreparers().get(0);
+        // Only device 1 preparer has been targeted.
+        assertTrue(prep2.isDisabled());
+    }
+
+    /**
+     * Configuration for multi device is wrong since it contains a build_provider tag outside the
+     * devices tags.
      */
     public void testCreateConfigurationFromArgs_multidevice_exception() throws Exception {
         String expectedException = "Tags [build_provider] should be included in a <device> tag.";
@@ -1273,7 +1371,7 @@ public class ConfigurationFactoryTest extends TestCase {
         File tmpDir = externalConfig.getParentFile();
 
         ConfigurationFactory spyFactory = Mockito.spy(mFactory);
-        Mockito.doReturn(Arrays.asList(tmpDir)).when(spyFactory).getTestCasesDirs();
+        Mockito.doReturn(Arrays.asList(tmpDir)).when(spyFactory).getExternalTestCasesDirs();
 
         try {
             File config = spyFactory.getTestCaseConfigPath(configName);
@@ -1291,10 +1389,33 @@ public class ConfigurationFactoryTest extends TestCase {
         File tmpDir = FileUtil.createTempDir("config-check-var");
         try {
             ConfigurationFactory spyFactory = Mockito.spy(mFactory);
-            Mockito.doReturn(Arrays.asList(tmpDir)).when(spyFactory).getTestCasesDirs();
+            Mockito.doReturn(Arrays.asList(tmpDir)).when(spyFactory).getExternalTestCasesDirs();
             File config = spyFactory.getTestCaseConfigPath("non-exist");
             assertNull(config);
-            Mockito.verify(spyFactory, Mockito.times(1)).getTestCasesDirs();
+            Mockito.verify(spyFactory, Mockito.times(1)).getExternalTestCasesDirs();
+        } finally {
+            FileUtil.recursiveDelete(tmpDir);
+        }
+    }
+
+    /**
+     * Tests that {@link ConfigurationFactory#getConfigNamesFromTestCases(String)} returns the
+     * proper files of the subpath only.
+     */
+    public void testGetConfigNamesFromTestCases_subpath() throws Exception {
+        File tmpDir = FileUtil.createTempDir("test-config-dir");
+        try {
+            FileUtil.createTempFile("testconfig1", ".config", tmpDir);
+            File subDir = FileUtil.createTempDir("subdir", tmpDir);
+            FileUtil.createTempFile("testconfig2", ".xml", subDir);
+            ConfigurationFactory spyFactory = Mockito.spy(mFactory);
+            Mockito.doReturn(Arrays.asList(tmpDir)).when(spyFactory).getExternalTestCasesDirs();
+            // looking at full path we get both configs
+            Set<String> res = spyFactory.getConfigNamesFromTestCases(null);
+            assertEquals(2, res.size());
+            res = spyFactory.getConfigNamesFromTestCases(subDir.getName());
+            assertEquals(1, res.size());
+            assertTrue(res.iterator().next().contains("testconfig2"));
         } finally {
             FileUtil.recursiveDelete(tmpDir);
         }

@@ -15,7 +15,10 @@
  */
 package com.android.tradefed.config;
 
+import com.android.tradefed.testtype.IAbi;
 import com.android.tradefed.util.MultiMap;
+
+import com.google.common.annotations.VisibleForTesting;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -35,6 +38,18 @@ public class ConfigurationDescriptor {
             + "free formed key value pairs, and a key may be associated with multiple values.")
     private MultiMap<String, String> mMetaData = new MultiMap<>();
 
+    @Option(
+        name = "not-shardable",
+        description =
+                "A metadata that allows a suite configuration to specify that it cannot be "
+                        + "sharded. Not because it doesn't support it but because it doesn't make "
+                        + "sense."
+    )
+    private boolean mNotShardable = false;
+
+    /** Optional Abi information the configuration will be run against. */
+    private IAbi mAbi = null;
+
     /** Returns the list of suite tags the test is part of. */
     public List<String> getSuiteTags() {
         return mSuiteTags;
@@ -53,5 +68,25 @@ public class ConfigurationDescriptor {
     /** Get the named metadata entries */
     public List<String> getMetaData(String name) {
         return mMetaData.get(name);
+    }
+
+    @VisibleForTesting
+    public void setMetaData(MultiMap<String, String> metadata) {
+        mMetaData = metadata;
+    }
+
+    /** Returns if the configuration is shardable or not as part of a suite */
+    public boolean isNotShardable() {
+        return mNotShardable;
+    }
+
+    /** Sets the abi the configuration is going to run against. */
+    public void setAbi(IAbi abi) {
+        mAbi = abi;
+    }
+
+    /** Returns the abi the configuration is running against if known, null otherwise. */
+    public IAbi getAbi() {
+        return mAbi;
     }
 }

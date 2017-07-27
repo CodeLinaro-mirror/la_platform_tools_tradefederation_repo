@@ -38,18 +38,23 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
-/**
- * A Test that runs a native test package on given device.
- */
+/** A Test that runs a native test package on given device. */
 @OptionClass(alias = "gtest")
-public class GTest implements IDeviceTest, IRemoteTest, ITestFilterReceiver, IRuntimeHintProvider,
-        ITestCollector, IStrictShardableTest {
+public class GTest
+        implements IDeviceTest,
+                IRemoteTest,
+                ITestFilterReceiver,
+                IRuntimeHintProvider,
+                ITestCollector,
+                IShardableTest,
+                IStrictShardableTest {
 
     static final String DEFAULT_NATIVETEST_PATH = "/data/nativetest";
     private static final Pattern EXE_FILE = Pattern.compile("^[-l]r.x.+");
@@ -104,6 +109,9 @@ public class GTest implements IDeviceTest, IRemoteTest, ITestFilterReceiver, IRu
             description = "adb shell command(s) to run after GTest.")
     private List<String> mAfterTestCmd = new ArrayList<>();
 
+    @Option(name = "run-test-as", description = "User to execute test binary as.")
+    private String mRunTestAs = null;
+
     @Option(name = "ld-library-path",
             description = "LD_LIBRARY_PATH value to include in the GTest execution command.")
     private String mLdLibraryPath = null;
@@ -140,6 +148,7 @@ public class GTest implements IDeviceTest, IRemoteTest, ITestFilterReceiver, IRu
 
     private int mShardCount = 0;
     private int mShardIndex = 0;
+    private boolean mIsSharded = false;
 
     /** coverage target value. Just report all gtests as 'native' for now */
     private static final String COVERAGE_TARGET = "Native";
@@ -168,10 +177,6 @@ public class GTest implements IDeviceTest, IRemoteTest, ITestFilterReceiver, IRu
     @Override
     public ITestDevice getDevice() {
         return mDevice;
-    }
-
-    public void setEnableXmlOutput(boolean b) {
-        mEnableXmlOutput = b;
     }
 
     /**
@@ -630,6 +635,12 @@ public class GTest implements IDeviceTest, IRemoteTest, ITestFilterReceiver, IRu
             gTestCmdLine.append(String.format("GTEST_SHARD_INDEX=%s ", mShardIndex));
             gTestCmdLine.append(String.format("GTEST_TOTAL_SHARDS=%s ", mShardCount));
         }
+
+        // su to requested user
+        if (mRunTestAs != null) {
+            gTestCmdLine.append(String.format("su %s ", mRunTestAs));
+        }
+
         gTestCmdLine.append(String.format("%s %s", fullPath, flags));
         return gTestCmdLine.toString();
     }
@@ -643,9 +654,23 @@ public class GTest implements IDeviceTest, IRemoteTest, ITestFilterReceiver, IRu
         OptionCopier.copyOptionsNoThrow(this, shard);
         shard.mShardIndex = shardIndex;
         shard.mShardCount = shardCount;
+        shard.mIsSharded = true;
         // We approximate the runtime of each shard to be equal since we can't know.
         shard.mRuntimeHint = mRuntimeHint / shardCount;
         return shard;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public Collection<IRemoteTest> split(int shardCountHint) {
+        if (shardCountHint <= 1 || mIsSharded) {
+            return null;
+        }
+        Collection<IRemoteTest> tests = new ArrayList<>();
+        for (int i = 0; i < shardCountHint; i++) {
+            tests.add(getTestShard(shardCountHint, i));
+        }
+        return tests;
     }
 
     /**
@@ -718,7 +743,4 @@ public class GTest implements IDeviceTest, IRemoteTest, ITestFilterReceiver, IRu
         mCollectTestsOnly = shouldCollectTest;
     }
 
-    protected void setLoadFilterFromFile(String loadFilterFromFile) {
-        mTestFilterKey = loadFilterFromFile;
-    }
 }

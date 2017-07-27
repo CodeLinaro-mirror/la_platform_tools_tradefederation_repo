@@ -15,16 +15,25 @@
  */
 package com.android.tradefed.testtype.suite;
 
+import com.android.ddmlib.Log.LogLevel;
 import com.android.ddmlib.testrunner.TestIdentifier;
 import com.android.ddmlib.testrunner.TestResult;
 import com.android.ddmlib.testrunner.TestRunResult;
 import com.android.tradefed.build.IBuildInfo;
+import com.android.tradefed.config.ConfigurationDescriptor;
 import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.DeviceUnresponsiveException;
 import com.android.tradefed.device.ITestDevice;
+import com.android.tradefed.invoker.IInvocationContext;
+import com.android.tradefed.invoker.InvocationContext;
+import com.android.tradefed.log.ILogRegistry.EventType;
+import com.android.tradefed.log.ITestLogger;
+import com.android.tradefed.log.LogRegistry;
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.result.ITestInvocationListener;
+import com.android.tradefed.result.ITestLoggerReceiver;
 import com.android.tradefed.result.ResultForwarder;
+import com.android.tradefed.suite.checker.ISystemStatusCheckerReceiver;
 import com.android.tradefed.targetprep.BuildError;
 import com.android.tradefed.targetprep.ITargetCleaner;
 import com.android.tradefed.targetprep.ITargetPreparer;
@@ -35,10 +44,12 @@ import com.android.tradefed.testtype.IRemoteTest;
 import com.android.tradefed.testtype.ITestCollector;
 import com.android.tradefed.util.StreamUtil;
 
-import java.io.ByteArrayOutputStream;
+import com.google.common.annotations.VisibleForTesting;
+
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -49,18 +60,33 @@ import java.util.Map;
  */
 public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestCollector {
 
-    protected static final String MODULE_INCOMPLETE_MSG = "Module did not run all its tests.";
+    /** key names used for saving module info into {@link IInvocationContext} */
+    public static final String MODULE_NAME = "module-name";
+    public static final String MODULE_ABI = "module-abi";
+
+    private final IInvocationContext mModuleInvocationContext;
 
     private final String mId;
-    private List<IRemoteTest> mTests = null;
+    private Collection<IRemoteTest> mTests = null;
     private List<ITargetPreparer> mPreparers = new ArrayList<>();
     private List<ITargetCleaner> mCleaners = new ArrayList<>();
     private IBuildInfo mBuild;
     private ITestDevice mDevice;
+    private boolean mCollectTestsOnly = false;
 
     private List<TestRunResult> mTestsResults = new ArrayList<>();
     private int mExpectedTests = 0;
     private boolean mIsFailedModule = false;
+
+    // Tracking of preparers performance
+    private long mElapsedPreparation = 0l;
+    private long mElapsedTearDown = 0l;
+
+    private long mElapsedTest = 0l;
+
+    public static final String PREPARATION_TIME = "PREP_TIME";
+    public static final String TEAR_DOWN_TIME = "TEARDOWN_TIME";
+    public static final String TEST_TIME = "TEST_TIME";
 
     /**
      * Constructor
@@ -68,10 +94,25 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
      * @param name unique name of the test configuration.
      * @param tests list of {@link IRemoteTest} that needs to run.
      * @param preparers list of {@link ITargetPreparer} to be used to setup the device.
+     * @param configDescriptor the {@link ConfigurationDescriptor} of the underlying module config.
      */
-    public ModuleDefinition(String name, List<IRemoteTest> tests, List<ITargetPreparer> preparers) {
+    public ModuleDefinition(
+            String name,
+            Collection<IRemoteTest> tests,
+            List<ITargetPreparer> preparers,
+            ConfigurationDescriptor configDescriptor) {
         mId = name;
         mTests = tests;
+
+        mModuleInvocationContext = new InvocationContext();
+        mModuleInvocationContext.setConfigurationDescriptor(configDescriptor);
+        mModuleInvocationContext.addInvocationAttribute(MODULE_NAME, mId);
+        // If available in the suite, add the abi name
+        if (configDescriptor.getAbi() != null) {
+            mModuleInvocationContext.addInvocationAttribute(
+                    MODULE_ABI, configDescriptor.getAbi().getName());
+        }
+
         for (ITargetPreparer preparer : preparers) {
             mPreparers.add(preparer);
             if (preparer instanceof ITargetCleaner) {
@@ -83,8 +124,30 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
     }
 
     /**
-     * Return the unique module name.
+     * Returns the next {@link IRemoteTest} from the list of tests. The list of tests of a module
+     * may be shared with another one in case of sharding.
      */
+    IRemoteTest poll() {
+        synchronized (mTests) {
+            if (mTests.isEmpty()) {
+                return null;
+            }
+            IRemoteTest test = mTests.iterator().next();
+            mTests.remove(test);
+            return test;
+        }
+    }
+
+    /**
+     * Return True if the Module still has {@link IRemoteTest} to run in its pool. False otherwise.
+     */
+    protected boolean hasTests() {
+        synchronized (mTests) {
+            return mTests.isEmpty();
+        }
+    }
+
+    /** Return the unique module name. */
     public String getId() {
         return mId;
     }
@@ -135,14 +198,16 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
         CLog.d("Running module %s", getId());
         Exception preparationException = null;
         // Setup
+        long prepStartTime = getCurrentTime();
         for (ITargetPreparer preparer : mPreparers) {
-            preparationException = runPreparerSetup(preparer);
+            preparationException = runPreparerSetup(preparer, listener);
             if (preparationException != null) {
                 mIsFailedModule = true;
                 CLog.e("Some preparation step failed. failing the module %s", getId());
                 break;
             }
         }
+        mElapsedPreparation = getCurrentTime() - prepStartTime;
         // Run the tests
         try {
             if (preparationException != null) {
@@ -156,16 +221,31 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
                 listener.testFailed(testid, sw.toString());
                 listener.testEnded(testid, Collections.emptyMap());
                 listener.testRunFailed(sw.toString());
-                listener.testRunEnded(0, Collections.emptyMap());
+                Map<String, String> metrics = new HashMap<>();
+                metrics.put(TEST_TIME, "0");
+                listener.testRunEnded(0, metrics);
                 return;
             }
-            for (IRemoteTest test : mTests) {
-                CLog.d("Test: %s", test.getClass().getSimpleName());
+            mElapsedTest = getCurrentTime();
+            while (true) {
+                IRemoteTest test = poll();
+                if (test == null) {
+                    return;
+                }
+
                 if (test instanceof IBuildReceiver) {
                     ((IBuildReceiver) test).setBuild(mBuild);
                 }
                 if (test instanceof IDeviceTest) {
                     ((IDeviceTest) test).setDevice(mDevice);
+                }
+                if (test instanceof ISystemStatusCheckerReceiver) {
+                    // We do not pass down Status checker because they are already running at the
+                    // top level suite.
+                    ((ISystemStatusCheckerReceiver) test).setSystemStatusChecker(new ArrayList<>());
+                }
+                if (test instanceof ITestCollector) {
+                    ((ITestCollector) test).setCollectTestsOnly(mCollectTestsOnly);
                 }
 
                 // Run the test, only in case of DeviceNotAvailable we exit the module
@@ -176,7 +256,6 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
                     currentTestListener.add(failureListener);
                 }
                 currentTestListener.add(moduleListener);
-
                 try {
                     test.run(new ResultForwarder(currentTestListener));
                 } catch (RuntimeException re) {
@@ -187,30 +266,60 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
                     // being able to catch a DeviceUnresponsiveException here implies that
                     // recovery was successful, and test execution should proceed to next
                     // module.
-                    ByteArrayOutputStream stack = new ByteArrayOutputStream();
-                    due.printStackTrace(new PrintWriter(stack, true));
-                    StreamUtil.close(stack);
                     CLog.w(
                             "Ignored DeviceUnresponsiveException because recovery was "
-                                    + "successful, proceeding with next module. Stack trace: %s",
-                            stack.toString());
+                                    + "successful, proceeding with next module. Stack trace:");
+                    CLog.w(due);
                     CLog.w("Proceeding to the next test.");
+                } catch (DeviceNotAvailableException dnae) {
+                    // We do special logging of some information in Context of the module for easier
+                    // debugging.
+                    CLog.e(
+                            "Module %s threw a DeviceNotAvailableException on device %s during test %s",
+                            getId(), mDevice.getSerialNumber(), test.getClass());
+                    CLog.e(dnae);
+                    // log an events
+                    logDeviceEvent(
+                            EventType.MODULE_DEVICE_NOT_AVAILABLE,
+                            mDevice.getSerialNumber(),
+                            dnae,
+                            getId());
+                    throw dnae;
                 } finally {
                     mTestsResults.addAll(moduleListener.getRunResults());
                     mExpectedTests += moduleListener.getNumTotalTests();
                 }
             }
         } finally {
-            // finalize results
-            if (preparationException == null) {
-                reportFinalResults(listener, mExpectedTests, mTestsResults);
-            }
-            // Tear down
-            for (ITargetCleaner cleaner : mCleaners) {
-                CLog.d("Cleaner: %s", cleaner.getClass().getSimpleName());
-                cleaner.tearDown(mDevice, mBuild, null);
+            long cleanStartTime = getCurrentTime();
+            try {
+                // Tear down
+                for (ITargetCleaner cleaner : mCleaners) {
+                    CLog.d("Cleaner: %s", cleaner.getClass().getSimpleName());
+                    cleaner.tearDown(mDevice, mBuild, null);
+                }
+            } catch (DeviceNotAvailableException tearDownException) {
+                CLog.e(
+                        "Module %s failed during tearDown with: %s",
+                        getId(), StreamUtil.getStackTrace(tearDownException));
+                throw tearDownException;
+            } finally {
+                mElapsedTearDown = getCurrentTime() - cleanStartTime;
+                // finalize results
+                if (preparationException == null) {
+                    reportFinalResults(listener, mExpectedTests, mTestsResults);
+                }
             }
         }
+    }
+
+    /** Helper to log the device events. */
+    private void logDeviceEvent(EventType event, String serial, Throwable t, String moduleId) {
+        Map<String, String> args = new HashMap<>();
+        args.put("serial", serial);
+        args.put("trace", StreamUtil.getStackTrace(t));
+        args.put("module-id", moduleId);
+        LogRegistry.getLogRegistry().logEvent(LogLevel.DEBUG, event, args);
     }
 
     /** Finalize results to report them all and count if there are missing tests. */
@@ -231,17 +340,23 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
                 mIsFailedModule = true;
             }
             elapsedTime += runResult.getElapsedTime();
+            // put metrics from the tests
             metrics.putAll(runResult.getRunMetrics());
         }
-
+        // put metrics from the preparation
+        metrics.put(PREPARATION_TIME, Long.toString(mElapsedPreparation));
+        metrics.put(TEAR_DOWN_TIME, Long.toString(mElapsedTearDown));
+        metrics.put(TEST_TIME, Long.toString(elapsedTime));
         if (totalExpectedTests != numResults) {
-            listener.testRunFailed(MODULE_INCOMPLETE_MSG);
-            CLog.e(
-                    "Module %s only ran %d out of %d expected tests.",
-                    getId(), numResults, totalExpectedTests);
+            String error =
+                    String.format(
+                            "Module %s only ran %d out of %d expected tests.",
+                            getId(), numResults, totalExpectedTests);
+            listener.testRunFailed(error);
+            CLog.e(error);
             mIsFailedModule = true;
         }
-        listener.testRunEnded(elapsedTime, metrics);
+        listener.testRunEnded(getCurrentTime() - mElapsedTest, metrics);
     }
 
     private void forwardTestResults(
@@ -273,13 +388,15 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
         }
     }
 
-    /**
-     * Run all the prepare steps.
-     */
-    private Exception runPreparerSetup(ITargetPreparer preparer)
+    /** Run all the prepare steps. */
+    private Exception runPreparerSetup(ITargetPreparer preparer, ITestLogger logger)
             throws DeviceNotAvailableException {
         CLog.d("Preparer: %s", preparer.getClass().getSimpleName());
         try {
+            // set the logger in case they need it.
+            if (preparer instanceof ITestLoggerReceiver) {
+                ((ITestLoggerReceiver) preparer).setTestLogger(logger);
+            }
             preparer.setUp(mDevice, mBuild);
             return null;
         } catch (BuildError | TargetSetupError e) {
@@ -289,11 +406,14 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
         }
     }
 
+    /** Returns the current time. */
+    private long getCurrentTime() {
+        return System.currentTimeMillis();
+    }
+
     @Override
     public void setCollectTestsOnly(boolean collectTestsOnly) {
-        for (IRemoteTest test : mTests) {
-            ((ITestCollector) test).setCollectTestsOnly(collectTestsOnly);
-        }
+        mCollectTestsOnly = collectTestsOnly;
     }
 
     /** Returns a list of tests that ran in this module. */
@@ -315,5 +435,22 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
     @Override
     public String toString() {
         return getId();
+    }
+
+    /** Returns the list of {@link ITargetPreparer} defined for this module. */
+    @VisibleForTesting
+    List<ITargetPreparer> getTargetPreparers() {
+        return mPreparers;
+    }
+
+    /** Returns the list of {@link IRemoteTest} defined for this module. */
+    @VisibleForTesting
+    List<IRemoteTest> getTests() {
+        return new ArrayList<>(mTests);
+    }
+
+    /** Returns the {@link IInvocationContext} associated with the module. */
+    public IInvocationContext getModuleInvocationContext() {
+        return mModuleInvocationContext;
     }
 }

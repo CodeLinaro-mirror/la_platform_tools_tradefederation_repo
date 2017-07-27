@@ -59,9 +59,13 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
 @OptionClass(alias = "dmgr", global_namespace = false)
 public class DeviceManager implements IDeviceManager {
+
+    /** Display string for unknown properties */
+    public static final String UNKNOWN_DISPLAY_STRING = "unknown";
 
     /** max wait time in ms for fastboot devices command to complete */
     private static final long FASTBOOT_CMD_TIMEOUT = 1 * 60 * 1000;
@@ -84,6 +88,17 @@ public class DeviceManager implements IDeviceManager {
     private static final String NULL_DEVICE_SERIAL_PREFIX = "null-device";
     private static final String EMULATOR_SERIAL_PREFIX = "emulator";
     private static final String TCP_DEVICE_SERIAL_PREFIX = "tcp-device";
+
+    /**
+     * Pattern for a device listed by 'adb devices':
+     *
+     * <p>List of devices attached
+     *
+     * <p>serial1 device
+     *
+     * <p>serial2 device
+     */
+    private static final String DEVICE_LIST_PATTERN = "(.*)(\n)(%s)(\\s+)(device)(.*?)";
 
     protected DeviceMonitorMultiplexer mDvcMon = new DeviceMonitorMultiplexer();
 
@@ -130,6 +145,9 @@ public class DeviceManager implements IDeviceManager {
 
     /** Counter to wait for the first physical connection before proceeding **/
     private CountDownLatch mFirstDeviceAdded = new CountDownLatch(1);
+
+    /** Flag to remember if adb bridge has been disconnected and needs to be reset * */
+    private boolean mAdbBridgeNeedRestart = false;
 
     /**
      * The DeviceManager should be retrieved from the {@link GlobalConfiguration}
@@ -205,6 +223,11 @@ public class DeviceManager implements IDeviceManager {
         }
 
         // don't start adding devices until fastboot support has been established
+        startAdbBridgeAndDependentServices();
+    }
+
+    /** Initialize adb connection and services depending on adb connection. */
+    private synchronized void startAdbBridgeAndDependentServices() {
         // TODO: Temporarily increase default timeout as workaround for syncFiles timeouts
         DdmPreferences.setTimeOut(30 * 1000);
         mAdbBridge = createAdbBridge();
@@ -234,6 +257,26 @@ public class DeviceManager implements IDeviceManager {
             }
             mDeviceRecoverer = new DeviceRecoverer(recoverers);
             startDeviceRecoverer();
+        }
+    }
+
+
+    /**
+     * Return if adb bridge has been stopped and needs restart.
+     *
+     * <p>Exposed for unit testing.
+     */
+    @VisibleForTesting
+    boolean shouldAdbBridgeBeRestarted() {
+        return mAdbBridgeNeedRestart;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public synchronized void restartAdbBridge() {
+        if (mAdbBridgeNeedRestart) {
+            mAdbBridgeNeedRestart = false;
+            startAdbBridgeAndDependentServices();
         }
     }
 
@@ -392,18 +435,16 @@ public class DeviceManager implements IDeviceManager {
     private void addFastbootDevices() {
         final FastbootHelper fastboot = new FastbootHelper(getRunUtil(), mFastbootPath);
         Set<String> serials = fastboot.getDevices();
-        if (serials != null) {
-            for (String serial : serials) {
-                FastbootDevice d = new FastbootDevice(serial);
-                if (mGlobalDeviceFilter != null && mGlobalDeviceFilter.matches(d)) {
-                    addAvailableDevice(d);
-                }
+        for (String serial : serials) {
+            FastbootDevice d = new FastbootDevice(serial);
+            if (mGlobalDeviceFilter != null && mGlobalDeviceFilter.matches(d)) {
+                addAvailableDevice(d);
             }
         }
     }
 
-    static class FastbootDevice extends StubDevice {
-        FastbootDevice(String serial) {
+    public static class FastbootDevice extends StubDevice {
+        public FastbootDevice(String serial) {
             super(serial, false);
         }
     }
@@ -502,17 +543,28 @@ public class DeviceManager implements IDeviceManager {
     /**
      * Helper method to convert from a {@link com.android.tradefed.device.FreeDeviceState} to a
      * {@link com.android.tradefed.device.DeviceEvent}
+     *
      * @param managedDevice
      */
-    static DeviceEvent getEventFromFree(IManagedTestDevice managedDevice, FreeDeviceState deviceState) {
+    private DeviceEvent getEventFromFree(
+            IManagedTestDevice managedDevice, FreeDeviceState deviceState) {
         switch (deviceState) {
             case UNRESPONSIVE:
                 return DeviceEvent.FREE_UNRESPONSIVE;
             case AVAILABLE:
                 return DeviceEvent.FREE_AVAILABLE;
             case UNAVAILABLE:
-                if (managedDevice.getDeviceState() == TestDeviceState.NOT_AVAILABLE) {
-                    return DeviceEvent.FREE_UNKNOWN;
+                // We double check if device is still showing in adb or not to confirm the
+                // connection is gone.
+                if (TestDeviceState.NOT_AVAILABLE.equals(managedDevice.getDeviceState())) {
+                    String devices = executeGlobalAdbCommand("devices");
+                    Pattern p =
+                            Pattern.compile(
+                                    String.format(
+                                            DEVICE_LIST_PATTERN, managedDevice.getSerialNumber()));
+                    if (devices == null || !p.matcher(devices).find()) {
+                        return DeviceEvent.FREE_UNKNOWN;
+                    }
                 }
                 return DeviceEvent.FREE_UNAVAILABLE;
             case IGNORE:
@@ -747,9 +799,7 @@ public class DeviceManager implements IDeviceManager {
         checkInit();
         if (!mIsTerminated) {
             mIsTerminated = true;
-            terminateDeviceRecovery();
-            mAdbBridge.removeDeviceChangeListener(mManagedDeviceListener);
-            mAdbBridge.terminate();
+            stopAdbBridgeAndDependentServices();
             // We are not terminating mFastbootMonitor here since it is a daemon thread.
             // Early terminating it can cause other threads to be blocked if they check
             // fastboot state of a device.
@@ -761,12 +811,32 @@ public class DeviceManager implements IDeviceManager {
         }
     }
 
+    /** Stop adb bridge and services depending on adb connection. */
+    private synchronized void stopAdbBridgeAndDependentServices() {
+        terminateDeviceRecovery();
+        mAdbBridge.removeDeviceChangeListener(mManagedDeviceListener);
+        mAdbBridge.terminate();
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public synchronized void stopAdbBridge() {
+        stopAdbBridgeAndDependentServices();
+        mAdbBridgeNeedRestart = true;
+    }
+
     /** {@inheritDoc} */
     @Override
     public synchronized void terminateDeviceRecovery() {
         if (mDeviceRecoverer != null) {
             mDeviceRecoverer.terminate();
         }
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public synchronized void terminateDeviceMonitor() {
+        mDvcMon.stop();
     }
 
     /** {@inheritDoc} */
@@ -825,17 +895,21 @@ public class DeviceManager implements IDeviceManager {
         IDeviceSelection selector = getDeviceSelectionOptions();
         for (IManagedTestDevice d : mManagedDeviceList) {
             IDevice idevice = d.getIDevice();
-            serialStates.add(new DeviceDescriptor(idevice.getSerialNumber(),
-                    idevice instanceof StubDevice,
-                    idevice.getState(),
-                    d.getAllocationState(),
-                    getDisplay(selector.getDeviceProductType(idevice)),
-                    getDisplay(selector.getDeviceProductVariant(idevice)),
-                    getDisplay(idevice.getProperty("ro.build.version.sdk")),
-                    getDisplay(idevice.getProperty("ro.build.id")),
-                    getDisplay(selector.getBatteryLevel(idevice)),
-                    d.getDeviceClass(),
-                    getDisplay(d.getMacAddress())));
+            serialStates.add(
+                    new DeviceDescriptor(
+                            idevice.getSerialNumber(),
+                            idevice instanceof StubDevice,
+                            idevice.getState(),
+                            d.getAllocationState(),
+                            getDisplay(selector.getDeviceProductType(idevice)),
+                            getDisplay(selector.getDeviceProductVariant(idevice)),
+                            getDisplay(idevice.getProperty("ro.build.version.sdk")),
+                            getDisplay(idevice.getProperty("ro.build.id")),
+                            getDisplay(selector.getBatteryLevel(idevice)),
+                            d.getDeviceClass(),
+                            getDisplay(d.getMacAddress()),
+                            getDisplay(d.getSimState()),
+                            getDisplay(d.getSimOperator())));
         }
         return serialStates;
     }
@@ -908,7 +982,7 @@ public class DeviceManager implements IDeviceManager {
      * Return the displayable string for given object
      */
     private String getDisplay(Object o) {
-        return o == null ? "unknown" : o.toString();
+        return o == null ? UNKNOWN_DISPLAY_STRING : o.toString();
     }
 
     /**
@@ -972,6 +1046,7 @@ public class DeviceManager implements IDeviceManager {
             } else if (DeviceState.OFFLINE.equals(idevice.getState()) ||
                     DeviceState.UNAUTHORIZED.equals(idevice.getState())) {
                 mManagedDeviceList.handleDeviceEvent(testDevice, DeviceEvent.CONNECTED_OFFLINE);
+                logDeviceEvent(EventType.DEVICE_CONNECTED_OFFLINE, testDevice.getSerialNumber());
             }
             mFirstDeviceAdded.countDown();
         }

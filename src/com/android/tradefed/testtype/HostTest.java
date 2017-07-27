@@ -155,6 +155,12 @@ public class HostTest
         mAbi = abi;
     }
 
+    /** {@inheritDoc} */
+    @Override
+    public IAbi getAbi() {
+        return mAbi;
+    }
+
     /**
      * {@inheritDoc}
      */
@@ -655,6 +661,9 @@ public class HostTest
         for (Class<?> classObj : classes) {
             HostTest test = createHostTest(classObj);
             test.mRuntimeHint = mRuntimeHint / classes.size();
+            // Carry over non-annotation filters to shards.
+            test.addAllExcludeFilters(mFilterHelper.getExcludeFilters());
+            test.addAllIncludeFilters(mFilterHelper.getIncludeFilters());
             listTests.add(test);
         }
         return listTests;
@@ -682,6 +691,8 @@ public class HostTest
         if (classObj != null) {
             test.setClassName(classObj.getName());
         }
+        // Copy the abi if available
+        test.setAbi(mAbi);
         return test;
     }
 

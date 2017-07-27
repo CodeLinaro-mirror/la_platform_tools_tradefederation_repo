@@ -25,7 +25,6 @@ import com.android.tradefed.result.ITestInvocationListener;
 import com.android.tradefed.util.TestFilterHelper;
 
 import junit.framework.Test;
-import junit.framework.TestCase;
 import junit.framework.TestResult;
 
 import java.lang.reflect.Method;
@@ -39,12 +38,16 @@ import java.util.Vector;
 
 /**
  * Helper JUnit test case that provides the {@link IRemoteTest} and {@link IDeviceTest} services.
- * <p/>
- * This is useful if you want to implement tests that follow the JUnit pattern of defining tests,
+ *
+ * <p>This is useful if you want to implement tests that follow the JUnit pattern of defining tests,
  * and still have full support for other tradefed features such as {@link Option}s
  */
-public class DeviceTestCase extends TestCase implements IDeviceTest, IRemoteTest, ITestCollector,
-        ITestFilterReceiver, ITestAnnotationFilterReceiver {
+public class DeviceTestCase extends MetricTestCase
+        implements IDeviceTest,
+                IRemoteTest,
+                ITestCollector,
+                ITestFilterReceiver,
+                ITestAnnotationFilterReceiver {
 
     private static final String LOG_TAG = "DeviceTestCase";
     private ITestDevice mDevice;
@@ -275,13 +278,21 @@ public class DeviceTestCase extends TestCase implements IDeviceTest, IRemoteTest
                 for (Method method : methods) {
                     // If the method in child class was considered already, we do not
                     if (!overridenMethod.contains(method.getName())) {
-                        if (mFilterHelper.shouldRun(
-                                theClass.getPackage().getName(), theClass, method)) {
-                            addTestMethod(method, mMethodNames);
+                        // if it at least meet the requirements for a test method
+                        if (Modifier.isPublic(method.getModifiers())
+                                && method.getReturnType().equals(Void.TYPE)
+                                && method.getParameterTypes().length == 0
+                                && method.getName().startsWith("test")) {
+                            // We add it to the child method seen
+                            if (theClass.equals(method.getDeclaringClass())) {
+                                overridenMethod.add(method.getName());
+                            }
+                            // We check if it should actually run
+                            if (mFilterHelper.shouldRun(
+                                    theClass.getPackage().getName(), theClass, method)) {
+                                mMethodNames.addElement(method.getName());
+                            }
                         }
-                    }
-                    if (theClass.equals(method.getDeclaringClass())) {
-                        overridenMethod.add(method.getName());
                     }
                 }
                 superClass = superClass.getSuperclass();
@@ -291,31 +302,6 @@ public class DeviceTestCase extends TestCase implements IDeviceTest, IRemoteTest
             }
         }
         return mMethodNames;
-    }
-
-    private void addTestMethod(Method m, Vector<String> names) {
-        String name = m.getName();
-        if (names.contains(name)) {
-            return;
-        }
-        if (!isPublicTestMethod(m)) {
-            if (isTestMethod(m)) {
-                Log.w(LOG_TAG, String.format("Test method isn't public: %s", m.getName()));
-            }
-            return;
-        }
-        names.addElement(name);
-    }
-
-    private boolean isPublicTestMethod(Method m) {
-        return isTestMethod(m) && Modifier.isPublic(m.getModifiers());
-    }
-
-    private boolean isTestMethod(Method m) {
-        String name = m.getName();
-        Class<?>[] parameters = m.getParameterTypes();
-        Class<?> returnType = m.getReturnType();
-        return parameters.length == 0 && name.startsWith("test") && returnType.equals(Void.TYPE);
     }
 
     /**
