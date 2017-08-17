@@ -565,6 +565,7 @@ public class TestDeviceTest extends TestCase {
         assertRecoverySuccess();
         mMockIDevice.executeShellCommand(EasyMock.eq(testCommand), EasyMock.eq(mMockReceiver),
                 EasyMock.anyLong(), (TimeUnit)EasyMock.anyObject());
+        EasyMock.expect(mMockStateMonitor.waitForDeviceOnline()).andReturn(mMockIDevice);
         injectSystemProperty("ro.build.version.sdk", "23");
         replayMocks();
         mTestDevice.executeShellCommand(testCommand, mMockReceiver);
@@ -632,6 +633,7 @@ public class TestDeviceTest extends TestCase {
         // now expect shellCommand to be executed again, and succeed
         mMockIDevice.executeShellCommand(EasyMock.eq(testCommand), EasyMock.eq(mMockReceiver),
                 EasyMock.anyLong(), (TimeUnit)EasyMock.anyObject());
+        EasyMock.expect(mMockStateMonitor.waitForDeviceOnline()).andReturn(mMockIDevice);
         injectSystemProperty("ro.build.version.sdk", "23");
         replayMocks();
         mTestDevice.executeShellCommand(testCommand, mMockReceiver);
@@ -682,6 +684,7 @@ public class TestDeviceTest extends TestCase {
             assertRecoverySuccess();
         }
         EasyMock.expect(mMockIDevice.getState()).andReturn(DeviceState.ONLINE).times(2);
+        EasyMock.expect(mMockStateMonitor.waitForDeviceOnline()).andReturn(mMockIDevice).times(3);
         injectSystemProperty("ro.build.version.sdk", "23").times(3);
         replayMocks();
         try {
@@ -3020,8 +3023,9 @@ public class TestDeviceTest extends TestCase {
         InputStream imageData = getClass().getResourceAsStream("/testdata/SmallRawImage.raw");
         File testImageFile = FileUtil.createTempFile("raw-to-buffered", ".raw");
         FileUtil.writeToFile(imageData, testImageFile);
+        RawImage testImage = null;
         try {
-            RawImage testImage = prepareRawImage(testImageFile);
+            testImage = prepareRawImage(testImageFile);
             // We used the small image so we adapt the size.
             testImage.height = 25;
             testImage.size = 2000;
@@ -3038,6 +3042,9 @@ public class TestDeviceTest extends TestCase {
             // Size after compressing as JPEG
             Assert.assertEquals(1041, result.length);
         } finally {
+            if (testImage != null) {
+                testImage.data = null;
+            }
             FileUtil.deleteFile(testImageFile);
         }
     }
@@ -3051,8 +3058,9 @@ public class TestDeviceTest extends TestCase {
         InputStream imageData = getClass().getResourceAsStream("/testdata/SmallRawImage.raw");
         File testImageFile = FileUtil.createTempFile("raw-to-buffered", ".raw");
         FileUtil.writeToFile(imageData, testImageFile);
+        RawImage testImage = null;
         try {
-            RawImage testImage = prepareRawImage(testImageFile);
+            testImage = prepareRawImage(testImageFile);
             // We used the small image so we adapt the size.
             testImage.height = 25;
             testImage.size = 2000;
@@ -3070,6 +3078,9 @@ public class TestDeviceTest extends TestCase {
             assertEquals(testImage.height, bufferedImage.getHeight());
             assertEquals(BufferedImage.TYPE_3BYTE_BGR, bufferedImage.getType());
         } finally {
+            if (testImage != null) {
+                testImage.data = null;
+            }
             FileUtil.deleteFile(testImageFile);
         }
     }
@@ -3081,15 +3092,18 @@ public class TestDeviceTest extends TestCase {
      */
     public void testRescaleImage() throws Exception {
         File testImageFile = getTestImageResource();
-
+        RawImage testImage = null;
         try {
-            RawImage testImage = prepareRawImage(testImageFile);
+            testImage = prepareRawImage(testImageFile);
             BufferedImage bufferedImage = mTestDevice.rawImageToBufferedImage(testImage, "PNG");
 
             BufferedImage scaledImage = mTestDevice.rescaleImage(bufferedImage);
             assertEquals(bufferedImage.getWidth() / 2, scaledImage.getWidth());
             assertEquals(bufferedImage.getHeight() / 2, scaledImage.getHeight());
         } finally {
+            if (testImage != null) {
+                testImage.data = null;
+            }
             FileUtil.recursiveDelete(testImageFile.getParentFile());
         }
     }
