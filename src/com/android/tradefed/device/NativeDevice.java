@@ -154,7 +154,7 @@ public class NativeDevice implements IManagedTestDevice {
     private static final String SIM_OPERATOR_PROP = "gsm.operator.alpha";
 
     static final String MAC_ADDRESS_PATTERN = "([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}";
-    static final String MAC_ADDRESS_COMMAND = "cat /sys/class/net/wlan0/address";
+    static final String MAC_ADDRESS_COMMAND = "su root cat /sys/class/net/wlan0/address";
 
 
     /** The network monitoring interval in ms. */
@@ -576,6 +576,35 @@ public class NativeDevice implements IManagedTestDevice {
                 return true;
             }
         };
+        performDeviceAction(String.format("shell %s", command), action, retryAttempts);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void executeShellCommand(
+            final String command,
+            final IShellOutputReceiver receiver,
+            final long maxTimeoutForCommand,
+            final long maxTimeToOutputShellResponse,
+            final TimeUnit timeUnit,
+            final int retryAttempts)
+            throws DeviceNotAvailableException {
+        DeviceAction action =
+                new DeviceAction() {
+                    @Override
+                    public boolean run()
+                            throws TimeoutException, IOException, AdbCommandRejectedException,
+                                    ShellCommandUnresponsiveException {
+                        getIDevice()
+                                .executeShellCommand(
+                                        command,
+                                        receiver,
+                                        maxTimeoutForCommand,
+                                        maxTimeToOutputShellResponse,
+                                        timeUnit);
+                        return true;
+                    }
+                };
         performDeviceAction(String.format("shell %s", command), action, retryAttempts);
     }
 
