@@ -23,9 +23,11 @@ import com.android.tradefed.result.ITestInvocationListener;
 import com.android.tradefed.result.InputStreamSource;
 import com.android.tradefed.result.LogDataType;
 import com.android.tradefed.result.LogFile;
+import com.android.tradefed.result.LogSaverResultForwarder;
 import com.android.tradefed.result.TestDescription;
 import com.android.tradefed.result.TestRunResult;
 import com.android.tradefed.testtype.IRemoteTest;
+
 import java.util.Map;
 
 /**
@@ -39,12 +41,12 @@ public class ModuleListener extends CollectingTestListener {
     private boolean mTestFailed = false;
     private int mTestsRan = 1;
     private ITestInvocationListener mMainListener;
+    private boolean mHasFailed = false;
 
     /** Constructor. */
     public ModuleListener(ITestInvocationListener listener) {
         mMainListener = listener;
         setIsAggregrateMetrics(true);
-        setStoreLoggedFileInfo(true);
     }
 
     /**
@@ -68,8 +70,14 @@ public class ModuleListener extends CollectingTestListener {
     /** {@inheritDoc} */
     @Override
     public void testRunFailed(String errorMessage) {
+        mHasFailed = true;
         CLog.d("ModuleListener.testRunFailed(%s)", errorMessage);
         super.testRunFailed(errorMessage);
+    }
+
+    /** Returns whether or not the listener session has failed. */
+    public boolean hasFailed() {
+        return mHasFailed;
     }
 
     /** {@inheritDoc} */
@@ -133,6 +141,18 @@ public class ModuleListener extends CollectingTestListener {
     /** Whether or not to mark all the test cases skipped. */
     public void setMarkTestsSkipped(boolean skip) {
         mSkip = skip;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void testLog(String dataName, LogDataType dataType, InputStreamSource dataStream) {
+        if (mMainListener instanceof LogSaverResultForwarder) {
+            // If the listener is a log saver, we should simply forward the testLog not save again.
+            ((LogSaverResultForwarder) mMainListener)
+                    .testLogForward(dataName, dataType, dataStream);
+        } else {
+            super.testLog(dataName, dataType, dataStream);
+        }
     }
 
     /** {@inheritDoc} */
