@@ -85,6 +85,7 @@ import com.android.tradefed.device.metric.TemperatureCollectorTest;
 import com.android.tradefed.device.metric.TraceMetricCollectorTest;
 import com.android.tradefed.invoker.InvocationContextTest;
 import com.android.tradefed.invoker.InvocationExecutionTest;
+import com.android.tradefed.invoker.SandboxedInvocationExecutionTest;
 import com.android.tradefed.invoker.ShardListenerTest;
 import com.android.tradefed.invoker.ShardMasterResultForwarderTest;
 import com.android.tradefed.invoker.TestInvocationMultiTest;
@@ -109,6 +110,7 @@ import com.android.tradefed.result.InvocationFailureEmailResultReporterTest;
 import com.android.tradefed.result.InvocationToJUnitResultForwarderTest;
 import com.android.tradefed.result.JUnitToInvocationResultForwarderTest;
 import com.android.tradefed.result.LogFileSaverTest;
+import com.android.tradefed.result.LogcatCrashResultForwarderTest;
 import com.android.tradefed.result.MetricsXMLResultReporterTest;
 import com.android.tradefed.result.SnapshotInputStreamSourceTest;
 import com.android.tradefed.result.SubprocessResultsReporterTest;
@@ -156,6 +158,7 @@ import com.android.tradefed.targetprep.SystemUpdaterDeviceFlasherTest;
 import com.android.tradefed.targetprep.TestAppInstallSetupTest;
 import com.android.tradefed.targetprep.TestFilePushSetupTest;
 import com.android.tradefed.targetprep.TimeSetterTargetPreparerTest;
+import com.android.tradefed.targetprep.multi.MergeMultiBuildTargetPreparerTest;
 import com.android.tradefed.targetprep.suite.SuiteApkInstallerTest;
 import com.android.tradefed.testtype.AndroidJUnitTestTest;
 import com.android.tradefed.testtype.CodeCoverageListenerTest;
@@ -177,6 +180,7 @@ import com.android.tradefed.testtype.InstrumentationFileTestTest;
 import com.android.tradefed.testtype.InstrumentationSerialTestTest;
 import com.android.tradefed.testtype.InstrumentationTestTest;
 import com.android.tradefed.testtype.JacocoCodeCoverageTestTest;
+import com.android.tradefed.testtype.JarHostTestTest;
 import com.android.tradefed.testtype.NativeBenchmarkTestParserTest;
 import com.android.tradefed.testtype.NativeBenchmarkTestTest;
 import com.android.tradefed.testtype.NativeStressTestParserTest;
@@ -209,6 +213,7 @@ import com.android.tradefed.testtype.suite.TestMappingSuiteRunnerTest;
 import com.android.tradefed.testtype.suite.TestSuiteInfoTest;
 import com.android.tradefed.testtype.suite.TfSuiteRunnerTest;
 import com.android.tradefed.testtype.suite.ValidateSuiteConfigHelperTest;
+import com.android.tradefed.testtype.suite.module.BaseModuleControllerTest;
 import com.android.tradefed.testtype.testdefs.XmlDefsParserTest;
 import com.android.tradefed.testtype.testdefs.XmlDefsTestTest;
 import com.android.tradefed.util.AaptParserTest;
@@ -266,6 +271,7 @@ import com.android.tradefed.util.keystore.JSONFileKeyStoreFactoryTest;
 import com.android.tradefed.util.net.HttpHelperTest;
 import com.android.tradefed.util.net.HttpMultipartPostTest;
 import com.android.tradefed.util.net.XmlRpcHelperTest;
+import com.android.tradefed.util.proto.TfMetricProtoUtilTest;
 import com.android.tradefed.util.sl4a.Sl4aClientTest;
 import com.android.tradefed.util.sl4a.Sl4aEventDispatcherTest;
 import com.android.tradefed.util.xml.AndroidManifestWriterTest;
@@ -369,6 +375,7 @@ import org.junit.runners.Suite.SuiteClasses;
     // invoker
     InvocationContextTest.class,
     InvocationExecutionTest.class,
+    SandboxedInvocationExecutionTest.class,
     ShardListenerTest.class,
     ShardMasterResultForwarderTest.class,
     TestInvocationMultiTest.class,
@@ -399,6 +406,7 @@ import org.junit.runners.Suite.SuiteClasses;
     InvocationFailureEmailResultReporterTest.class,
     InvocationToJUnitResultForwarderTest.class,
     JUnitToInvocationResultForwarderTest.class,
+    LogcatCrashResultForwarderTest.class,
     LogFileSaverTest.class,
     MetricsXMLResultReporterTest.class,
     SnapshotInputStreamSourceTest.class,
@@ -443,6 +451,9 @@ import org.junit.runners.Suite.SuiteClasses;
     TestFilePushSetupTest.class,
     TimeSetterTargetPreparerTest.class,
 
+    // targetprep.multi
+    MergeMultiBuildTargetPreparerTest.class,
+
     // targetprep.suite
     SuiteApkInstallerTest.class,
 
@@ -481,6 +492,7 @@ import org.junit.runners.Suite.SuiteClasses;
     InstrumentationFileTestTest.class,
     InstrumentationTestTest.class,
     JacocoCodeCoverageTestTest.class,
+    JarHostTestTest.class,
     NativeBenchmarkTestParserTest.class,
     NativeBenchmarkTestTest.class,
     NativeStressTestParserTest.class,
@@ -521,6 +533,9 @@ import org.junit.runners.Suite.SuiteClasses;
     TfSuiteRunnerTest.class,
     ValidateSuiteConfigHelperTest.class,
 
+    // testtype/suite/module
+    BaseModuleControllerTest.class,
+
     // testtype/testdefs
     XmlDefsParserTest.class,
     XmlDefsTestTest.class,
@@ -543,8 +558,6 @@ import org.junit.runners.Suite.SuiteClasses;
     FileUtilTest.class,
     FixedByteArrayOutputStreamTest.class,
     HprofAllocSiteParserTest.class,
-    HttpHelperTest.class,
-    HttpMultipartPostTest.class,
     JUnitXmlParserTest.class,
     KeyguardControllerStateTest.class,
     ListInstrumentationParserTest.class,
@@ -572,22 +585,31 @@ import org.junit.runners.Suite.SuiteClasses;
     TestMappingTest.class,
     TimeUtilTest.class,
     TimeValTest.class,
-    XmlRpcHelperTest.class,
     ZipUtilTest.class,
     ZipUtil2Test.class,
 
-    //util/hostmetric
+    // util/hostmetric
     AbstractHostMonitorTest.class,
     HeapHostMonitorTest.class,
 
-    // util subdirs
-    AndroidManifestWriterTest.class,
-    Sl4aClientTest.class,
-    Sl4aEventDispatcherTest.class,
+    // util/net
+    HttpHelperTest.class,
+    HttpMultipartPostTest.class,
+    XmlRpcHelperTest.class,
 
     // util/keystore
     JSONFileKeyStoreClientTest.class,
     JSONFileKeyStoreFactoryTest.class,
+
+    // util/proto
+    TfMetricProtoUtilTest.class,
+
+    // util/sl4a
+    Sl4aClientTest.class,
+    Sl4aEventDispatcherTest.class,
+
+    // util/xml
+    AndroidManifestWriterTest.class,
 })
 public class UnitTests {
     // empty of purpose

@@ -37,9 +37,11 @@ import com.android.tradefed.result.CollectingTestListener;
 import com.android.tradefed.result.ITestInvocationListener;
 import com.android.tradefed.result.InputStreamSource;
 import com.android.tradefed.result.LogDataType;
+import com.android.tradefed.result.LogcatCrashResultForwarder;
 import com.android.tradefed.result.ResultForwarder;
 import com.android.tradefed.result.TestDescription;
 import com.android.tradefed.result.TestRunResult;
+import com.android.tradefed.result.ddmlib.DefaultRemoteAndroidTestRunner;
 import com.android.tradefed.util.AbiFormatter;
 import com.android.tradefed.util.ArrayUtil;
 import com.android.tradefed.util.ListInstrumentationParser;
@@ -177,6 +179,12 @@ public class InstrumentationTest implements IDeviceTest, IResumableTest, ITestCo
             "there is _no feedback mechanism_ between the test runner and the bugreport " +
             "collector, so use the EACH setting with due caution.")
     private BugreportCollector.Freq mBugreportFrequency = null;
+
+    @Option(
+        name = "bugreport-on-run-failure",
+        description = "Take a bugreport if the instrumentation finish with a run failure"
+    )
+    private boolean mBugreportOnRunFailure = false;
 
     @Option(name = "screenshot-on-failure", description = "Take a screenshot on every test failure")
     private boolean mScreenshotOnFailure = false;
@@ -614,8 +622,8 @@ public class InstrumentationTest implements IDeviceTest, IResumableTest, ITestCo
      */
     IRemoteAndroidTestRunner createRemoteAndroidTestRunner(String packageName, String runnerName,
             IDevice device) throws DeviceNotAvailableException {
-        RemoteAndroidTestRunner runner = new RemoteAndroidTestRunner(
-                packageName, runnerName, device);
+        RemoteAndroidTestRunner runner =
+                new DefaultRemoteAndroidTestRunner(packageName, runnerName, device);
         String abiName = resolveAbiName();
         String runOptions = "";
         if (!mHiddenApiChecks) {
@@ -885,7 +893,8 @@ public class InstrumentationTest implements IDeviceTest, IResumableTest, ITestCo
         CollectingTestListener testTracker = new CollectingTestListener();
         mDevice.runInstrumentationTests(
                 mRunner,
-                new ResultForwarder(listener, testTracker) {
+                // Use a crash forwarder to get stacks from logcat when crashing.
+                new LogcatCrashResultForwarder(getDevice(), listener, testTracker) {
                     @Override
                     public void testRunStarted(String runName, int testCount) {
                         // In case of crash, run will attempt to report with 0
@@ -899,9 +908,20 @@ public class InstrumentationTest implements IDeviceTest, IResumableTest, ITestCo
                         }
                     }
                 });
-
         TestRunResult testRun = testTracker.getCurrentRunResults();
         if (testRun.isRunFailure() || !testRun.getCompletedTests().containsAll(expectedTests)) {
+            if (mBugreportOnRunFailure) {
+                // Capture a bugreport to help with the failure.
+                String name = (mTestClassName != null) ? mTestClassName : mPackageName;
+                boolean res =
+                        mDevice.logBugreport(
+                                String.format("bugreport-on-run-failure-%s", name), listener);
+                if (!res) {
+                    CLog.e(
+                            "Failed to capture a bugreport for the run failure of '%s'",
+                            testRun.getName());
+                }
+            }
             // Don't re-run any completed tests, unless this is a coverage run.
             if (!mCoverage) {
                 expectedTests.removeAll(testTracker.getCurrentRunResults().getCompletedTests());
