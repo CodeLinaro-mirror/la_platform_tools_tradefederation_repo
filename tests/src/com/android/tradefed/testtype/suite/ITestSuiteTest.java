@@ -20,8 +20,10 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
+import com.android.ddmlib.IDevice;
 import com.android.tradefed.build.IBuildInfo;
 import com.android.tradefed.config.Configuration;
+import com.android.tradefed.config.ConfigurationDef;
 import com.android.tradefed.config.ConfigurationDescriptor;
 import com.android.tradefed.config.ConfigurationException;
 import com.android.tradefed.config.ConfigurationFactory;
@@ -36,6 +38,8 @@ import com.android.tradefed.device.metric.IMetricCollector;
 import com.android.tradefed.invoker.IInvocationContext;
 import com.android.tradefed.invoker.InvocationContext;
 import com.android.tradefed.log.LogUtil.CLog;
+import com.android.tradefed.metrics.proto.MetricMeasurement.Measurements;
+import com.android.tradefed.metrics.proto.MetricMeasurement.Metric;
 import com.android.tradefed.result.ByteArrayInputStreamSource;
 import com.android.tradefed.result.ILogSaver;
 import com.android.tradefed.result.ITestInvocationListener;
@@ -186,14 +190,24 @@ public class ITestSuiteTest {
                 new BaseDeviceMetricCollector() {
                     @Override
                     public void onTestRunStart(DeviceMetricData runData) {
-                        runData.addStringMetric("metric1", "value1");
+                        runData.addMetric(
+                                "metric1",
+                                Metric.newBuilder()
+                                        .setMeasurements(
+                                                Measurements.newBuilder()
+                                                        .setSingleString("value1")));
                     }
                 });
         mListCollectors.add(
                 new BaseDeviceMetricCollector() {
                     @Override
                     public void onTestRunStart(DeviceMetricData runData) {
-                        runData.addStringMetric("metric2", "value2");
+                        runData.addMetric(
+                                "metric2",
+                                Metric.newBuilder()
+                                        .setMeasurements(
+                                                Measurements.newBuilder()
+                                                        .setSingleString("value2")));
                     }
                 });
     }
@@ -218,14 +232,21 @@ public class ITestSuiteTest {
         listener.testRunStarted(TEST_CONFIG_NAME, 1);
         TestDescription test = new TestDescription(EMPTY_CONFIG, EMPTY_CONFIG);
         listener.testStarted(test, 0);
-        listener.testEnded(test, 5, Collections.emptyMap());
-        listener.testRunEnded(EasyMock.anyLong(), (Map<String, String>) EasyMock.anyObject());
+        listener.testEnded(test, 5, new HashMap<String, Metric>());
+        listener.testRunEnded(EasyMock.anyLong(), (HashMap<String, Metric>) EasyMock.anyObject());
         listener.testModuleEnded();
     }
 
     /** Test for {@link ITestSuite#run(ITestInvocationListener)}. */
     @Test
     public void testRun() throws Exception {
+        OptionSetter setter = new OptionSetter(mTestSuite);
+        setter.setOptionValue("reboot-before-test", "true");
+        mContext.addAllocatedDevice(ConfigurationDef.DEFAULT_DEVICE_NAME, mMockDevice);
+        // Since we set the option, expect a reboot to occur.
+        EasyMock.expect(mMockDevice.getIDevice()).andReturn(EasyMock.createMock(IDevice.class));
+        mMockDevice.reboot();
+
         List<ISystemStatusChecker> sysChecker = new ArrayList<ISystemStatusChecker>();
         sysChecker.add(mMockSysChecker);
         mTestSuite.setSystemStatusChecker(sysChecker);
@@ -362,7 +383,8 @@ public class ITestSuiteTest {
         mMockListener.testRunStarted(TEST_CONFIG_NAME, 1);
         EasyMock.expectLastCall().times(1);
         mMockListener.testRunFailed("Module test only ran 0 out of 1 expected tests.");
-        mMockListener.testRunEnded(EasyMock.anyLong(), (Map<String, String>) EasyMock.anyObject());
+        mMockListener.testRunEnded(
+                EasyMock.anyLong(), (HashMap<String, Metric>) EasyMock.anyObject());
         EasyMock.expectLastCall().times(1);
         mMockListener.testModuleEnded();
         replayMocks();
@@ -410,7 +432,8 @@ public class ITestSuiteTest {
         mMockListener.testRunStarted(TEST_CONFIG_NAME, 1);
         EasyMock.expectLastCall().times(1);
         mMockListener.testRunFailed("Module test only ran 0 out of 1 expected tests.");
-        mMockListener.testRunEnded(EasyMock.anyLong(), (Map<String, String>) EasyMock.anyObject());
+        mMockListener.testRunEnded(
+                EasyMock.anyLong(), (HashMap<String, Metric>) EasyMock.anyObject());
         EasyMock.expectLastCall().times(1);
         mMockListener.testModuleEnded();
         replayMocks();
@@ -850,20 +873,20 @@ public class ITestSuiteTest {
         EasyMock.expect(mMockSysChecker.postExecutionCheck(EasyMock.eq(mMockDevice)))
                 .andReturn(true);
 
-        Capture<Map<String, String>> c = new Capture<>();
+        Capture<HashMap<String, Metric>> c = new Capture<>();
         mMockListener.testModuleStarted(EasyMock.anyObject());
         mMockListener.testRunStarted(TEST_CONFIG_NAME, 1);
         TestDescription test = new TestDescription(EMPTY_CONFIG, EMPTY_CONFIG);
         mMockListener.testStarted(test, 0);
-        mMockListener.testEnded(test, 5, Collections.emptyMap());
+        mMockListener.testEnded(test, 5, new HashMap<String, Metric>());
         mMockListener.testRunEnded(EasyMock.anyLong(), EasyMock.capture(c));
         mMockListener.testModuleEnded();
 
         replayMocks();
         mTestSuite.run(mMockListener);
         verifyMocks();
-        assertEquals("value1", c.getValue().get("metric1"));
-        assertEquals("value2", c.getValue().get("metric2"));
+        assertEquals("value1", c.getValue().get("metric1").getMeasurements().getSingleString());
+        assertEquals("value2", c.getValue().get("metric2").getMeasurements().getSingleString());
     }
 
     /**

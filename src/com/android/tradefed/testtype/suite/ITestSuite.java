@@ -27,6 +27,7 @@ import com.android.tradefed.config.Option.Importance;
 import com.android.tradefed.config.OptionCopier;
 import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.ITestDevice;
+import com.android.tradefed.device.StubDevice;
 import com.android.tradefed.device.metric.IMetricCollector;
 import com.android.tradefed.device.metric.IMetricCollectorReceiver;
 import com.android.tradefed.invoker.IInvocationContext;
@@ -209,6 +210,12 @@ public abstract class ITestSuite
     )
     private Set<String> mAllowedPreparers = new HashSet<>();
 
+    @Option(
+        name = "reboot-before-test",
+        description = "Reboot the device before the test suite starts."
+    )
+    private boolean mRebootBeforeTest = false;
+
     private ITestDevice mDevice;
     private IBuildInfo mBuildInfo;
     private Map<ITestDevice, IBuildInfo> mDeviceInfos;
@@ -352,23 +359,36 @@ public abstract class ITestSuite
             return;
         }
 
-        // Allow checkers to log files for easier debbuging.
+        // Allow checkers to log files for easier debugging.
         for (ISystemStatusChecker checker : mSystemStatusCheckers) {
             if (checker instanceof ITestLoggerReceiver) {
                 ((ITestLoggerReceiver) checker).setTestLogger(listener);
             }
         }
 
+        // If requested reboot each device before the testing starts.
+        if (mRebootBeforeTest) {
+            for (ITestDevice device : mContext.getDevices()) {
+                if (!(device.getIDevice() instanceof StubDevice)) {
+                    CLog.d(
+                            "Rebooting device '%s' before test starts as requested.",
+                            device.getSerialNumber());
+                    mDevice.reboot();
+                }
+            }
+        }
+
         /** Setup a special listener to take actions on test failures. */
         TestFailureListener failureListener =
                 new TestFailureListener(
-                        listener,
                         mContext.getDevices(),
                         mBugReportOnFailure,
                         mLogcatOnFailure,
                         mScreenshotOnFailure,
                         mRebootOnFailure,
                         mMaxLogcatBytes);
+        /** Create the list of listeners applicable at the module level. */
+        List<ITestInvocationListener> moduleListeners = createModuleListeners();
 
         // Only print the running log if we are going to run something.
         if (runModules.get(0).hasTests()) {
@@ -399,7 +419,7 @@ public abstract class ITestSuite
                                 .addDeviceBuildInfo(deviceName, mContext.getBuildInfo(deviceName));
                     }
                     listener.testModuleStarted(module.getModuleInvocationContext());
-                    runSingleModule(module, listener, failureListener);
+                    runSingleModule(module, listener, moduleListeners, failureListener);
                 } finally {
                     // clear out module invocation context since we are now done with module
                     // execution
@@ -420,16 +440,27 @@ public abstract class ITestSuite
     }
 
     /**
+     * Returns the list of {@link ITestInvocationListener} applicable to the {@link ModuleListener}
+     * level. These listeners will be re-used for each module, they will not be re-instantiated so
+     * they should not assume an internal state.
+     */
+    protected List<ITestInvocationListener> createModuleListeners() {
+        return new ArrayList<>();
+    }
+
+    /**
      * Helper method that handle running a single module logic.
      *
      * @param module The {@link ModuleDefinition} to be ran.
      * @param listener The {@link ITestInvocationListener} where to report results
-     * @param failureListener The {@link TestFailureListener} that collect infos on failures.
+     * @param moduleListeners The {@link ITestInvocationListener}s that runs at the module level.
+     * @param failureListener special listener that we add to collect information on failures.
      * @throws DeviceNotAvailableException
      */
     private void runSingleModule(
             ModuleDefinition module,
             ITestInvocationListener listener,
+            List<ITestInvocationListener> moduleListeners,
             TestFailureListener failureListener)
             throws DeviceNotAvailableException {
         if (mRebootPerModule) {
@@ -455,7 +486,7 @@ public abstract class ITestSuite
         module.setLogSaver(mMainConfiguration.getLogSaver());
 
         // Actually run the module
-        module.run(listener, failureListener);
+        module.run(listener, moduleListeners, failureListener);
 
         if (!mSkipAllSystemStatusCheck) {
             runPostModuleCheck(module.getId(), mSystemStatusCheckers, mDevice, listener);
@@ -729,7 +760,7 @@ public abstract class ITestSuite
      * @return The set of ABIs to run the tests on
      * @throws DeviceNotAvailableException
      */
-    public final Set<IAbi> getAbis(ITestDevice device) throws DeviceNotAvailableException {
+    public Set<IAbi> getAbis(ITestDevice device) throws DeviceNotAvailableException {
         Set<IAbi> abis = new LinkedHashSet<>();
         Set<String> archAbis = getAbisForBuildTargetArch();
         if (mPrimaryAbiRun) {

@@ -55,6 +55,8 @@ import com.android.tradefed.invoker.shard.ShardHelper;
 import com.android.tradefed.invoker.shard.StrictShardHelper;
 import com.android.tradefed.log.ILeveledLogOutput;
 import com.android.tradefed.log.ILogRegistry;
+import com.android.tradefed.metrics.proto.MetricMeasurement.Measurements;
+import com.android.tradefed.metrics.proto.MetricMeasurement.Metric;
 import com.android.tradefed.result.ByteArrayInputStreamSource;
 import com.android.tradefed.result.ILogSaver;
 import com.android.tradefed.result.ILogSaverListener;
@@ -230,7 +232,7 @@ public class TestInvocationTest extends TestCase {
                     }
 
                     @Override
-                    public IInvocationExecution createInvocationExec() {
+                    public IInvocationExecution createInvocationExec(boolean isSandboxed) {
                         return new InvocationExecution() {
                             @Override
                             protected IShardHelper createShardHelper() {
@@ -788,6 +790,7 @@ public class TestInvocationTest extends TestCase {
                 EasyMock.eq(LogDataType.LOGCAT),
                 (InputStreamSource) EasyMock.anyObject(),
                 (LogFile) EasyMock.anyObject());
+        logSaverListener.logAssociation(EasyMock.eq(LOGCAT_NAME_SETUP), EasyMock.anyObject());
         logSaverListener.testLog(
                 EasyMock.eq(LOGCAT_NAME_TEST),
                 EasyMock.eq(LogDataType.LOGCAT),
@@ -797,6 +800,7 @@ public class TestInvocationTest extends TestCase {
                 EasyMock.eq(LogDataType.LOGCAT),
                 (InputStreamSource) EasyMock.anyObject(),
                 (LogFile) EasyMock.anyObject());
+        logSaverListener.logAssociation(EasyMock.eq(LOGCAT_NAME_TEST), EasyMock.anyObject());
         logSaverListener.testLog(
                 EasyMock.eq(LOGCAT_NAME_TEARDOWN),
                 EasyMock.eq(LogDataType.LOGCAT),
@@ -806,6 +810,7 @@ public class TestInvocationTest extends TestCase {
                 EasyMock.eq(LogDataType.LOGCAT),
                 (InputStreamSource) EasyMock.anyObject(),
                 (LogFile) EasyMock.anyObject());
+        logSaverListener.logAssociation(EasyMock.eq(LOGCAT_NAME_TEARDOWN), EasyMock.anyObject());
         logSaverListener.testLog(
                 EasyMock.eq(TestInvocation.TRADEFED_LOG_NAME),
                 EasyMock.eq(LogDataType.TEXT),
@@ -815,6 +820,8 @@ public class TestInvocationTest extends TestCase {
                 EasyMock.eq(LogDataType.TEXT),
                 (InputStreamSource) EasyMock.anyObject(),
                 (LogFile) EasyMock.anyObject());
+        logSaverListener.logAssociation(
+                EasyMock.eq(TestInvocation.TRADEFED_LOG_NAME), EasyMock.anyObject());
         logSaverListener.invocationEnded(EasyMock.anyLong());
         EasyMock.expect(logSaverListener.getSummary()).andReturn(mSummary);
 
@@ -842,7 +849,7 @@ public class TestInvocationTest extends TestCase {
                     }
 
                     @Override
-                    public IInvocationExecution createInvocationExec() {
+                    public IInvocationExecution createInvocationExec(boolean isSandboxed) {
                         return new InvocationExecution() {
                             @Override
                             protected IShardHelper createShardHelper() {
@@ -926,7 +933,7 @@ public class TestInvocationTest extends TestCase {
                     }
 
                     @Override
-                    public IInvocationExecution createInvocationExec() {
+                    public IInvocationExecution createInvocationExec(boolean isSandboxed) {
                         return new InvocationExecution() {
                             @Override
                             protected IShardHelper createShardHelper() {
@@ -1586,7 +1593,7 @@ public class TestInvocationTest extends TestCase {
                     }
 
                     @Override
-                    public IInvocationExecution createInvocationExec() {
+                    public IInvocationExecution createInvocationExec(boolean isSandboxed) {
                         return new InvocationExecution() {
                             @Override
                             protected IShardHelper createShardHelper() {
@@ -1648,7 +1655,7 @@ public class TestInvocationTest extends TestCase {
                         }
 
                         @Override
-                        public IInvocationExecution createInvocationExec() {
+                        public IInvocationExecution createInvocationExec(boolean isSandboxed) {
                             return new InvocationExecution() {
                                 @Override
                                 protected IShardHelper createShardHelper() {
@@ -1728,7 +1735,7 @@ public class TestInvocationTest extends TestCase {
                         }
 
                         @Override
-                        public IInvocationExecution createInvocationExec() {
+                        public IInvocationExecution createInvocationExec(boolean isSandboxed) {
                             return new InvocationExecution() {
                                 @Override
                                 protected IShardHelper createShardHelper() {
@@ -1787,8 +1794,12 @@ public class TestInvocationTest extends TestCase {
 
         @Override
         public void onTestRunEnd(
-                DeviceMetricData runData, final Map<String, String> currentRunMetrics) {
-            runData.addStringMetric(mName, mName);
+                DeviceMetricData runData, final Map<String, Metric> currentRunMetrics) {
+            runData.addMetric(
+                    mName,
+                    Metric.newBuilder()
+                            .setMeasurements(
+                                    Measurements.newBuilder().setSingleString(mName).build()));
         }
     }
 
@@ -1823,6 +1834,7 @@ public class TestInvocationTest extends TestCase {
         EasyMock.verify(mMockTestListener);
         // The collectors are called in sequence
         List<String> listKeys = new ArrayList<>(captured.getValue().keySet());
+        assertEquals(4, listKeys.size());
         assertEquals("collector4", listKeys.get(0));
         assertEquals("collector3", listKeys.get(1));
         assertEquals("collector2", listKeys.get(2));
