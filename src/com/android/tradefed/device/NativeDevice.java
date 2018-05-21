@@ -56,6 +56,7 @@ import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.KeyguardControllerState;
 import com.android.tradefed.util.ProcessInfo;
 import com.android.tradefed.util.PsParser;
+import com.android.tradefed.util.QuotationAwareTokenizer;
 import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.SizeLimitedOutputStream;
 import com.android.tradefed.util.StreamUtil;
@@ -173,9 +174,9 @@ public class NativeDevice implements IManagedTestDevice {
     private static final int WIFI_RECONNECT_TIMEOUT = 60 * 1000;
 
     /** The time in ms to wait for a command to complete. */
-    private int mCmdTimeout = 2 * 60 * 1000;
+    private long mCmdTimeout = 2 * 60 * 1000L;
     /** The time in ms to wait for a 'long' command to complete. */
-    private long mLongCmdTimeout = 25 * 60 * 1000;
+    private long mLongCmdTimeout = 25 * 60 * 1000L;
 
     private IDevice mIDevice;
     private IDeviceRecovery mRecovery = new WaitDeviceRecovery();
@@ -246,6 +247,32 @@ public class NativeDevice implements IManagedTestDevice {
                 throw new IOException();
             }
             mOutput = result.getStdout();
+            return true;
+        }
+    }
+
+    protected class AdbShellAction implements DeviceAction {
+        /** the output from the command */
+        CommandResult mResult = null;
+
+        private String[] mCmd;
+        private long mTimeout;
+
+        AdbShellAction(String[] cmd, long timeout) {
+            mCmd = cmd;
+            mTimeout = timeout;
+        }
+
+        @Override
+        public boolean run() throws TimeoutException, IOException {
+            mResult = getRunUtil().runTimedCmd(mTimeout, mCmd);
+            if (mResult.getStatus() == CommandStatus.EXCEPTION) {
+                throw new IOException(mResult.getStderr());
+            } else if (mResult.getStatus() == CommandStatus.TIMED_OUT) {
+                throw new TimeoutException(mResult.getStderr());
+            }
+            // If it's not some issue with running the adb command, then we return the CommandResult
+            // which will contain all the infos.
             return true;
         }
     }
@@ -651,6 +678,33 @@ public class NativeDevice implements IManagedTestDevice {
 
     /** {@inheritDoc} */
     @Override
+    public CommandResult executeShellV2Command(String cmd) throws DeviceNotAvailableException {
+        return executeShellV2Command(cmd, getCommandTimeout(), TimeUnit.MILLISECONDS);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public CommandResult executeShellV2Command(
+            String cmd, final long maxTimeoutForCommand, final TimeUnit timeUnit)
+            throws DeviceNotAvailableException {
+        return executeShellV2Command(
+                cmd, getCommandTimeout(), TimeUnit.MILLISECONDS, MAX_RETRY_ATTEMPTS);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public CommandResult executeShellV2Command(
+            String cmd, final long maxTimeoutForCommand, final TimeUnit timeUnit, int retryAttempts)
+            throws DeviceNotAvailableException {
+        final String[] fullCmd = buildAdbShellCommand(cmd);
+        AdbShellAction adbActionV2 =
+                new AdbShellAction(fullCmd, timeUnit.toMillis(maxTimeoutForCommand));
+        performDeviceAction(String.format("adb %s", fullCmd[4]), adbActionV2, retryAttempts);
+        return adbActionV2.mResult;
+    }
+
+    /** {@inheritDoc} */
+    @Override
     public boolean runInstrumentationTests(
             final IRemoteAndroidTestRunner runner,
             final Collection<ITestLifeCycleReceiver> listeners)
@@ -887,6 +941,26 @@ public class NativeDevice implements IManagedTestDevice {
                 FileUtil.deleteFile(localFile);
             }
         }
+        return null;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public String pullFileContents(String remoteFilePath) throws DeviceNotAvailableException {
+        File temp = pullFile(remoteFilePath);
+
+        if (temp != null) {
+            try {
+                return FileUtil.readStringFromFile(temp);
+            } catch (IOException e) {
+                CLog.e(String.format("Could not pull file: %s", remoteFilePath));
+            } finally {
+                FileUtil.deleteFile(temp);
+            }
+        }
+
         return null;
     }
 
@@ -1535,6 +1609,7 @@ public class NativeDevice implements IManagedTestDevice {
         return adbAction.mOutput;
     }
 
+
     /**
      * {@inheritDoc}
      */
@@ -1660,10 +1735,8 @@ public class NativeDevice implements IManagedTestDevice {
         return false;
     }
 
-    /**
-     * Get the max time allowed in ms for commands.
-     */
-    int getCommandTimeout() {
+    /** Get the max time allowed in ms for commands. */
+    long getCommandTimeout() {
         return mCmdTimeout;
     }
 
@@ -1681,10 +1754,8 @@ public class NativeDevice implements IManagedTestDevice {
         return mLongCmdTimeout;
     }
 
-    /**
-     * Set the max time allowed in ms for commands.
-     */
-    void setCommandTimeout(int timeout) {
+    /** Set the max time allowed in ms for commands. */
+    void setCommandTimeout(long timeout) {
         mCmdTimeout = timeout;
     }
 
@@ -1694,6 +1765,14 @@ public class NativeDevice implements IManagedTestDevice {
     private String[] buildAdbCommand(String... commandArgs) {
         return ArrayUtil.buildArray(new String[] {"adb", "-s", getSerialNumber()},
                 commandArgs);
+    }
+
+    /** Builds the OS command for the given adb shell command session and args */
+    private String[] buildAdbShellCommand(String command) {
+        // TODO: implement the shell v2 support in ddmlib itself.
+        String[] commandArgs = QuotationAwareTokenizer.tokenizeLine(command);
+        return ArrayUtil.buildArray(
+                new String[] {"adb", "-s", getSerialNumber(), "shell"}, commandArgs);
     }
 
     /**
@@ -1919,8 +1998,8 @@ public class NativeDevice implements IManagedTestDevice {
         }
 
         // Convert date to format needed by the command:
-        // 'MM-DD hh:mm:ss.mmm' or 'YYYY-MM-DD hh:mm:ss.mmm'
-        SimpleDateFormat format = new SimpleDateFormat("MM-dd hh:mm:ss.mmm");
+        // 'MM-DD HH:mm:ss.mmm' or 'YYYY-MM-DD HH:mm:ss.mmm'
+        SimpleDateFormat format = new SimpleDateFormat("MM-dd HH:mm:ss.mmm");
         String dateFormatted = format.format(new Date(date));
 
         byte[] output = new byte[0];
@@ -2264,50 +2343,45 @@ public class NativeDevice implements IManagedTestDevice {
         int slotTime = mOptions.getWifiRetryWaitTime();
         int waitTime = 0;
         IWifiHelper wifi = createWifiHelper();
-        try {
-            long startTime = mClock.millis();
-            for (int i = 1; i <= mOptions.getWifiAttempts(); i++) {
-                CLog.i("Connecting to wifi network %s on %s", wifiSsid, getSerialNumber());
-                boolean success =
-                        wifi.connectToNetwork(
-                                wifiSsid, wifiPsk, mOptions.getConnCheckUrl(), scanSsid);
-                final Map<String, String> wifiInfo = wifi.getWifiInfo();
-                if (success) {
-                    CLog.i(
-                            "Successfully connected to wifi network %s(%s) on %s",
-                            wifiSsid, wifiInfo.get("bssid"), getSerialNumber());
+        long startTime = mClock.millis();
+        for (int i = 1; i <= mOptions.getWifiAttempts(); i++) {
+            CLog.i("Connecting to wifi network %s on %s", wifiSsid, getSerialNumber());
+            boolean success =
+                    wifi.connectToNetwork(wifiSsid, wifiPsk, mOptions.getConnCheckUrl(), scanSsid);
+            final Map<String, String> wifiInfo = wifi.getWifiInfo();
+            if (success) {
+                CLog.i(
+                        "Successfully connected to wifi network %s(%s) on %s",
+                        wifiSsid, wifiInfo.get("bssid"), getSerialNumber());
 
-                    mLastConnectedWifiSsid = wifiSsid;
-                    mLastConnectedWifiPsk = wifiPsk;
+                mLastConnectedWifiSsid = wifiSsid;
+                mLastConnectedWifiPsk = wifiPsk;
 
-                    return true;
-                } else {
-                    CLog.w(
-                            "Failed to connect to wifi network %s(%s) on %s on attempt %d of %d",
-                            wifiSsid,
-                            wifiInfo.get("bssid"),
-                            getSerialNumber(),
-                            i,
-                            mOptions.getWifiAttempts());
-                }
-                if (mClock.millis() - startTime >= mOptions.getMaxWifiConnectTime()) {
-                    CLog.e(
-                            "Failed to connect to wifi after %d ms. Aborting.",
-                            mOptions.getMaxWifiConnectTime());
-                    break;
-                }
-                if (i < mOptions.getWifiAttempts()) {
-                    if (mOptions.isWifiExpoRetryEnabled()) {
-                        // use binary exponential back-offs when retrying.
-                        waitTime = rnd.nextInt(backoffSlotCount) * slotTime;
-                        backoffSlotCount *= 2;
-                    }
-                    CLog.e("Waiting for %d ms before reconnecting to %s...", waitTime, wifiSsid);
-                    getRunUtil().sleep(waitTime);
-                }
+                return true;
+            } else {
+                CLog.w(
+                        "Failed to connect to wifi network %s(%s) on %s on attempt %d of %d",
+                        wifiSsid,
+                        wifiInfo.get("bssid"),
+                        getSerialNumber(),
+                        i,
+                        mOptions.getWifiAttempts());
             }
-        } finally {
-            wifi.cleanUp();
+            if (mClock.millis() - startTime >= mOptions.getMaxWifiConnectTime()) {
+                CLog.e(
+                        "Failed to connect to wifi after %d ms. Aborting.",
+                        mOptions.getMaxWifiConnectTime());
+                break;
+            }
+            if (i < mOptions.getWifiAttempts()) {
+                if (mOptions.isWifiExpoRetryEnabled()) {
+                    // use binary exponential back-offs when retrying.
+                    waitTime = rnd.nextInt(backoffSlotCount) * slotTime;
+                    backoffSlotCount *= 2;
+                }
+                CLog.e("Waiting for %d ms before reconnecting to %s...", waitTime, wifiSsid);
+                getRunUtil().sleep(waitTime);
+            }
         }
         return false;
     }
@@ -2353,8 +2427,6 @@ public class NativeDevice implements IManagedTestDevice {
         } catch (RuntimeException e) {
             CLog.w("Failed to create WifiHelper: %s", e.getMessage());
             return false;
-        } finally {
-            wifi.cleanUp();
         }
     }
 
@@ -2369,32 +2441,26 @@ public class NativeDevice implements IManagedTestDevice {
     boolean checkWifiConnection(String wifiSSID) throws DeviceNotAvailableException {
         CLog.i("Checking connection with wifi network %s on %s", wifiSSID, getSerialNumber());
         final IWifiHelper wifi = createWifiHelper();
-        try {
-            // getSSID returns SSID as "SSID"
-            final String quotedSSID = String.format("\"%s\"", wifiSSID);
+        // getSSID returns SSID as "SSID"
+        final String quotedSSID = String.format("\"%s\"", wifiSSID);
 
-            boolean test = wifi.isWifiEnabled();
-            CLog.v("%s: wifi enabled? %b", getSerialNumber(), test);
+        boolean test = wifi.isWifiEnabled();
+        CLog.v("%s: wifi enabled? %b", getSerialNumber(), test);
 
-            if (test) {
-                final String actualSSID = wifi.getSSID();
-                test = quotedSSID.equals(actualSSID);
-                CLog.v(
-                        "%s: SSID match (%s, %s, %b)",
-                        getSerialNumber(), quotedSSID, actualSSID, test);
-            }
-            if (test) {
-                test = wifi.hasValidIp();
-                CLog.v("%s: validIP? %b", getSerialNumber(), test);
-            }
-            if (test) {
-                test = checkConnectivity();
-                CLog.v("%s: checkConnectivity returned %b", getSerialNumber(), test);
-            }
-            return test;
-        } finally {
-            wifi.cleanUp();
+        if (test) {
+            final String actualSSID = wifi.getSSID();
+            test = quotedSSID.equals(actualSSID);
+            CLog.v("%s: SSID match (%s, %s, %b)", getSerialNumber(), quotedSSID, actualSSID, test);
         }
+        if (test) {
+            test = wifi.hasValidIp();
+            CLog.v("%s: validIP? %b", getSerialNumber(), test);
+        }
+        if (test) {
+            test = checkConnectivity();
+            CLog.v("%s: checkConnectivity returned %b", getSerialNumber(), test);
+        }
+        return test;
     }
 
     /**
@@ -2408,11 +2474,7 @@ public class NativeDevice implements IManagedTestDevice {
         mLastConnectedWifiPsk = null;
 
         IWifiHelper wifi = createWifiHelper();
-        try {
-            return wifi.disconnectFromNetwork();
-        } finally {
-            wifi.cleanUp();
-        }
+        return wifi.disconnectFromNetwork();
     }
 
     /**
@@ -2421,11 +2483,7 @@ public class NativeDevice implements IManagedTestDevice {
     @Override
     public String getIpAddress() throws DeviceNotAvailableException {
         IWifiHelper wifi = createWifiHelper();
-        try {
-            return wifi.getIpAddress();
-        } finally {
-            wifi.cleanUp();
-        }
+        return wifi.getIpAddress();
     }
 
     /**
@@ -2436,14 +2494,10 @@ public class NativeDevice implements IManagedTestDevice {
         mNetworkMonitorEnabled = false;
 
         IWifiHelper wifi = createWifiHelper();
-        try {
-            wifi.stopMonitor();
-            if (wifi.startMonitor(NETWORK_MONITOR_INTERVAL, mOptions.getConnCheckUrl())) {
-                mNetworkMonitorEnabled = true;
-                return true;
-            }
-        } finally {
-            wifi.cleanUp();
+        wifi.stopMonitor();
+        if (wifi.startMonitor(NETWORK_MONITOR_INTERVAL, mOptions.getConnCheckUrl())) {
+            mNetworkMonitorEnabled = true;
+            return true;
         }
         return false;
     }
