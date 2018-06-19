@@ -41,6 +41,7 @@ FIND_PKG = ROOT + 'foo/bar/jank/src/android/jank/cts/ui\n'
 INT_NAME = 'example/reboot'
 GTF_INT_NAME = 'some/gtf_int_test'
 TEST_DATA_DIR = os.path.join(os.path.dirname(__file__), 'unittest_data')
+RELATIVE_TEST_DATA_DIR = 'relative_test_data_dir'
 
 INT_DIR = 'tf/contrib/res/config'
 GTF_INT_DIR = 'gtf/core/res/config'
@@ -115,3 +116,27 @@ GTF_INT_INFO = test_info.TestInfo(
     set(),
     data={constants.TI_FILTER: frozenset(),
           constants.TI_REL_CONFIG: GTF_INT_CONFIG})
+
+# Sample test configurations in TEST_MAPPING file.
+TEST_MAPPING_TEST = {'name': MODULE_NAME}
+TEST_MAPPING_TEST_WITH_OPTION = {
+    'name': CLASS_NAME,
+    'options': [
+        {
+            'arg1': 'val1'
+        },
+        {
+            'arg2': ''
+        }
+    ]
+}
+TEST_MAPPING_TEST_WITH_OPTION_STR = '%s (arg1: val1, arg2:)' % CLASS_NAME
+TEST_MAPPING_TEST_WITH_BAD_OPTION = {
+    'name': CLASS_NAME,
+    'options': [
+        {
+            'arg1': 'val1',
+            'arg2': ''
+        }
+    ]
+}

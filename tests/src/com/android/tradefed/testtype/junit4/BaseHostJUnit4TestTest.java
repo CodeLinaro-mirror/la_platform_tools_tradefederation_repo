@@ -50,7 +50,6 @@ import org.junit.runners.JUnit4;
 import org.mockito.Mockito;
 
 import java.io.File;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -73,8 +72,8 @@ public class BaseHostJUnit4TestTest {
             listener.testRunStarted("testRun", 1);
             TestDescription tid = new TestDescription("class", "test1");
             listener.testStarted(tid);
-            listener.testEnded(tid, Collections.emptyMap());
-            listener.testRunEnded(500l, Collections.emptyMap());
+            listener.testEnded(tid, new HashMap<String, Metric>());
+            listener.testRunEnded(500l, new HashMap<String, Metric>());
             return listener;
         }
     }
@@ -96,7 +95,7 @@ public class BaseHostJUnit4TestTest {
             CollectingTestListener listener = new CollectingTestListener();
             listener.testRunStarted("testRun", 1);
             listener.testRunFailed("instrumentation crashed");
-            listener.testRunEnded(50L, Collections.emptyMap());
+            listener.testRunEnded(50L, new HashMap<String, Metric>());
             return listener;
         }
     }
@@ -136,7 +135,7 @@ public class BaseHostJUnit4TestTest {
         mMockListener.testRunStarted(EasyMock.anyObject(), EasyMock.eq(1));
         TestDescription tid = new TestDescription(CLASSNAME, "testPass");
         mMockListener.testStarted(tid);
-        mMockListener.testEnded(tid, Collections.emptyMap());
+        mMockListener.testEnded(tid, new HashMap<String, Metric>());
         mMockListener.testRunEnded(
                 EasyMock.anyLong(), (HashMap<String, Metric>) EasyMock.anyObject());
         EasyMock.replay(mMockListener, mMockBuild, mMockDevice);
@@ -337,7 +336,7 @@ public class BaseHostJUnit4TestTest {
             EasyMock.expect(mMockDevice.installPackage(apk, true)).andReturn(null);
             // Ensure that the auto-uninstall is triggered
             EasyMock.expect(mMockDevice.uninstallPackage("fakepackage")).andReturn(null);
-            mMockListener.testEnded(description, new HashMap<String, String>());
+            mMockListener.testEnded(description, new HashMap<String, Metric>());
             mMockListener.testRunEnded(
                     EasyMock.anyLong(), (HashMap<String, Metric>) EasyMock.anyObject());
 

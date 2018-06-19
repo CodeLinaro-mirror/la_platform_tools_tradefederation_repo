@@ -34,6 +34,7 @@ import com.android.tradefed.util.SubprocessEventHelper.TestRunEndedEventInfo;
 import com.android.tradefed.util.SubprocessEventHelper.TestRunFailedEventInfo;
 import com.android.tradefed.util.SubprocessEventHelper.TestRunStartedEventInfo;
 import com.android.tradefed.util.SubprocessEventHelper.TestStartedEventInfo;
+import com.android.tradefed.util.proto.TfMetricProtoUtil;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -128,7 +129,7 @@ public class SubprocessTestResultsParser implements Closeable {
                 String event = null;
                 while ((event = in.readLine()) != null) {
                     try {
-                        CLog.i("received event: '%s'", event);
+                        CLog.d("received event: '%s'", event);
                         parse(event);
                     } catch (JSONException e) {
                         CLog.e(e);
@@ -333,7 +334,9 @@ public class SubprocessTestResultsParser implements Closeable {
         public void handleEvent(String eventJson) throws JSONException {
             try {
                 TestRunEndedEventInfo rei = new TestRunEndedEventInfo(new JSONObject(eventJson));
-                mListener.testRunEnded(rei.mTime, rei.mRunMetrics);
+                // TODO: Parse directly as proto.
+                mListener.testRunEnded(
+                        rei.mTime, TfMetricProtoUtil.upgradeConvert(rei.mRunMetrics));
             } finally {
                 mCurrentTest = null;
             }
@@ -378,9 +381,13 @@ public class SubprocessTestResultsParser implements Closeable {
                 TestEndedEventInfo tei = new TestEndedEventInfo(new JSONObject(eventJson));
                 checkCurrentTestId(tei.mClassName, tei.mTestName);
                 if (tei.mEndTime != null) {
-                    mListener.testEnded(mCurrentTest, tei.mEndTime, tei.mRunMetrics);
+                    mListener.testEnded(
+                            mCurrentTest,
+                            tei.mEndTime,
+                            TfMetricProtoUtil.upgradeConvert(tei.mRunMetrics));
                 } else {
-                    mListener.testEnded(mCurrentTest, tei.mRunMetrics);
+                    mListener.testEnded(
+                            mCurrentTest, TfMetricProtoUtil.upgradeConvert(tei.mRunMetrics));
                 }
             } finally {
                 mCurrentTest = null;
