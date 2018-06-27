@@ -21,6 +21,7 @@ import com.android.tradefed.build.IBuildInfo;
 import com.android.tradefed.invoker.IInvocationContext;
 import com.android.tradefed.invoker.InvocationContext;
 import com.android.tradefed.log.LogUtil.CLog;
+import com.android.tradefed.metrics.proto.MetricMeasurement.Metric;
 import com.android.tradefed.result.TestDescription;
 import com.android.tradefed.util.IEmail;
 import com.android.tradefed.util.IEmail.Message;
@@ -30,8 +31,7 @@ import junit.framework.TestCase;
 import org.easymock.Capture;
 import org.easymock.EasyMock;
 
-import java.util.Collections;
-import java.util.Map;
+import java.util.HashMap;
 
 /** Unit tests for {@link SmokeTestFailureReporter} */
 public class SmokeTestFailureReporterTest extends TestCase {
@@ -56,7 +56,7 @@ public class SmokeTestFailureReporterTest extends TestCase {
                         + "target=target?, build_flavor=generic-userdebug, branch=git_master}";
         final String expBodyStart = "FooTest#testFoo failed\nStack trace:\nthis is a trace\n";
 
-        final Map<String, String> emptyMap = Collections.emptyMap();
+        final HashMap<String, Metric> emptyMap = new HashMap<>();
         final TestDescription testId = new TestDescription("FooTest", "testFoo");
         final String trace = "this is a trace";
 
@@ -101,7 +101,7 @@ public class SmokeTestFailureReporterTest extends TestCase {
                         + "target=target?, build_flavor=generic-userdebug, branch=git_master}";
         final String expBodyStart = "FooTest#testFail failed\nStack trace:\nthis is a trace\n";
 
-        final Map<String, String> emptyMap = Collections.emptyMap();
+        final HashMap<String, Metric> emptyMap = new HashMap<>();
         final String trace = "this is a trace";
         final TestDescription testFail = new TestDescription("FooTest", "testFail");
         final TestDescription testPass1 = new TestDescription("FooTest", "testPass1");
