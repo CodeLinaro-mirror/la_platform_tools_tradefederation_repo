@@ -167,13 +167,13 @@ public class CollectingTestListener implements ITestInvocationListener, ILogSave
 
     /** {@inheritDoc} */
     @Override
-    public void testEnded(TestDescription test, Map<String, String> testMetrics) {
+    public void testEnded(TestDescription test, HashMap<String, Metric> testMetrics) {
         testEnded(test, System.currentTimeMillis(), testMetrics);
     }
 
     /** {@inheritDoc} */
     @Override
-    public void testEnded(TestDescription test, long endTime, Map<String, String> testMetrics) {
+    public void testEnded(TestDescription test, long endTime, HashMap<String, Metric> testMetrics) {
         mIsCountDirty = true;
         mCurrentResults.testEnded(test, endTime, testMetrics);
     }
@@ -196,15 +196,6 @@ public class CollectingTestListener implements ITestInvocationListener, ILogSave
     public void testIgnored(TestDescription test) {
         mIsCountDirty = true;
         mCurrentResults.testIgnored(test);
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    @Override
-    public void testRunEnded(long elapsedTime, Map<String, String> runMetrics) {
-        mIsCountDirty = true;
-        mCurrentResults.testRunEnded(elapsedTime, runMetrics);
     }
 
     /** {@inheritDoc} */

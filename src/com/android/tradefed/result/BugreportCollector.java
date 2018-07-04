@@ -27,7 +27,6 @@ import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.ListIterator;
-import java.util.Map;
 
 /**
  * A pass-through {@link ITestInvocationListener} that collects bugreports when configurable events
@@ -433,9 +432,8 @@ public class BugreportCollector implements ITestInvocationListener {
 
 
     // Methods from the {@link ITestInvocationListener} interface
-    /** {@inheritDoc} */
     @Override
-    public void testEnded(TestDescription test, Map<String, String> testMetrics) {
+    public void testEnded(TestDescription test, HashMap<String, Metric> testMetrics) {
         mListener.testEnded(test, testMetrics);
         mCollector.testEnded(test, testMetrics);
         check(Relation.AFTER, Noun.TESTCASE, test);
@@ -458,16 +456,6 @@ public class BugreportCollector implements ITestInvocationListener {
         mCollector.testAssumptionFailure(test, trace);
         check(Relation.AFTER, Noun.FAILED_TESTCASE, test);
         reset();
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    @Override
-    public void testRunEnded(long elapsedTime, Map<String, String> runMetrics) {
-        mListener.testRunEnded(elapsedTime, runMetrics);
-        mCollector.testRunEnded(elapsedTime, runMetrics);
-        check(Relation.AFTER, Noun.TESTRUN);
     }
 
     /** {@inheritDoc} */

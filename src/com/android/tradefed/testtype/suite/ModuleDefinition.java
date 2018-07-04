@@ -44,7 +44,6 @@ import com.android.tradefed.targetprep.ITargetCleaner;
 import com.android.tradefed.targetprep.ITargetPreparer;
 import com.android.tradefed.targetprep.TargetSetupError;
 import com.android.tradefed.targetprep.multi.IMultiTargetPreparer;
-import com.android.tradefed.testtype.GranularRetriableTestWrapper;
 import com.android.tradefed.testtype.IBuildReceiver;
 import com.android.tradefed.testtype.IDeviceTest;
 import com.android.tradefed.testtype.IInvocationContextReceiver;
@@ -267,6 +266,25 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
             List<ITestInvocationListener> moduleLevelListeners,
             TestFailureListener failureListener)
             throws DeviceNotAvailableException {
+        run(listener, moduleLevelListeners, failureListener, 1);
+    }
+
+    /**
+     * Run all the {@link IRemoteTest} contained in the module and use all the preparers before and
+     * after to setup and clean the device.
+     *
+     * @param listener the {@link ITestInvocationListener} where to report results.
+     * @param moduleLevelListeners The list of listeners at the module level.
+     * @param failureListener a particular listener to collect logs on testFail. Can be null.
+     * @param maxRunLimit the max number of runs for each testcase.
+     * @throws DeviceNotAvailableException in case of device going offline.
+     */
+    public final void run(
+            ITestInvocationListener listener,
+            List<ITestInvocationListener> moduleLevelListeners,
+            TestFailureListener failureListener,
+            int maxRunLimit)
+            throws DeviceNotAvailableException {
         // Load extra configuration for the module from module_controller
         // TODO: make module_controller a full TF object
         boolean skipTestCases = false;
@@ -322,16 +340,9 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
             if (preparationException != null) {
                 // For reporting purpose we create a failure placeholder with the error stack
                 // similar to InitializationError of JUnit.
-                TestDescription testid =
-                        new TestDescription(
-                                preparationException.getClass().getCanonicalName(),
-                                "preparationError");
                 listener.testRunStarted(getId(), 1);
-                listener.testStarted(testid);
                 StringWriter sw = new StringWriter();
                 preparationException.printStackTrace(new PrintWriter(sw));
-                listener.testFailed(testid, sw.toString());
-                listener.testEnded(testid, Collections.emptyMap());
                 listener.testRunFailed(sw.toString());
                 HashMap<String, Metric> metricsProto = new HashMap<>();
                 metricsProto.put(
@@ -373,7 +384,11 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
 
                 GranularRetriableTestWrapper retriableTest =
                         prepareGranularRetriableWrapper(
-                                test, failureListener, moduleLevelListeners, skipTestCases);
+                                test,
+                                failureListener,
+                                moduleLevelListeners,
+                                skipTestCases,
+                                maxRunLimit);
                 try {
                     retriableTest.run(listener);
                 } catch (DeviceNotAvailableException dnae) {
@@ -392,13 +407,16 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
                             getId());
                     throw dnae;
                 } finally {
-                    mTestsResults.addAll(retriableTest.getFinalTestRunResults());
+                    TestRunResult finalResult = retriableTest.getFinalTestRunResult();
+                    if (finalResult != null) {
+                        mTestsResults.add(finalResult);
+                    }
                     mExpectedTests += retriableTest.getNumIndividualTests();
                 }
                 // After the run, if the test failed (even after retry the final result passed) has
                 // failed, capture a bugreport.
                 if (retriableTest.hasFailed()) {
-                    captureBugreport(listener);
+                    captureBugreport(listener, getId());
                 }
             }
         } finally {
@@ -431,16 +449,19 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
      *
      * @param test the {@link IRemoteTest} that is being wrapped.
      * @param failureListener a particular listener to collect logs on testFail. Can be null.
-     * @throws skipTestCases A run strategy when SKIP_MODULE_TESTCASES is defined.
+     * @param skipTestCases A run strategy when SKIP_MODULE_TESTCASES is defined.
+     * @param maxRunLimit a rate-limiter on testcases retrying times.
      */
     @VisibleForTesting
     GranularRetriableTestWrapper prepareGranularRetriableWrapper(
             IRemoteTest test,
             TestFailureListener failureListener,
             List<ITestInvocationListener> moduleLevelListeners,
-            boolean skipTestCases) {
+            boolean skipTestCases,
+            int maxRunLimit) {
         GranularRetriableTestWrapper retriableTest =
-                new GranularRetriableTestWrapper(test, failureListener, moduleLevelListeners);
+                new GranularRetriableTestWrapper(
+                        test, failureListener, moduleLevelListeners, maxRunLimit);
         retriableTest.setModuleId(getId());
         retriableTest.setMarkTestsSkipped(skipTestCases);
         retriableTest.setMetricCollectors(mRunMetricCollectors);
@@ -450,17 +471,14 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
         return retriableTest;
     }
 
-    private void reportFailure(ITestInvocationListener listener, String errorMessage) {
-        listener.testRunFailed(errorMessage);
-    }
-
-    private void captureBugreport(ITestLogger listener) {
+    private void captureBugreport(ITestLogger listener, String moduleId) {
         for (ITestDevice device : mModuleInvocationContext.getDevices()) {
             if (device.getIDevice() instanceof StubDevice) {
                 continue;
             }
             device.logBugreport(
-                    String.format("module-failure-bugreport-%s", device.getSerialNumber()),
+                    String.format(
+                            "module-%s-failure-%s-bugreport", moduleId, device.getSerialNumber()),
                     listener);
         }
     }

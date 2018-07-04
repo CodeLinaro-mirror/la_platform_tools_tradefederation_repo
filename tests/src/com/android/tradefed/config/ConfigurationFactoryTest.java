@@ -1235,9 +1235,12 @@ public class ConfigurationFactoryTest extends TestCase {
                 .getTargetPreparers().size());
         List<String> serials = new ArrayList<String>();
         serials.add("test");
-        assertEquals(serials, config.getDeviceRequirements().getSerials());
-        assertEquals(serials, config.getDeviceConfigByName(ConfigurationDef.DEFAULT_DEVICE_NAME)
-                .getDeviceRequirements().getSerials());
+        assertEquals(serials, config.getDeviceRequirements().getSerials(null));
+        assertEquals(
+                serials,
+                config.getDeviceConfigByName(ConfigurationDef.DEFAULT_DEVICE_NAME)
+                        .getDeviceRequirements()
+                        .getSerials(null));
     }
 
     /**
@@ -1609,6 +1612,9 @@ public class ConfigurationFactoryTest extends TestCase {
         assertFalse(deviceSetup2.getTestBooleanOption());
         // default value of test-boolean-option-false is false, we set it to true.
         assertTrue(deviceSetup2.getTestBooleanOptionFalse());
+
+        assertFalse(config.isDeviceConfiguredFake("device1"));
+        assertTrue(config.isDeviceConfiguredFake("device2"));
     }
 
     /** Test that a configuration with all the device marked as isReal=false will be rejected. */
