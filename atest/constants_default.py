@@ -33,6 +33,7 @@ PRE_PATCH_FOLDER = 'PRE_PATCH_FOLDER'
 POST_PATCH_FOLDER = 'POST_PATCH_FOLDER'
 SERIAL = 'SERIAL'
 ALL_ABI = 'ALL_ABI'
+HOST = 'HOST'
 CUSTOM_ARGS = 'CUSTOM_ARGS'
 
 # Application exit codes.
@@ -44,12 +45,14 @@ EXIT_CODE_TEST_NOT_FOUND = 4
 
 # Test finder constants.
 MODULE_CONFIG = 'AndroidTest.xml'
+MODULE_COMPATIBILITY_SUITES = 'compatibility_suites'
 MODULE_NAME = 'module_name'
 MODULE_PATH = 'path'
 MODULE_CLASS = 'class'
 MODULE_INSTALLED = 'installed'
 MODULE_CLASS_ROBOLECTRIC = 'ROBOLECTRIC'
-MODULE_FOR_2ND_ARCH = 'for_2nd_arch'
+MODULE_CLASS_NATIVE_TESTS = 'NATIVE_TESTS'
+MODULE_CLASS_JAVA_LIBRARIES = 'JAVA_LIBRARIES'
 
 # Env constants
 ANDROID_BUILD_TOP = 'ANDROID_BUILD_TOP'
@@ -61,6 +64,7 @@ ANDROID_HOST_OUT = 'ANDROID_HOST_OUT'
 # Value of include-filter option.
 TI_FILTER = 'filter'
 TI_REL_CONFIG = 'rel_config'
+TI_MODULE_CLASS = 'module_class'
 # Value of module-arg option
 TI_MODULE_ARG = 'module-arg'
 
@@ -82,9 +86,8 @@ TF_ATEST_INCLUDE_FILTER_VALUE_FMT = '{test_name}:{test_filter}'
 TF_MODULE_ARG = '--module-arg'
 TF_MODULE_ARG_VALUE_FMT = '{test_name}:{option_name}:{option_value}'
 
-# Test Suite Names
-# TODO: Change TEST_SUITE to SUITE_PLAN on the next CL.
-TEST_SUITE_NAMES = frozenset(['cts'])
+# Suite Plans
+SUITE_PLANS = frozenset(['cts'])
 
 # Constants used for AtestArgParser
 HELP_DESC = 'Build, install and run Android tests locally.'
@@ -93,3 +96,11 @@ INSTALL_STEP = 'install'
 TEST_STEP = 'test'
 ALL_STEPS = [BUILD_STEP, INSTALL_STEP, TEST_STEP]
 REBUILD_MODULE_INFO_FLAG = '--rebuild-module-info'
+
+# ANSI code shift for colorful print
+BLACK, RED, GREEN, YELLOW, BLUE, MAGENTA, CYAN, WHITE = range(8)
+
+# Value of TestInfo install_locations.
+DEVICELESS_TEST = 'host'
+DEVICE_TEST = 'device'
+BOTH_TEST = 'both'

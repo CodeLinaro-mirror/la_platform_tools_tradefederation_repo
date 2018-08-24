@@ -17,20 +17,21 @@ Aggregates test runners, groups tests by test runners and kicks off tests.
 """
 
 import itertools
+import traceback
 
 import atest_error
 import result_reporter
 
 from test_runners import atest_tf_test_runner
 from test_runners import robolectric_test_runner
-from test_runners import test_suite_test_runner
+from test_runners import suite_plan_test_runner
 from test_runners import vts_tf_test_runner
 
 # pylint: disable=line-too-long
 _TEST_RUNNERS = {
     atest_tf_test_runner.AtestTradefedTestRunner.NAME: atest_tf_test_runner.AtestTradefedTestRunner,
     robolectric_test_runner.RobolectricTestRunner.NAME: robolectric_test_runner.RobolectricTestRunner,
-    test_suite_test_runner.TestSuiteTestRunner.NAME: test_suite_test_runner.TestSuiteTestRunner,
+    suite_plan_test_runner.SuitePlanTestRunner.NAME: suite_plan_test_runner.SuitePlanTestRunner,
     vts_tf_test_runner.VtsTradefedTestRunner.NAME: vts_tf_test_runner.VtsTradefedTestRunner,
 }
 
@@ -108,6 +109,10 @@ def run_all_tests(results_dir, test_infos, extra_args):
     reporter = result_reporter.ResultReporter()
     reporter.print_starting_text()
     for test_runner, tests in _group_tests_by_test_runners(test_infos):
-        test_runner = test_runner(results_dir)
-        test_runner.run_tests(tests, extra_args, reporter)
+        try:
+            test_runner = test_runner(results_dir)
+            test_runner.run_tests(tests, extra_args, reporter)
+        # pylint: disable=broad-except
+        except Exception:
+            reporter.runner_failure(test_runner.NAME, traceback.format_exc())
     reporter.print_summary()

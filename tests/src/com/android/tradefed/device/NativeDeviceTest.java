@@ -69,8 +69,10 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 /** Unit tests for {@link NativeDevice}. */
@@ -287,6 +289,38 @@ public class NativeDeviceTest {
         FileUtil.createTempDir("test1", subDir);
         assertTrue(mTestDevice.pushDir(testDir, ""));
         FileUtil.recursiveDelete(testDir);
+    }
+
+    /** Unit test for {@link NativeDevice#pushDir(File, String, Set)}. */
+    @Test
+    public void testPushDir_childDir_filtered() throws Exception {
+        File testDir = FileUtil.createTempDir("pushDirTest");
+        Set<String> filter = new HashSet<>();
+        try {
+            File subDir = FileUtil.createTempDir("testSubDir", testDir);
+            File childDir = FileUtil.createTempDir("test1", subDir);
+            filter.add(childDir.getName());
+            mTestDevice =
+                    new TestableAndroidNativeDevice() {
+                        @Override
+                        public String executeShellCommand(String cmd)
+                                throws DeviceNotAvailableException {
+                            // Ensure we never attempt to push the excluded child.
+                            assertFalse(cmd.contains(childDir.getName()));
+                            return "";
+                        }
+
+                        @Override
+                        public boolean pushFile(File localFile, String remoteFilePath)
+                                throws DeviceNotAvailableException {
+                            return false;
+                        }
+                    };
+
+            assertTrue(mTestDevice.pushDir(testDir, "/", filter));
+        } finally {
+            FileUtil.recursiveDelete(testDir);
+        }
     }
 
     /** Test {@link NativeDevice#pullDir(String, File)} when the remote directory is empty. */
@@ -2179,6 +2213,66 @@ public class NativeDeviceTest {
         EasyMock.verify(mMockIDevice, mMockStateMonitor, mMockDvcMonitor);
     }
 
+    /** Test if valid shell output returns correct memory size. */
+    @Test
+    public void testGetTotalMemory() {
+        final long expectSize = 1902936064;
+        mTestDevice =
+                new TestableAndroidNativeDevice() {
+                    @Override
+                    public String executeShellCommand(String command)
+                            throws DeviceNotAvailableException {
+                        return "MemTotal:        1858336 kB";
+                    }
+                };
+        assertEquals(expectSize, mTestDevice.getTotalMemory());
+    }
+
+    /** Test if empty shell output returns -1. */
+    @Test
+    public void testGetTotalMemory_emptyString() {
+        final long expectSize = -1;
+        mTestDevice =
+                new TestableAndroidNativeDevice() {
+                    @Override
+                    public String executeShellCommand(String command)
+                            throws DeviceNotAvailableException {
+                        return "";
+                    }
+                };
+        assertEquals(expectSize, mTestDevice.getTotalMemory());
+    }
+
+    /** Test if unexpected shell output returns -1. */
+    @Test
+    public void testGetTotalMemory_unexpectedFormat() {
+        final long expectSize = -1;
+        mTestDevice =
+                new TestableAndroidNativeDevice() {
+                    @Override
+                    public String executeShellCommand(String command)
+                            throws DeviceNotAvailableException {
+                        return "1858336 kB";
+                    }
+                };
+        assertEquals(expectSize, mTestDevice.getTotalMemory());
+    }
+
+    /** Test if catching exception returns -1. */
+    @Test
+    public void testGetTotalMemory_exception() {
+        final long expectSize = -1;
+        mTestDevice =
+                new TestableAndroidNativeDevice() {
+                    @Override
+                    public String executeShellCommand(String command)
+                            throws DeviceNotAvailableException {
+                        throw new DeviceNotAvailableException();
+                    }
+                };
+        assertEquals(expectSize, mTestDevice.getTotalMemory());
+    }
+
     /**
      * Test that when a {@link NativeDevice#getLogcatSince(long)} is requested a matching logcat
      * command is generated.
@@ -2319,5 +2413,92 @@ public class NativeDeviceTest {
         EasyMock.replay(mMockRunUtil, mMockIDevice);
         assertFalse(mTestDevice.setProperty("test", "value"));
         EasyMock.verify(mMockRunUtil, mMockIDevice);
+    }
+
+    /**
+     * Verifies that {@link INativeDevice#isExecutable(String)} recognizes regular executable file
+     *
+     * @throws Exception
+     */
+    @Test
+    public void testIsDeviceFileExecutable_executable_rwx() throws Exception {
+        mTestDevice =
+                new TestableAndroidNativeDevice() {
+                    @Override
+                    public String executeShellCommand(String command)
+                            throws DeviceNotAvailableException {
+                        return "-rwxr-xr-x 1 root shell 42824 2009-01-01 00:00 /system/bin/ping";
+                    }
+                };
+        assertTrue(mTestDevice.isExecutable("/system/bin/ping"));
+    }
+
+    /**
+     * Verifies that {@link INativeDevice#isExecutable(String)} recognizes symlink'd executable file
+     *
+     * @throws Exception
+     */
+    @Test
+    public void testIsDeviceFileExecutable_executable_lrwx() throws Exception {
+        mTestDevice =
+                new TestableAndroidNativeDevice() {
+                    @Override
+                    public String executeShellCommand(String command)
+                            throws DeviceNotAvailableException {
+                        return "lrwxr-xr-x 1 root shell 7 2009-01-01 00:00 /system/bin/start -> toolbox";
+                    }
+                };
+        assertTrue(mTestDevice.isExecutable("/system/bin/start"));
+    }
+
+    /**
+     * Verifies that {@link INativeDevice#isExecutable(String)} recognizes non-executable file
+     *
+     * @throws Exception
+     */
+    @Test
+    public void testIsDeviceFileExecutable_notExecutable() throws Exception {
+        mTestDevice =
+                new TestableAndroidNativeDevice() {
+                    @Override
+                    public String executeShellCommand(String command)
+                            throws DeviceNotAvailableException {
+                        return "-rw-r--r-- 1 root root 5020 2009-01-01 00:00 /system/build.prop";
+                    }
+                };
+        assertFalse(mTestDevice.isExecutable("/system/build.prop"));
+    }
+
+    /**
+     * Verifies that {@link INativeDevice#isExecutable(String)} recognizes a directory listing
+     *
+     * @throws Exception
+     */
+    @Test
+    public void testIsDeviceFileExecutable_directory() throws Exception {
+        mTestDevice =
+                new TestableAndroidNativeDevice() {
+                    @Override
+                    public String executeShellCommand(String command)
+                            throws DeviceNotAvailableException {
+                        return "total 416\n"
+                                + "drwxr-xr-x 74 root root    4096 2009-01-01 00:00 app\n"
+                                + "drwxr-xr-x  3 root shell   8192 2009-01-01 00:00 bin\n"
+                                + "-rw-r--r--  1 root root    5020 2009-01-01 00:00 build.prop\n"
+                                + "drwxr-xr-x 15 root root    4096 2009-01-01 00:00 etc\n"
+                                + "drwxr-xr-x  2 root root    4096 2009-01-01 00:00 fake-libs\n"
+                                + "drwxr-xr-x  2 root root    8192 2009-01-01 00:00 fonts\n"
+                                + "drwxr-xr-x  4 root root    4096 2009-01-01 00:00 framework\n"
+                                + "drwxr-xr-x  6 root root    8192 2009-01-01 00:00 lib\n"
+                                + "drwx------  2 root root    4096 1970-01-01 00:00 lost+found\n"
+                                + "drwxr-xr-x  3 root root    4096 2009-01-01 00:00 media\n"
+                                + "drwxr-xr-x 68 root root    4096 2009-01-01 00:00 priv-app\n"
+                                + "-rw-r--r--  1 root root  137093 2009-01-01 00:00 recovery-from-boot.p\n"
+                                + "drwxr-xr-x  9 root root    4096 2009-01-01 00:00 usr\n"
+                                + "drwxr-xr-x  8 root shell   4096 2009-01-01 00:00 vendor\n"
+                                + "drwxr-xr-x  2 root shell   4096 2009-01-01 00:00 xbin\n";
+                    }
+                };
+        assertFalse(mTestDevice.isExecutable("/system"));
     }
 }

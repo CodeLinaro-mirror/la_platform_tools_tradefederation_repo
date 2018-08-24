@@ -16,6 +16,7 @@
 package com.android.tradefed.invoker;
 
 import com.android.ddmlib.Log.LogLevel;
+import com.android.tradefed.build.BuildInfo;
 import com.android.tradefed.build.BuildInfoKey.BuildInfoFileKey;
 import com.android.tradefed.build.BuildRetrievalError;
 import com.android.tradefed.build.IBuildInfo;
@@ -109,6 +110,9 @@ public class InvocationExecution implements IInvocationExecution {
                             LogLevel.WARN,
                             "No build found to test for device: %s",
                             device.getSerialNumber());
+                    IBuildInfo notFoundStub = new BuildInfo();
+                    updateBuild(notFoundStub, config);
+                    context.addDeviceBuildInfo(currentDeviceName, notFoundStub);
                     return false;
                 }
                 // TODO: remove build update when reporting is done on context
@@ -117,7 +121,9 @@ public class InvocationExecution implements IInvocationExecution {
         } catch (BuildRetrievalError e) {
             CLog.e(e);
             if (currentDeviceName != null) {
-                context.addDeviceBuildInfo(currentDeviceName, e.getBuildInfo());
+                IBuildInfo errorBuild = e.getBuildInfo();
+                updateBuild(errorBuild, config);
+                context.addDeviceBuildInfo(currentDeviceName, errorBuild);
                 updateInvocationContext(context, config);
             }
             throw e;
@@ -177,9 +183,6 @@ public class InvocationExecution implements IInvocationExecution {
                 if (device instanceof ITestLoggerReceiver) {
                     ((ITestLoggerReceiver) context.getDevice(deviceName)).setTestLogger(listener);
                 }
-                if (!config.getCommandOptions().shouldSkipPreDeviceSetup()) {
-                    device.preInvocationSetup(context.getBuildInfo(deviceName));
-                }
                 for (ITargetPreparer preparer :
                         config.getDeviceConfigByName(deviceName).getTargetPreparers()) {
                     // do not call the preparer if it was disabled
@@ -206,7 +209,6 @@ public class InvocationExecution implements IInvocationExecution {
                     listener,
                     context,
                     "multi target preparer setup");
-
         } finally {
             // Note: These metrics are handled in a try in case of a kernel reset or device issue.
             // Setup timing metric. It does not include flashing time on boot tests.
@@ -216,6 +218,37 @@ public class InvocationExecution implements IInvocationExecution {
             // Upload the setup logcat after setup is complete.
             for (String deviceName : context.getDeviceConfigNames()) {
                 reportLogs(context.getDevice(deviceName), listener, Stage.SETUP);
+            }
+        }
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public final void runDevicePreInvocationSetup(
+            IInvocationContext context, IConfiguration config, ITestLogger logger)
+            throws DeviceNotAvailableException, TargetSetupError {
+        for (String deviceName : context.getDeviceConfigNames()) {
+            ITestDevice device = context.getDevice(deviceName);
+
+            CLog.d("Starting device pre invocation setup for : '%s'", device.getSerialNumber());
+            if (device instanceof ITestLoggerReceiver) {
+                ((ITestLoggerReceiver) context.getDevice(deviceName)).setTestLogger(logger);
+            }
+            if (!config.getCommandOptions().shouldSkipPreDeviceSetup()) {
+                device.preInvocationSetup(context.getBuildInfo(deviceName));
+            }
+        }
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public final void runDevicePostInvocationTearDown(
+            IInvocationContext context, IConfiguration config) {
+        // Extra tear down step for the device
+        for (String deviceName : context.getDeviceConfigNames()) {
+            ITestDevice device = context.getDevice(deviceName);
+            if (!config.getCommandOptions().shouldSkipPreDeviceSetup()) {
+                device.postInvocationTearDown();
             }
         }
     }
@@ -322,11 +355,10 @@ public class InvocationExecution implements IInvocationExecution {
                     }
                 }
             }
-            // Extra tear down step for the device
-            if (!config.getCommandOptions().shouldSkipPreDeviceSetup()) {
-                device.postInvocationTearDown();
-            }
         }
+
+        // Extra tear down step for the device
+        runDevicePostInvocationTearDown(context, config);
 
         // After all, run the multi_pre_target_preparer tearDown.
         List<IMultiTargetPreparer> multiPrePreparers = config.getMultiPreTargetPreparers();

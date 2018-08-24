@@ -36,8 +36,6 @@ import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.metrics.proto.MetricMeasurement.Metric;
 import com.android.tradefed.result.ITestInvocationListener;
 import com.android.tradefed.result.ITestLoggerReceiver;
-import com.android.tradefed.result.InputStreamSource;
-import com.android.tradefed.result.LogDataType;
 import com.android.tradefed.result.ResultForwarder;
 import com.android.tradefed.suite.checker.ISystemStatusChecker;
 import com.android.tradefed.suite.checker.ISystemStatusCheckerReceiver;
@@ -51,6 +49,7 @@ import com.android.tradefed.testtype.IDeviceTest;
 import com.android.tradefed.testtype.IInvocationContextReceiver;
 import com.android.tradefed.testtype.IMultiDeviceTest;
 import com.android.tradefed.testtype.IRemoteTest;
+import com.android.tradefed.testtype.IReportNotExecuted;
 import com.android.tradefed.testtype.IRuntimeHintProvider;
 import com.android.tradefed.testtype.IShardableTest;
 import com.android.tradefed.testtype.ITestCollector;
@@ -90,7 +89,8 @@ public abstract class ITestSuite
                 IInvocationContextReceiver,
                 IRuntimeHintProvider,
                 IMetricCollectorReceiver,
-                IConfigurationReceiver {
+                IConfigurationReceiver,
+                IReportNotExecuted {
 
     public static final String SKIP_SYSTEM_STATUS_CHECKER = "skip-system-status-check";
     public static final String RUNNER_WHITELIST = "runner-whitelist";
@@ -392,6 +392,14 @@ public abstract class ITestSuite
         return res;
     }
 
+    /**
+     * Opportunity to clean up all the things that were needed during the suites setup but are not
+     * required to run the tests.
+     */
+    void cleanUpSuiteSetup() {
+        // Empty by default.
+    }
+
     /** Generic run method for all test loaded from {@link #loadTests()}. */
     @Override
     public final void run(ITestInvocationListener listener) throws DeviceNotAvailableException {
@@ -571,7 +579,13 @@ public abstract class ITestSuite
                 continue;
             }
 
-            StatusCheckerResult result = checker.preExecutionCheck(device);
+            StatusCheckerResult result = new StatusCheckerResult(CheckStatus.FAILED);
+            try {
+                result = checker.preExecutionCheck(device);
+            } catch (RuntimeException e) {
+                // Catch RuntimeException to avoid leaking throws that go to the invocation.
+                result.setErrorMessage(e.getMessage());
+            }
             if (!CheckStatus.SUCCESS.equals(result.getStatus())) {
                 String errorMessage =
                         (result.getErrorMessage() == null) ? "" : result.getErrorMessage();
@@ -582,11 +596,9 @@ public abstract class ITestSuite
         if (!failures.isEmpty()) {
             CLog.w("There are failed system status checkers: %s capturing a bugreport",
                     failures.toString());
-            try (InputStreamSource bugSource = device.getBugreport()) {
-                listener.testLog(
-                        String.format("bugreport-checker-pre-module-%s", moduleName),
-                        LogDataType.BUGREPORT,
-                        bugSource);
+            if (!(device.getIDevice() instanceof StubDevice)) {
+                device.logBugreport(
+                        String.format("bugreport-checker-pre-module-%s", moduleName), listener);
             }
         }
 
@@ -613,7 +625,13 @@ public abstract class ITestSuite
                 continue;
             }
 
-            StatusCheckerResult result = checker.postExecutionCheck(device);
+            StatusCheckerResult result = new StatusCheckerResult(CheckStatus.FAILED);
+            try {
+                result = checker.postExecutionCheck(device);
+            } catch (RuntimeException e) {
+                // Catch RuntimeException to avoid leaking throws that go to the invocation.
+                result.setErrorMessage(e.getMessage());
+            }
             if (!CheckStatus.SUCCESS.equals(result.getStatus())) {
                 String errorMessage =
                         (result.getErrorMessage() == null) ? "" : result.getErrorMessage();
@@ -624,11 +642,9 @@ public abstract class ITestSuite
         if (!failures.isEmpty()) {
             CLog.w("There are failed system status checkers: %s capturing a bugreport",
                     failures.toString());
-            try (InputStreamSource bugSource = device.getBugreport()) {
-                listener.testLog(
-                        String.format("bugreport-checker-post-module-%s", moduleName),
-                        LogDataType.BUGREPORT,
-                        bugSource);
+            if (!(device.getIDevice() instanceof StubDevice)) {
+                device.logBugreport(
+                        String.format("bugreport-checker-post-module-%s", moduleName), listener);
             }
         }
 
@@ -678,6 +694,12 @@ public abstract class ITestSuite
                         runConfig, shardCountHint, mShouldMakeDynamicModule);
         runConfig.clear();
         runConfig = null;
+
+        // Clean up the parent that will get sharded: It is fine to clean up before copying the
+        // options, because the sharded module is already created/populated so there is no need
+        // to carry these extra data.
+        cleanUpSuiteSetup();
+
         // create an association of one ITestSuite <=> one ModuleDefinition as the smallest
         // execution unit supported.
         List<IRemoteTest> splitTests = new ArrayList<>();
@@ -816,6 +838,21 @@ public abstract class ITestSuite
         mMainConfiguration = configuration;
     }
 
+    /** {@inheritDoc} */
+    @Override
+    public void reportNotExecuted(ITestInvocationListener listener) {
+        List<ModuleDefinition> runModules = createExecutionList();
+
+        while (!runModules.isEmpty()) {
+            ModuleDefinition module = runModules.remove(0);
+            listener.testModuleStarted(module.getModuleInvocationContext());
+            listener.testRunStarted(module.getId(), 0);
+            listener.testRunFailed(IReportNotExecuted.NOT_EXECUTED_FAILURE);
+            listener.testRunEnded(0, new HashMap<String, Metric>());
+            listener.testModuleEnded();
+        }
+    }
+
     /**
      * Returns the {@link ModuleDefinition} to be executed directly, or null if none yet (when the
      * ITestSuite has not been sharded yet).
@@ -861,6 +898,12 @@ public abstract class ITestSuite
         } else {
             // Run on all abi in common between the device and suite builds.
             List<String> deviceAbis = getDeviceAbis(device);
+            if (deviceAbis.isEmpty()) {
+                throw new IllegalArgumentException(
+                        String.format(
+                                "Couldn't determinate the abi of the device '%s'.",
+                                device.getSerialNumber()));
+            }
             for (String abi : deviceAbis) {
                 if ((mSkipHostArchCheck || archAbis.contains(abi))
                         && AbiUtils.isAbiSupportedByCompatibility(abi)) {
@@ -889,7 +932,7 @@ public abstract class ITestSuite
             Set<String> hostAbis = getHostAbis();
             return hostAbis.iterator().next();
         }
-        return mAbiName = device.getProperty(PRODUCT_CPU_ABI_KEY).trim();
+        return device.getProperty(PRODUCT_CPU_ABI_KEY).trim();
     }
 
     /** Returns the list of abis supported by the device or host if it's a null device. */
@@ -897,7 +940,8 @@ public abstract class ITestSuite
         if (device.getIDevice() instanceof NullDevice) {
             return new ArrayList<>(getHostAbis());
         }
-        return Arrays.asList(AbiFormatter.getSupportedAbis(device, ""));
+        // Make it an arrayList to be able to modify the content.
+        return new ArrayList<>(Arrays.asList(AbiFormatter.getSupportedAbis(device, "")));
     }
 
     /** Return the abis supported by the Host build target architecture. Exposed for testing. */

@@ -31,6 +31,7 @@ import com.android.tradefed.testtype.ITestFilterReceiver;
 import com.android.tradefed.testtype.suite.params.IModuleParameter;
 import com.android.tradefed.testtype.suite.params.ModuleParameters;
 import com.android.tradefed.testtype.suite.params.ModuleParametersHelper;
+import com.android.tradefed.testtype.suite.params.MultiAbiHandler;
 import com.android.tradefed.util.AbiUtils;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.StreamUtil;
@@ -99,14 +100,15 @@ public class SuiteModuleLoader {
             Set<IAbi> abis,
             String suitePrefix,
             String suiteTag,
-            List<String> patterns) {
+            List<String> patterns,
+            boolean prioritizeHostConfig) {
         LinkedHashMap<String, IConfiguration> toRun = new LinkedHashMap<>();
 
         List<File> listConfigFiles = new ArrayList<>();
         List<File> extraTestCasesDirs = Arrays.asList(testsDir);
         listConfigFiles.addAll(
                 ConfigurationUtil.getConfigNamesFileFromDirs(
-                        suitePrefix, extraTestCasesDirs, patterns));
+                        suitePrefix, extraTestCasesDirs, patterns, prioritizeHostConfig));
         // Ensure stable initial order of configurations.
         Collections.sort(listConfigFiles);
         for (File configFile : listConfigFiles) {
@@ -183,10 +185,17 @@ public class SuiteModuleLoader {
         final String name = configName.replace(CONFIG_EXT, "");
         final String[] pathArg = new String[] {configFullName};
         try {
+            boolean primaryAbi = true;
+            boolean shouldCreateMultiAbi = false;
             // Invokes parser to process the test module config file
             // Need to generate a different config for each ABI as we cannot guarantee the
             // configs are idempotent. This however means we parse the same file multiple times
             for (IAbi abi : abis) {
+                // Only enable the primary abi filtering when switching to the parameterized mode
+                if (mAllowParameterizedModules && !primaryAbi && !shouldCreateMultiAbi) {
+                    continue;
+                }
+
                 String baseId = AbiUtils.createId(abi.getName(), name);
                 if (!shouldRunModule(baseId)) {
                     // If the module should not run tests based on the state of filters,
@@ -207,9 +216,13 @@ public class SuiteModuleLoader {
                 }
                 // Handle parameterized modules if enabled.
                 if (mAllowParameterizedModules) {
-                    List<IModuleParameter> params = getModuleParameters(config);
+                    List<IModuleParameter> params = getModuleParameters(name, config);
                     // If we find any parameterized combination.
                     for (IModuleParameter param : params) {
+                        if (param instanceof MultiAbiHandler) {
+                            shouldCreateMultiAbi = true;
+                            continue;
+                        }
                         String fullId =
                                 String.format("%s[%s]", baseId, param.getParameterIdentifier());
                         IConfiguration paramConfig =
@@ -222,6 +235,7 @@ public class SuiteModuleLoader {
                 // Always add the base regular configuration to the execution.
                 setUpConfig(name, baseId, baseId, config, abi);
                 toRun.put(baseId, config);
+                primaryAbi = false;
             }
         } catch (ConfigurationException e) {
             throw new RuntimeException(
@@ -401,8 +415,12 @@ public class SuiteModuleLoader {
     }
 
     /** Gets the list of {@link IModuleParameter}s associated with a module. */
-    private List<IModuleParameter> getModuleParameters(IConfiguration config) {
+    private List<IModuleParameter> getModuleParameters(String moduleName, IConfiguration config)
+            throws ConfigurationException {
         List<IModuleParameter> params = new ArrayList<>();
+        // Track family of the parameters to make sure we have no duplicate.
+        Map<String, ModuleParameters> duplicateModule = new LinkedHashMap<>();
+
         List<String> parameters =
                 config.getConfigurationDescription().getMetaData(ITestSuite.PARAMETER_KEY);
         if (parameters == null || parameters.isEmpty()) {
@@ -410,6 +428,17 @@ public class SuiteModuleLoader {
         }
         for (String p : parameters) {
             ModuleParameters suiteParam = ModuleParameters.valueOf(p.toUpperCase());
+            String family = suiteParam.getFamily();
+            if (duplicateModule.containsKey(family)) {
+                // Duplicate family members are not accepted.
+                throw new ConfigurationException(
+                        String.format(
+                                "Module %s is declaring parameter: "
+                                        + "%s and %s when only one expected.",
+                                moduleName, suiteParam, duplicateModule.get(family)));
+            } else {
+                duplicateModule.put(suiteParam.getFamily(), suiteParam);
+            }
             IModuleParameter handler = ModuleParametersHelper.getParameterHandler(suiteParam);
             params.add(handler);
         }

@@ -39,6 +39,7 @@ import java.io.InputStream;
 import java.util.Collection;
 import java.util.Date;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -568,6 +569,20 @@ public interface INativeDevice {
             throws DeviceNotAvailableException;
 
     /**
+     * Recursively push directory contents to device while excluding some directories that are
+     * filtered.
+     *
+     * @param localDir the local directory to push
+     * @param deviceFilePath the absolute file path of the remote destination
+     * @param excludedDirectories Set of excluded directories names that shouldn't be pushed.
+     * @return <code>true</code> if file was pushed successfully. <code>false</code> otherwise.
+     * @throws DeviceNotAvailableException if connection with device is lost and cannot be
+     *     recovered.
+     */
+    public boolean pushDir(File localDir, String deviceFilePath, Set<String> excludedDirectories)
+            throws DeviceNotAvailableException;
+
+    /**
      * Incrementally syncs the contents of a local file directory to device.
      * <p/>
      * Decides which files to push by comparing timestamps of local files with their remote
@@ -610,6 +625,13 @@ public interface INativeDevice {
      * @throws DeviceNotAvailableException
      */
     public IFileEntry getFileEntry(String path) throws DeviceNotAvailableException;
+
+    /**
+     * Returns True if the file path on the device is an executable file, false otherwise.
+     *
+     * @throws DeviceNotAvailableException
+     */
+    public boolean isExecutable(String fullPath) throws DeviceNotAvailableException;
 
     /**
      * Return True if the path on the device is a directory, false otherwise.
@@ -1198,4 +1220,7 @@ public interface INativeDevice {
      * @param args the args to be replaced via String.format().
      */
     public void logOnDevice(String tag, LogLevel level, String format, Object... args);
+
+    /** Returns total physical memory size in bytes or -1 in case of internal error */
+    public long getTotalMemory();
 }

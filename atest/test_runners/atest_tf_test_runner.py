@@ -17,6 +17,8 @@ Atest Tradefed test runner class.
 """
 
 from __future__ import print_function
+from functools import partial
+import errno
 import json
 import logging
 import os
@@ -24,6 +26,7 @@ import re
 import signal
 import socket
 import subprocess
+import sys
 
 # pylint: disable=import-error
 import atest_utils
@@ -32,9 +35,10 @@ from test_finders import test_info
 import test_runner_base
 
 PRETTY_RESULT_ENV_VAR = 'ATEST_PRETTY_RESULT'
+POLL_FREQ_SECS = 10
 SOCKET_HOST = '127.0.0.1'
 SOCKET_QUEUE_MAX = 1
-SOCKET_BUFFER_SIZE = 4096
+SOCKET_BUFFER = 4096
 EVENT_RE = re.compile(r'^(?P<event_name>[A-Z_]+) (?P<json_data>{.+)$')
 EVENT_NAMES = {'module_started': 'TEST_MODULE_STARTED',
                'run_started': 'TEST_RUN_STARTED',
@@ -47,6 +51,7 @@ EVENT_NAMES = {'module_started': 'TEST_MODULE_STARTED',
                'run_failed': 'TEST_RUN_FAILED',
                'invocation_failed': 'INVOCATION_FAILED'}
 TEST_NAME_TEMPLATE = '%s#%s'
+EXEC_DEPENDENCIES = ('adb', 'aapt')
 
 CONNECTION_STATE = {
     'current_test': None,
@@ -55,13 +60,19 @@ CONNECTION_STATE = {
     'current_group_total': None
 }
 
+class TradeFedExitError(Exception):
+    """Raised when TradeFed exists before test run has finished."""
+
+TRADEFED_EXIT_MSG = ('TradeFed subprocess exited early with exit code=%s. '
+                     'Use --verbose to see underlying TradeFed output.')
+
 
 class AtestTradefedTestRunner(test_runner_base.TestRunnerBase):
     """TradeFed Test Runner class."""
     NAME = 'AtestTradefedTestRunner'
     EXECUTABLE = 'atest_tradefed.sh'
     _TF_TEMPLATE = 'template/local_min'
-    _RUN_CMD = ('{exe} run commandAndExit {template} --template:map '
+    _RUN_CMD = ('{exe} {template} --template:map '
                 'test=atest {args}')
     _BUILD_REQ = {'tradefed-core'}
 
@@ -104,7 +115,6 @@ class AtestTradefedTestRunner(test_runner_base.TestRunnerBase):
             iterations = extra_args.pop(constants.POST_PATCH_ITERATIONS)
             metrics_folder = os.path.join(self.results_dir, 'new-metrics')
         args = self._create_test_args(test_infos)
-
         reporter.register_unsupported_runner(self.NAME)
 
         for _ in range(iterations):
@@ -119,6 +129,8 @@ class AtestTradefedTestRunner(test_runner_base.TestRunnerBase):
                 os.killpg(os.getpgid(subproc.pid), signal.SIGINT)
                 raise
 
+    # pylint: disable=broad-except
+    # pylint: disable=too-many-locals
     def run_tests_pretty(self, test_infos, extra_args, reporter):
         """Run the list of test_infos. See base class for more.
 
@@ -145,18 +157,33 @@ class AtestTradefedTestRunner(test_runner_base.TestRunnerBase):
             subproc = self.run(run_cmd, output_to_stdout=self.is_verbose)
             try:
                 signal.signal(signal.SIGINT, self._signal_passer(subproc))
-                # server.accept() blocks until connection received
-                conn, addr = server.accept()
+                conn, addr = self._exec_with_tf_polling(server.accept, subproc)
                 logging.debug('Accepted connection from %s', addr)
-                self._process_connection(conn, reporter)
+                self._process_connection(conn, reporter, subproc)
                 if metrics_folder:
                     logging.info('Saved metrics in: %s', metrics_folder)
-            except:
-                # If atest crashes, kill TF subproc group as well.
-                os.killpg(os.getpgid(subproc.pid), signal.SIGINT)
-                raise
+            except Exception as error:
+                # exc_info=1 tells logging to log the stacktrace
+                logging.debug('Caught exception:', exc_info=1)
+                # Remember our current exception scope, before new try block
+                # Python3 will make this easier, the error itself stores
+                # the scope via error.__traceback__ and it provides a
+                # "raise from error" pattern.
+                # https://docs.python.org/3.5/reference/simple_stmts.html#raise
+                exc_type, exc_msg, traceback_obj = sys.exc_info()
+                # If atest crashes, try to kill TF subproc group as well.
+                try:
+                    logging.debug('Killing TF subproc: %s', subproc.pid)
+                    os.killpg(os.getpgid(subproc.pid), signal.SIGINT)
+                except OSError:
+                    # this wipes our previous stack context, which is why
+                    # we have to save it above.
+                    logging.debug('Subproc already terminated, skipping')
+                finally:
+	            # Ignore socket.recv() raising due to ctrl-c
+                    if not error.args or error.args[0] != errno.EINTR:
+                        raise exc_type, exc_msg, traceback_obj
             finally:
-                server.shutdown(socket.SHUT_RDWR)
                 server.close()
                 subproc.wait()
 
@@ -166,7 +193,8 @@ class AtestTradefedTestRunner(test_runner_base.TestRunnerBase):
         Args:
             proc: The tradefed subprocess.
 
-        Returns: signal_handler function.
+        Returns:
+            signal_handler function.
         """
         def signal_handler(_signal_number, _frame):
             """Pass SIGINT to proc.
@@ -187,11 +215,29 @@ class AtestTradefedTestRunner(test_runner_base.TestRunnerBase):
         # Port 0 lets the OS pick an open port between 1024 and 65535.
         server.bind((SOCKET_HOST, 0))
         server.listen(SOCKET_QUEUE_MAX)
+        server.settimeout(POLL_FREQ_SECS)
         logging.debug('Socket server started on port %s',
                       server.getsockname()[1])
         return server
 
-    def _process_connection(self, conn, reporter):
+    def _exec_with_tf_polling(self, socket_func, tf_subproc):
+        """Check for TF subproc exit during blocking socket func.
+
+        Args:
+            socket_func: A blocking socket function, e.g. recv(), accept().
+            tf_subproc: The tradefed subprocess to poll.
+        """
+        while True:
+            try:
+                return socket_func()
+            except socket.timeout:
+                logging.debug('Polling TF subproc for early exit.')
+                if tf_subproc.poll() is not None:
+                    logging.debug('TF subproc exited early')
+                    raise TradeFedExitError(TRADEFED_EXIT_MSG
+                                            % tf_subproc.returncode)
+
+    def _process_connection(self, conn, reporter, tf_subproc):
         """Process a socket connection from TradeFed.
 
         This involves chunking the data until we have a full EVENT msg. Then
@@ -201,13 +247,15 @@ class AtestTradefedTestRunner(test_runner_base.TestRunnerBase):
         Args:
             conn: A socket connection.
             reporter: A result_report.ResultReporter
+            tf_subproc: The tradefed subprocess.
         """
         event_name_for_chunk = None
         json_data_chunk = ''
         connection_state = CONNECTION_STATE.copy()
         while True:
             logging.debug('Waiting to receive data')
-            data = conn.recv(SOCKET_BUFFER_SIZE)
+            data = self._exec_with_tf_polling(partial(conn.recv, SOCKET_BUFFER),
+                                              tf_subproc)
             logging.debug('received: %s', data)
             if data:
                 # Client Socket Reporter sends data in discrete "event" blocks
@@ -319,17 +367,16 @@ class AtestTradefedTestRunner(test_runner_base.TestRunnerBase):
         pass
 
     @staticmethod
-    def _is_missing_adb():
-        """Check if system built adb is available.
+    def _is_missing_exec(executable):
+        """Check if system build executable is available.
 
-        TF requires adb and we want to make sure we use the latest built adb
-        (vs. system adb that might be too old).
-
+        Args:
+            executable: Executable we are checking for.
         Returns:
-            True if adb is missing, False otherwise.
+            True if executable is missing, False otherwise.
         """
         try:
-            output = subprocess.check_output(['which', 'adb'])
+            output = subprocess.check_output(['which', executable])
         except subprocess.CalledProcessError:
             return True
         # TODO: Check if there is a clever way to determine if system adb is
@@ -348,8 +395,9 @@ class AtestTradefedTestRunner(test_runner_base.TestRunnerBase):
         if self.module_info.is_module(constants.GTF_MODULE):
             build_req = {constants.GTF_TARGET}
         # Add adb if we can't find it.
-        if self._is_missing_adb():
-            build_req.add('adb')
+        for executable in EXEC_DEPENDENCIES:
+            if self._is_missing_exec(executable):
+                build_req.add(executable)
         return build_req
 
     @staticmethod
@@ -377,6 +425,11 @@ class AtestTradefedTestRunner(test_runner_base.TestRunnerBase):
                 continue
             if constants.DISABLE_TEARDOWN == arg:
                 args_to_append.append('--disable-teardown')
+                continue
+            if constants.HOST == arg:
+                args_to_append.append('-n')
+                args_to_append.append('--prioritize-host-config')
+                args_to_append.append('--skip-host-arch-check')
                 continue
             if constants.CUSTOM_ARGS == arg:
                 # We might need to sanitize it prior to appending but for now
@@ -535,5 +588,4 @@ class AtestTradefedTestRunner(test_runner_base.TestRunnerBase):
                         test_name=info.test_name, option_name=option[0],
                         option_value=option[1]))
                 args.extend([constants.TF_MODULE_ARG, module_arg])
-
         return args

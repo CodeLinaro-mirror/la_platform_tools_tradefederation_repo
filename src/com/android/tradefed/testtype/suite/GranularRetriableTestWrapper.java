@@ -31,10 +31,13 @@ import com.android.tradefed.testtype.IRemoteTest;
 import com.android.tradefed.testtype.ITestFilterReceiver;
 
 import com.google.common.annotations.VisibleForTesting;
+import com.google.common.collect.Sets;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -62,7 +65,6 @@ import java.util.Set;
  */
 public class GranularRetriableTestWrapper implements IRemoteTest {
 
-    private boolean mIsGranulatedTestCaseRetriable;
     private IRemoteTest mTest;
     private boolean mSkipTestCases;
     private List<IMetricCollector> mRunMetricCollectors;
@@ -78,6 +80,14 @@ public class GranularRetriableTestWrapper implements IRemoteTest {
     private boolean mIsMetricCollectorInitialized;
     private int mMaxRunLimit;
 
+    // Tracking of the metrics
+    /** How much time are we spending doing the retry attempts */
+    private long mRetryTime = 0L;
+    /** The number of test cases that passed after a failed attempt */
+    private long mSuccessRetried = 0L;
+    /** The number of test cases that remained failed after all retry attempts */
+    private long mFailedRetried = 0L;
+
     public GranularRetriableTestWrapper(
             IRemoteTest test,
             TestFailureListener failureListener,
@@ -90,13 +100,6 @@ public class GranularRetriableTestWrapper implements IRemoteTest {
         mIsMetricCollectorInitialized = false;
         mModuleLevelListeners = moduleLevelListeners;
         mMaxRunLimit = maxRunLimit;
-        // TODO(b/77548917): Right now we only support ITestFilterReciever. We should expect to
-        // support ITestFile*Filter*Receiver in the future.
-        if (test instanceof ITestFilterReceiver) {
-            mIsGranulatedTestCaseRetriable = true;
-        } else {
-            mIsGranulatedTestCaseRetriable = false;
-        }
     }
 
     /**
@@ -219,34 +222,83 @@ public class GranularRetriableTestWrapper implements IRemoteTest {
     @Override
     public void run(ITestInvocationListener listener) throws DeviceNotAvailableException {
         mMainListener = listener;
-        int count = 0;
-        while (count < mMaxRunLimit) {
-            intraModuleRun();
-            count += 1;
-            ModuleListener previousTestRunListener =
-                    mModuleListenerCollector.get(mModuleListenerCollector.size() - 1);
-            if (!previousTestRunListener.hasFailedTests()) {
-                CLog.d("The test has no failed testcases. No need to retry.");
-                break;
+        // First do the regular run, not retried.
+        intraModuleRun();
+
+        if (mMaxRunLimit <= 1) {
+            return;
+        }
+
+        // Deal with retried attempted
+        long startTime = System.currentTimeMillis();
+        ModuleListener previousTestRunListener = null;
+        Set<TestDescription> previousFailedTests = null;
+        Set<String> originalFilters = new HashSet<>();
+
+        // TODO(b/77548917): Right now we only support ITestFilterReceiver. We should expect to
+        // support ITestFile*Filter*Receiver in the future.
+        if (mTest instanceof ITestFilterReceiver) {
+            ITestFilterReceiver test = (ITestFilterReceiver) mTest;
+            originalFilters = new LinkedHashSet<>(test.getIncludeFilters());
+        } else {
+            CLog.d(
+                    "%s does not implement ITestFilterReceiver, thus cannot work with "
+                            + "intra-module retry.",
+                    mTest);
+            return;
+        }
+
+        try {
+            CLog.d("Starting intra-module retry.");
+            for (int count = 1; count < mMaxRunLimit; count++) {
+                if (mTest instanceof ITestFilterReceiver) {
+                    // Reset the filters to original.
+                    ((ITestFilterReceiver) mTest).clearIncludeFilters();
+                    ((ITestFilterReceiver) mTest).addAllIncludeFilters(originalFilters);
+                }
+
+                previousTestRunListener =
+                        mModuleListenerCollector.get(mModuleListenerCollector.size() - 1);
+                if (!previousTestRunListener.hasFailedTests()) {
+                    CLog.d("The test has no failed testcases. No need to retry.");
+                    break;
+                }
+                previousFailedTests = getFailedTestCases(previousTestRunListener);
+                addRetriedTestsToIncludeFilters(mTest, previousFailedTests);
+                intraModuleRun();
+
+                // Evaluate success from what we just ran
+                ModuleListener lastListener = 
+                        mModuleListenerCollector.get(mModuleListenerCollector.size() - 1);
+                Set<TestDescription> lastRun = getFailedTestCases(lastListener);
+                Set<TestDescription> diff = Sets.difference(previousFailedTests, lastRun);
+                mSuccessRetried += diff.size();
+                previousFailedTests = lastRun;
             }
-            if (count == mMaxRunLimit) {
-                CLog.d(
-                        "The test has reached its max number of run attempt: %d time(s)",
-                        mMaxRunLimit);
-                break;
+        } finally {
+            if (previousFailedTests != null) {
+                mFailedRetried += previousFailedTests.size();
             }
-            if (mIsGranulatedTestCaseRetriable) {
-                Set<TestDescription> failedTests =
-                        previousTestRunListener.getCurrentRunResults().getFailedTests();
-                addRetriedTestsToIncludeFilters(failedTests);
-            } else {
-                // If the IRemoteTest can't support running a single testcase, we retry the whole
-                // testcase list.
-                CLog.d(
-                        "The test is not supported to run testcases in intra-module level. Trying "
-                                + "to run the whole test again...");
+            // Track how long we spend in retry
+            mRetryTime = System.currentTimeMillis() - startTime;
+        }
+    }
+
+    /**
+     * Collect failed test cases from listener.
+     * TODO: Change the individual ModuleListener per attempt to a single ModuleListener, and this
+     * function should be getFailedTestCases(listener, attemptNumber).
+     *
+     * @param listener The listener which contains the failed test cases.
+     */
+    private Set<TestDescription> getFailedTestCases(ModuleListener listener) {
+        Set<TestDescription> failedTestCases = new HashSet<TestDescription>();
+        for (String runName: listener.getTestRunNames()) {
+            for (TestRunResult run: listener.getTestRunAttempts(runName)) {
+                failedTestCases.addAll(run.getFailedTests());
             }
         }
+        return failedTestCases;
     }
 
     /**
@@ -254,15 +306,15 @@ public class GranularRetriableTestWrapper implements IRemoteTest {
      * implemented differently for each IRemoteTest testtype in the overridden
      * ITestFilterReceiver.addIncludeFilter method.
      *
+     * @param test The {@link IRemoteTest} to evaluate as ITestFilterReceiver.
      * @param testDescriptions The set of failed testDescriptions to retry.
      */
-    private void addRetriedTestsToIncludeFilters(Set<TestDescription> testDescriptions) {
-        // TODO(b/77548917): Right now we only support ITestFilterReciever. We should expect to
-        // support ITestFile*Filter*Receiver in the future.
-        if (mTest instanceof ITestFilterReceiver) {
+    private void addRetriedTestsToIncludeFilters(
+            IRemoteTest test, Set<TestDescription> testDescriptions) {
+        if (test instanceof ITestFilterReceiver) {
             for (TestDescription testCase : testDescriptions) {
                 String filter = testCase.toString();
-                ((ITestFilterReceiver) mTest).addIncludeFilter(filter);
+                ((ITestFilterReceiver) test).addIncludeFilter(filter);
             }
         }
     }
@@ -272,7 +324,7 @@ public class GranularRetriableTestWrapper implements IRemoteTest {
      * the IRemoteTest should already has the subset of testcases identified.
      */
     @VisibleForTesting
-    final void intraModuleRun() throws DeviceNotAvailableException, DeviceUnresponsiveException {
+    final void intraModuleRun() throws DeviceNotAvailableException {
         ITestInvocationListener runListener = prepareRunListener();
         try {
             mTest.run(runListener);
@@ -290,12 +342,10 @@ public class GranularRetriableTestWrapper implements IRemoteTest {
             CLog.w(due);
             CLog.w("Proceeding to the next test.");
             runListener.testRunFailed(due.getMessage());
-        } catch (DeviceNotAvailableException dnae) {
-            throw dnae;
         } finally {
             ModuleListener currentModuleListener =
                     mModuleListenerCollector.get(mModuleListenerCollector.size() - 1);
-            setRunNameForResults(currentModuleListener.getRunResults());
+            setRunNameForResults(currentModuleListener.getMergedTestRunResults());
         }
     }
 
@@ -346,5 +396,20 @@ public class GranularRetriableTestWrapper implements IRemoteTest {
             return 0;
         }
         return mModuleListenerCollector.get(0).getNumTotalTests();
+    }
+
+    /** Returns the elapsed time in retry attempts. */
+    public final long getRetryTime() {
+        return mRetryTime;
+    }
+
+    /** Returns the number of tests we managed to change status from failed to pass. */
+    public final long getRetrySuccess() {
+        return mSuccessRetried;
+    }
+
+    /** Returns the number of tests we couldn't change status from failed to pass. */
+    public final long getRetryFailed() {
+        return mFailedRetried;
     }
 }

@@ -23,6 +23,7 @@ import static org.junit.Assert.fail;
 
 import com.android.tradefed.command.CommandOptions;
 import com.android.tradefed.config.Configuration;
+import com.android.tradefed.config.ConfigurationDescriptor;
 import com.android.tradefed.config.ConfigurationException;
 import com.android.tradefed.config.GlobalConfiguration;
 import com.android.tradefed.config.IConfiguration;
@@ -73,6 +74,7 @@ public class TradefedSandboxTest {
         EasyMock.expect(mMockConfig.getConfigurationObject(Configuration.SANBOX_OPTIONS_TYPE_NAME))
                 .andStubReturn(new SandboxOptions());
         mMockContext = new InvocationContext();
+        mMockContext.setConfigurationDescriptor(new ConfigurationDescriptor());
 
         mTmpFolder = FileUtil.createTempDir("tmp-tf-jar-dir");
 
@@ -121,7 +123,8 @@ public class TradefedSandboxTest {
                                 EasyMock.anyObject(),
                                 EasyMock.eq("empty"),
                                 EasyMock.eq("--arg"),
-                                EasyMock.eq("1")))
+                                EasyMock.eq("1"),
+                                EasyMock.eq("--no-use-proto-reporter")))
                 .andReturn(result);
         setPrepareConfigurationExpectations();
         EasyMock.replay(mMockConfig, mMockListener, mMockRunUtil);
@@ -157,7 +160,8 @@ public class TradefedSandboxTest {
                                 EasyMock.anyObject(),
                                 EasyMock.eq("empty"),
                                 EasyMock.eq("--arg"),
-                                EasyMock.eq("1")))
+                                EasyMock.eq("1"),
+                                EasyMock.eq("--no-use-proto-reporter")))
                 .andReturn(result);
         setPrepareConfigurationExpectations();
         EasyMock.replay(mMockConfig, mMockListener, mMockRunUtil);
