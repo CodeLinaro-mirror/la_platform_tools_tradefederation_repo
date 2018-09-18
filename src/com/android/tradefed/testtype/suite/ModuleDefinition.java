@@ -21,8 +21,8 @@ import com.android.tradefed.config.ConfigurationDescriptor;
 import com.android.tradefed.config.IConfiguration;
 import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.ITestDevice;
-import com.android.tradefed.device.StubDevice;
 import com.android.tradefed.device.ITestDevice.RecoveryMode;
+import com.android.tradefed.device.StubDevice;
 import com.android.tradefed.device.metric.IMetricCollector;
 import com.android.tradefed.invoker.IInvocationContext;
 import com.android.tradefed.invoker.InvocationContext;
@@ -53,6 +53,7 @@ import com.android.tradefed.testtype.IMultiDeviceTest;
 import com.android.tradefed.testtype.IRemoteTest;
 import com.android.tradefed.testtype.IRuntimeHintProvider;
 import com.android.tradefed.testtype.ITestCollector;
+import com.android.tradefed.testtype.suite.ITestSuite.RetryStrategy;
 import com.android.tradefed.testtype.suite.module.BaseModuleController;
 import com.android.tradefed.testtype.suite.module.IModuleController.RunStrategy;
 import com.android.tradefed.util.StreamUtil;
@@ -115,6 +116,7 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
     private boolean mCollectTestsOnly = false;
 
     private List<TestRunResult> mTestsResults = new ArrayList<>();
+    private List<ModuleListener> mRunListenersResults = new ArrayList<>();
     private int mExpectedTests = 0;
     private boolean mIsFailedModule = false;
 
@@ -130,6 +132,9 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
     private long mSuccessRetried = 0L;
     /** The number of test cases that remained failed after all retry attempts */
     private long mFailedRetried = 0L;
+
+    private RetryStrategy mRetryStrategy = RetryStrategy.RETRY_TEST_CASE_FAILURE;
+    private boolean mMergeAttempts = true;
 
     /**
      * Constructor
@@ -409,6 +414,7 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
                 GranularRetriableTestWrapper retriableTest =
                         prepareGranularRetriableWrapper(
                                 test,
+                                listener,
                                 failureListener,
                                 moduleLevelListeners,
                                 skipTestCases,
@@ -431,9 +437,15 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
                             getId());
                     throw dnae;
                 } finally {
-                    // A single module can generate several test runs
-                    mTestsResults.addAll(retriableTest.getFinalTestRunResults());
-                    mExpectedTests += retriableTest.getNumIndividualTests();
+                    if (mMergeAttempts) {
+                        // A single module can generate several test runs
+                        mTestsResults.addAll(retriableTest.getFinalTestRunResults());
+                    } else {
+                        // Keep track of each listener for attempts
+                        mRunListenersResults.add(retriableTest.getResultListener());
+                    }
+
+                    mExpectedTests += retriableTest.getExpectedTestsCount();
                     // Get information about retry
                     mRetryTime += retriableTest.getRetryTime();
                     mSuccessRetried += retriableTest.getRetrySuccess();
@@ -462,7 +474,32 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
                 mElapsedTearDown = getCurrentTime() - cleanStartTime;
                 // finalize results
                 if (preparationException == null) {
-                    reportFinalResults(listener, mExpectedTests, mTestsResults);
+                    if (mMergeAttempts) {
+                        reportFinalResults(listener, mExpectedTests, mTestsResults, null);
+                    } else {
+                        // Push the attempts one by one
+                        for (int i = 0; i < maxRunLimit; i++) {
+                            // Get all the results for the attempt
+                            List<TestRunResult> runResultList = new ArrayList<TestRunResult>();
+                            int expectedCount = 0;
+                            for (ModuleListener attemptListener : mRunListenersResults) {
+                                for (String runName : attemptListener.getTestRunNames()) {
+                                    TestRunResult run =
+                                            attemptListener.getTestRunAtAttempt(runName, i);
+                                    if (run != null) {
+                                        runResultList.add(run);
+                                        expectedCount += run.getExpectedTestCount();
+                                    }
+                                }
+                            }
+
+                            if (!runResultList.isEmpty()) {
+                                reportFinalResults(listener, expectedCount, runResultList, i);
+                            } else {
+                                CLog.d("No results to be forwarded for attempt %s.", i);
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -481,19 +518,21 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
     @VisibleForTesting
     GranularRetriableTestWrapper prepareGranularRetriableWrapper(
             IRemoteTest test,
+            ITestInvocationListener listener,
             TestFailureListener failureListener,
             List<ITestInvocationListener> moduleLevelListeners,
             boolean skipTestCases,
             int maxRunLimit) {
         GranularRetriableTestWrapper retriableTest =
                 new GranularRetriableTestWrapper(
-                        test, failureListener, moduleLevelListeners, maxRunLimit);
+                        test, listener, failureListener, moduleLevelListeners, maxRunLimit);
         retriableTest.setModuleId(getId());
         retriableTest.setMarkTestsSkipped(skipTestCases);
         retriableTest.setMetricCollectors(mRunMetricCollectors);
         retriableTest.setModuleConfig(mModuleConfiguration);
         retriableTest.setInvocationContext(mModuleInvocationContext);
         retriableTest.setLogSaver(mLogSaver);
+        retriableTest.setRetryStrategy(mRetryStrategy);
         return retriableTest;
     }
 
@@ -522,10 +561,15 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
     private void reportFinalResults(
             ITestInvocationListener listener,
             int totalExpectedTests,
-            List<TestRunResult> listResults) {
+            List<TestRunResult> listResults,
+            Integer attempt) {
         long elapsedTime = 0l;
         HashMap<String, Metric> metricsProto = new HashMap<>();
-        listener.testRunStarted(getId(), totalExpectedTests);
+        if (attempt != null) {
+            listener.testRunStarted(getId(), totalExpectedTests, attempt);
+        } else {
+            listener.testRunStarted(getId(), totalExpectedTests);
+        }
         int numResults = 0;
         Map<String, LogFile> aggLogFiles = new LinkedHashMap<>();
         for (TestRunResult runResult : listResults) {
@@ -630,7 +674,7 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
             }
             preparer.setUp(device, build);
             return null;
-        } catch (BuildError | TargetSetupError | DeviceNotAvailableException e) {
+        } catch (BuildError | TargetSetupError | DeviceNotAvailableException | RuntimeException e) {
             CLog.e("Unexpected Exception from preparer: %s", preparer.getClass().getName());
             CLog.e(e);
             return e;
@@ -651,7 +695,7 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
             }
             preparer.setUp(mModuleInvocationContext);
             return null;
-        } catch (BuildError | TargetSetupError | DeviceNotAvailableException e) {
+        } catch (BuildError | TargetSetupError | DeviceNotAvailableException | RuntimeException e) {
             CLog.e("Unexpected Exception from preparer: %s", preparer.getClass().getName());
             CLog.e(e);
             return e;
@@ -717,6 +761,12 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
     @Override
     public void setCollectTestsOnly(boolean collectTestsOnly) {
         mCollectTestsOnly = collectTestsOnly;
+    }
+
+    /** Sets the {@link RetryStrategy} to be used when retrying. */
+    public final void setRetryStrategy(RetryStrategy retryStrategy, boolean mergeAttempts) {
+        mRetryStrategy = retryStrategy;
+        mMergeAttempts = mergeAttempts;
     }
 
     /** Returns a list of tests that ran in this module. */

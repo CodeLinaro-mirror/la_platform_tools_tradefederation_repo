@@ -73,8 +73,8 @@ public class RemoteAndroidDevice extends TestDevice {
 
     /** {@inheritDoc} */
     @Override
-    protected void postAdbFrameworkReboot() throws DeviceNotAvailableException {
-        super.postAdbFrameworkReboot();
+    protected void postAdbReboot() throws DeviceNotAvailableException {
+        super.postAdbReboot();
         // A remote nested device does not loose the ssh bridge when rebooted only adb connect is
         // required.
         InstanceType type = mOptions.getInstanceType();
@@ -82,6 +82,16 @@ public class RemoteAndroidDevice extends TestDevice {
             adbTcpConnect(getHostName(), getPortNum());
             waitForAdbConnect(WAIT_FOR_ADB_CONNECT);
         }
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void recoverDevice() throws DeviceNotAvailableException {
+        // Before attempting standard recovery, reconnect the device.
+        adbTcpConnect(getHostName(), getPortNum());
+        waitForAdbConnect(WAIT_FOR_ADB_CONNECT);
+        // Standard recovery
+        super.recoverDevice();
     }
 
     /**

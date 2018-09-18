@@ -37,6 +37,7 @@ import com.android.tradefed.invoker.TestInvocation.Stage;
 import com.android.tradefed.invoker.shard.IShardHelper;
 import com.android.tradefed.log.ITestLogger;
 import com.android.tradefed.log.LogUtil.CLog;
+import com.android.tradefed.postprocessor.IPostProcessor;
 import com.android.tradefed.result.ITestInvocationListener;
 import com.android.tradefed.result.ITestLoggerReceiver;
 import com.android.tradefed.result.InputStreamSource;
@@ -65,6 +66,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.ListIterator;
+import java.util.stream.Collectors;
 
 /**
  * Class that describes all the invocation steps: build download, target_prep, run tests, clean up.
@@ -235,7 +237,12 @@ public class InvocationExecution implements IInvocationExecution {
                 ((ITestLoggerReceiver) context.getDevice(deviceName)).setTestLogger(logger);
             }
             if (!config.getCommandOptions().shouldSkipPreDeviceSetup()) {
-                device.preInvocationSetup(context.getBuildInfo(deviceName));
+                device.preInvocationSetup(
+                        context.getBuildInfo(deviceName),
+                        context.getBuildInfos()
+                                .stream()
+                                .filter(buildInfo -> buildInfo.isTestResourceBuild())
+                                .collect(Collectors.toList()));
             }
         }
     }
@@ -401,6 +408,15 @@ public class InvocationExecution implements IInvocationExecution {
     public void runTests(
             IInvocationContext context, IConfiguration config, ITestInvocationListener listener)
             throws DeviceNotAvailableException {
+        // Post-processors are the first layer around the final reporters.
+        for (IPostProcessor postProcessor : config.getPostProcessors()) {
+            if (postProcessor.isDisabled()) {
+                CLog.d("%s has been disabled. skipping.", postProcessor);
+            } else {
+                listener = postProcessor.init(listener);
+            }
+        }
+
         for (IRemoteTest test : config.getTests()) {
             // For compatibility of those receivers, they are assumed to be single device alloc.
             if (test instanceof IDeviceTest) {
@@ -594,6 +610,16 @@ public class InvocationExecution implements IInvocationExecution {
             IDeviceBuildInfo info, File testsDir, EnvVariable var, String baseName) {
         File externalDir = getExternalTestCasesDirs(var);
         if (externalDir == null) {
+            String path = SystemUtil.ENV_VARIABLE_PATHS_IN_TESTS_DIR.get(var);
+            File varDir = FileUtil.getFileForPath(testsDir, path);
+            if (varDir.exists()) {
+                // If we found a dir already in the tests dir we keep track of it
+                info.setFile(
+                        baseName,
+                        varDir,
+                        /** version */
+                        "v1");
+            }
             return;
         }
         try {

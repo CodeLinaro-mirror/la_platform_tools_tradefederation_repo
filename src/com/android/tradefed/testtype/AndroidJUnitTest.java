@@ -47,9 +47,12 @@ import java.util.Set;
  * A Test that runs an instrumentation test package on given device using the
  * android.support.test.runner.AndroidJUnitRunner.
  */
-public class AndroidJUnitTest extends InstrumentationTest implements IRuntimeHintProvider,
-        ITestFileFilterReceiver, ITestFilterReceiver, ITestAnnotationFilterReceiver,
-        IShardableTest, IStrictShardableTest {
+public class AndroidJUnitTest extends InstrumentationTest
+        implements IRuntimeHintProvider,
+                ITestFileFilterReceiver,
+                ITestFilterReceiver,
+                ITestAnnotationFilterReceiver,
+                IShardableTest {
 
     /** instrumentation test runner argument key used for including a class/test */
     private static final String INCLUDE_CLASS_INST_ARGS_KEY = "class";
@@ -497,6 +500,11 @@ public class AndroidJUnitTest extends InstrumentationTest implements IRuntimeHin
      * Helper to return if the runner is one that support sharding.
      */
     private boolean isShardable() {
+        // Edge toward shardable if no explicit runner specified. The runner will be determined
+        // later and if not shardable only the first shard will run.
+        if (getRunnerName() == null) {
+            return true;
+        }
         return ListInstrumentationParser.SHARDABLE_RUNNERS.contains(getRunnerName());
     }
 
@@ -520,11 +528,7 @@ public class AndroidJUnitTest extends InstrumentationTest implements IRuntimeHin
         return null;
     }
 
-    /**
-     * {@inheritDoc}
-     */
-    @Override
-    public IRemoteTest getTestShard(int shardCount, int shardIndex) {
+    private IRemoteTest getTestShard(int shardCount, int shardIndex) {
         AndroidJUnitTest shard;
         // ensure we handle runners that extend AndroidJUnitRunner
         try {

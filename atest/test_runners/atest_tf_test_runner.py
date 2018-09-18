@@ -17,7 +17,6 @@ Atest Tradefed test runner class.
 """
 
 from __future__ import print_function
-from functools import partial
 import errno
 import json
 import logging
@@ -32,14 +31,16 @@ import sys
 import atest_utils
 import constants
 from test_finders import test_info
-import test_runner_base
+from test_runners import test_runner_base
 
-PRETTY_RESULT_ENV_VAR = 'ATEST_PRETTY_RESULT'
+OLD_OUTPUT_ENV_VAR = 'ATEST_OLD_OUTPUT'
 POLL_FREQ_SECS = 10
 SOCKET_HOST = '127.0.0.1'
 SOCKET_QUEUE_MAX = 1
 SOCKET_BUFFER = 4096
-EVENT_RE = re.compile(r'^(?P<event_name>[A-Z_]+) (?P<json_data>{.+)$')
+# Socket Events of form FIRST_EVENT {JSON_DATA}\nSECOND_EVENT {JSON_DATA}
+# EVENT_RE has groups for the name and the data. "." does not match \n.
+EVENT_RE = re.compile(r'^(?P<event_name>[A-Z_]+) (?P<json_data>{.*})(?:\n|$)')
 EVENT_NAMES = {'module_started': 'TEST_MODULE_STARTED',
                'run_started': 'TEST_RUN_STARTED',
                # Next three are test-level events
@@ -78,7 +79,7 @@ class AtestTradefedTestRunner(test_runner_base.TestRunnerBase):
 
     def __init__(self, results_dir, module_info=None, **kwargs):
         """Init stuff for base class."""
-        super(AtestTradefedTestRunner, self).__init__(results_dir)
+        super(AtestTradefedTestRunner, self).__init__(results_dir, **kwargs)
         self.module_info = module_info
         self.run_cmd_dict = {'exe': self.EXECUTABLE,
                              'template': self._TF_TEMPLATE,
@@ -93,10 +94,10 @@ class AtestTradefedTestRunner(test_runner_base.TestRunnerBase):
             extra_args: Dict of extra args to add to test run.
             reporter: An instance of result_report.ResultReporter.
         """
-        if os.getenv(PRETTY_RESULT_ENV_VAR):
-            self.run_tests_pretty(test_infos, extra_args, reporter)
-        else:
+        if os.getenv(OLD_OUTPUT_ENV_VAR):
             self.run_tests_raw(test_infos, extra_args, reporter)
+        else:
+            self.run_tests_pretty(test_infos, extra_args, reporter)
 
     def run_tests_raw(self, test_infos, extra_args, reporter):
         """Run the list of test_infos. See base class for more.
@@ -148,6 +149,10 @@ class AtestTradefedTestRunner(test_runner_base.TestRunnerBase):
             iterations = extra_args.pop(constants.POST_PATCH_ITERATIONS)
             metrics_folder = os.path.join(self.results_dir, 'new-metrics')
         args = self._create_test_args(test_infos)
+        # Only need to check one TestInfo to determine if the tests are
+        # configured in TEST_MAPPING.
+        if test_infos[0].from_test_mapping:
+            args.extend(constants.TEST_MAPPING_RESULT_SERVER_ARGS)
 
         for _ in range(iterations):
             server = self._start_socket_server()
@@ -159,7 +164,7 @@ class AtestTradefedTestRunner(test_runner_base.TestRunnerBase):
                 signal.signal(signal.SIGINT, self._signal_passer(subproc))
                 conn, addr = self._exec_with_tf_polling(server.accept, subproc)
                 logging.debug('Accepted connection from %s', addr)
-                self._process_connection(conn, reporter, subproc)
+                self._process_connection(conn, reporter)
                 if metrics_folder:
                     logging.info('Saved metrics in: %s', metrics_folder)
             except Exception as error:
@@ -237,56 +242,40 @@ class AtestTradefedTestRunner(test_runner_base.TestRunnerBase):
                     raise TradeFedExitError(TRADEFED_EXIT_MSG
                                             % tf_subproc.returncode)
 
-    def _process_connection(self, conn, reporter, tf_subproc):
+    def _process_connection(self, conn, reporter):
         """Process a socket connection from TradeFed.
 
-        This involves chunking the data until we have a full EVENT msg. Then
-        parsing the event message to see if a test has finished. If a test
-        has finished then use the reporter to process that test result.
+        Expect data of form EVENT_NAME {JSON_DATA}.  Multiple events will be
+        \n deliminated.  Need to buffer data in case data exceeds socket
+        buffer.
 
         Args:
             conn: A socket connection.
             reporter: A result_report.ResultReporter
-            tf_subproc: The tradefed subprocess.
         """
-        event_name_for_chunk = None
-        json_data_chunk = ''
         connection_state = CONNECTION_STATE.copy()
+        conn.settimeout(None)
+        buf = ''
         while True:
             logging.debug('Waiting to receive data')
-            data = self._exec_with_tf_polling(partial(conn.recv, SOCKET_BUFFER),
-                                              tf_subproc)
+            data = conn.recv(SOCKET_BUFFER)
             logging.debug('received: %s', data)
             if data:
-                # Client Socket Reporter sends data in discrete "event" blocks
-                # of the form "EVENT_NAME {JSON DATA}". So we don't need
-                # to worry about getting more than EVENT_NAME {JSON DATA}, but
-                # we need to chunk in case EVENT_NAME {JSON DATA} exceeds our
-                # recv buffer and we only get part of it.
-                match = EVENT_RE.match(data)
-                if match:
-                    event_name = match.group('event_name')
-                    try:
-                        event_data = json.loads(match.group('json_data'))
-                    except ValueError:
-                        # exceeded buffer, start chunking
-                        event_name_for_chunk = match.group('event_name')
-                        json_data_chunk = match.group('json_data')
+                buf += data
+                while True:
+                    match = EVENT_RE.match(buf)
+                    if match:
+                        try:
+                            event_data = json.loads(match.group('json_data'))
+                        except ValueError:
+                            # Json incomplete, wait for more data.
+                            break
+                        event_name = match.group('event_name')
+                        buf = buf[match.end():]
+                        self._process_event(event_name, event_data, reporter,
+                                            connection_state)
                         continue
-                else:
-                    assert event_name_for_chunk
-                    json_data_chunk += data
-                    try:
-                        event_data = json.loads(json_data_chunk)
-                        json_data_chunk = ''
-                        event_name = event_name_for_chunk
-                        event_name_for_chunk = None
-                    except ValueError:
-                        # json data not complete, keep chunking
-                        continue
-                # Only reach here if have event_name and full event_data.
-                self._process_event(event_name, event_data, reporter,
-                                    connection_state)
+                    break
             else:
                 # client sent empty string, so no more data.
                 conn.close()
@@ -301,6 +290,7 @@ class AtestTradefedTestRunner(test_runner_base.TestRunnerBase):
             reporter: A ResultReporter instance.
             state: A dict of the state of the test run.
         """
+        logging.debug('Processing %s %s', event_name, event_data)
         if event_name == EVENT_NAMES['module_started']:
             state['current_group'] = event_data['moduleName']
             state['last_failed'] = None

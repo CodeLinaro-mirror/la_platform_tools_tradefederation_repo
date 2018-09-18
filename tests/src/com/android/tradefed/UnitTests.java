@@ -101,6 +101,8 @@ import com.android.tradefed.log.FileLoggerTest;
 import com.android.tradefed.log.HistoryLoggerTest;
 import com.android.tradefed.log.LogRegistryTest;
 import com.android.tradefed.log.TerribleFailureEmailHandlerTest;
+import com.android.tradefed.postprocessor.AveragePostProcessorTest;
+import com.android.tradefed.postprocessor.BasePostProcessorTest;
 import com.android.tradefed.result.BugreportCollectorTest;
 import com.android.tradefed.result.CollectingTestListenerTest;
 import com.android.tradefed.result.ConsoleResultReporterTest;
@@ -121,6 +123,7 @@ import com.android.tradefed.result.SnapshotInputStreamSourceTest;
 import com.android.tradefed.result.SubprocessResultsReporterTest;
 import com.android.tradefed.result.TestDescriptionTest;
 import com.android.tradefed.result.TestFailureEmailResultReporterTest;
+import com.android.tradefed.result.TestResultTest;
 import com.android.tradefed.result.TestRunResultTest;
 import com.android.tradefed.result.TestSummaryTest;
 import com.android.tradefed.result.XmlResultReporterTest;
@@ -136,6 +139,7 @@ import com.android.tradefed.sandbox.TradefedSandboxTest;
 import com.android.tradefed.suite.checker.ActivityStatusCheckerTest;
 import com.android.tradefed.suite.checker.DeviceSettingCheckerTest;
 import com.android.tradefed.suite.checker.KeyguardStatusCheckerTest;
+import com.android.tradefed.suite.checker.LeakedThreadStatusCheckerTest;
 import com.android.tradefed.suite.checker.SystemServerFileDescriptorCheckerTest;
 import com.android.tradefed.suite.checker.SystemServerStatusCheckerTest;
 import com.android.tradefed.suite.checker.TimeStatusCheckerTest;
@@ -276,7 +280,6 @@ import com.android.tradefed.util.TableBuilderTest;
 import com.android.tradefed.util.TableFormatterTest;
 import com.android.tradefed.util.TarUtilTest;
 import com.android.tradefed.util.TestLoaderTest;
-import com.android.tradefed.util.TestMappingTest;
 import com.android.tradefed.util.TimeUtilTest;
 import com.android.tradefed.util.TimeValTest;
 import com.android.tradefed.util.VersionParserTest;
@@ -292,6 +295,7 @@ import com.android.tradefed.util.net.XmlRpcHelperTest;
 import com.android.tradefed.util.proto.TfMetricProtoUtilTest;
 import com.android.tradefed.util.sl4a.Sl4aClientTest;
 import com.android.tradefed.util.sl4a.Sl4aEventDispatcherTest;
+import com.android.tradefed.util.testmapping.TestMappingTest;
 import com.android.tradefed.util.xml.AndroidManifestWriterTest;
 
 import org.junit.runner.RunWith;
@@ -419,6 +423,10 @@ import org.junit.runners.Suite.SuiteClasses;
     LogRegistryTest.class,
     TerribleFailureEmailHandlerTest.class,
 
+    // postprocessor
+    AveragePostProcessorTest.class,
+    BasePostProcessorTest.class,
+
     // result
     BugreportCollectorTest.class,
     CollectingTestListenerTest.class,
@@ -441,6 +449,7 @@ import org.junit.runners.Suite.SuiteClasses;
     SubprocessResultsReporterTest.class,
     TestDescriptionTest.class,
     TestFailureEmailResultReporterTest.class,
+    TestResultTest.class,
     TestRunResultTest.class,
     TestSummaryTest.class,
     XmlResultReporterTest.class,
@@ -501,6 +510,7 @@ import org.junit.runners.Suite.SuiteClasses;
     ActivityStatusCheckerTest.class,
     DeviceSettingCheckerTest.class,
     KeyguardStatusCheckerTest.class,
+    LeakedThreadStatusCheckerTest.class,
     SystemServerFileDescriptorCheckerTest.class,
     SystemServerStatusCheckerTest.class,
     TimeStatusCheckerTest.class,
@@ -630,7 +640,6 @@ import org.junit.runners.Suite.SuiteClasses;
     TableFormatterTest.class,
     TarUtilTest.class,
     TestLoaderTest.class,
-    TestMappingTest.class,
     TimeUtilTest.class,
     TimeValTest.class,
     VersionParserTest.class,
@@ -656,6 +665,9 @@ import org.junit.runners.Suite.SuiteClasses;
     // util/sl4a
     Sl4aClientTest.class,
     Sl4aEventDispatcherTest.class,
+
+    // util/testmapping
+    TestMappingTest.class,
 
     // util/xml
     AndroidManifestWriterTest.class,

@@ -28,6 +28,7 @@ import com.android.tradefed.config.OptionSetter;
 import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.DeviceUnresponsiveException;
 import com.android.tradefed.device.ITestDevice;
+import com.android.tradefed.device.StubDevice;
 import com.android.tradefed.invoker.IInvocationContext;
 import com.android.tradefed.invoker.TestInvocation;
 import com.android.tradefed.metrics.proto.MetricMeasurement.Metric;
@@ -49,6 +50,7 @@ import com.android.tradefed.testtype.Abi;
 import com.android.tradefed.testtype.IBuildReceiver;
 import com.android.tradefed.testtype.IDeviceTest;
 import com.android.tradefed.testtype.IRemoteTest;
+import com.android.tradefed.testtype.suite.ITestSuite.RetryStrategy;
 import com.android.tradefed.testtype.suite.module.BaseModuleController;
 import com.android.tradefed.testtype.suite.module.IModuleController;
 import com.android.tradefed.testtype.suite.module.TestFailureModuleController;
@@ -172,6 +174,13 @@ public class ModuleDefinitionTest {
                 }
                 listener.testRunEnded(0, new HashMap<String, Metric>());
             }
+        }
+    }
+
+    private class DirectFailureTestObject implements IRemoteTest {
+        @Override
+        public void run(ITestInvocationListener listener) throws DeviceNotAvailableException {
+            throw new RuntimeException("early failure!");
         }
     }
 
@@ -341,6 +350,43 @@ public class ModuleDefinitionTest {
                 .addDeviceBuildInfo(DEFAULT_DEVICE_NAME, mMockBuildInfo);
         mMockCleaner.tearDown(EasyMock.eq(mMockDevice), EasyMock.eq(mMockBuildInfo),
                 EasyMock.isNull());
+        mMockListener.testRunStarted(EasyMock.eq(MODULE_NAME), EasyMock.eq(1));
+        mMockListener.testRunFailed(EasyMock.contains(exceptionMessage));
+        mMockListener.testRunEnded(
+                EasyMock.anyLong(), (HashMap<String, Metric>) EasyMock.anyObject());
+        replayMocks();
+        mModule.run(mMockListener);
+        verifyMocks();
+    }
+
+    /**
+     * Test that {@link ModuleDefinition#run(ITestInvocationListener)} properly propagate an early
+     * preparation failure, even for a runtime exception.
+     */
+    @Test
+    public void testRun_failPreparation_runtime() throws Exception {
+        final String exceptionMessage = "ouch I failed";
+        mTargetPrepList.clear();
+        mTargetPrepList.add(
+                new BaseTargetPreparer() {
+                    @Override
+                    public void setUp(ITestDevice device, IBuildInfo buildInfo)
+                            throws TargetSetupError, BuildError, DeviceNotAvailableException {
+                        throw new RuntimeException(exceptionMessage);
+                    }
+                });
+        mModule =
+                new ModuleDefinition(
+                        MODULE_NAME,
+                        mTestList,
+                        mMapDeviceTargetPreparer,
+                        mMultiTargetPrepList,
+                        new Configuration("", ""));
+        mModule.getModuleInvocationContext().addAllocatedDevice(DEFAULT_DEVICE_NAME, mMockDevice);
+        mModule.getModuleInvocationContext()
+                .addDeviceBuildInfo(DEFAULT_DEVICE_NAME, mMockBuildInfo);
+        mMockCleaner.tearDown(
+                EasyMock.eq(mMockDevice), EasyMock.eq(mMockBuildInfo), EasyMock.isNull());
         mMockListener.testRunStarted(EasyMock.eq(MODULE_NAME), EasyMock.eq(1));
         mMockListener.testRunFailed(EasyMock.contains(exceptionMessage));
         mMockListener.testRunEnded(
@@ -903,7 +949,7 @@ public class ModuleDefinitionTest {
 
         mMockLogSaverListener.setLogSaver(mMockLogSaver);
 
-        mMockListener.testRunStarted("run1", testCount);
+        mMockListener.testRunStarted("run1", testCount, 0);
         for (int i = 0; i < testCount; i++) {
             mMockListener.testStarted((TestDescription) EasyMock.anyObject(), EasyMock.anyLong());
             mMockListener.testEnded(
@@ -989,6 +1035,101 @@ public class ModuleDefinitionTest {
                 EasyMock.anyLong(), (HashMap<String, Metric>) EasyMock.anyObject());
         replayMocks();
         mModule.run(mMockListener);
+        verifyMocks();
+    }
+
+    @Test
+    public void testRun_earlyFailure() throws Exception {
+        List<IRemoteTest> testList = new ArrayList<>();
+        testList.add(new DirectFailureTestObject());
+        mModule =
+                new ModuleDefinition(
+                        MODULE_NAME,
+                        testList,
+                        mMapDeviceTargetPreparer,
+                        mMultiTargetPrepList,
+                        new Configuration("", ""));
+        mModule.getModuleInvocationContext().addAllocatedDevice(DEFAULT_DEVICE_NAME, mMockDevice);
+        mModule.getModuleInvocationContext()
+                .addDeviceBuildInfo(DEFAULT_DEVICE_NAME, mMockBuildInfo);
+        mModule.setBuild(mMockBuildInfo);
+        mModule.setDevice(mMockDevice);
+
+        EasyMock.expect(mMockDevice.getIDevice()).andReturn(new StubDevice("fake"));
+        EasyMock.expect(mMockPrep.isDisabled()).andReturn(false);
+        // no isTearDownDisabled() expected for setup
+        mMockPrep.setUp(EasyMock.eq(mMockDevice), EasyMock.eq(mMockBuildInfo));
+        EasyMock.expect(mMockCleaner.isDisabled()).andStubReturn(false);
+        mMockCleaner.setUp(EasyMock.eq(mMockDevice), EasyMock.eq(mMockBuildInfo));
+        EasyMock.expect(mMockCleaner.isTearDownDisabled()).andStubReturn(false);
+        mMockCleaner.tearDown(
+                EasyMock.eq(mMockDevice), EasyMock.eq(mMockBuildInfo), EasyMock.isNull());
+
+        mMockListener.testRunStarted("fakeName", 0);
+        mMockListener.testRunFailed("early failure!");
+        mMockListener.testRunEnded(
+                EasyMock.anyLong(), (HashMap<String, Metric>) EasyMock.anyObject());
+
+        replayMocks();
+        mModule.run(mMockListener);
+        verifyMocks();
+    }
+
+    /** Test retry and reporting all the different attempts. */
+    @Test
+    public void testMultiRun_multiAttempts() throws Exception {
+        final String runName = "baseRun";
+        List<IRemoteTest> testList = new ArrayList<>();
+        // The runner will generates 2 test runs with 2 test cases each.
+        testList.add(new MultiRunTestObject(runName, 2, 2));
+        mModule =
+                new ModuleDefinition(
+                        MODULE_NAME,
+                        testList,
+                        mMapDeviceTargetPreparer,
+                        mMultiTargetPrepList,
+                        new Configuration("", ""));
+        mModule.setRetryStrategy(RetryStrategy.ITERATIONS, false);
+
+        mModule.getModuleInvocationContext().addAllocatedDevice(DEFAULT_DEVICE_NAME, mMockDevice);
+        mModule.getModuleInvocationContext()
+                .addDeviceBuildInfo(DEFAULT_DEVICE_NAME, mMockBuildInfo);
+
+        mModule.setBuild(mMockBuildInfo);
+        mModule.setDevice(mMockDevice);
+        EasyMock.expect(mMockPrep.isDisabled()).andReturn(false);
+        mMockPrep.setUp(EasyMock.eq(mMockDevice), EasyMock.eq(mMockBuildInfo));
+        EasyMock.expect(mMockCleaner.isDisabled()).andStubReturn(false);
+        mMockCleaner.setUp(EasyMock.eq(mMockDevice), EasyMock.eq(mMockBuildInfo));
+        EasyMock.expect(mMockCleaner.isTearDownDisabled()).andStubReturn(false);
+        mMockCleaner.tearDown(
+                EasyMock.eq(mMockDevice), EasyMock.eq(mMockBuildInfo), EasyMock.isNull());
+        // We expect a total count on the run start so 4, all aggregated under the same run
+        for (int attempt = 0; attempt < 3; attempt++) {
+            mMockListener.testRunStarted(MODULE_NAME, 4, attempt);
+            // The first set of test cases from the first test run.
+            for (int i = 0; i < 2; i++) {
+                TestDescription testId = new TestDescription(runName + "0class", "test" + i);
+                mMockListener.testStarted(EasyMock.eq(testId), EasyMock.anyLong());
+                mMockListener.testEnded(
+                        EasyMock.eq(testId),
+                        EasyMock.anyLong(),
+                        (HashMap<String, Metric>) EasyMock.anyObject());
+            }
+            // The second set of test cases from the second test run
+            for (int i = 0; i < 2; i++) {
+                TestDescription testId = new TestDescription(runName + "1class", "test" + i);
+                mMockListener.testStarted(EasyMock.eq(testId), EasyMock.anyLong());
+                mMockListener.testEnded(
+                        EasyMock.eq(testId),
+                        EasyMock.anyLong(),
+                        (HashMap<String, Metric>) EasyMock.anyObject());
+            }
+            mMockListener.testRunEnded(
+                    EasyMock.anyLong(), (HashMap<String, Metric>) EasyMock.anyObject());
+        }
+        replayMocks();
+        mModule.run(mMockListener, null, null, 3);
         verifyMocks();
     }
 }
