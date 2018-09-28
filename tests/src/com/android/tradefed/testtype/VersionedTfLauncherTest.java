@@ -15,6 +15,7 @@
  */
 package com.android.tradefed.testtype;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import com.android.ddmlib.IDevice;
@@ -45,7 +46,9 @@ import org.junit.runners.JUnit4;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.util.Collection;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.Map;
 
 /** Unit tests for {@link VersionedTfLauncher}. */
@@ -147,6 +150,7 @@ public class VersionedTfLauncherTest {
         EasyMock.expect(mMockBuildInfo.getBuildId()).andReturn("FAKEID").times(2);
         EasyMock.expect(mMockBuildInfo.getFile("general-tests.zip"))
                 .andReturn(new File(ADDITIONAL_TEST_ZIP));
+        mMockBuildInfo.addBuildAttribute(SubprocessTfLauncher.PARENT_PROC_TAG_NAME, "true");
         EasyMock.expect(mMockTestDevice.getIDevice()).andReturn(mMockIDevice).times(2);
         EasyMock.expect(mMockTestDevice.getSerialNumber()).andReturn(FAKE_SERIAL).times(1);
         mMockListener.testLog((String)EasyMock.anyObject(), (LogDataType)EasyMock.anyObject(),
@@ -207,6 +211,7 @@ public class VersionedTfLauncherTest {
         EasyMock.expect(mMockBuildInfo.getRootDir()).andReturn(new File(""));
         EasyMock.expect(mMockBuildInfo.getBuildId()).andReturn("FAKEID").times(2);
         EasyMock.expect(mMockBuildInfo.getFile("general-tests.zip")).andReturn(null);
+        mMockBuildInfo.addBuildAttribute(SubprocessTfLauncher.PARENT_PROC_TAG_NAME, "true");
         EasyMock.expect(mMockTestDevice.getIDevice()).andReturn(mMockIDevice).times(1);
         mMockListener.testLog((String)EasyMock.anyObject(), (LogDataType)EasyMock.anyObject(),
                 (FileInputStreamSource)EasyMock.anyObject());
@@ -264,6 +269,7 @@ public class VersionedTfLauncherTest {
         EasyMock.expect(mMockBuildInfo.getBuildId()).andReturn("FAKEID").times(2);
         EasyMock.expect(mMockBuildInfo.getFile("general-tests.zip"))
                 .andReturn(new File(ADDITIONAL_TEST_ZIP));
+        mMockBuildInfo.addBuildAttribute(SubprocessTfLauncher.PARENT_PROC_TAG_NAME, "true");
         EasyMock.expect(mMockTestDevice.getIDevice()).andReturn(new StubDevice("serial1")).times(2);
         mMockListener.testLog(
                 (String) EasyMock.anyObject(),
@@ -288,10 +294,15 @@ public class VersionedTfLauncherTest {
      */
     @Test
     public void testGetTestShard() {
-        IRemoteTest test = mVersionedTfLauncher.getTestShard(2, 1);
-        assertTrue(test instanceof VersionedTfLauncher);
+        Collection<IRemoteTest> tests = mVersionedTfLauncher.split(2);
+        assertEquals(2, tests.size());
+        Iterator<IRemoteTest> ite = tests.iterator();
+        IRemoteTest firstTest = ite.next();
+        assertTrue(firstTest instanceof VersionedTfLauncher);
+        IRemoteTest secondTest = ite.next();
+        assertTrue(secondTest instanceof VersionedTfLauncher);
 
-        VersionedTfLauncher shardedTest = (VersionedTfLauncher) test;
+        VersionedTfLauncher shardedTest = (VersionedTfLauncher) secondTest;
 
         shardedTest.setRunUtil(mMockRunUtil);
         shardedTest.setBuild(mMockBuildInfo);
@@ -341,6 +352,7 @@ public class VersionedTfLauncherTest {
         EasyMock.expect(mMockBuildInfo.getRootDir()).andReturn(new File(""));
         EasyMock.expect(mMockBuildInfo.getBuildId()).andReturn("FAKEID").times(2);
         EasyMock.expect(mMockBuildInfo.getFile("general-tests.zip")).andReturn(null);
+        mMockBuildInfo.addBuildAttribute(SubprocessTfLauncher.PARENT_PROC_TAG_NAME, "true");
         EasyMock.expect(mMockTestDevice.getIDevice()).andReturn(mMockIDevice).times(2);
         EasyMock.expect(mMockTestDevice.getSerialNumber()).andReturn(FAKE_SERIAL).times(1);
         mMockListener.testLog(

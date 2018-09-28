@@ -51,8 +51,6 @@ public class AndroidJUnitTest extends InstrumentationTest implements IRuntimeHin
         ITestFileFilterReceiver, ITestFilterReceiver, ITestAnnotationFilterReceiver,
         IShardableTest, IStrictShardableTest {
 
-    protected static final String AJUR = "android.support.test.runner.AndroidJUnitRunner";
-
     /** instrumentation test runner argument key used for including a class/test */
     private static final String INCLUDE_CLASS_INST_ARGS_KEY = "class";
     /** instrumentation test runner argument key used for excluding a class/test */
@@ -162,8 +160,6 @@ public class AndroidJUnitTest extends InstrumentationTest implements IRuntimeHin
 
     public AndroidJUnitTest() {
         super();
-        // Set the runner to AJUR, this can still be overwritten by the optionsetter/optioncopier
-        setRunnerName(AJUR);
         setEnforceFormat(true);
     }
 
@@ -215,9 +211,31 @@ public class AndroidJUnitTest extends InstrumentationTest implements IRuntimeHin
         mExcludeFilters.addAll(filters);
     }
 
-    /**
-     * {@inheritDoc}
-     */
+    /** {@inheritDoc} */
+    @Override
+    public void clearIncludeFilters() {
+        mIncludeFilters.clear();
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public Set<String> getIncludeFilters() {
+        return mIncludeFilters;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public Set<String> getExcludeFilters() {
+        return mExcludeFilters;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void clearExcludeFilters() {
+        mExcludeFilters.clear();
+    }
+
+    /** {@inheritDoc} */
     @Override
     public void setIncludeTestFile(File testFile) {
         mIncludeTestFile = testFile;

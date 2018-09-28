@@ -38,6 +38,9 @@ _CC_CLASS_RE = re.compile(r'TEST(_F)?\(', re.I)
 # Parse package name from the package declaration line of a java file.
 # Group matches "foo.bar" of line "package foo.bar;"
 _PACKAGE_RE = re.compile(r'\s*package\s+(?P<package>[^;]+)\s*;\s*', re.I)
+# Matches install paths in module_info to install location(host or device).
+_HOST_PATH_RE = re.compile(r'.*\/host\/.*', re.I)
+_DEVICE_PATH_RE = re.compile(r'.*\/target\/.*', re.I)
 
 # Explanation of FIND_REFERENCE_TYPEs:
 # ----------------------------------
@@ -208,9 +211,26 @@ def extract_test_path(output, is_native_test=False):
     tests = output.strip('\n').split('\n')
     if is_native_test:
         tests = list(set([path.split(":")[0] for path in tests]))
+    return extract_test_from_tests(tests)
+
+
+def extract_test_from_tests(tests):
+    """Extract the test path from the tests.
+
+    Return the test to run from tests. If more than one option, prompt the user
+    to select one.
+
+    Args:
+        tests: A string list which contains multiple test paths.
+
+    Returns:
+        A string of the test path or None if tests is ''.
+    """
     count = len(tests)
     test_index = 0
-    if count > 1:
+    if count == 0:
+        return None
+    elif count > 1:
         numbered_list = ['%s: %s' % (i, t) for i, t in enumerate(tests)]
         print 'Multiple tests found:\n%s' % '\n'.join(numbered_list)
         test_index = int(raw_input('Please enter number of test to use:'))
@@ -368,18 +388,6 @@ def is_robolectric_module(mod_info):
                 constants.MODULE_CLASS_ROBOLECTRIC)
     return False
 
-def is_2nd_arch_module(module_info):
-    """Check if a codule is 2nd architecture module
-
-    Args:
-        module_info: ModuleInfo to check.
-
-    Returns:
-        True is the module is 2nd architecture module, False otherwise.
-
-    """
-    for_2nd_arch = module_info.get(constants.MODULE_FOR_2ND_ARCH, [])
-    return for_2nd_arch and for_2nd_arch[0]
 
 def find_parent_module_dir(root_dir, start_dir, module_info):
     """From current dir search up file tree until root dir for module dir.
@@ -392,42 +400,32 @@ def find_parent_module_dir(root_dir, start_dir, module_info):
 
     Returns:
         A string of the module dir relative to root, None if no Module Dir
-        found.
+        found. There may be multiple testable modules at this level.
 
     Exceptions:
         ValueError: Raised if cur_dir not dir or not subdir of root dir.
     """
     if not is_equal_or_sub_dir(start_dir, root_dir):
         raise ValueError('%s not in repo %s' % (start_dir, root_dir))
-    module_dir = None
+    auto_gen_dir = None
     current_dir = start_dir
     while current_dir != root_dir:
-        # If we find an AndroidTest.xml, we know we found the right directory.
+        # TODO (b/112904944) - migrate module_finder functions to here and
+        # reuse them.
+        rel_dir = os.path.relpath(current_dir, root_dir)
+        # Check if actual config file here
         if os.path.isfile(os.path.join(current_dir, constants.MODULE_CONFIG)):
-            module_dir = os.path.relpath(current_dir, root_dir)
-            break
-        # If we haven't found a possible auto-generated config location, check
-        # now.
-        if not module_dir:
-            rel_dir = os.path.relpath(current_dir, root_dir)
-            module_list = module_info.path_to_module_info.get(rel_dir, [])
-            # Verify only one module at this level has an auto_test_config.
-            if len([x for x in module_list
-                    if x.get('auto_test_config') and not is_2nd_arch_module(x)]) == 1:
-                # We found a single test module!
-                module_dir = rel_dir
-                # But keep searching in case there's an AndroidTest.xml in a
-                # parent folder. Example: a class belongs to an test apk that's
-                # part of a hostside test setup (common in cts).
-            # Check if a robolectric module lives here.
-            for mod in module_list:
-                if is_robolectric_module(mod):
-                    module_dir = rel_dir
-                    break
+            return rel_dir
+        # Check module_info if auto_gen config or robo (non-config) here
+        for mod in module_info.path_to_module_info.get(rel_dir, []):
+            if is_robolectric_module(mod):
+                return rel_dir
+            if mod.get('auto_test_config'):
+                auto_gen_dir = rel_dir
+                # Don't return for auto_gen, keep checking for real config, because
+                # common in cts for class in apk that's in hostside test setup.
         current_dir = os.path.dirname(current_dir)
-    if not module_dir:
-        return None
-    return module_dir
+    return auto_gen_dir
 
 
 def get_targets_from_xml(xml_file, module_info):
@@ -694,3 +692,76 @@ def get_cc_filter(class_name, methods):
     if methods:
         return ":".join(["%s.%s" % (class_name, x) for x in methods])
     return "%s.*" % class_name
+
+
+def search_integration_dirs(name, int_dirs):
+    """Search integration dirs for name and return full path.
+
+    Args:
+        name: A string of plan name needed to be found.
+        int_dirs: A list of path needed to be searched.
+
+    Returns:
+        A string of the test path.
+        Ask user to select if multiple tests are found.
+        None if no matched test found.
+    """
+    root_dir = os.environ.get(constants.ANDROID_BUILD_TOP)
+    test_files = []
+    for integration_dir in int_dirs:
+        abs_path = os.path.join(root_dir, integration_dir)
+        test_file = run_find_cmd(FIND_REFERENCE_TYPE.INTEGRATION, abs_path,
+                                 name)
+        if test_file:
+            test_files.append(test_file)
+    return extract_test_from_tests(test_files)
+
+
+def get_int_dir_from_path(path, int_dirs):
+    """Search integration dirs for the given path and return path of dir.
+
+    Args:
+        path: A string of path needed to be found.
+        int_dirs: A list of path needed to be searched.
+
+    Returns:
+        A string of the test dir. None if no matched path found.
+    """
+    root_dir = os.environ.get(constants.ANDROID_BUILD_TOP)
+    if not os.path.exists(path):
+        return None
+    dir_path, file_name = get_dir_path_and_filename(path)
+    int_dir = None
+    for possible_dir in int_dirs:
+        abs_int_dir = os.path.join(root_dir, possible_dir)
+        if is_equal_or_sub_dir(dir_path, abs_int_dir):
+            int_dir = abs_int_dir
+            break
+    if not file_name:
+        logging.warn('Found dir (%s) matching input (%s).'
+                     ' Referencing an entire Integration/Suite dir'
+                     ' is not supported. If you are trying to reference'
+                     ' a test by its path, please input the path to'
+                     ' the integration/suite config file itself.',
+                     int_dir, path)
+        return None
+    return int_dir
+
+
+def get_install_locations(installed_paths):
+    """Get install locations from installed paths.
+
+    Args:
+        installed_paths: List of installed_paths from module_info.
+
+    Returns:
+        Set of install locations from module_info installed_paths. e.g.
+        set(['host', 'device'])
+    """
+    install_locations = set()
+    for path in installed_paths:
+        if _HOST_PATH_RE.match(path):
+            install_locations.add(constants.DEVICELESS_TEST)
+        elif _DEVICE_PATH_RE.match(path):
+            install_locations.add(constants.DEVICE_TEST)
+    return install_locations

@@ -19,7 +19,6 @@ package com.android.tradefed.testtype.junit4;
 import static org.junit.Assert.assertTrue;
 
 import com.android.annotations.VisibleForTesting;
-import com.android.ddmlib.IDevice;
 import com.android.ddmlib.Log.LogLevel;
 import com.android.ddmlib.testrunner.RemoteAndroidTestRunner;
 import com.android.ddmlib.testrunner.TestResult.TestStatus;
@@ -40,10 +39,13 @@ import com.android.tradefed.testtype.IAbiReceiver;
 import com.android.tradefed.testtype.IBuildReceiver;
 import com.android.tradefed.testtype.IDeviceTest;
 import com.android.tradefed.testtype.IInvocationContextReceiver;
+import com.android.tradefed.util.ListInstrumentationParser;
+import com.android.tradefed.util.ListInstrumentationParser.InstrumentationTarget;
 
 import org.junit.After;
 import org.junit.Assume;
 
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -58,9 +60,9 @@ import java.util.concurrent.TimeUnit;
 public abstract class BaseHostJUnit4Test
         implements IAbiReceiver, IBuildReceiver, IDeviceTest, IInvocationContextReceiver {
 
-    static final String AJUR_RUNNER = "android.support.test.runner.AndroidJUnitRunner";
     static final long DEFAULT_TEST_TIMEOUT_MS = 10 * 60 * 1000L;
-    private static final long DEFAULT_MAX_TIMEOUT_TO_OUTPUT_MS = 10 * 60 * 1000L; //10min
+    private static final long DEFAULT_MAX_TIMEOUT_TO_OUTPUT_MS = 10 * 60 * 1000L; // 10min
+    private static final Map<String, String> DEFAULT_INSTRUMENTATION_ARGS = new HashMap<>();
 
     private ITestDevice mDevice;
     private IBuildInfo mBuild;
@@ -227,7 +229,7 @@ public abstract class BaseHostJUnit4Test
             throws DeviceNotAvailableException {
         return runDeviceTests(
                 getDevice(),
-                AJUR_RUNNER,
+                null,
                 pkgName,
                 testClassName,
                 null,
@@ -236,7 +238,8 @@ public abstract class BaseHostJUnit4Test
                 DEFAULT_MAX_TIMEOUT_TO_OUTPUT_MS,
                 0L,
                 true,
-                false);
+                false,
+                DEFAULT_INSTRUMENTATION_ARGS);
     }
 
     /**
@@ -254,7 +257,7 @@ public abstract class BaseHostJUnit4Test
             throws DeviceNotAvailableException {
         return runDeviceTests(
                 getDevice(),
-                AJUR_RUNNER,
+                null,
                 pkgName,
                 testClassName,
                 null,
@@ -263,7 +266,8 @@ public abstract class BaseHostJUnit4Test
                 DEFAULT_MAX_TIMEOUT_TO_OUTPUT_MS,
                 0L,
                 true,
-                false);
+                false,
+                DEFAULT_INSTRUMENTATION_ARGS);
     }
 
     /**
@@ -304,7 +308,8 @@ public abstract class BaseHostJUnit4Test
                 DEFAULT_MAX_TIMEOUT_TO_OUTPUT_MS,
                 0L,
                 true,
-                false);
+                false,
+                DEFAULT_INSTRUMENTATION_ARGS);
     }
 
     /**
@@ -322,7 +327,7 @@ public abstract class BaseHostJUnit4Test
             throws DeviceNotAvailableException {
         return runDeviceTests(
                 device,
-                AJUR_RUNNER,
+                null,
                 pkgName,
                 testClassName,
                 testMethodName,
@@ -331,7 +336,8 @@ public abstract class BaseHostJUnit4Test
                 DEFAULT_MAX_TIMEOUT_TO_OUTPUT_MS,
                 0L,
                 true,
-                false);
+                false,
+                DEFAULT_INSTRUMENTATION_ARGS);
     }
 
     /**
@@ -354,7 +360,7 @@ public abstract class BaseHostJUnit4Test
             throws DeviceNotAvailableException {
         return runDeviceTests(
                 device,
-                AJUR_RUNNER,
+                null,
                 pkgName,
                 testClassName,
                 testMethodName,
@@ -363,7 +369,8 @@ public abstract class BaseHostJUnit4Test
                 DEFAULT_MAX_TIMEOUT_TO_OUTPUT_MS,
                 0L,
                 true,
-                false);
+                false,
+                DEFAULT_INSTRUMENTATION_ARGS);
     }
 
     /**
@@ -388,7 +395,7 @@ public abstract class BaseHostJUnit4Test
             throws DeviceNotAvailableException {
         return runDeviceTests(
                 device,
-                AJUR_RUNNER,
+                null,
                 pkgName,
                 testClassName,
                 testMethodName,
@@ -397,7 +404,8 @@ public abstract class BaseHostJUnit4Test
                 DEFAULT_MAX_TIMEOUT_TO_OUTPUT_MS,
                 0L,
                 true,
-                false);
+                false,
+                DEFAULT_INSTRUMENTATION_ARGS);
     }
 
     /**
@@ -424,7 +432,7 @@ public abstract class BaseHostJUnit4Test
             throws DeviceNotAvailableException {
         return runDeviceTests(
                 device,
-                AJUR_RUNNER,
+                null,
                 pkgName,
                 testClassName,
                 testMethodName,
@@ -433,7 +441,8 @@ public abstract class BaseHostJUnit4Test
                 maxTimeToOutputMs,
                 maxInstrumentationTimeoutMs,
                 true,
-                false);
+                false,
+                DEFAULT_INSTRUMENTATION_ARGS);
     }
 
     /**
@@ -456,7 +465,8 @@ public abstract class BaseHostJUnit4Test
                 options.getMaxTimeToOutputMs(),
                 options.getMaxInstrumentationTimeoutMs(),
                 options.shouldCheckResults(),
-                options.isHiddenApiCheckDisabled());
+                options.isHiddenApiCheckDisabled(),
+                options.getInstrumentationArgs());
     }
 
     /**
@@ -473,6 +483,7 @@ public abstract class BaseHostJUnit4Test
      * @param maxInstrumentationTimeoutMs the max timeout the full instrumentation has to complete.
      * @param checkResults whether or not the results are checked for crashes.
      * @param isHiddenApiCheckDisabled whether or not we should disable the hidden api check.
+     * @param instrumentationArgs arguments to pass to the instrumentation.
      * @return True if it succeeded without failure. False otherwise.
      */
     public final boolean runDeviceTests(
@@ -486,7 +497,8 @@ public abstract class BaseHostJUnit4Test
             Long maxTimeToOutputMs,
             Long maxInstrumentationTimeoutMs,
             boolean checkResults,
-            boolean isHiddenApiCheckDisabled)
+            boolean isHiddenApiCheckDisabled,
+            Map<String, String> instrumentationArgs)
             throws DeviceNotAvailableException {
         TestRunResult runResult =
                 doRunTests(
@@ -499,7 +511,8 @@ public abstract class BaseHostJUnit4Test
                         testTimeoutMs,
                         maxTimeToOutputMs,
                         maxInstrumentationTimeoutMs,
-                        isHiddenApiCheckDisabled);
+                        isHiddenApiCheckDisabled,
+                        instrumentationArgs);
         mLatestInstruRes = runResult;
         printTestResult(runResult);
         if (checkResults) {
@@ -553,9 +566,10 @@ public abstract class BaseHostJUnit4Test
             Long testTimeoutMs,
             Long maxTimeToOutputMs,
             Long maxInstrumentationTimeoutMs,
-            boolean isHiddenApiCheckDisabled)
+            boolean isHiddenApiCheckDisabled,
+            Map<String, String> instrumentationArgs)
             throws DeviceNotAvailableException {
-        RemoteAndroidTestRunner testRunner = createTestRunner(pkgName, runner, device.getIDevice());
+        RemoteAndroidTestRunner testRunner = createTestRunner(pkgName, runner, device);
         String runOptions = "";
         // hidden-api-checks flag only exists in P and after.
         if (isHiddenApiCheckDisabled && (device.getApiLevel() >= 28)) {
@@ -587,6 +601,10 @@ public abstract class BaseHostJUnit4Test
         if (maxInstrumentationTimeoutMs != null) {
             testRunner.setMaxTimeout(maxInstrumentationTimeoutMs, TimeUnit.MILLISECONDS);
         }
+        // Pass all the instrumentation arguments
+        for (String key : instrumentationArgs.keySet()) {
+            testRunner.addInstrumentationArg(key, instrumentationArgs.get(key));
+        }
 
         CollectingTestListener listener = createListener();
         if (userId == null) {
@@ -599,8 +617,27 @@ public abstract class BaseHostJUnit4Test
 
     @VisibleForTesting
     RemoteAndroidTestRunner createTestRunner(
-            String packageName, String runnerName, IDevice device) {
-        return new DefaultRemoteAndroidTestRunner(packageName, runnerName, device);
+            String packageName, String runnerName, ITestDevice device)
+            throws DeviceNotAvailableException {
+        if (runnerName == null) {
+            ListInstrumentationParser parser = getListInstrumentationParser();
+            device.executeShellCommand("pm list instrumentation", parser);
+            for (InstrumentationTarget target : parser.getInstrumentationTargets()) {
+                if (packageName.equals(target.packageName)) {
+                    runnerName = target.runnerName;
+                }
+            }
+        }
+        // If the runner name is still null
+        if (runnerName == null) {
+            throw new RuntimeException("No runner was defined and couldn't dynamically find one.");
+        }
+        return new DefaultRemoteAndroidTestRunner(packageName, runnerName, device.getIDevice());
+    }
+
+    @VisibleForTesting
+    ListInstrumentationParser getListInstrumentationParser() {
+        return new ListInstrumentationParser();
     }
 
     @VisibleForTesting

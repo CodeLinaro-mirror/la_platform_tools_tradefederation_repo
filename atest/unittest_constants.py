@@ -41,7 +41,6 @@ FIND_PKG = ROOT + 'foo/bar/jank/src/android/jank/cts/ui\n'
 INT_NAME = 'example/reboot'
 GTF_INT_NAME = 'some/gtf_int_test'
 TEST_DATA_DIR = os.path.join(os.path.dirname(__file__), 'unittest_data')
-RELATIVE_TEST_DATA_DIR = 'relative_test_data_dir'
 
 INT_DIR = 'tf/contrib/res/config'
 GTF_INT_DIR = 'gtf/core/res/config'
@@ -197,3 +196,4 @@ CC_PATH_DATA2 = {constants.TI_REL_CONFIG: CC_CONFIG_FILE,
 CC_PATH_INFO2 = test_info.TestInfo(CC_MODULE_NAME,
                                    atf_tr.AtestTradefedTestRunner.NAME,
                                    CLASS_BUILD_TARGETS, CC_PATH_DATA2)
+CTS_INT_DIR = 'test/suite_harness/tools/cts-tradefed/res/config'

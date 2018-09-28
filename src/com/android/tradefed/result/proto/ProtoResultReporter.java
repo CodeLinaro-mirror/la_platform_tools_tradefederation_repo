@@ -19,11 +19,8 @@ import com.android.tradefed.config.OptionClass;
 import com.android.tradefed.invoker.IInvocationContext;
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.metrics.proto.MetricMeasurement.Metric;
-import com.android.tradefed.result.ILogSaver;
 import com.android.tradefed.result.ILogSaverListener;
 import com.android.tradefed.result.ITestInvocationListener;
-import com.android.tradefed.result.InputStreamSource;
-import com.android.tradefed.result.LogDataType;
 import com.android.tradefed.result.LogFile;
 import com.android.tradefed.result.TestDescription;
 import com.android.tradefed.result.proto.LogFileProto.LogFileInfo;
@@ -46,7 +43,7 @@ import java.util.UUID;
  * extended to handle what to do with the final proto in {@link #processFinalProto(TestRecord)}.
  */
 @OptionClass(alias = "proto-reporter")
-abstract class ProtoResultReporter implements ITestInvocationListener, ILogSaverListener {
+public abstract class ProtoResultReporter implements ITestInvocationListener, ILogSaverListener {
 
     private Stack<TestRecord.Builder> mLatestChild;
     private TestRecord.Builder mInvocationRecordBuilder;
@@ -57,8 +54,10 @@ abstract class ProtoResultReporter implements ITestInvocationListener, ILogSaver
      * #invocationStarted(IInvocationContext)} occurred.
      *
      * @param invocationStartRecord The partial proto populated after the invocationStart.
+     * @param invocationContext The invocation {@link IInvocationContext}.
      */
-    public void processStartInvocation(TestRecord invocationStartRecord) {}
+    public void processStartInvocation(
+            TestRecord invocationStartRecord, IInvocationContext invocationContext) {}
 
     /**
      * Handling of the final proto with all results.
@@ -127,6 +126,7 @@ abstract class ProtoResultReporter implements ITestInvocationListener, ILogSaver
         mInvocationStartTime = System.currentTimeMillis();
         Timestamp startTime = createTimeStamp(mInvocationStartTime);
         mInvocationRecordBuilder.setStartTime(startTime);
+        mInvocationRecordBuilder.setDescription(Any.pack(context.toProto()));
 
         // Put the invocation record at the bottom of the stack
         mLatestChild.add(mInvocationRecordBuilder);
@@ -135,7 +135,7 @@ abstract class ProtoResultReporter implements ITestInvocationListener, ILogSaver
         // of the invocation.
         TestRecord startInvocationProto = mInvocationRecordBuilder.build();
         try {
-            processStartInvocation(startInvocationProto);
+            processStartInvocation(startInvocationProto, context);
         } catch (RuntimeException e) {
             CLog.e("Failed to process invocation started:");
             CLog.e(e);
@@ -167,6 +167,7 @@ abstract class ProtoResultReporter implements ITestInvocationListener, ILogSaver
         moduleBuilder.setTestRecordId(
                 moduleContext.getAttributes().get(ModuleDefinition.MODULE_ID).get(0));
         moduleBuilder.setStartTime(createTimeStamp(System.currentTimeMillis()));
+        moduleBuilder.setDescription(Any.pack(moduleContext.toProto()));
         mLatestChild.add(moduleBuilder);
         try {
             processTestModuleStarted(moduleBuilder.build());
@@ -197,12 +198,18 @@ abstract class ProtoResultReporter implements ITestInvocationListener, ILogSaver
 
     @Override
     public final void testRunStarted(String runName, int testCount) {
+        testRunStarted(runName, testCount, 0);
+    }
+
+    @Override
+    public void testRunStarted(String runName, int testCount, int attemptNumber) {
         TestRecord.Builder runBuilder = TestRecord.newBuilder();
         TestRecord.Builder parent = mLatestChild.peek();
         runBuilder.setParentTestRecordId(parent.getTestRecordId());
         runBuilder.setTestRecordId(runName);
         runBuilder.setNumExpectedChildren(testCount);
         runBuilder.setStartTime(createTimeStamp(System.currentTimeMillis()));
+        runBuilder.setAttemptId(attemptNumber);
 
         mLatestChild.add(runBuilder);
         try {
@@ -233,6 +240,7 @@ abstract class ProtoResultReporter implements ITestInvocationListener, ILogSaver
     @Override
     public final void testRunEnded(long elapsedTimeMillis, HashMap<String, Metric> runMetrics) {
         TestRecord.Builder runBuilder = mLatestChild.pop();
+        // TODO: Make sure the end time match the elapsed time
         runBuilder.setEndTime(createTimeStamp(System.currentTimeMillis()));
         runBuilder.putAllMetrics(runMetrics);
         TestRecord.Builder parentBuilder = mLatestChild.peek();
@@ -251,6 +259,11 @@ abstract class ProtoResultReporter implements ITestInvocationListener, ILogSaver
     // test case events
 
     @Override
+    public final void testStarted(TestDescription test) {
+        testStarted(test, System.currentTimeMillis());
+    }
+
+    @Override
     public final void testStarted(TestDescription test, long startTime) {
         TestRecord.Builder testBuilder = TestRecord.newBuilder();
         TestRecord.Builder parent = mLatestChild.peek();
@@ -266,6 +279,11 @@ abstract class ProtoResultReporter implements ITestInvocationListener, ILogSaver
             CLog.e("Failed to process invocation ended:");
             CLog.e(e);
         }
+    }
+
+    @Override
+    public void testEnded(TestDescription test, HashMap<String, Metric> testMetrics) {
+        testEnded(test, System.currentTimeMillis(), testMetrics);
     }
 
     @Override
@@ -320,17 +338,6 @@ abstract class ProtoResultReporter implements ITestInvocationListener, ILogSaver
     // log events
 
     @Override
-    public final void testLogSaved(
-            String dataName, LogDataType dataType, InputStreamSource dataStream, LogFile logFile) {
-        // Ignored
-    }
-
-    @Override
-    public final void setLogSaver(ILogSaver logSaver) {
-        // Ignored
-    }
-
-    @Override
     public final void logAssociation(String dataName, LogFile logFile) {
         TestRecord.Builder current = mLatestChild.peek();
         Map<String, Any> fullmap = new HashMap<>();
@@ -341,7 +348,10 @@ abstract class ProtoResultReporter implements ITestInvocationListener, ILogSaver
     }
 
     private ChildReference createChildReference(TestRecord record) {
-        return ChildReference.newBuilder().setInlineTestRecord(record).build();
+        ChildReference.Builder child = ChildReference.newBuilder();
+        child.setTestRecordId(record.getTestRecordId());
+        child.setInlineTestRecord(record);
+        return child.build();
     }
 
     /** Create and populate Timestamp as recommended in the javadoc of the Timestamp proto. */
@@ -356,10 +366,14 @@ abstract class ProtoResultReporter implements ITestInvocationListener, ILogSaver
         LogFileInfo.Builder logFileBuilder = LogFileInfo.newBuilder();
         logFileBuilder
                 .setPath(logFile.getPath())
-                .setUrl(logFile.getUrl())
                 .setIsText(logFile.isText())
+                .setLogType(logFile.getType().toString())
                 .setIsCompressed(logFile.isCompressed())
                 .setSize(logFile.getSize());
+        // Url can be null so avoid NPE by checking it before setting the proto
+        if (logFile.getUrl() != null) {
+            logFileBuilder.setUrl(logFile.getUrl());
+        }
         return logFileBuilder.build();
     }
 }

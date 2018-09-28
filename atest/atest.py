@@ -80,10 +80,12 @@ def _configure_logging(verbose):
     Args:
         verbose: A boolean. If true display DEBUG level logs.
     """
+    log_format = '%(asctime)s %(filename)s:%(lineno)s:%(levelname)s: %(message)s'
+    datefmt = '%Y-%m-%d %H:%M:%S'
     if verbose:
-        logging.basicConfig(level=logging.DEBUG)
+        logging.basicConfig(level=logging.DEBUG, format=log_format, datefmt=datefmt)
     else:
-        logging.basicConfig(level=logging.INFO, format='%(message)s')
+        logging.basicConfig(level=logging.INFO, format=log_format, datefmt=datefmt)
 
 
 def _missing_environment_variables():
@@ -136,6 +138,8 @@ def get_extra_args(args):
         extra_args[constants.ALL_ABI] = args.all_abi
     if args.generate_new_metrics:
         extra_args[constants.POST_PATCH_ITERATIONS] = args.generate_new_metrics
+    if args.host:
+        extra_args[constants.HOST] = args.host
     if args.custom_args:
         extra_args[constants.CUSTOM_ARGS] = args.custom_args
     return extra_args
@@ -160,6 +164,38 @@ def _get_regression_detection_args(args, results_dir):
     regression_args[constants.POST_PATCH_FOLDER] = post_patch_folder
     return regression_args
 
+
+def _validate_exec_mode(args, test_infos):
+    """Validate all test execution modes are not in conflict.
+
+    Exit the program with error code if have device-only and host-only.
+    If no conflict and host side, add args.host=True.
+
+    Args:
+        args: parsed args object.
+        test_info: TestInfo object.
+
+    Returns:
+        Updated args.
+    """
+    all_device_modes = [x.get_supported_exec_mode() for x in test_infos]
+    # In the case of '$atest <device-only> --host', exit.
+    if args.host and constants.DEVICE_TEST in all_device_modes:
+        err_msg = ('Test side and option(--host) conflict. Please remove '
+                   '--host if the test run on device side.')
+        logging.error(err_msg)
+        sys.exit(constants.EXIT_CODE_ERROR)
+    # In the case of '$atest <host-only> <device-only> --host' or
+    # '$atest <host-only> <device-only>', exit.
+    if (constants.DEVICELESS_TEST in all_device_modes and
+            constants.DEVICE_TEST in all_device_modes):
+        err_msg = 'There are host-only and device-only tests in command.'
+        logging.error(err_msg)
+        sys.exit(constants.EXIT_CODE_ERROR)
+    # In the case of '$atest <host-only>', we add --host to run on host-side.
+    if not args.host:
+        args.host = bool(constants.DEVICELESS_TEST in all_device_modes)
+    return args
 
 def _will_run_tests(args):
     """Determine if there are tests to run.
@@ -257,6 +293,55 @@ def _validate_args(args):
     if not _has_valid_test_mapping_args(args):
         sys.exit(constants.EXIT_CODE_ERROR)
 
+
+def _print_module_info_from_module_name(mod_info, module_name):
+    """print out the related module_info for a module_name.
+
+    Args:
+        mod_info: ModuleInfo object.
+        module_name: A string of module.
+
+    Returns:
+        True if the module_info is found.
+    """
+    title_mapping = {constants.MODULE_PATH: "Source code path",
+                     constants.MODULE_INSTALLED: "Installed path",
+                     constants.MODULE_COMPATIBILITY_SUITES: "Compatibility suite"}
+    target_module_info = mod_info.get_module_info(module_name)
+    is_module_found = False
+    if target_module_info:
+        atest_utils.colorful_print(module_name, constants.GREEN, True)
+        for title_key in title_mapping.iterkeys():
+            atest_utils.colorful_print("\t%s" % title_mapping[title_key],
+                                       constants.BLUE, True)
+            for info_value in target_module_info[title_key]:
+                atest_utils.colorful_print("\t\t%s" % info_value, constants.BLUE)
+        is_module_found = True
+    return is_module_found
+
+
+def _print_test_info(mod_info, test_infos):
+    """Print the module information from TestInfos.
+
+    Args:
+        mod_info: ModuleInfo object.
+        test_infos: A list of TestInfos.
+
+    Returns:
+        Always return EXIT_CODE_SUCCESS
+    """
+    for test_info in test_infos:
+        _print_module_info_from_module_name(mod_info, test_info.test_name)
+        atest_utils.colorful_print("\tRelated build targets", constants.MAGENTA,
+                                   True)
+        atest_utils.colorful_print("\t\t%s" % str(test_info.build_targets),
+                                   constants.YELLOW, False)
+        for build_target in test_info.build_targets:
+            if build_target != test_info.test_name:
+                _print_module_info_from_module_name(mod_info, build_target)
+        atest_utils.colorful_print("", constants.WHITE)
+    return constants.EXIT_CODE_SUCCESS
+
 def main(argv):
     """Entry point of atest script.
 
@@ -278,12 +363,15 @@ def main(argv):
     if _will_run_tests(args):
         try:
             build_targets, test_infos = translator.translate(args)
+            args = _validate_exec_mode(args, test_infos)
         except atest_error.TestDiscoveryException:
             logging.exception('Error occured in test discovery:')
             logging.info('This can happen after a repo sync or if the test is '
                          'new. Running: with "%s"  may resolve the issue.',
                          constants.REBUILD_MODULE_INFO_FLAG)
             return constants.EXIT_CODE_TEST_NOT_FOUND
+    if args.info:
+        return _print_test_info(mod_info, test_infos)
     build_targets |= test_runner_handler.get_test_runner_reqs(mod_info,
                                                               test_infos)
     extra_args = get_extra_args(args)

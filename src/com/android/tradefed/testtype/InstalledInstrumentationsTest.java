@@ -39,12 +39,9 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Runs all instrumentation found on current device.
- */
+/** Runs all instrumentation found on current device. */
 @OptionClass(alias = "installed-instrumentation")
-public class InstalledInstrumentationsTest
-        implements IDeviceTest, IResumableTest, IShardableTest, IStrictShardableTest {
+public class InstalledInstrumentationsTest implements IDeviceTest, IResumableTest, IShardableTest {
 
     /** the metric key name for the test coverage target value */
     // TODO: move this to a more generic location
@@ -318,8 +315,17 @@ public class InstalledInstrumentationsTest
                 sendCoverage(test.getPackageName(), test.getCoverageTarget(), listener);
             }
             test.setDevice(getDevice());
-            test.setClassName(mTestClass);
-            test.setTestPackageName(mTestPackageName);
+            if (mTestClass != null) {
+                test.setClassName(mTestClass);
+                if (mTestPackageName != null) {
+                    CLog.e(
+                            "Ignoring --package option with value '%s' since it's incompatible "
+                                    + "with using --class at the same time.",
+                            mTestPackageName);
+                }
+            } else if (mTestPackageName != null) {
+                test.setTestPackageName(mTestPackageName);
+            }
             test.run(listener);
             // test completed, remove from list
             mTests.remove(0);
@@ -397,11 +403,7 @@ public class InstalledInstrumentationsTest
         return null;
     }
 
-    /**
-     * {@inheritDoc}
-     */
-    @Override
-    public IRemoteTest getTestShard(int shardCount, int shardIndex) {
+    private IRemoteTest getTestShard(int shardCount, int shardIndex) {
         InstalledInstrumentationsTest shard = new InstalledInstrumentationsTest();
         try {
             OptionCopier.copyOptions(this, shard);

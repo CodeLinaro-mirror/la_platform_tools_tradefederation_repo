@@ -324,11 +324,13 @@ public class TestInvocationTest extends TestCase {
         BuildRetrievalError exception = new BuildRetrievalError("error", null, mMockBuildInfo);
         EasyMock.expect(mMockBuildProvider.getBuild()).andThrow(exception);
         EasyMock.expect(mMockBuildInfo.getTestTag()).andStubReturn(null);
+
         setupMockFailureListeners(exception);
         setupInvoke();
         IRemoteTest test = EasyMock.createMock(IRemoteTest.class);
         CommandOptions cmdOptions = new CommandOptions();
         final String expectedTestTag = "TEST_TAG";
+        mMockBuildInfo.setTestTag(expectedTestTag);
         cmdOptions.setTestTag(expectedTestTag);
         mStubConfiguration.setCommandOptions(cmdOptions);
         mStubConfiguration.setTest(test);
@@ -352,14 +354,27 @@ public class TestInvocationTest extends TestCase {
      */
     public void testInvoke_noBuild() throws Throwable  {
         EasyMock.expect(mMockBuildProvider.getBuild()).andReturn(null);
+        setupInvoke();
+        setupMockFailureListenersAny(new BuildRetrievalError("No build found to test."), true);
+
         IRemoteTest test = EasyMock.createMock(IRemoteTest.class);
         mStubConfiguration.setTest(test);
-        mMockBuildProvider.cleanUp(mMockBuildInfo);
+        EasyMock.expect(mMockLogger.getLog()).andReturn(EMPTY_STREAM_SOURCE);
+        EasyMock.expect(mMockDevice.getLogcat()).andReturn(EMPTY_STREAM_SOURCE).times(2);
+        mMockDevice.clearLogcat();
+        EasyMock.expectLastCall().times(2);
+        Capture<IBuildInfo> captured = new Capture<>();
+        mMockBuildProvider.cleanUp(EasyMock.capture(captured));
+        mMockLogRegistry.unregisterLogger();
         mMockLogRegistry.dumpToGlobalLog(mMockLogger);
-        setupInvoke();
+        mMockLogger.closeLog();
         replayMocks(test, mockRescheduler);
         mTestInvocation.invoke(mStubInvocationMetadata, mStubConfiguration, mockRescheduler);
         verifyMocks(test);
+
+        IBuildInfo stubBuild = captured.getValue();
+        assertEquals(BuildInfo.UNKNOWN_BUILD_ID, stubBuild.getBuildId());
+        stubBuild.cleanUp();
     }
 
     /**
@@ -372,18 +387,31 @@ public class TestInvocationTest extends TestCase {
         EasyMock.expect(test.isRetriable()).andReturn(Boolean.TRUE);
 
         EasyMock.expect(mockRescheduler.rescheduleCommand()).andReturn(EasyMock.anyBoolean());
-
         mStubConfiguration.setTest(test);
         mStubConfiguration.getCommandOptions().setLoopMode(false);
         mMockLogRegistry.dumpToGlobalLog(mMockLogger);
         EasyMock.expectLastCall().times(1);
+
         setupInvoke();
-        mMockBuildProvider.cleanUp(mMockBuildInfo);
+        setupMockFailureListenersAny(new BuildRetrievalError("No build found to test."), true);
+        Capture<IBuildInfo> captured = new Capture<>();
+        mMockBuildProvider.cleanUp(EasyMock.capture(captured));
+        EasyMock.expect(mMockLogger.getLog()).andReturn(EMPTY_STREAM_SOURCE);
+        EasyMock.expect(mMockDevice.getLogcat()).andReturn(EMPTY_STREAM_SOURCE).times(2);
+        mMockDevice.clearLogcat();
+        EasyMock.expectLastCall().times(2);
+        mMockLogRegistry.unregisterLogger();
+        mMockLogger.closeLog();
+
         replayMocks(test);
         EasyMock.replay(mockRescheduler);
         mTestInvocation.invoke(mStubInvocationMetadata, mStubConfiguration, mockRescheduler);
         EasyMock.verify(mockRescheduler);
         verifyMocks(test);
+
+        IBuildInfo stubBuild = captured.getValue();
+        assertEquals(BuildInfo.UNKNOWN_BUILD_ID, stubBuild.getBuildId());
+        stubBuild.cleanUp();
     }
 
     /**
@@ -848,8 +876,8 @@ public class TestInvocationTest extends TestCase {
 
     /**
      * Test the {@link TestInvocation#invoke(IInvocationContext, IConfiguration, IRescheduler,
-     * ITestInvocationListener[])}
-     * scenario with {@link IStrictShardableTest} when a shard index is given.
+     * ITestInvocationListener[])} scenario with {@link IStrictShardableTest} when a shard index is
+     * given (strict sharding scenario: both shard-count and shard-index are given)
      */
     public void testInvoke_strictShardableTest_withShardIndex() throws Throwable {
         mTestInvocation =
@@ -889,6 +917,7 @@ public class TestInvocationTest extends TestCase {
         mStubConfiguration.setCommandLine(commandLine);
         mStubConfiguration.getCommandOptions().setShardCount(shardCount);
         mStubConfiguration.getCommandOptions().setShardIndex(shardIndex);
+        mStubConfiguration.getCommandOptions().setUseTfSharding(false);
 
         setupInvokeWithBuild();
         setupMockSuccessListeners();
@@ -908,8 +937,8 @@ public class TestInvocationTest extends TestCase {
 
     /**
      * Test the {@link TestInvocation#invoke(IInvocationContext, IConfiguration, IRescheduler,
-     * ITestInvocationListener[])}
-     * scenario with non-{@link IStrictShardableTest} when shard index 0 is given.
+     * ITestInvocationListener[])} scenario with non-{@link IStrictShardableTest} when shard index 0
+     * is given (strict sharding scenario: both shard-count and shard-index are given)
      */
     public void testInvoke_nonStrictShardableTest_withShardIndexZero() throws Throwable {
         String[] commandLine = {"config", "arg"};
@@ -920,6 +949,7 @@ public class TestInvocationTest extends TestCase {
         mStubConfiguration.setCommandLine(commandLine);
         mStubConfiguration.getCommandOptions().setShardCount(shardCount);
         mStubConfiguration.getCommandOptions().setShardIndex(shardIndex);
+        mStubConfiguration.getCommandOptions().setUseTfSharding(false);
 
         setupInvokeWithBuild();
         setupMockSuccessListeners();
@@ -938,8 +968,8 @@ public class TestInvocationTest extends TestCase {
 
     /**
      * Test the {@link TestInvocation#invoke(IInvocationContext, IConfiguration, IRescheduler,
-     * ITestInvocationListener[])}
-     * scenario with non-{@link IStrictShardableTest} when a shard index non-0 is given.
+     * ITestInvocationListener[])} scenario with non-{@link IStrictShardableTest} when a shard index
+     * non-0 is given (strict sharding scenario: both shard-count and shard-index are given)
      */
     public void testInvoke_nonStrictShardableTest_withShardIndexNonZero() throws Throwable {
         mTestInvocation =
@@ -982,6 +1012,7 @@ public class TestInvocationTest extends TestCase {
         mStubConfiguration.setCommandLine(commandLine);
         mStubConfiguration.getCommandOptions().setShardCount(shardCount);
         mStubConfiguration.getCommandOptions().setShardIndex(shardIndex);
+        mStubConfiguration.getCommandOptions().setUseTfSharding(false);
 
         setupInvokeWithBuild();
         setupMockSuccessListeners();
@@ -1201,8 +1232,8 @@ public class TestInvocationTest extends TestCase {
      * However note that, across all listeners, any getSummary call will precede all putSummary
      * calls.
      */
-    private void setupMockListeners(InvocationStatus status, Throwable throwable)
-            throws IOException {
+    private void setupMockListeners(
+            InvocationStatus status, Throwable throwable, boolean stubFailures) throws IOException {
         // invocationStarted
         mMockLogSaver.invocationStarted(mStubInvocationMetadata);
         mMockTestListener.invocationStarted(mStubInvocationMetadata);
@@ -1227,8 +1258,13 @@ public class TestInvocationTest extends TestCase {
 
         // invocationFailed
         if (!status.equals(InvocationStatus.SUCCESS)) {
-            mMockTestListener.invocationFailed(EasyMock.eq(throwable));
-            mMockSummaryListener.invocationFailed(EasyMock.eq(throwable));
+            if (stubFailures) {
+                mMockTestListener.invocationFailed(EasyMock.anyObject());
+                mMockSummaryListener.invocationFailed(EasyMock.anyObject());
+            } else {
+                mMockTestListener.invocationFailed(EasyMock.eq(throwable));
+                mMockSummaryListener.invocationFailed(EasyMock.eq(throwable));
+            }
         }
 
         if (throwable instanceof BuildRetrievalError) {
@@ -1485,11 +1521,16 @@ public class TestInvocationTest extends TestCase {
     }
 
     private void setupMockSuccessListeners() throws IOException {
-        setupMockListeners(InvocationStatus.SUCCESS, null);
+        setupMockListeners(InvocationStatus.SUCCESS, null, false);
     }
 
     private void setupMockFailureListeners(Throwable throwable) throws IOException {
-        setupMockListeners(InvocationStatus.FAILED, throwable);
+        setupMockListeners(InvocationStatus.FAILED, throwable, false);
+    }
+
+    private void setupMockFailureListenersAny(Throwable throwable, boolean stubFailures)
+            throws IOException {
+        setupMockListeners(InvocationStatus.FAILED, throwable, stubFailures);
     }
 
     private void verifySummaryListener() {
@@ -1543,9 +1584,7 @@ public class TestInvocationTest extends TestCase {
         context.addAllocatedDevice("DEFAULT_DEVICE", device1);
         EasyMock.expect(device1.getSerialNumber()).andReturn("serial1").anyTimes();
         EasyMock.expect(device1.getIDevice()).andReturn(idevice).anyTimes();
-        EasyMock.expect(device1.getLogcat()).andReturn(EMPTY_STREAM_SOURCE).times(1);
-        device1.clearLogcat();
-        EasyMock.expectLastCall().once();
+
         device1.preInvocationSetup((IBuildInfo) EasyMock.anyObject());
         EasyMock.expectLastCall().once();
 
@@ -1553,18 +1592,11 @@ public class TestInvocationTest extends TestCase {
         OptionSetter setter = new OptionSetter(commandOption);
         setter.setOptionValue("skip-pre-device-setup", "false");
         mStubConfiguration.setCommandOptions(commandOption);
-
-        EasyMock.expect(mMockPreparer.isDisabled()).andReturn(true);
         // Not expect isTearDownDisabled.
-
         ITestInvocationListener listener = EasyMock.createStrictMock(ITestInvocationListener.class);
-        listener.testLog(
-                EasyMock.startsWith(LOGCAT_NAME_SETUP),
-                EasyMock.eq(LogDataType.LOGCAT),
-                (InputStreamSource) EasyMock.anyObject());
-
         EasyMock.replay(device1, listener, mMockPreparer);
-        new InvocationExecution().doSetup(context, mStubConfiguration, listener);
+        new InvocationExecution()
+                .runDevicePreInvocationSetup(context, mStubConfiguration, listener);
         EasyMock.verify(device1, listener, mMockPreparer);
 
     }

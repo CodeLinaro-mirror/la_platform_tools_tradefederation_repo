@@ -34,6 +34,7 @@ import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.DeviceUnresponsiveException;
 import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.device.NullDevice;
+import com.android.tradefed.device.TcpDevice;
 import com.android.tradefed.device.metric.BaseDeviceMetricCollector;
 import com.android.tradefed.device.metric.DeviceMetricData;
 import com.android.tradefed.device.metric.IMetricCollector;
@@ -44,11 +45,8 @@ import com.android.tradefed.invoker.InvocationContext;
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.metrics.proto.MetricMeasurement.Measurements;
 import com.android.tradefed.metrics.proto.MetricMeasurement.Metric;
-import com.android.tradefed.result.ByteArrayInputStreamSource;
 import com.android.tradefed.result.ILogSaver;
 import com.android.tradefed.result.ITestInvocationListener;
-import com.android.tradefed.result.InputStreamSource;
-import com.android.tradefed.result.LogDataType;
 import com.android.tradefed.result.TestDescription;
 import com.android.tradefed.suite.checker.ISystemStatusChecker;
 import com.android.tradefed.suite.checker.KeyguardStatusChecker;
@@ -106,10 +104,8 @@ public class ITestSuiteTest {
     private Injector mInjector;
     private InvocationScopeModule mInvocationScope;
 
-    /**
-     * Very basic implementation of {@link ITestSuite} to test it.
-     */
-    static class TestSuiteImpl extends ITestSuite {
+    /** Very basic implementation of {@link ITestSuite} to test it. */
+    public static class TestSuiteImpl extends ITestSuite {
         private int mNumTests = 1;
 
         public TestSuiteImpl() {}
@@ -297,8 +293,6 @@ public class ITestSuiteTest {
      */
     @Test
     public void testRun_failedSystemChecker() throws Exception {
-        final byte[] fakeData = "fakeData".getBytes();
-        InputStreamSource fakeSource = new ByteArrayInputStreamSource(fakeData);
         List<ISystemStatusChecker> sysChecker = new ArrayList<ISystemStatusChecker>();
         sysChecker.add(mMockSysChecker);
         mTestSuite.setSystemStatusChecker(sysChecker);
@@ -306,12 +300,39 @@ public class ITestSuiteTest {
         result.setErrorMessage("some failures.");
         EasyMock.expect(mMockSysChecker.preExecutionCheck(EasyMock.eq(mMockDevice)))
                 .andReturn(result);
-        EasyMock.expect(mMockDevice.getBugreport()).andReturn(fakeSource).times(2);
-        mMockListener.testLog((String)EasyMock.anyObject(), EasyMock.eq(LogDataType.BUGREPORT),
-                EasyMock.eq(fakeSource));
-        EasyMock.expectLastCall().times(2);
+        EasyMock.expect(
+                        mMockDevice.logBugreport(
+                                EasyMock.anyObject(), EasyMock.same(mMockListener)))
+                .andReturn(true)
+                .times(2);
         EasyMock.expect(mMockSysChecker.postExecutionCheck(EasyMock.eq(mMockDevice)))
                 .andReturn(result);
+        expectTestRun(mMockListener);
+        replayMocks();
+        mTestSuite.run(mMockListener);
+        verifyMocks();
+    }
+
+    /**
+     * Test for {@link ITestSuite#run(ITestInvocationListener)} when the System status checker is
+     * failing with a runtime exception. RuntimeException is interpreted as a checker failure.
+     */
+    @Test
+    public void testRun_failedSystemChecker_runtimeException() throws Exception {
+        List<ISystemStatusChecker> sysChecker = new ArrayList<ISystemStatusChecker>();
+        sysChecker.add(mMockSysChecker);
+        mTestSuite.setSystemStatusChecker(sysChecker);
+
+        EasyMock.expect(mMockSysChecker.preExecutionCheck(EasyMock.eq(mMockDevice)))
+                .andThrow(new RuntimeException("I failed."));
+        EasyMock.expect(
+                        mMockDevice.logBugreport(
+                                EasyMock.anyObject(), EasyMock.same(mMockListener)))
+                .andReturn(true)
+                .times(2);
+
+        EasyMock.expect(mMockSysChecker.postExecutionCheck(EasyMock.eq(mMockDevice)))
+                .andThrow(new RuntimeException("I failed post."));
         expectTestRun(mMockListener);
         replayMocks();
         mTestSuite.run(mMockListener);
@@ -326,19 +347,17 @@ public class ITestSuiteTest {
     public void testRun_failedSystemChecker_reportFailure() throws Exception {
         OptionSetter setter = new OptionSetter(mTestSuite);
         setter.setOptionValue("report-system-checkers", "true");
-        final byte[] fakeData = "fakeData".getBytes();
-        InputStreamSource fakeSource = new ByteArrayInputStreamSource(fakeData);
         List<ISystemStatusChecker> sysChecker = new ArrayList<ISystemStatusChecker>();
         sysChecker.add(mMockSysChecker);
         mTestSuite.setSystemStatusChecker(sysChecker);
         EasyMock.expect(mMockSysChecker.preExecutionCheck(EasyMock.eq(mMockDevice)))
                 .andReturn(new StatusCheckerResult(CheckStatus.SUCCESS));
-        EasyMock.expect(mMockDevice.getBugreport()).andReturn(fakeSource).times(1);
-        mMockListener.testLog(
-                (String) EasyMock.anyObject(),
-                EasyMock.eq(LogDataType.BUGREPORT),
-                EasyMock.eq(fakeSource));
-        EasyMock.expectLastCall().times(1);
+        EasyMock.expect(
+                        mMockDevice.logBugreport(
+                                EasyMock.anyObject(), EasyMock.same(mMockListener)))
+                .andReturn(true)
+                .times(1);
+
         StatusCheckerResult result = new StatusCheckerResult(CheckStatus.FAILED);
         result.setErrorMessage("some failures.");
         EasyMock.expect(mMockSysChecker.postExecutionCheck(EasyMock.eq(mMockDevice)))
@@ -1230,6 +1249,32 @@ public class ITestSuiteTest {
         Set<IAbi> res = mTestSuite.getAbis(mMockDevice);
         assertEquals(1, res.size());
         assertEquals("arm64-v8a", res.iterator().next().getName());
+        EasyMock.verify(mMockDevice);
+    }
+
+    /** If a device does not return any abi, throw an exception we cannot decide. */
+    @Test
+    public void testNoAbi() throws Exception {
+        EasyMock.reset(mMockDevice);
+        EasyMock.expect(mMockDevice.getIDevice()).andStubReturn(new TcpDevice("tcp-device-0"));
+        Set<String> expectedAbis = new HashSet<>();
+        expectedAbis.add("arm64-v8a");
+        expectedAbis.add("armeabi-v7a");
+
+        EasyMock.expect(mMockDevice.getProperty("ro.product.cpu.abilist")).andReturn(null);
+        EasyMock.expect(mMockDevice.getProperty("ro.product.cpu.abi")).andReturn(null);
+
+        EasyMock.expect(mMockDevice.getSerialNumber()).andReturn("SERIAL");
+
+        EasyMock.replay(mMockDevice);
+        try {
+            mTestSuite.getAbis(mMockDevice);
+            fail("Should have thrown an exception.");
+        } catch (IllegalArgumentException expected) {
+            // Expected
+            assertEquals(
+                    "Couldn't determinate the abi of the device 'SERIAL'.", expected.getMessage());
+        }
         EasyMock.verify(mMockDevice);
     }
 

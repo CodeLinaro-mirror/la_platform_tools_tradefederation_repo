@@ -18,13 +18,13 @@ package com.android.tradefed.testtype.junit4;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
-import com.android.ddmlib.IDevice;
 import com.android.ddmlib.testrunner.IRemoteAndroidTestRunner;
 import com.android.ddmlib.testrunner.RemoteAndroidTestRunner;
 import com.android.tradefed.build.IBuildInfo;
 import com.android.tradefed.command.remote.DeviceDescriptor;
 import com.android.tradefed.config.ConfigurationDef;
 import com.android.tradefed.config.OptionSetter;
+import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.device.StubDevice;
 import com.android.tradefed.invoker.IInvocationContext;
@@ -39,6 +39,7 @@ import com.android.tradefed.testtype.Abi;
 import com.android.tradefed.testtype.DeviceJUnit4ClassRunner;
 import com.android.tradefed.testtype.HostTest;
 import com.android.tradefed.util.FileUtil;
+import com.android.tradefed.util.ListInstrumentationParser;
 
 import org.easymock.EasyMock;
 import org.junit.Assert;
@@ -76,6 +77,18 @@ public class BaseHostJUnit4TestTest {
             listener.testRunEnded(500l, new HashMap<String, Metric>());
             return listener;
         }
+
+        @Override
+        ListInstrumentationParser getListInstrumentationParser() {
+            ListInstrumentationParser parser = new ListInstrumentationParser();
+            parser.processNewLines(
+                    new String[] {
+                        "instrumentation:com.package/"
+                                + "android.support.test.runner.AndroidJUnitRunner "
+                                + "(target=com.example2)"
+                    });
+            return parser;
+        }
     }
 
     /**
@@ -83,7 +96,7 @@ public class BaseHostJUnit4TestTest {
      * run.
      */
     @RunWith(DeviceJUnit4ClassRunner.class)
-    public static class FailureHostJUnit4Test extends BaseHostJUnit4Test {
+    public static class FailureHostJUnit4Test extends TestableHostJUnit4Test {
         @Test
         public void testOne() {
             Assert.assertNotNull(getDevice());
@@ -153,6 +166,8 @@ public class BaseHostJUnit4TestTest {
         test.setDevice(mMockDevice);
         test.setBuild(mMockBuild);
         test.setInvocationContext(mMockContext);
+        mMockDevice.executeShellCommand(
+                EasyMock.eq("pm list instrumentation"), EasyMock.anyObject());
         EasyMock.expect(mMockDevice.getIDevice()).andReturn(new StubDevice("serial"));
         EasyMock.expect(
                         mMockDevice.runInstrumentationTests(
@@ -177,7 +192,7 @@ public class BaseHostJUnit4TestTest {
                 new TestableHostJUnit4Test() {
                     @Override
                     RemoteAndroidTestRunner createTestRunner(
-                            String packageName, String runnerName, IDevice device) {
+                            String packageName, String runnerName, ITestDevice device) {
                         return runner;
                     }
                 };
@@ -185,7 +200,6 @@ public class BaseHostJUnit4TestTest {
         test.setBuild(mMockBuild);
         test.setInvocationContext(mMockContext);
         test.setAbi(new Abi("arm", "32"));
-        EasyMock.expect(mMockDevice.getIDevice()).andReturn(new StubDevice("serial"));
         EasyMock.expect(
                         mMockDevice.runInstrumentationTests(
                                 (IRemoteAndroidTestRunner) EasyMock.anyObject(),
@@ -213,6 +227,8 @@ public class BaseHostJUnit4TestTest {
         test.setDevice(mMockDevice);
         test.setBuild(mMockBuild);
         test.setInvocationContext(mMockContext);
+        mMockDevice.executeShellCommand(
+                EasyMock.eq("pm list instrumentation"), EasyMock.anyObject());
         EasyMock.expect(mMockDevice.getIDevice()).andReturn(new StubDevice("serial"));
         EasyMock.expect(
                         mMockDevice.runInstrumentationTestsAsUser(
@@ -222,7 +238,7 @@ public class BaseHostJUnit4TestTest {
                 .andReturn(true);
         EasyMock.replay(mMockBuild, mMockDevice);
         try {
-            test.runDeviceTests("package", "class", 0, null);
+            test.runDeviceTests("com.package", "class", 0, null);
         } catch (AssumptionViolatedException e) {
             // Ensure that the Assume logic in the test does not make a false pass for the unit test
             fail("Should not have thrown an Assume exception.");
@@ -236,11 +252,19 @@ public class BaseHostJUnit4TestTest {
      */
     @Test
     public void testRunDeviceTestsWithOptions() throws Exception {
-        TestableHostJUnit4Test test = new TestableHostJUnit4Test();
+        RemoteAndroidTestRunner mockRunner = Mockito.mock(RemoteAndroidTestRunner.class);
+        TestableHostJUnit4Test test =
+                new TestableHostJUnit4Test() {
+                    @Override
+                    RemoteAndroidTestRunner createTestRunner(
+                            String packageName, String runnerName, ITestDevice device)
+                            throws DeviceNotAvailableException {
+                        return mockRunner;
+                    }
+                };
         test.setDevice(mMockDevice);
         test.setBuild(mMockBuild);
         test.setInvocationContext(mMockContext);
-        EasyMock.expect(mMockDevice.getIDevice()).andReturn(new StubDevice("serial"));
         EasyMock.expect(
                         mMockDevice.runInstrumentationTests(
                                 (IRemoteAndroidTestRunner) EasyMock.anyObject(),
@@ -249,11 +273,17 @@ public class BaseHostJUnit4TestTest {
         EasyMock.replay(mMockBuild, mMockDevice);
         try {
             test.runDeviceTests(
-                    new DeviceTestRunOptions("com.package").setTestClassName("testClass"));
+                    new DeviceTestRunOptions("com.package")
+                            .setTestClassName("testClass")
+                            .addInstrumentationArg("test", "value")
+                            .addInstrumentationArg("test2", "value2"));
         } catch (AssumptionViolatedException e) {
             // Ensure that the Assume logic in the test does not make a false pass for the unit test
             fail("Should not have thrown an Assume exception.");
         }
+        // Our args are translated to the runner
+        Mockito.verify(mockRunner).addInstrumentationArg("test", "value");
+        Mockito.verify(mockRunner).addInstrumentationArg("test2", "value2");
         EasyMock.verify(mMockBuild, mMockDevice);
     }
 
@@ -267,6 +297,8 @@ public class BaseHostJUnit4TestTest {
         test.setDevice(mMockDevice);
         test.setBuild(mMockBuild);
         test.setInvocationContext(mMockContext);
+        mMockDevice.executeShellCommand(
+                EasyMock.eq("pm list instrumentation"), EasyMock.anyObject());
         EasyMock.expect(mMockDevice.getIDevice()).andReturn(new StubDevice("serial"));
         EasyMock.expect(
                         mMockDevice.runInstrumentationTests(
@@ -275,7 +307,7 @@ public class BaseHostJUnit4TestTest {
                 .andReturn(true);
         EasyMock.replay(mMockBuild, mMockDevice);
         try {
-            test.runDeviceTests("com.package", "testClass");
+            test.runDeviceTests("com.package", "class");
         } catch (AssumptionViolatedException e) {
             // Ensure that the Assume logic in the test does not make a false pass for the unit test
             fail("Should not have thrown an Assume exception.");

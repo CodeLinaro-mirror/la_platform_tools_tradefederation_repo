@@ -61,7 +61,6 @@ class ModuleFinder(test_finder_base.TestFinderBase):
         """Validate if this module has a test config.
 
         A module can have a test config in the following manner:
-          - The module name is not for 2nd architecture.
           - AndroidTest.xml at the module path.
           - Auto-generated config via the auto_test_config key in module-info.json.
 
@@ -71,10 +70,6 @@ class ModuleFinder(test_finder_base.TestFinderBase):
         Returns:
             True if this module has a test config, False otherwise.
         """
-        # Check if the module is for 2nd architecture.
-        if test_finder_utils.is_2nd_arch_module(mod_info):
-            return False
-
         # Check for AndroidTest.xml at the module path.
         for path in mod_info.get(constants.MODULE_PATH, []):
             if os.path.isfile(os.path.join(self.root_dir, path,
@@ -105,20 +100,29 @@ class ModuleFinder(test_finder_base.TestFinderBase):
             return True
         return False
 
-    def _get_first_testable_module(self, path):
-        """Returns first testable module given module path.
+    def _determine_testable_module(self, path):
+        """Determine which module the user is trying to test.
+
+        Returns the module to test. If there are multiple possibilities, will
+        ask the user. Otherwise will return the only module found.
 
         Args:
             path: String path of module to look for.
 
         Returns:
-            String of first installed module name.
+            String of the module name.
         """
+        testable_modules = []
         for mod in self.module_info.get_module_names(path):
             mod_info = self.module_info.get_module_info(mod)
+            # Robolectric tests always exist in pairs of 2, one module to build
+            # the test and another to run it. For now, we are assuming they are
+            # isolated in their own folders and will return if we find one.
+            if self._is_robolectric_test(mod):
+                return mod
             if self._is_testable_module(mod_info):
-                return mod_info.get(constants.MODULE_NAME)
-        return None
+                testable_modules.append(mod_info.get(constants.MODULE_NAME))
+        return test_finder_utils.extract_test_from_tests(testable_modules)
 
     def _is_vts_module(self, module_name):
         """Returns True if the module is a vts module, else False."""
@@ -230,12 +234,16 @@ class ModuleFinder(test_finder_base.TestFinderBase):
         Return:
             TestInfo that has been modified as needed.
         """
+        module_name = test.test_name
+        mod_info = self.module_info.get_module_info(module_name)
+        test.module_class = mod_info['class']
+        test.install_locations = test_finder_utils.get_install_locations(
+            mod_info['installed'])
         # Check if this is only a vts module.
         if self._is_vts_module(test.test_name):
             return self._update_to_vts_test_info(test)
         elif self._is_robolectric_test(test.test_name):
             return self._update_to_robolectric_test_info(test)
-        module_name = test.test_name
         rel_config = test.data[constants.TI_REL_CONFIG]
         test.build_targets = self._get_build_targets(module_name, rel_config)
         return test
@@ -341,9 +349,11 @@ class ModuleFinder(test_finder_base.TestFinderBase):
             test_dir = os.path.dirname(test_path)
             rel_module_dir = test_finder_utils.find_parent_module_dir(
                 self.root_dir, test_dir, self.module_info)
+            if not rel_module_dir:
+                return None
             rel_config = os.path.join(rel_module_dir, constants.MODULE_CONFIG)
         if not module_name:
-            module_name = self._get_first_testable_module(os.path.dirname(
+            module_name = self._determine_testable_module(os.path.dirname(
                 rel_config))
         return self._process_test_info(test_info.TestInfo(
             test_name=module_name,
@@ -410,9 +420,11 @@ class ModuleFinder(test_finder_base.TestFinderBase):
         if not rel_config:
             rel_module_dir = test_finder_utils.find_parent_module_dir(
                 self.root_dir, package_path, self.module_info)
+            if not rel_module_dir:
+                return None
             rel_config = os.path.join(rel_module_dir, constants.MODULE_CONFIG)
         if not module_name:
-            module_name = self._get_first_testable_module(
+            module_name = self._determine_testable_module(
                 os.path.dirname(rel_config))
         return self._process_test_info(test_info.TestInfo(
             test_name=module_name,
@@ -468,7 +480,7 @@ class ModuleFinder(test_finder_base.TestFinderBase):
             self.root_dir, dir_path, self.module_info)
         if not rel_module_dir:
             return None
-        module_name = self._get_first_testable_module(rel_module_dir)
+        module_name = self._determine_testable_module(rel_module_dir)
         rel_config = os.path.join(rel_module_dir, constants.MODULE_CONFIG)
         data = {constants.TI_REL_CONFIG: rel_config,
                 constants.TI_FILTER: frozenset()}
