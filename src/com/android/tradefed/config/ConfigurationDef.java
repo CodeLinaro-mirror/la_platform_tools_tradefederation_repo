@@ -56,16 +56,27 @@ public class ConfigurationDef {
         public final String key;
         public final String value;
         public final String source;
+        public final String applicableObjectType;
 
         public OptionDef(String optionName, String optionValue, String source) {
-            this(optionName, null, optionValue, source);
+            this(optionName, null, optionValue, source, null);
         }
 
         public OptionDef(String optionName, String optionKey, String optionValue, String source) {
+            this(optionName, optionKey, optionValue, source, null);
+        }
+
+        public OptionDef(
+                String optionName,
+                String optionKey,
+                String optionValue,
+                String source,
+                String type) {
             this.name = optionName;
             this.key = optionKey;
             this.value = optionValue;
             this.source = source;
+            this.applicableObjectType = type;
         }
     }
 
@@ -144,9 +155,18 @@ public class ConfigurationDef {
      * @param optionName the name of the option
      * @param optionValue the option value
      */
+    void addOptionDef(
+            String optionName,
+            String optionKey,
+            String optionValue,
+            String optionSource,
+            String type) {
+        mOptionList.add(new OptionDef(optionName, optionKey, optionValue, optionSource, type));
+    }
+
     void addOptionDef(String optionName, String optionKey, String optionValue,
             String optionSource) {
-        mOptionList.add(new OptionDef(optionName, optionKey, optionValue, optionSource));
+        mOptionList.add(new OptionDef(optionName, optionKey, optionValue, optionSource, null));
     }
 
     /**
@@ -220,10 +240,13 @@ public class ConfigurationDef {
                             .stream()
                             .filter(value -> (value == true))
                             .collect(Collectors.counting());
-            if (numDut == 0) {
-                throw new ConfigurationException(
-                        "All the <device> where marked with isFake=true. You need at least one "
-                                + "device under test.");
+            if (numDut == 0 && numNonDut == 0) {
+                throw new ConfigurationException("No device detected. Should not happen.");
+            }
+            if (numNonDut > 0 && numDut == 0) {
+                // if we only have fake devices, use the default device as real device.
+                mExpectedDevices.put(DEFAULT_DEVICE_NAME, false);
+                numDut++;
             }
             if (numNonDut > 0 && numDut == 1) {
                 // If we have fake device but only a single real device, is the only use case to
@@ -256,6 +279,8 @@ public class ConfigurationDef {
                     cause = e.getCause();
                     rejectedObjects.putAll(e.getRejectedObjects());
                     CLog.e(e);
+                    // Don't add in case of issue
+                    shouldAddToFlatConfig = false;
                     continue;
                 }
                 Matcher matcher = null;
@@ -318,6 +343,18 @@ public class ConfigurationDef {
             }
         }
 
+        checkRejectedObjects(rejectedObjects, cause);
+
+        // We always add the device configuration list so we can rely on it everywhere
+        config.setConfigurationObjectList(Configuration.DEVICE_NAME, deviceObjectList);
+        injectOptions(config, mOptionList);
+
+        return config;
+    }
+
+    /** Evaluate rejected objects map, if any throw an exception. */
+    protected void checkRejectedObjects(Map<String, String> rejectedObjects, Throwable cause)
+            throws ClassNotFoundConfigurationException {
         // Send all the objects that failed the loading.
         if (!rejectedObjects.isEmpty()) {
             throw new ClassNotFoundConfigurationException(
@@ -327,12 +364,11 @@ public class ConfigurationDef {
                     cause,
                     rejectedObjects);
         }
+    }
 
-        // We always add the device configuration list so we can rely on it everywhere
-        config.setConfigurationObjectList(Configuration.DEVICE_NAME, deviceObjectList);
-        config.injectOptionValues(mOptionList);
-
-        return config;
+    protected void injectOptions(IConfiguration config, List<OptionDef> optionList)
+            throws ConfigurationException {
+        config.injectOptionValues(optionList);
     }
 
     /**

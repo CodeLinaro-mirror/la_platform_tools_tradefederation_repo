@@ -38,6 +38,7 @@ FIND_TWO = uc.ROOT + 'other/dir/test.java\n' + uc.FIND_ONE
 VTS_XML = 'VtsAndroidTest.xml'
 VTS_BITNESS_XML = 'VtsBitnessAndroidTest.xml'
 VTS_PUSH_DIR = 'vts_push_files'
+VTS_PLAN_DIR = 'vts_plan_files'
 VTS_XML_TARGETS = {'VtsTestName',
                    'DATA/nativetest/vts_treble_vintf_test/vts_treble_vintf_test',
                    'DATA/nativetest64/vts_treble_vintf_test/vts_treble_vintf_test',
@@ -52,7 +53,15 @@ VTS_XML_TARGETS = {'VtsTestName',
                    'push_file1_target1',
                    'push_file1_target2',
                    'push_file2_target1',
-                   'push_file2_target2'}
+                   'push_file2_target2',
+                   'CtsDeviceInfo.apk',
+                   'DATA/app/DeviceHealthTests/DeviceHealthTests.apk',
+                   'DATA/app/sl4a/sl4a.apk'}
+VTS_PLAN_TARGETS = {os.path.join(uc.TEST_DATA_DIR, VTS_PLAN_DIR, 'vts-staging-default.xml'),
+                    os.path.join(uc.TEST_DATA_DIR, VTS_PLAN_DIR, 'vts-aa.xml'),
+                    os.path.join(uc.TEST_DATA_DIR, VTS_PLAN_DIR, 'vts-bb.xml'),
+                    os.path.join(uc.TEST_DATA_DIR, VTS_PLAN_DIR, 'vts-cc.xml'),
+                    os.path.join(uc.TEST_DATA_DIR, VTS_PLAN_DIR, 'vts-dd.xml')}
 XML_TARGETS = {'CtsJankDeviceTestCases', 'perf-setup.sh', 'cts-tradefed',
                'GtsEmptyTestApp'}
 PATH_TO_MODULE_INFO_WITH_AUTOGEN = {
@@ -281,6 +290,10 @@ class TestFinderUtilsUnittests(unittest.TestCase):
     @mock.patch('subprocess.check_output')
     def test_get_ignored_dirs(self, _mock_check_output):
         """Test _get_ignored_dirs method."""
+
+        # Clean cached value for test.
+        test_finder_utils._get_ignored_dirs.cached_ignore_dirs = []
+
         build_top = '/a/b'
         _mock_check_output.return_value = ('/a/b/c/.find-ignore\n'
                                            '/a/b/out/.out-dir\n'
@@ -349,6 +362,50 @@ class TestFinderUtilsUnittests(unittest.TestCase):
         test_result = test_finder_utils.search_integration_dirs(INT_FILE_NAME, int_dirs)
         unittest_utils.assert_strict_equal(self, test_result, path)
 
+    @mock.patch('os.environ.get', return_value=uc.TEST_CONFIG_DATA_DIR)
+    @mock.patch('__builtin__.raw_input', return_value='0')
+    def test_find_class_file(self, mock_input, _mock_env):
+        """Test find_class_file."""
+        java_tmp_test_result = []
+        mock_input.return_value = '0'
+        java_class = os.path.join(uc.FIND_PATH, uc.FIND_PATH_TESTCASE_JAVA + '.java')
+        java_tmp_test_result.append(test_finder_utils.find_class_file(uc.FIND_PATH,
+                                                                      uc.FIND_PATH_TESTCASE_JAVA))
+
+        mock_input.return_value = '1'
+        kt_class = os.path.join(uc.FIND_PATH, uc.FIND_PATH_TESTCASE_JAVA + '.kt')
+        java_tmp_test_result.append(test_finder_utils.find_class_file(uc.FIND_PATH,
+                                                                      uc.FIND_PATH_TESTCASE_JAVA))
+
+        self.assertTrue(java_class in java_tmp_test_result)
+        self.assertTrue(kt_class in java_tmp_test_result)
+
+        del java_tmp_test_result[:]
+        mock_input.return_value = '0'
+        java_qualified_class = '{0}.{1}'.format(uc.FIND_PATH_FOLDER, uc.FIND_PATH_TESTCASE_JAVA)
+        java_tmp_test_result.append(test_finder_utils.find_class_file(uc.FIND_PATH,
+                                                                      java_qualified_class))
+        mock_input.return_value = '1'
+        java_tmp_test_result.append(test_finder_utils.find_class_file(uc.FIND_PATH,
+                                                                      java_qualified_class))
+        self.assertTrue(java_class in java_tmp_test_result)
+        self.assertTrue(kt_class in java_tmp_test_result)
+
+        cc_tmp_test_result = []
+        mock_input.return_value = '0'
+        cpp_class = os.path.join(uc.FIND_PATH, uc.FIND_PATH_FILENAME_CC + '.cpp')
+        cc_tmp_test_result.append(test_finder_utils.find_class_file(uc.FIND_PATH,
+                                                                    uc.FIND_PATH_TESTCASE_CC,
+                                                                    True))
+        mock_input.return_value = '1'
+        cc_class = os.path.join(uc.FIND_PATH, uc.FIND_PATH_FILENAME_CC + '.cc')
+        cc_tmp_test_result.append(test_finder_utils.find_class_file(uc.FIND_PATH,
+                                                                    uc.FIND_PATH_TESTCASE_CC,
+                                                                    True))
+
+        self.assertTrue(cpp_class in cc_tmp_test_result)
+        self.assertTrue(cc_class in cc_tmp_test_result)
+
     @mock.patch('__builtin__.raw_input', return_value='0')
     @mock.patch.object(test_finder_utils, 'get_dir_path_and_filename')
     @mock.patch('os.path.exists', return_value=True)
@@ -386,6 +443,17 @@ class TestFinderUtilsUnittests(unittest.TestCase):
         no_expect = set()
         self.assertEqual(test_finder_utils.get_install_locations(no_installed_paths),
                          no_expect)
+
+    def test_get_plans_from_vts_xml(self):
+        """Test get_plans_from_vts_xml method."""
+        xml_path = os.path.join(uc.TEST_DATA_DIR, VTS_PLAN_DIR, 'vts-staging-default.xml')
+        self.assertEqual(
+            test_finder_utils.get_plans_from_vts_xml(xml_path),
+            VTS_PLAN_TARGETS)
+        xml_path = os.path.join(uc.TEST_DATA_DIR, VTS_PLAN_DIR, 'NotExist.xml')
+        self.assertRaises(atest_error.XmlNotExistError,
+                          test_finder_utils.get_plans_from_vts_xml, xml_path)
+
 
 if __name__ == '__main__':
     unittest.main()

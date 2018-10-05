@@ -37,7 +37,6 @@ import java.util.HashMap;
  */
 public class ModuleListener extends CollectingTestListener {
 
-    private int mExpectedTestCount = 0;
     private boolean mSkip = false;
     private boolean mTestFailed = false;
     private int mTestsRan = 1;
@@ -50,22 +49,12 @@ public class ModuleListener extends CollectingTestListener {
         setIsAggregrateMetrics(true);
     }
 
-    /**
-     * {@inheritDoc}
-     */
     @Override
-    public void testRunStarted(String name, int numTests) {
-        if (!hasTestRunResultsForName(name)) {
-            // No results for it yet, brand new set of tests, we expect them all.
-            mExpectedTestCount += numTests;
-        } else {
-            TestRunResult currentResult = getCurrentRunResults();
-            // We have results but the run wasn't complete.
-            if (!currentResult.isRunComplete()) {
-                mExpectedTestCount += numTests;
-            }
+    public void testRunStarted(String name, int numTests, int attemptNumber) {
+        super.testRunStarted(name, numTests, attemptNumber);
+        if (attemptNumber != 0) {
+            mTestsRan = 1;
         }
-        super.testRunStarted(name, numTests);
     }
 
     /** {@inheritDoc} */
@@ -96,11 +85,11 @@ public class ModuleListener extends CollectingTestListener {
     private void logTestPassed(String testName) {
         if (!mTestFailed) {
             CLog.logAndDisplay(
-                    LogLevel.INFO, "[%d/%d] %s pass", mTestsRan, mExpectedTestCount, testName);
+                    LogLevel.INFO, "[%d/%d] %s pass", mTestsRan, getExpectedTests(), testName);
         }
         mTestsRan++;
     }
-    
+
     /** {@inheritDoc} */
     @Override
     public void testEnded(TestDescription test, HashMap<String, Metric> testMetrics) {
@@ -124,17 +113,11 @@ public class ModuleListener extends CollectingTestListener {
                 LogLevel.INFO,
                 "[%d/%d] %s fail:\n%s",
                 mTestsRan,
-                mExpectedTestCount,
+                getExpectedTests(),
                 test.toString(),
                 trace);
         mTestFailed = true;
         super.testFailed(test, trace);
-    }
-
-    /** {@inheritDoc} */
-    @Override
-    public int getNumTotalTests() {
-        return mExpectedTestCount;
     }
 
     /** Whether or not to mark all the test cases skipped. */
@@ -165,5 +148,21 @@ public class ModuleListener extends CollectingTestListener {
             ((ILogSaverListener) mMainListener)
                     .testLogSaved(dataName, dataType, dataStream, logFile);
         }
+    }
+
+    /**
+     * Check if any runs in the given attempt have incompleted (aka "run failure").
+     *
+     * @param attemptNumber indicates which attempt should the test runs come from.
+     * @return true if any of the runs in the given attempt has crashed.
+     */
+    public boolean hasRunCrashedAtAttempt(int attemptNumber) {
+        for (String runName : getTestRunNames()) {
+            TestRunResult run = getTestRunAtAttempt(runName, attemptNumber);
+            if (run != null && run.isRunFailure()) {
+                return true;
+            }
+        }
+        return false;
     }
 }

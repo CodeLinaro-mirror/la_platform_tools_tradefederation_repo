@@ -92,6 +92,29 @@ public abstract class ITestSuite
                 IConfigurationReceiver,
                 IReportNotExecuted {
 
+    /** The Retry Strategy to be used when re-running some tests. */
+    public enum RetryStrategy {
+        /** Rerun all the tests for the number of attempts specified. */
+        ITERATIONS,
+        /**
+         * Rerun all the tests until the max count is reached or a failure occurs whichever come
+         * first.
+         */
+        RERUN_UNTIL_FAILURE,
+        /**
+         * Rerun all the test case failures until passed or the max number of attempts specified.
+         */
+        RETRY_TEST_CASE_FAILURE,
+        /** Rerun all the test run failures until passed or the max number of attempts specified. */
+        RETRY_TEST_RUN_FAILURE,
+        /**
+         * Rerun all the test run and test cases failures until passed or the max number of attempts
+         * specified. Test run failures are rerun in priority (a.k.a. if a run failure and a test
+         * case failure occur, the run failure is rerun).
+         */
+        RETRY_ANY_FAILURE,
+    }
+
     public static final String SKIP_SYSTEM_STATUS_CHECKER = "skip-system-status-check";
     public static final String RUNNER_WHITELIST = "runner-whitelist";
     public static final String PREPARER_WHITELIST = "preparer-whitelist";
@@ -226,6 +249,7 @@ public abstract class ITestSuite
     )
     private boolean mRebootBeforeTest = false;
 
+    // [Options relate to module retry and intra-module retry][
     @Option(
         name = "max-testcase-run-count",
         description =
@@ -233,6 +257,21 @@ public abstract class ITestSuite
                         + "the max number of runs for each testcase."
     )
     private int mMaxRunLimit = 1;
+
+    @Option(
+        name = "retry-strategy",
+        description =
+                "The retry strategy to be used when re-running some tests with "
+                        + "--max-testcase-run-count"
+    )
+    private RetryStrategy mRetryStrategy = RetryStrategy.RETRY_TEST_CASE_FAILURE;
+
+    @Option(
+        name = "merge-attempts",
+        description = "Whether or not to use the merge the results of the different attempts."
+    )
+    private boolean mMergeAttempts = true;
+    // end [Options relate to module retry and intra-module retry]
 
     private ITestDevice mDevice;
     private IBuildInfo mBuildInfo;
@@ -548,6 +587,8 @@ public abstract class ITestSuite
         module.setMetricCollectors(mMetricCollectors);
         // Pass the main invocation logSaver
         module.setLogSaver(mMainConfiguration.getLogSaver());
+        // Pass the retry strategy to the module
+        module.setRetryStrategy(mRetryStrategy, mMergeAttempts);
 
         // Actually run the module
         module.run(listener, moduleListeners, failureListener, mMaxRunLimit);
@@ -819,6 +860,11 @@ public abstract class ITestSuite
         mContext = invocationContext;
     }
 
+    /** Set the max number of run attempt for each module. */
+    public final void setMaxRunLimit(int maxRunLimit) {
+        mMaxRunLimit = maxRunLimit;
+    }
+
     /** {@inheritDoc} */
     @Override
     public long getRuntimeHint() {
@@ -948,7 +994,11 @@ public abstract class ITestSuite
     @VisibleForTesting
     protected Set<String> getAbisForBuildTargetArch() {
         // If TestSuiteInfo does not exists, the stub arch will be replaced by all possible abis.
-        return AbiUtils.getAbisForArch(TestSuiteInfo.getInstance().getTargetArch());
+        Set<String> abis = new LinkedHashSet<>();
+        for (String arch : TestSuiteInfo.getInstance().getTargetArchs()) {
+            abis.addAll(AbiUtils.getAbisForArch(arch));
+        }
+        return abis;
     }
 
     /** Returns the host machine abis. */

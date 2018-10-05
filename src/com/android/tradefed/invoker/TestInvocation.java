@@ -204,7 +204,9 @@ public class TestInvocation implements ITestInvocation {
             logDeviceBatteryLevel(context, "initial");
             // Run the preInvocationSetup on devices.
             if (!devicePreSetupDone) {
-                invocationPath.runDevicePreInvocationSetup(context, config, listener);
+                if (!config.getCommandOptions().shouldUseSandboxing()) {
+                    invocationPath.runDevicePreInvocationSetup(context, config, listener);
+                }
             }
             // Then run the regular setup and run
             prepareAndRun(config, context, invocationPath, listener);
@@ -701,6 +703,11 @@ public class TestInvocation implements ITestInvocation {
                             invocationPath.runDevicePostInvocationTearDown(context, config);
                         } finally {
                             listener.invocationFailed(e);
+                            // Reports the logs
+                            for (ITestDevice device : context.getDevices()) {
+                                reportLogs(device, listener, Stage.ERROR);
+                            }
+                            reportHostLog(listener, config.getLogOutput());
                             listener.invocationEnded(0L);
                         }
                         return;
