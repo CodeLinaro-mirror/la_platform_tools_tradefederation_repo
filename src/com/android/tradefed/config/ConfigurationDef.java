@@ -16,6 +16,7 @@
 
 package com.android.tradefed.config;
 
+import com.android.tradefed.build.BuildSerializedVersion;
 import com.android.tradefed.device.metric.IMetricCollector;
 import com.android.tradefed.log.LogUtil.CLog;
 
@@ -52,6 +53,8 @@ public class ConfigurationDef {
 
     /** Holds the details of an option. */
     public static final class OptionDef implements Serializable {
+        private static final long serialVersionUID = BuildSerializedVersion.VERSION;
+
         public final String name;
         public final String key;
         public final String value;
@@ -244,8 +247,12 @@ public class ConfigurationDef {
                 throw new ConfigurationException("No device detected. Should not happen.");
             }
             if (numNonDut > 0 && numDut == 0) {
-                // if we only have fake devices, use the default device as real device.
-                mExpectedDevices.put(DEFAULT_DEVICE_NAME, false);
+                // if we only have fake devices, use the default device as real device, and add it
+                // first.
+                Map<String, Boolean> copy = new LinkedHashMap<>();
+                copy.put(DEFAULT_DEVICE_NAME, false);
+                copy.putAll(mExpectedDevices);
+                mExpectedDevices = copy;
                 numDut++;
             }
             if (numNonDut > 0 && numDut == 1) {
