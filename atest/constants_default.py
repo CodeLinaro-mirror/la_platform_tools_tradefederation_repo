@@ -44,6 +44,7 @@ EXIT_CODE_ENV_NOT_SETUP = 1
 EXIT_CODE_BUILD_FAILURE = 2
 EXIT_CODE_ERROR = 3
 EXIT_CODE_TEST_NOT_FOUND = 4
+EXIT_CODE_TEST_FAILURE = 5
 
 # Test finder constants.
 MODULE_CONFIG = 'AndroidTest.xml'
@@ -107,6 +108,12 @@ BLACK, RED, GREEN, YELLOW, BLUE, MAGENTA, CYAN, WHITE = range(8)
 DEVICELESS_TEST = 'host'
 DEVICE_TEST = 'device'
 BOTH_TEST = 'both'
+
+# Metrics
+META_FILE = '.metadata'
+METRICS_URL = 'http://asuite-218222.appspot.com/atest/metrics'
+METRICS_TIMEOUT = 2 #seconds
+METRICS_RESPONSE = 'done'
 
 # VTS plans
 VTS_STAGING_PLAN = 'vts-staging-default'

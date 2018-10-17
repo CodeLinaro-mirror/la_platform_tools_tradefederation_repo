@@ -25,6 +25,7 @@ import com.android.tradefed.result.ITestInvocationListener;
 import com.android.tradefed.testtype.IDeviceTest;
 import com.android.tradefed.testtype.IRemoteTest;
 import com.android.tradefed.util.AaptParser;
+import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.proto.TfMetricProtoUtil;
 import java.io.File;
 import java.util.HashMap;
@@ -48,14 +49,29 @@ public class AppInstallTest implements IDeviceTest, IRemoteTest {
             description = "Delay in ms to wait for before starting the install test.")
     private long mTestStartDelay = 60000;
 
-    @Option(name = "test-use-dex-metedata",
-            description = "If the test should install the dex metadata files.")
+    // TODO: remove this once prod is updated.
+    @Option(name = "test-use-dex-metedata")
+    private boolean mUseDexMetadataMisspelled = false;
+    @Option(name = "test-dex-metedata-variant")
+    private String mDexMetadataVariantMisspelled = "";
+
+    @Option(
+        name = "test-use-dex-metadata",
+        description = "If the test should install the dex metadata files."
+    )
     private boolean mUseDexMetadata = false;
 
-    @Option(name = "test-dex-metedata-variant",
-            description = "The dex metadata variant that should be used." +
-                    "When specified, the DM file name for foo.apk will be " +
-                    "constructed as fooVARIANT.dm")
+    @Option(name = "test-delay-between-installs",
+            description = "Delay in ms to wait for before starting the install test.")
+    private long mTestDelayBetweenInstalls = 5000;
+
+    @Option(
+        name = "test-dex-metadata-variant",
+        description =
+                "The dex metadata variant that should be used."
+                        + "When specified, the DM file name for foo.apk will be "
+                        + "constructed as fooVARIANT.dm"
+    )
     private String mDexMetadataVariant = "";
 
     @Option(name = "test-uninstall-after",
@@ -85,14 +101,19 @@ public class AppInstallTest implements IDeviceTest, IRemoteTest {
      */
     @Override
     public void run(ITestInvocationListener listener) throws DeviceNotAvailableException {
+        // Check if we need to use the obsolete, misspelled flags.
+        if (!mUseDexMetadata) {
+            mUseDexMetadata = mUseDexMetadataMisspelled;
+        }
+        if (mDexMetadataVariant.isEmpty()) {
+            mDexMetadataVariant = mDexMetadataVariantMisspelled;
+        }
+
         // Delay test start time to give the background processes to finish.
         if (mTestStartDelay > 0) {
-            try {
-                Thread.sleep(mTestStartDelay);
-            } catch (InterruptedException e) {
-                CLog.e("Failed to delay test: %s", e.toString());
-            }
+            RunUtil.getDefault().sleep(mTestStartDelay);
         }
+
         Assert.assertFalse(mTestApkPath.isEmpty());
         File apkDir = new File(mTestApkPath);
         Assert.assertTrue(apkDir.isDirectory());
@@ -107,8 +128,11 @@ public class AppInstallTest implements IDeviceTest, IRemoteTest {
                 }
                 File file = new File(apkDir, fileName);
                 // Install app and measure time.
-                String installTime = Long.toString(installAndTime(file));
-                metrics.put(fileName, installTime);
+                long installTime = installAndTime(file);
+                if (installTime > 0) {
+                    metrics.put(fileName, Long.toString(installTime));
+                }
+                RunUtil.getDefault().sleep(mTestDelayBetweenInstalls);
             }
         } finally {
             reportMetrics(listener, mTestLabel, metrics);
@@ -123,11 +147,16 @@ public class AppInstallTest implements IDeviceTest, IRemoteTest {
      */
     long installAndTime(File packageFile) throws DeviceNotAvailableException {
         AaptParser parser = AaptParser.parse(packageFile);
+        if (parser == null) {
+            CLog.e("Failed to parse %s", packageFile);
+            return -1;
+        }
         String packageName = parser.getPackageName();
 
         String remotePath = "/data/local/tmp/" + packageFile.getName();
         if (!mDevice.pushFile(packageFile, remotePath)) {
-            throw new RuntimeException("Failed to push " + packageFile.getAbsolutePath());
+            CLog.e("Failed to push %s", packageFile);
+            return -1;
         }
 
         String dmRemotePath = null;
@@ -135,14 +164,15 @@ public class AppInstallTest implements IDeviceTest, IRemoteTest {
             File dexMetadataFile = getDexMetadataFile(packageFile);
             dmRemotePath = "/data/local/tmp/" + dexMetadataFile.getName();
             if (!mDevice.pushFile(dexMetadataFile, dmRemotePath)) {
-                throw new RuntimeException("Failed to push " + dexMetadataFile.getAbsolutePath());
+                CLog.e("Failed to push %s", dexMetadataFile);
+                return -1;
             }
         }
 
         long start = System.currentTimeMillis();
 
         // Create install session.
-        String output = mDevice.executeShellCommand("pm install-create -r -d");
+        String output = mDevice.executeShellCommand("pm install-create -r -d -g");
         if (!checkSuccess(output, packageFile, "install-create")) {
             return -1;
         }
