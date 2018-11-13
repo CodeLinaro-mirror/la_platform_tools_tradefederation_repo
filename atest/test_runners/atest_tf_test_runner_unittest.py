@@ -103,18 +103,21 @@ METHOD2_INFO = test_info.TestInfo(
 
 EVENTS_NORMAL = [
     ('TEST_MODULE_STARTED', {
-        'moduleContextFileName':'serial-util11462169742772610436.ser',
+        'moduleContextFileName':'serial-util1146216{974}2772610436.ser',
         'moduleName':'someTestModule'}),
     ('TEST_RUN_STARTED', {'testCount': 2}),
-    ('TEST_STARTED', {'className':'someClassName', 'testName':'someTestName'}),
-    ('TEST_ENDED', {'className':'someClassName', 'testName':'someTestName'}),
-    ('TEST_STARTED', {'className':'someClassName2',
+    ('TEST_STARTED', {'start_time':10, 'className':'someClassName',
+                      'testName':'someTestName'}),
+    ('TEST_ENDED', {'end_time':12, 'className':'someClassName',
+                    'testName':'someTestName'}),
+    ('TEST_STARTED', {'start_time':13, 'className':'someClassName2',
                       'testName':'someTestName2'}),
     ('TEST_FAILED', {'className':'someClassName2', 'testName':'someTestName2',
                      'trace': 'someTrace'}),
-    ('TEST_ENDED', {'className':'someClassName2', 'testName':'someTestName2'}),
+    ('TEST_ENDED', {'end_time':18, 'className':'someClassName2',
+                    'testName':'someTestName2'}),
     ('TEST_RUN_ENDED', {}),
-    ('TEST_MODULE_ENDED', {}),
+    ('TEST_MODULE_ENDED', {'foo': 'bar'}),
 ]
 
 EVENTS_RUN_FAILURE = [
@@ -122,7 +125,8 @@ EVENTS_RUN_FAILURE = [
         'moduleContextFileName': 'serial-util11462169742772610436.ser',
         'moduleName': 'someTestModule'}),
     ('TEST_RUN_STARTED', {'testCount': 2}),
-    ('TEST_STARTED', {'className': 'someClassName', 'testName':'someTestName'}),
+    ('TEST_STARTED', {'start_time':10, 'className': 'someClassName',
+                      'testName':'someTestName'}),
     ('TEST_RUN_FAILED', {'reason': 'someRunFailureReason'})
 ]
 
@@ -130,6 +134,20 @@ EVENTS_INVOCATION_FAILURE = [
     ('INVOCATION_FAILED', {'cause': 'someInvocationFailureReason'})
 ]
 
+EVENTS_NOT_BALANCED_BEFORE_RAISE = [
+    ('TEST_MODULE_STARTED', {
+        'moduleContextFileName':'serial-util1146216{974}2772610436.ser',
+        'moduleName':'someTestModule'}),
+    ('TEST_RUN_STARTED', {'testCount': 2}),
+    ('TEST_STARTED', {'start_time':10, 'className':'someClassName',
+                      'testName':'someTestName'}),
+    ('TEST_ENDED', {'end_time':18, 'className':'someClassName',
+                    'testName':'someTestName'}),
+    ('TEST_STARTED', {'start_time':19, 'className':'someClassName',
+                      'testName':'someTestName'}),
+    ('TEST_FAILED', {'className':'someClassName2', 'testName':'someTestName2',
+                     'trace': 'someTrace'}),
+]
 
 class AtestTradefedTestRunnerUnittests(unittest.TestCase):
     """Unit tests for atest_tf_test_runner.py"""
@@ -161,6 +179,7 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
         """Test _run_tests_pretty method."""
         mock_subproc = mock.Mock()
         mock_run.return_value = mock_subproc
+        mock_subproc.returncode = 0
         mock_server = mock.Mock()
         mock_server.getsockname.return_value = ('', '')
         mock_start_socket_server.return_value = mock_server
@@ -168,12 +187,12 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
 
         # Test no early TF exit
         mock_exec_w_poll.return_value = ('some_conn', 'some_addr')
-        self.tr.run_tests_pretty(['test_infos'], {}, mock_reporter)
+        self.tr.run_tests_pretty([MODULE2_INFO], {}, mock_reporter)
 
         # Test early TF exit
         mock_exec_w_poll.side_effect = atf_tr.TradeFedExitError()
         self.assertRaises(atf_tr.TradeFedExitError, self.tr.run_tests_pretty,
-                          ['test_infos'], {}, mock_reporter)
+                          [MODULE2_INFO], {}, mock_reporter)
 
     def test_exec_with_tf_polling(self):
         """Test _exec_with_tf_polling method."""
@@ -206,29 +225,61 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
     def test_process_connection(self, mock_pe):
         """Test _process_connection method."""
         mock_socket = mock.Mock()
-        mock_tf_subproc = mock.Mock()
         socket_data = ['%s %s' % (name, json.dumps(data))
                        for name, data in EVENTS_NORMAL]
         socket_data.append('')
         mock_socket.recv.side_effect = socket_data
-        self.tr._process_connection(mock_socket, 'fake reporter',
-                                    mock_tf_subproc)
-        calls = [mock.call(name, data, 'fake reporter', mock.ANY)
+        self.tr._process_connection(mock_socket, 'fake reporter')
+        calls = [mock.call(name, data, 'fake reporter', mock.ANY, mock.ANY)
                  for name, data in EVENTS_NORMAL]
+        mock_pe.assert_has_calls(calls)
+
+    @mock.patch.object(atf_tr.AtestTradefedTestRunner, '_process_event')
+    def test_process_connection_multiple_lines_in_single_recv(self, mock_pe):
+        """Test _process_connection when recv reads multiple lines in one go."""
+        mock_socket = mock.Mock()
+        squashed_events = '\n'.join(['%s %s' % (name, json.dumps(data))
+                                     for name, data in EVENTS_NORMAL])
+        socket_data = [squashed_events, '']
+        mock_socket.recv.side_effect = socket_data
+        self.tr._process_connection(mock_socket, 'fake reporter')
+        calls = [mock.call(name, data, 'fake reporter', mock.ANY, mock.ANY)
+                 for name, data in EVENTS_NORMAL]
+        mock_pe.assert_has_calls(calls)
+
+    @mock.patch.object(atf_tr.AtestTradefedTestRunner, '_process_event')
+    def test_process_connection_with_buffering(self, mock_pe):
+        """Test _process_connection when events overflow socket buffer size"""
+        mock_socket = mock.Mock()
+        module_events = [EVENTS_NORMAL[0], EVENTS_NORMAL[-1]]
+        socket_events = ['%s %s' % (name, json.dumps(data))
+                         for name, data in module_events]
+        # test try-block code by breaking apart first event after first }
+        index = socket_events[0].index('}') + 1
+        socket_data = [socket_events[0][:index], socket_events[0][index:]]
+        # test non-try block buffering with second event
+        socket_data.extend([socket_events[1][:-4], socket_events[1][-4:], ''])
+        mock_socket.recv.side_effect = socket_data
+        self.tr._process_connection(mock_socket, 'fake reporter')
+        calls = [mock.call(name, data, 'fake reporter', mock.ANY, mock.ANY)
+                 for name, data in module_events]
         mock_pe.assert_has_calls(calls)
 
     def test_process_event_normal_results(self):
         """Test _process_event method for normal test results."""
         mock_reporter = mock.Mock()
         state = atf_tr.CONNECTION_STATE.copy()
+        stack = []
         for name, data in EVENTS_NORMAL:
-            self.tr._process_event(name, data, mock_reporter, state)
+            self.tr._process_event(name, data, mock_reporter, state, stack)
         call1 = mock.call(test_runner_base.TestResult(
             runner_name=self.tr.NAME,
             group_name='someTestModule',
             test_name='someClassName#someTestName',
             status=test_runner_base.PASSED_STATUS,
             details=None,
+            test_count=1,
+            test_time='(2ms)',
             runner_total=None,
             group_total=2
         ))
@@ -238,6 +289,8 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
             test_name='someClassName2#someTestName2',
             status=test_runner_base.FAILED_STATUS,
             details='someTrace',
+            test_count=2,
+            test_time='(5ms)',
             runner_total=None,
             group_total=2
         ))
@@ -247,14 +300,17 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
         """Test _process_event method run failure."""
         mock_reporter = mock.Mock()
         state = atf_tr.CONNECTION_STATE.copy()
+        stack = []
         for name, data in EVENTS_RUN_FAILURE:
-            self.tr._process_event(name, data, mock_reporter, state)
+            self.tr._process_event(name, data, mock_reporter, state, stack)
         call = mock.call(test_runner_base.TestResult(
             runner_name=self.tr.NAME,
             group_name='someTestModule',
             test_name='someClassName#someTestName',
             status=test_runner_base.ERROR_STATUS,
             details='someRunFailureReason',
+            test_count=1,
+            test_time='',
             runner_total=None,
             group_total=2
         ))
@@ -264,18 +320,55 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
         """Test _process_event method with invocation failure."""
         mock_reporter = mock.Mock()
         state = atf_tr.CONNECTION_STATE.copy()
+        stack = []
         for name, data in EVENTS_INVOCATION_FAILURE:
-            self.tr._process_event(name, data, mock_reporter, state)
+            self.tr._process_event(name, data, mock_reporter, state, stack)
         call = mock.call(test_runner_base.TestResult(
             runner_name=self.tr.NAME,
             group_name=None,
             test_name=None,
             status=test_runner_base.ERROR_STATUS,
             details='someInvocationFailureReason',
+            test_count=0,
+            test_time='',
             runner_total=None,
             group_total=None
         ))
         mock_reporter.process_test_result.assert_has_calls([call])
+
+    def test_process_event_not_balanced(self):
+        """Test _process_event method with start/end event name not balanced."""
+        mock_reporter = mock.Mock()
+        state = atf_tr.CONNECTION_STATE.copy()
+        stack = []
+        for name, data in EVENTS_NOT_BALANCED_BEFORE_RAISE:
+            self.tr._process_event(name, data, mock_reporter, state, stack)
+        call = mock.call(test_runner_base.TestResult(
+            runner_name=self.tr.NAME,
+            group_name='someTestModule',
+            test_name='someClassName#someTestName',
+            status=test_runner_base.PASSED_STATUS,
+            details=None,
+            test_count=1,
+            test_time='(8ms)',
+            runner_total=None,
+            group_total=2
+        ))
+        mock_reporter.process_test_result.assert_has_calls([call])
+        # Event pair: TEST_STARTED -> TEST_RUN_ENDED
+        # It should raise TradeFedExitError in _check_events_are_balanced()
+        name = 'TEST_RUN_ENDED'
+        data = {}
+        self.assertRaises(atf_tr.TradeFedExitError,
+                          self.tr._check_events_are_balanced,
+                          name, mock_reporter, state, stack)
+        # Event pair: TEST_RUN_STARTED -> TEST_MODULE_ENDED
+        # It should raise TradeFedExitError in _check_events_are_balanced()
+        name = 'TEST_MODULE_ENDED'
+        data = {'foo': 'bar'}
+        self.assertRaises(atf_tr.TradeFedExitError,
+                          self.tr._check_events_are_balanced,
+                          name, mock_reporter, state, stack)
 
     @mock.patch('atest_utils.get_result_server_args')
     def test_generate_run_command(self, mock_resultargs):

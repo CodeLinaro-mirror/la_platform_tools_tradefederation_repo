@@ -53,10 +53,11 @@ Option|Long Option|Description
 :----:|:----------|-----------
 -b | --build      | Build test targets.
 -i | --install    | Install test artifacts (APKs) on device.
-<c>| --info       | Show the relevant info of the specified targets and exit.
 -t | --test       | Run the tests.
 -s | --serial     | Run the tests on the specified device. <br>Currently, one device can be tested at a time.
 -d | --disable-teardown | Disables test teardown and cleanup.
+<c>| --info       | Show the relevant info of the specified targets and exit.
+<c>| --dry-run    | A synonym of --info.
 -m | --rebuild-module-info | Forces a rebuild of the module-info.json file.
 -w | --wait-for-debugger   | Only for instrumentation tests. Waits for debugger prior to execution.
 -v | --verbose             | Display DEBUG level logging.
@@ -66,6 +67,7 @@ Option|Long Option|Description
 <c>| --[CUSTOM_ARGS]       | Specify custom args for the test runners.
 -a | --all-abi    | Run the tests for all available device architectures.
 -h | --help       | Show this help message and exit.
+<c>| --host       | Run the test completely on the host without a device.<br>(Note: running a host test that requires a device with --host will fail.)
 
 
 More information about **-b**, **-i** and **-t** can be found below under [Specifying Steps: Build, Install or Run.](#specifying-steps-build-install-or-run)

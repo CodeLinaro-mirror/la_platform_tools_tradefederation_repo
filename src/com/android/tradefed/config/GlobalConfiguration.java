@@ -26,13 +26,14 @@ import com.android.tradefed.device.IDeviceMonitor;
 import com.android.tradefed.device.IDeviceSelection;
 import com.android.tradefed.device.IMultiDeviceRecovery;
 import com.android.tradefed.host.HostOptions;
-import com.android.tradefed.host.LocalHostResourceManager;
 import com.android.tradefed.host.IHostOptions;
 import com.android.tradefed.host.IHostResourceManager;
+import com.android.tradefed.host.LocalHostResourceManager;
 import com.android.tradefed.invoker.shard.IShardHelper;
 import com.android.tradefed.invoker.shard.StrictShardHelper;
 import com.android.tradefed.log.ITerribleFailureHandler;
 import com.android.tradefed.util.ArrayUtil;
+import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.MultiMap;
 import com.android.tradefed.util.hostmetric.IHostMonitor;
 import com.android.tradefed.util.keystore.IKeyStoreFactory;
@@ -49,9 +50,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * An {@link IGlobalConfiguration} implementation that stores the loaded config objects in a map
@@ -83,9 +87,10 @@ public class GlobalConfiguration implements IGlobalConfiguration {
     // Empty embedded configuration available by default
     private static final String DEFAULT_EMPTY_CONFIG_NAME = "empty";
 
-    // Configurations to be passed to subprocess
+    // Configurations to be passed to subprocess: Typical object that are representing the host
+    // level and the subprocess should follow too.
     private static final String[] CONFIGS_FOR_SUBPROCESS_WHITE_LIST =
-            new String[] {KEY_STORE_TYPE_NAME};
+            new String[] {DEVICE_MANAGER_TYPE_NAME, KEY_STORE_TYPE_NAME, HOST_OPTIONS_TYPE_NAME};
 
     /** Mapping of config object type name to config objects. */
     private Map<String, List<Object>> mConfigMap;
@@ -723,22 +728,45 @@ public class GlobalConfiguration implements IGlobalConfiguration {
     @Override
     public void validateOptions() throws ConfigurationException {
         new ArgsOptionParser(getAllConfigurationObjects()).validateMandatoryOptions();
+
+        getHostOptions().validateOptions();
     }
 
     /** {@inheritDoc} */
     @Override
-    public void cloneConfigWithFilter(File outputXml, String[] whitelistConfigs)
+    public File cloneConfigWithFilter(String... whitelistConfigs) throws IOException {
+        return cloneConfigWithFilter(new HashSet<>(), whitelistConfigs);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public File cloneConfigWithFilter(Set<String> exclusionPatterns, String... whitelistConfigs)
             throws IOException {
-        KXmlSerializer serializer = ConfigurationUtil.createSerializer(outputXml);
+        File filteredGlobalConfig = FileUtil.createTempFile("filtered_global_config", ".config");
+        KXmlSerializer serializer = ConfigurationUtil.createSerializer(filteredGlobalConfig);
         serializer.startTag(null, ConfigurationUtil.CONFIGURATION_NAME);
-        if (whitelistConfigs == null) {
+        if (whitelistConfigs == null || whitelistConfigs.length == 0) {
             whitelistConfigs = CONFIGS_FOR_SUBPROCESS_WHITE_LIST;
         }
         for (String config : whitelistConfigs) {
-            ConfigurationUtil.dumpClassToXml(
-                    serializer, config, getConfigurationObject(config), new ArrayList<>());
+            Object configObj = getConfigurationObject(config);
+            String name = configObj.getClass().getCanonicalName();
+            if (!shouldDump(name, exclusionPatterns)) {
+                continue;
+            }
+            ConfigurationUtil.dumpClassToXml(serializer, config, configObj, new ArrayList<>());
         }
         serializer.endTag(null, ConfigurationUtil.CONFIGURATION_NAME);
         serializer.endDocument();
+        return filteredGlobalConfig;
+    }
+
+    private boolean shouldDump(String name, Set<String> patterns) {
+        for (String pattern : patterns) {
+            if (Pattern.matches(pattern, name)) {
+                return false;
+            }
+        }
+        return true;
     }
 }

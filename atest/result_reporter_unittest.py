@@ -28,6 +28,8 @@ RESULT_PASSED_TEST = test_runner_base.TestResult(
     test_name='someClassName#sostName',
     status=test_runner_base.PASSED_STATUS,
     details=None,
+    test_count=1,
+    test_time='(10ms)',
     runner_total=None,
     group_total=2
 )
@@ -38,6 +40,8 @@ RESULT_PASSED_TEST_MODULE_2 = test_runner_base.TestResult(
     test_name='someClassName#sostName',
     status=test_runner_base.PASSED_STATUS,
     details=None,
+    test_count=1,
+    test_time='(10ms)',
     runner_total=None,
     group_total=2
 )
@@ -48,6 +52,8 @@ RESULT_PASSED_TEST_RUNNER_2_NO_MODULE = test_runner_base.TestResult(
     test_name='someClassName#sostName',
     status=test_runner_base.PASSED_STATUS,
     details=None,
+    test_count=1,
+    test_time='(10ms)',
     runner_total=None,
     group_total=2
 )
@@ -58,6 +64,8 @@ RESULT_FAILED_TEST = test_runner_base.TestResult(
     test_name='someClassName2#sestName2',
     status=test_runner_base.FAILED_STATUS,
     details='someTrace',
+    test_count=1,
+    test_time='',
     runner_total=None,
     group_total=2
 )
@@ -68,6 +76,8 @@ RESULT_RUN_FAILURE = test_runner_base.TestResult(
     test_name='someClassName#sostName',
     status=test_runner_base.ERROR_STATUS,
     details='someRunFailureReason',
+    test_count=1,
+    test_time='',
     runner_total=None,
     group_total=2
 )
@@ -78,6 +88,8 @@ RESULT_INVOCATION_FAILURE = test_runner_base.TestResult(
     test_name=None,
     status=test_runner_base.ERROR_STATUS,
     details='someInvocationFailureReason',
+    test_count=1,
+    test_time='',
     runner_total=None,
     group_total=None
 )
@@ -178,6 +190,30 @@ class ResultReporterUnittests(unittest.TestCase):
         self.assertEquals(group.passed, 1)
         self.assertEquals(group.failed, 1)
         self.assertEquals(group.run_errors, True)
+
+    def test_print_summary_ret_val(self):
+        """Test print_summary method's return value."""
+        # PASS Case
+        self.rr.process_test_result(RESULT_PASSED_TEST)
+        self.assertEquals(0, self.rr.print_summary())
+        # PASS Case + Fail Case
+        self.rr.process_test_result(RESULT_FAILED_TEST)
+        self.assertNotEqual(0, self.rr.print_summary())
+        # PASS Case + Fail Case + PASS Case
+        self.rr.process_test_result(RESULT_PASSED_TEST_MODULE_2)
+        self.assertNotEqual(0, self.rr.print_summary())
+
+    def test_print_summary_ret_val_err_stat(self):
+        """Test print_summary method's return value."""
+        # PASS Case
+        self.rr.process_test_result(RESULT_PASSED_TEST)
+        self.assertEquals(0, self.rr.print_summary())
+        # PASS Case + Fail Case
+        self.rr.process_test_result(RESULT_RUN_FAILURE)
+        self.assertNotEqual(0, self.rr.print_summary())
+        # PASS Case + Fail Case + PASS Case
+        self.rr.process_test_result(RESULT_PASSED_TEST_MODULE_2)
+        self.assertNotEqual(0, self.rr.print_summary())
 
 if __name__ == '__main__':
     unittest.main()

@@ -23,6 +23,8 @@ code base and executing the tests via the TradeFederation test harness.
 atest is designed to support any test types that can be ran by TradeFederation.
 """
 
+from __future__ import print_function
+
 import logging
 import os
 import sys
@@ -30,7 +32,7 @@ import tempfile
 import time
 
 import atest_arg_parser
-import atest_error
+import atest_metrics
 import atest_utils
 import cli_translator
 # pylint: disable=import-error
@@ -310,12 +312,12 @@ def _print_module_info_from_module_name(mod_info, module_name):
     target_module_info = mod_info.get_module_info(module_name)
     is_module_found = False
     if target_module_info:
-        atest_utils.colorful_print(module_name, constants.GREEN, True)
+        atest_utils.colorful_print(module_name, constants.GREEN)
         for title_key in title_mapping.iterkeys():
             atest_utils.colorful_print("\t%s" % title_mapping[title_key],
-                                       constants.BLUE, True)
+                                       constants.CYAN)
             for info_value in target_module_info[title_key]:
-                atest_utils.colorful_print("\t\t%s" % info_value, constants.BLUE)
+                print("\t\t{}".format(info_value))
         is_module_found = True
     return is_module_found
 
@@ -332,10 +334,8 @@ def _print_test_info(mod_info, test_infos):
     """
     for test_info in test_infos:
         _print_module_info_from_module_name(mod_info, test_info.test_name)
-        atest_utils.colorful_print("\tRelated build targets", constants.MAGENTA,
-                                   True)
-        atest_utils.colorful_print("\t\t%s" % str(test_info.build_targets),
-                                   constants.YELLOW, False)
+        atest_utils.colorful_print("\tRelated build targets", constants.MAGENTA)
+        print("\t\t{}".format(", ".join(test_info.build_targets)))
         for build_target in test_info.build_targets:
             if build_target != test_info.test_name:
                 _print_module_info_from_module_name(mod_info, build_target)
@@ -354,6 +354,7 @@ def main(argv):
     args = _parse_args(argv)
     _configure_logging(args.verbose)
     _validate_args(args)
+    atest_metrics.log_start_event()
 
     results_dir = make_test_run_dir()
     mod_info = module_info.ModuleInfo(force_build=args.rebuild_module_info)
@@ -361,15 +362,10 @@ def main(argv):
     build_targets = set()
     test_infos = set()
     if _will_run_tests(args):
-        try:
-            build_targets, test_infos = translator.translate(args)
-            args = _validate_exec_mode(args, test_infos)
-        except atest_error.TestDiscoveryException:
-            logging.exception('Error occured in test discovery:')
-            logging.info('This can happen after a repo sync or if the test is '
-                         'new. Running: with "%s"  may resolve the issue.',
-                         constants.REBUILD_MODULE_INFO_FLAG)
+        build_targets, test_infos = translator.translate(args)
+        if not test_infos:
             return constants.EXIT_CODE_TEST_NOT_FOUND
+        args = _validate_exec_mode(args, test_infos)
     if args.info:
         return _print_test_info(mod_info, test_infos)
     build_targets |= test_runner_handler.get_test_runner_reqs(mod_info,
@@ -391,15 +387,18 @@ def main(argv):
         logging.warn('Install step without test step currently not '
                      'supported, installing AND testing instead.')
         steps.append(constants.TEST_STEP)
+    tests_exit_code = constants.EXIT_CODE_SUCCESS
     if constants.TEST_STEP in steps:
-        test_runner_handler.run_all_tests(results_dir, test_infos, extra_args)
+        tests_exit_code = test_runner_handler.run_all_tests(results_dir, test_infos, extra_args)
     if args.detect_regression:
         regression_args = _get_regression_detection_args(args, results_dir)
         # TODO(b/110485713): Should not call run_tests here.
         reporter = result_reporter.ResultReporter()
-        regression_test_runner.RegressionTestRunner('').run_tests(
+        tests_exit_code |= regression_test_runner.RegressionTestRunner('').run_tests(
             None, regression_args, reporter)
-    return constants.EXIT_CODE_SUCCESS
+    if tests_exit_code != constants.EXIT_CODE_SUCCESS:
+        tests_exit_code = constants.EXIT_CODE_TEST_FAILURE
+    return tests_exit_code
 
 if __name__ == '__main__':
     sys.exit(main(sys.argv[1:]))

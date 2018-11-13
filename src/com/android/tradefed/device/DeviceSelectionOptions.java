@@ -25,6 +25,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
@@ -34,6 +35,22 @@ import java.util.concurrent.TimeUnit;
  * Container for for device selection criteria.
  */
 public class DeviceSelectionOptions implements IDeviceSelection {
+
+    /** The different possible types of devices supported. */
+    public enum DeviceRequestedType {
+        /** An Android device without framework running. For example: Iot. */
+        NATIVE_ANDROID,
+        /** A standard Android device. */
+        ANDROID,
+        /** A placeholder where no device is required to be allocated. */
+        NULL_DEVICE,
+        /** Allocate an emulator running locally for the test. */
+        LOCAL_EMULATOR_DEVICE,
+        /** Use a placeholder for a remote device that will be connected later. */
+        TCP_DEVICE,
+        /** Use a placeholder for a remote device nested in a virtualized environment. */
+        GCE_DEVICE
+    }
 
     @Option(name = "serial", shortName = 's', description =
         "run this test on a specific device with given serial number(s).")
@@ -53,8 +70,8 @@ public class DeviceSelectionOptions implements IDeviceSelection {
         "Expected format --property <propertyname> <propertyvalue>.")
     private Map<String, String> mPropertyMap = new HashMap<>();
 
-    @Option(name = "emulator", shortName = 'e', description =
-        "force this test to run on emulator.")
+    // ============================ DEVICE TYPE Related Options ===============================
+    @Option(name = "emulator", shortName = 'e', description = "force this test to run on emulator.")
     private boolean mEmulatorRequested = false;
 
     @Option(name = "device", shortName = 'd', description =
@@ -73,9 +90,21 @@ public class DeviceSelectionOptions implements IDeviceSelection {
             "start a placeholder for a tcp device that will be connected later.")
     private boolean mTcpDeviceRequested = false;
 
-    @Option(name = "min-battery", description =
-        "only run this test on a device whose battery level is at least the given amount. " +
-        "Scale: 0-100")
+    @Option(
+            name = "gce-device",
+            description = "start a placeholder for a gce device that will be connected later.")
+    private boolean mGceDeviceRequested = false;
+
+    @Option(name = "device-type", description = "The type of the device requested to be allocated.")
+    private DeviceRequestedType mRequestedType = null;
+    // ============================ END DEVICE TYPE Related Options ============================
+
+    @Option(
+        name = "min-battery",
+        description =
+                "only run this test on a device whose battery level is at least the given amount. "
+                        + "Scale: 0-100"
+    )
     private Integer mMinBattery = null;
 
     @Option(name = "max-battery", description =
@@ -139,6 +168,12 @@ public class DeviceSelectionOptions implements IDeviceSelection {
         mSerials.addAll(Arrays.asList(serialNumber));
     }
 
+    /** {@inheritDoc} */
+    @Override
+    public List<String> getSerials() {
+        return new ArrayList<>(mSerials);
+    }
+
     /**
      * Add a serial number to exclusion list.
      *
@@ -199,6 +234,9 @@ public class DeviceSelectionOptions implements IDeviceSelection {
      */
     @Override
     public boolean deviceRequested() {
+        if (mRequestedType != null) {
+            return mRequestedType.equals(DeviceRequestedType.ANDROID);
+        }
         return mDeviceRequested;
     }
 
@@ -207,6 +245,9 @@ public class DeviceSelectionOptions implements IDeviceSelection {
      */
     @Override
     public boolean emulatorRequested() {
+        if (mRequestedType != null) {
+            return mRequestedType.equals(DeviceRequestedType.LOCAL_EMULATOR_DEVICE);
+        }
         return mEmulatorRequested;
     }
 
@@ -215,6 +256,9 @@ public class DeviceSelectionOptions implements IDeviceSelection {
      */
     @Override
     public boolean stubEmulatorRequested() {
+        if (mRequestedType != null) {
+            return mRequestedType.equals(DeviceRequestedType.LOCAL_EMULATOR_DEVICE);
+        }
         return mStubEmulatorRequested;
     }
 
@@ -223,11 +267,28 @@ public class DeviceSelectionOptions implements IDeviceSelection {
      */
     @Override
     public boolean nullDeviceRequested() {
+        if (mRequestedType != null) {
+            return mRequestedType.equals(DeviceRequestedType.NULL_DEVICE);
+        }
         return mNullDeviceRequested;
     }
 
+    /** {@inheritDoc} */
+    @Override
     public boolean tcpDeviceRequested() {
+        if (mRequestedType != null) {
+            return mRequestedType.equals(DeviceRequestedType.TCP_DEVICE);
+        }
         return mTcpDeviceRequested;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public boolean gceDeviceRequested() {
+        if (mRequestedType != null) {
+            return mRequestedType.equals(DeviceRequestedType.GCE_DEVICE);
+        }
+        return mGceDeviceRequested;
     }
 
     /**
@@ -390,23 +451,11 @@ public class DeviceSelectionOptions implements IDeviceSelection {
                 return false;
             }
         }
-        if ((emulatorRequested() || stubEmulatorRequested()) && !device.isEmulator()) {
+        // Check if the device match the requested type
+        if (!checkDeviceTypeRequested(device)) {
             return false;
         }
-        if (deviceRequested() && device.isEmulator()) {
-            return false;
-        }
-        if (device.isEmulator() && (device instanceof StubDevice) && !stubEmulatorRequested()) {
-            // only allocate the stub emulator if requested
-            return false;
-        }
-        if (nullDeviceRequested() != (device instanceof NullDevice)) {
-            return false;
-        }
-        if (tcpDeviceRequested() != (TcpDevice.class.equals(device.getClass()))) {
-            // We only match an exact TcpDevice here, no child class.
-            return false;
-        }
+
         if ((mMinSdk != null) || (mMaxSdk != null)) {
             int deviceSdkLevel = getDeviceSdkLevel(device);
             if (deviceSdkLevel < 0) {
@@ -472,15 +521,33 @@ public class DeviceSelectionOptions implements IDeviceSelection {
             }
         }
 
-        return extraMatching(device);
+        return true;
     }
 
-    /** Extra validation step that maybe overridden if it does not make sense. */
-    protected boolean extraMatching(IDevice device) {
-        // Any device that extends TcpDevice and is not a TcpDevice will be rejected.
-        if (device instanceof TcpDevice && !device.getClass().isAssignableFrom(TcpDevice.class)) {
+    /** Determine whether a device match the requested type or not. */
+    private boolean checkDeviceTypeRequested(IDevice device) {
+        if ((emulatorRequested() || stubEmulatorRequested()) && !device.isEmulator()) {
             return false;
         }
+        if (deviceRequested() && device.isEmulator()) {
+            return false;
+        }
+        if (device.isEmulator() && (device instanceof StubDevice) && !stubEmulatorRequested()) {
+            // only allocate the stub emulator if requested
+            return false;
+        }
+        if (nullDeviceRequested() != (device instanceof NullDevice)) {
+            return false;
+        }
+        if (tcpDeviceRequested() != (TcpDevice.class.equals(device.getClass()))) {
+            // We only match an exact TcpDevice here, no child class.
+            return false;
+        }
+        if (gceDeviceRequested() != (RemoteAvdIDevice.class.equals(device.getClass()))) {
+            // We only match an exact RemoteAvdIDevice here, no child class.
+            return false;
+        }
+
         return true;
     }
 

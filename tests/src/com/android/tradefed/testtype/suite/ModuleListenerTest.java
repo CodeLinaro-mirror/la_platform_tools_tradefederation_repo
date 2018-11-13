@@ -16,6 +16,8 @@
 package com.android.tradefed.testtype.suite;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import com.android.ddmlib.testrunner.TestResult.TestStatus;
 import com.android.tradefed.metrics.proto.MetricMeasurement.Metric;
@@ -68,7 +70,9 @@ public class ModuleListenerTest {
         mListener.testEnded(tid, new HashMap<String, Metric>());
         mListener.testRunEnded(0, new HashMap<String, Metric>());
 
-        assertEquals(numTests, mListener.getNumTotalTests());
+        // Expected and total tests differ because some tests did not execute
+        assertEquals(numTests, mListener.getExpectedTests());
+        assertEquals(1, mListener.getNumTotalTests());
         assertEquals(1, mListener.getNumTestsInState(TestStatus.PASSED));
     }
 
@@ -97,6 +101,8 @@ public class ModuleListenerTest {
 
         assertEquals(numTests, mListener.getNumTotalTests());
         assertEquals(numTests, mListener.getNumTestsInState(TestStatus.PASSED));
+        // Expected count stays as 5
+        assertEquals(numTests, mListener.getExpectedTests());
     }
 
     /** Some test runner calls testRunStart several times. We need to count all their tests. */
@@ -120,5 +126,37 @@ public class ModuleListenerTest {
         mListener.testRunEnded(0, new HashMap<String, Metric>());
         assertEquals(numTests * 2, mListener.getNumTotalTests());
         assertEquals(numTests * 2, mListener.getNumTestsInState(TestStatus.PASSED));
+    }
+
+    /**
+     * Test that as long as a run crashed at attempt X, hasRunCrashedAtAttempt returns True at that
+     * attempt.
+     */
+    @Test
+    public void testhasRunCrashedAtAttempt() throws Exception {
+        int maxRunLimit = 5;
+        int clearRun1FailureAtAttempt = 3;
+        int clearRun2FailureAtAttempt = 1;
+
+        for (int attempt = 0; attempt < maxRunLimit; attempt++) {
+            mListener.testRunStarted("run1", 0, attempt);
+            if (attempt < clearRun1FailureAtAttempt) {
+                mListener.testRunFailed("I failed!");
+            }
+            mListener.testRunEnded(0, new HashMap<String, Metric>());
+            mListener.testRunStarted("run2", 0, attempt);
+            if (attempt < clearRun2FailureAtAttempt) {
+                mListener.testRunFailed("I failed!");
+            }
+            mListener.testRunEnded(0, new HashMap<String, Metric>());
+        }
+        int finalRunFailureAtAttempt =
+                Math.max(clearRun1FailureAtAttempt, clearRun2FailureAtAttempt);
+        for (int attempt = 0; attempt < finalRunFailureAtAttempt; attempt++) {
+            assertTrue(mListener.hasRunCrashedAtAttempt(attempt));
+        }
+        for (int attempt = finalRunFailureAtAttempt; attempt < maxRunLimit; attempt++) {
+            assertFalse(mListener.hasRunCrashedAtAttempt(attempt));
+        }
     }
 }

@@ -36,6 +36,7 @@ import com.android.tradefed.config.IConfigurationFactory;
 import com.android.tradefed.config.IDeviceConfiguration;
 import com.android.tradefed.config.IGlobalConfiguration;
 import com.android.tradefed.config.Option;
+import com.android.tradefed.config.RetryConfigurationFactory;
 import com.android.tradefed.config.SandboxConfigurationFactory;
 import com.android.tradefed.device.DeviceAllocationState;
 import com.android.tradefed.device.DeviceManager;
@@ -66,6 +67,7 @@ import com.android.tradefed.util.ArrayUtil;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.QuotationAwareTokenizer;
 import com.android.tradefed.util.RunUtil;
+import com.android.tradefed.util.StreamUtil;
 import com.android.tradefed.util.TableFormatter;
 import com.android.tradefed.util.TimeUtil;
 import com.android.tradefed.util.hostmetric.IHostMonitor;
@@ -945,8 +947,16 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
                 // wait until processing is required again
                 mCommandProcessWait.waitAndReset(mPollTime);
                 checkInvocations();
-                processReadyCommands(manager);
-                postProcessReadyCommands();
+                try {
+                    processReadyCommands(manager);
+                    postProcessReadyCommands();
+                } catch (RuntimeException e) {
+                    CLog.e(e);
+                    Map<String, String> information = new HashMap<>();
+                    information.put("Exception", "CommandScheduler");
+                    information.put("stack", StreamUtil.getStackTrace(e));
+                    logEvent(EventType.UNEXPECTED_EXCEPTION, information);
+                }
             }
             mCommandTimer.shutdown();
             // We signal the device manager to stop device recovery threads because it could
@@ -1114,6 +1124,11 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
         return false;
     }
 
+    /** Returns true if the configuration used is the retry one. */
+    private boolean isRetryCommand(String configName) {
+        return RetryConfigurationFactory.RETRY_CONFIG_NAME.equals(configName);
+    }
+
     /** Create a {@link ISandbox} that the invocation will use to run. */
     public ISandbox createSandbox() {
         return new TradefedSandbox();
@@ -1126,6 +1141,10 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
             ISandbox sandbox = createSandbox();
             return SandboxConfigurationFactory.getInstance()
                     .createConfigurationFromArgs(args, getKeyStoreClient(), sandbox, new RunUtil());
+        }
+        if (isRetryCommand(args[0])) {
+            return RetryConfigurationFactory.getInstance()
+                    .createConfigurationFromArgs(args, null, getKeyStoreClient());
         }
         return getConfigFactory().createConfigurationFromArgs(args, null, getKeyStoreClient());
     }
@@ -1462,12 +1481,16 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
         // Check if device is not used in another invocation.
         throwIfDeviceInInvocationThread(context.getDevices());
 
-        CLog.d("starting invocation for command id %d", cmd.getCommandTracker().getId());
+        int invocationId = cmd.getCommandTracker().getId();
+        CLog.d("starting invocation for command id %d", invocationId);
         // Name invocation with first device serial
         final String invocationName = String.format("Invocation-%s",
                 context.getSerials().get(0));
         InvocationThread invocationThread = new InvocationThread(invocationName, context, cmd,
                 listeners);
+        // Link context and command
+        context.addInvocationAttribute(
+                IInvocationContext.INVOCATION_ID, Integer.toString(invocationId));
         logInvocationStartedEvent(cmd.getCommandTracker(), context);
         invocationThread.start();
         addInvocationThread(invocationThread);

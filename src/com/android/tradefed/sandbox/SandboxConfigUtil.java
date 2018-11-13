@@ -18,6 +18,7 @@ package com.android.tradefed.sandbox;
 import com.android.tradefed.config.ConfigurationException;
 import com.android.tradefed.config.GlobalConfiguration;
 import com.android.tradefed.config.IConfiguration;
+import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.sandbox.SandboxConfigDump.DumpCmd;
 import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
@@ -83,6 +84,8 @@ public class SandboxConfigUtil {
             mCmdArgs.add(arg);
         }
         CommandResult result = runUtil.runTimedCmd(DUMP_TIMEOUT, mCmdArgs.toArray(new String[0]));
+        CLog.d("stdout: %s", result.getStdout());
+        CLog.d("stderr: %s", result.getStderr());
         if (CommandStatus.SUCCESS.equals(result.getStatus())) {
             return destination;
         }
@@ -114,14 +117,7 @@ public class SandboxConfigUtil {
     }
 
     /** Create a global config with only the keystore to make it available in subprocess. */
-    public static File dumpFilteredGlobalConfig() throws IOException {
-        String[] configs =
-                new String[] {
-                    GlobalConfiguration.DEVICE_MANAGER_TYPE_NAME,
-                    GlobalConfiguration.KEY_STORE_TYPE_NAME
-                };
-        File filteredGlobalConfig = FileUtil.createTempFile("filtered_global_config", ".config");
-        GlobalConfiguration.getInstance().cloneConfigWithFilter(filteredGlobalConfig, configs);
-        return filteredGlobalConfig;
+    public static File dumpFilteredGlobalConfig(Set<String> exclusionPatterns) throws IOException {
+        return GlobalConfiguration.getInstance().cloneConfigWithFilter(exclusionPatterns);
     }
 }

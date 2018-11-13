@@ -16,6 +16,7 @@
 
 package com.android.tradefed.host;
 
+import com.android.tradefed.config.ConfigurationException;
 import com.android.tradefed.config.Option;
 import com.android.tradefed.config.OptionClass;
 
@@ -52,6 +53,9 @@ public class HostOptions implements IHostOptions {
             + "filesystem.")
     private File mDownloadCacheDir = new File(System.getProperty("java.io.tmpdir"), "lc_cache");
 
+    @Option(name = "use-sso-client", description = "Use a SingleSignOn client for HTTP requests.")
+    private Boolean mUseSsoClient = true;
+
     /**
      * {@inheritDoc}
      */
@@ -72,8 +76,21 @@ public class HostOptions implements IHostOptions {
         return mFastbootTmpDir;
     }
 
+    /** {@inheritDoc} */
     @Override
     public File getDownloadCacheDir() {
         return mDownloadCacheDir;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public Boolean shouldUseSsoClient() {
+        return mUseSsoClient;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void validateOptions() throws ConfigurationException {
+        // Validation of host options
     }
 }
