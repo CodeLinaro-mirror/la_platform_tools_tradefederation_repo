@@ -197,6 +197,12 @@ public class BuildInfo implements IBuildInfo {
         mBuildAttributes.put(attributeName, attributeValue);
     }
 
+    /** {@inheritDoc} */
+    @Override
+    public void addBuildAttributes(Map<String, String> buildAttributes) {
+        mBuildAttributes.putAll(buildAttributes);
+    }
+
     /**
      * Helper method to copy build attributes, branch, and flavor from other build.
      */
@@ -649,7 +655,7 @@ public class BuildInfo implements IBuildInfo {
      * @param testResourceName the test resource name
      * @return the test resource file.
      */
-    public static File getTestResouce(
+    public static File getTestResource(
             List<IBuildInfo> testResourceBuildInfos, String testResourceName) {
         if (testResourceBuildInfos == null) {
             return null;

@@ -27,6 +27,22 @@ python_defaults {
     },
 }
 
+// Remove this defaults after python3 migration is finished.
+python_defaults {
+    name: "atest_py2_default",
+    pkg_path: "atest",
+    version: {
+        py2: {
+            enabled: true,
+            embedded_launcher: false,
+        },
+        py3: {
+            enabled: false,
+            embedded_launcher: false,
+        },
+    },
+}
+
 python_binary_host {
     name: "atest",
     main: "atest.py",
@@ -37,7 +53,10 @@ python_binary_host {
         "*_unittest.py",
         "*/*_unittest.py",
     ],
-    defaults: ["py2_only"],
+    libs: [
+        "py-mock",
+    ],
+    defaults: ["atest_py2_default"],
 }
 
 python_library_host {
@@ -49,4 +68,45 @@ python_library_host {
         "constants.py",
         "constants_default.py"
     ],
+}
+
+// Move asuite_default and asuite_metrics to //tools/asuite when atest is
+// running as a prebuilt.
+python_defaults {
+    name: "asuite_default",
+    pkg_path: "asuite",
+    version: {
+        py2: {
+            enabled: true,
+            embedded_launcher: false,
+        },
+        py3: {
+            enabled: true,
+            embedded_launcher: false,
+        },
+    },
+}
+
+python_library_host {
+    name: "asuite_metrics",
+    defaults: ["asuite_default"],
+    srcs: [
+        "asuite_metrics.py",
+    ],
+}
+
+python_test_host {
+    name: "atest_unittests",
+    main: "atest_run_unittests.py",
+    pkg_path: "atest",
+    srcs: [
+        "**/*.py",
+    ],
+    data: [
+        "unittest_data/**/*",
+        "unittest_data/**/.*",
+    ],
+    test_config: "atest_unittests.xml",
+    test_suites: ["general-tests"],
+    defaults: ["atest_py2_default"],
 }

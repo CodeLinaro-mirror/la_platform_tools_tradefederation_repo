@@ -187,6 +187,18 @@ public class InstrumentationTestTest {
         assertThat(runner.getRunOptions()).contains("--no-hidden-api-checks");
     }
 
+    /** Test normal run scenario with --no-isolated-storage specified */
+    @Test
+    public void testRun_isolatedStorage() throws Exception {
+        doReturn(29).when(mMockTestDevice).getApiLevel();
+        OptionSetter setter = new OptionSetter(mInstrumentationTest);
+        setter.setOptionValue("isolated-storage", "false");
+        RemoteAndroidTestRunner runner =
+                (RemoteAndroidTestRunner)
+                        mInstrumentationTest.createRemoteAndroidTestRunner("", "", mMockIDevice);
+        assertThat(runner.getRunOptions()).contains("--no-isolated-storage");
+    }
+
     /** Test normal run scenario with a test class specified. */
     @Test
     public void testRun_class() {
@@ -331,7 +343,7 @@ public class InstrumentationTestTest {
         // Expect a bugreport since there was a failure.
         inOrder.verify(mMockTestDevice)
                 .logBugreport("bugreport-on-run-failure-com.foo", mMockListener);
-        inOrder.verify(mMockListener).testRunStarted(TEST_PACKAGE_VALUE, 1);
+        inOrder.verify(mMockListener).testRunStarted(TEST_PACKAGE_VALUE, 0, 1);
         inOrder.verify(mMockListener).testStarted(eq(TEST2), anyLong());
         inOrder.verify(mMockListener).testEnded(eq(TEST2), anyLong(), eq(EMPTY_STRING_MAP));
         inOrder.verify(mMockListener).testRunEnded(1, EMPTY_STRING_MAP);
@@ -406,7 +418,7 @@ public class InstrumentationTestTest {
         inOrder.verify(mMockListener).testEnded(eq(TEST1), anyLong(), eq(EMPTY_STRING_MAP));
         inOrder.verify(mMockListener).testRunFailed(RUN_ERROR_MSG);
         inOrder.verify(mMockListener).testRunEnded(1, EMPTY_STRING_MAP);
-        inOrder.verify(mMockListener).testRunStarted(TEST_PACKAGE_VALUE, 1);
+        inOrder.verify(mMockListener).testRunStarted(TEST_PACKAGE_VALUE, 0, 1);
         inOrder.verify(mMockListener).testStarted(eq(TEST1), anyLong());
         inOrder.verify(mMockListener).testEnded(eq(TEST1), anyLong(), eq(EMPTY_STRING_MAP));
         inOrder.verify(mMockListener).testRunEnded(1, EMPTY_STRING_MAP);
@@ -469,7 +481,7 @@ public class InstrumentationTestTest {
         inOrder.verify(mMockListener).testRunFailed(RUN_ERROR_MSG);
         inOrder.verify(mMockListener).testRunEnded(1, EMPTY_STRING_MAP);
         inOrder.verify(mMockTestDevice).reboot();
-        inOrder.verify(mMockListener).testRunStarted(TEST_PACKAGE_VALUE, 1);
+        inOrder.verify(mMockListener).testRunStarted(TEST_PACKAGE_VALUE, 0, 1);
         inOrder.verify(mMockListener).testStarted(eq(TEST2), anyLong());
         inOrder.verify(mMockListener).testEnded(eq(TEST2), anyLong(), eq(EMPTY_STRING_MAP));
         inOrder.verify(mMockListener).testRunEnded(1, EMPTY_STRING_MAP);
