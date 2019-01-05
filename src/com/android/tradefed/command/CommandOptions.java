@@ -112,6 +112,12 @@ public class CommandOptions implements ICommandOptions {
     private Integer mShardIndex;
 
     @Option(
+        name = "enable-token-sharding",
+        description = "Whether or not to allow sharding with the token support enabled."
+    )
+    private boolean mTokenSharding = false;
+
+    @Option(
         name = "skip-pre-device-setup",
         description =
                 "allow TestInvocation to skip calling device.preInvocationSetup. This is for "
@@ -135,16 +141,6 @@ public class CommandOptions implements ICommandOptions {
                     "A map of values that describe the invocation, these values will be added to the "
                             + "invocation context.")
     private UniqueMultiMap<String, String> mInvocationData = new UniqueMultiMap<>();
-
-    /** @deprecated Remove this when all instances have been removed. */
-    @Deprecated
-    @Option(
-        name = "disable-strict-sharding",
-        description =
-                "Whether or not using the IStrictShardableTest interface of tests when sharding. "
-                        + "Temporary option to disable the new sharding logic while being tested."
-    )
-    private boolean mUseTfSharding = true;
 
     public static final String USE_SANDBOX = "use-sandbox";
     public static final String ENABLE_SANDBOX_TEST_MODE = "sandbox-test-mode";
@@ -375,6 +371,12 @@ public class CommandOptions implements ICommandOptions {
     @Override
     public void setShardIndex(Integer shardIndex) {
         mShardIndex = shardIndex;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public boolean shouldUseTokenSharding() {
+        return mTokenSharding;
     }
 
     /**
