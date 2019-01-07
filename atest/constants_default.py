@@ -38,6 +38,7 @@ SERIAL = 'SERIAL'
 ALL_ABI = 'ALL_ABI'
 HOST = 'HOST'
 CUSTOM_ARGS = 'CUSTOM_ARGS'
+DRY_RUN = 'DRY_RUN'
 
 # Application exit codes.
 EXIT_CODE_SUCCESS = 0
@@ -116,9 +117,15 @@ BOTH_TEST = 'both'
 
 # Metrics
 METRICS_URL = 'http://asuite-218222.appspot.com/atest/metrics'
+EXTERNAL = 'EXTERNAL_RUN'
+INTERNAL = 'INTERNAL_RUN'
+INTERNAL_EMAIL = '@google.com'
 
 # VTS plans
 VTS_STAGING_PLAN = 'vts-staging-default'
 
 # TreeHugger TEST_MAPPING SUITE_PLANS
 TEST_MAPPING_SUITES = ['device-tests', 'general-tests']
+
+# VTS TF
+VTS_TF_MODULE = 'vts-tradefed'

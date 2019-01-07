@@ -28,6 +28,7 @@ import com.android.ddmlib.testrunner.IRemoteAndroidTestRunner;
 import com.android.ddmlib.testrunner.ITestRunListener;
 import com.android.ddmlib.testrunner.RemoteAndroidTestRunner;
 import com.android.tradefed.config.OptionSetter;
+import com.android.tradefed.device.ITestDevice.ApexInfo;
 import com.android.tradefed.device.ITestDevice.MountPointInfo;
 import com.android.tradefed.device.ITestDevice.RecoveryMode;
 import com.android.tradefed.host.HostOptions;
@@ -45,8 +46,6 @@ import com.android.tradefed.util.KeyguardControllerState;
 import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.StreamUtil;
 import com.android.tradefed.util.ZipUtil2;
-
-import com.google.common.util.concurrent.SettableFuture;
 
 import junit.framework.TestCase;
 
@@ -68,7 +67,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -1694,6 +1692,35 @@ public class TestDeviceTest extends TestCase {
     }
 
     /**
+     * Test installation of APEX is done with --apex flag.
+     * @throws Exception
+     */
+    public void testInstallPackage_apex() throws Exception {
+        mTestDevice =
+                new TestableTestDevice() {
+                    @Override
+                    InstallReceiver createInstallReceiver() {
+                        InstallReceiver receiver = new InstallReceiver();
+                        receiver.processNewLines(new String[] {"Success"});
+                        return receiver;
+                    }
+                };
+        final String apexFile = "foo.apex";
+        setMockIDeviceRuntimePermissionNotSupported();
+        mMockIDevice.installPackage(
+                EasyMock.contains(apexFile),
+                EasyMock.eq(true),
+                EasyMock.anyObject(),
+                EasyMock.eq(TestDevice.INSTALL_TIMEOUT_MINUTES),
+                EasyMock.eq(TestDevice.INSTALL_TIMEOUT_TO_OUTPUT_MINUTES),
+                EasyMock.eq(TimeUnit.MINUTES),
+                EasyMock.eq("--apex"));
+        EasyMock.expectLastCall();
+        replayMocks();
+        assertNull(mTestDevice.installPackage(new File(apexFile), true));
+    }
+
+    /**
      * Helper method to build a response to a executeShellCommand call
      *
      * @param expectedCommand the shell command to expect or null to skip verification of command
@@ -1742,16 +1769,15 @@ public class TestDeviceTest extends TestCase {
 
     /**
      * Helper method to inject a response to {@link TestDevice#getProperty(String)} calls
+     *
      * @param property property name
      * @param value property value
      * @return preset {@link IExpectationSetters} returned by {@link EasyMock} where further
-     * expectations can be added
+     *     expectations can be added
      */
-    private IExpectationSetters<Future<String>> injectSystemProperty(
+    private IExpectationSetters<String> injectSystemProperty(
             final String property, final String value) {
-        SettableFuture<String> valueResponse = SettableFuture.create();
-        valueResponse.set(value);
-        return EasyMock.expect(mMockIDevice.getSystemProperty(property)).andReturn(valueResponse);
+        return EasyMock.expect(mMockIDevice.getProperty(property)).andReturn(value);
     }
 
     /**
@@ -1817,6 +1843,32 @@ public class TestDeviceTest extends TestCase {
         EasyMock.replay(mMockIDevice, mMockStateMonitor);
         Set<String> actualPkgs = mTestDevice.getInstalledPackageNames();
         assertEquals(0, actualPkgs.size());
+    }
+
+    /** Unit test for {@link TestDevice#getActiveApexes()}. */
+    public void testGetActiveApexes() throws Exception {
+        final String output =
+                "package:com.android.foo versionCode:100\n"
+                        + "package:com.android.bar versionCode:200";
+        injectShellResponse(TestDevice.LIST_APEXES_CMD, output);
+        EasyMock.replay(mMockIDevice, mMockStateMonitor);
+        Set<ApexInfo> actual = mTestDevice.getActiveApexes();
+        assertEquals(2, actual.size());
+        assertTrue(actual.contains(new ApexInfo("com.android.foo", 100)));
+        assertTrue(actual.contains(new ApexInfo("com.android.bar", 200)));
+    }
+
+    /**
+     * Unit test for {@link TestDevice#getActiveApexes()}.
+     *
+     * <p>Test bad output.
+     */
+    public void testGetActiveApexesForBadOutput() throws Exception {
+        final String output = "junk output";
+        injectShellResponse(TestDevice.LIST_APEXES_CMD, output);
+        EasyMock.replay(mMockIDevice, mMockStateMonitor);
+        Set<ApexInfo> actual = mTestDevice.getActiveApexes();
+        assertEquals(0, actual.size());
     }
 
     /**
@@ -3585,6 +3637,44 @@ public class TestDeviceTest extends TestCase {
                                         + "    admin=ComponentInfo{aaa/aaa}\n"
                                         + "    name=\n"
                                         + "    package=aaa\n"
+                                        + "    User ID: 0\n"
+                                        + "\n"
+                                        + "  Profile Owner (User 10): \n"
+                                        + "    admin=ComponentInfo{bbb/bbb}\n"
+                                        + "    name=bbb\n"
+                                        + "    package=bbb\n";
+                            }
+                        });
+        mTestDevice.removeOwners();
+
+        // Verified removeAdmin is called to remove owners.
+        ArgumentCaptor<String> stringCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<Integer> intCaptor = ArgumentCaptor.forClass(Integer.class);
+        Mockito.verify(mTestDevice, Mockito.times(2))
+                .removeAdmin(stringCaptor.capture(), intCaptor.capture());
+        List<String> stringArgs = stringCaptor.getAllValues();
+        List<Integer> intArgs = intCaptor.getAllValues();
+
+        assertEquals("aaa/aaa", stringArgs.get(0));
+        assertEquals(Integer.valueOf(0), intArgs.get(0));
+
+        assertEquals("bbb/bbb", stringArgs.get(1));
+        assertEquals(Integer.valueOf(10), intArgs.get(1));
+    }
+
+    public void testRemoveOwnersWithAdditionalLines() throws Exception {
+        mTestDevice =
+                Mockito.spy(
+                        new TestableTestDevice() {
+                            @Override
+                            public String executeShellCommand(String command)
+                                    throws DeviceNotAvailableException {
+                                return "Current Device Policy Manager state:\n"
+                                        + "  Device Owner: \n"
+                                        + "    admin=ComponentInfo{aaa/aaa}\n"
+                                        + "    name=\n"
+                                        + "    package=aaa\n"
+                                        + "    moreLines=true\n"
                                         + "    User ID: 0\n"
                                         + "\n"
                                         + "  Profile Owner (User 10): \n"
