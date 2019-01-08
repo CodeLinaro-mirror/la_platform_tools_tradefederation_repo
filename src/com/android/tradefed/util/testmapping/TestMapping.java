@@ -33,6 +33,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -45,12 +46,16 @@ import java.util.stream.Stream;
 /** A class for loading a TEST_MAPPING file. */
 public class TestMapping {
 
+    // Key for test sources information stored in meta data of ConfigurationDescription.
+    public static final String TEST_SOURCES = "Test Sources";
+
     private static final String PRESUBMIT = "presubmit";
     private static final String POSTSUBMIT = "postsubmit";
     private static final String IMPORTS = "imports";
     private static final String KEY_NAME = "name";
     private static final String TEST_MAPPING = "TEST_MAPPING";
     private static final String TEST_MAPPINGS_ZIP = "test_mappings.zip";
+    private static final String DISABLED_PRESUBMIT_TESTS = "disabled-presubmit-tests";
     private static final String KEY_OPTIONS = "options";
 
     private Map<String, List<TestInfo>> mTestCollection = null;
@@ -59,9 +64,11 @@ public class TestMapping {
      * Constructor to create a {@link TestMapping} object from a path to TEST_MAPPING file.
      *
      * @param path The {@link Path} to a TEST_MAPPING file.
+     * @param testMappingsDir The {@link Path} to the folder of all TEST_MAPPING files for a build.
      */
-    public TestMapping(Path path) {
+    public TestMapping(Path path, Path testMappingsDir) {
         mTestCollection = new LinkedHashMap<>();
+        String relativePath = testMappingsDir.relativize(path.getParent()).toString();
         String errorMessage = null;
         try {
             String content = String.join("", Files.readAllLines(path, StandardCharsets.UTF_8));
@@ -81,7 +88,7 @@ public class TestMapping {
                     JSONArray arr = root.getJSONArray(group);
                     for (int i = 0; i < arr.length(); i++) {
                         JSONObject testObject = arr.getJSONObject(i);
-                        TestInfo test = new TestInfo(testObject.getString(KEY_NAME));
+                        TestInfo test = new TestInfo(testObject.getString(KEY_NAME), relativePath);
                         if (testObject.has(KEY_OPTIONS)) {
                             JSONArray optionObjects = testObject.getJSONArray(KEY_OPTIONS);
                             for (int j = 0; j < optionObjects.length(); j++) {
@@ -117,20 +124,24 @@ public class TestMapping {
      * Helper to get all tests set in a TEST_MAPPING file for a given group.
      *
      * @param testGroup A {@link String} of the test group.
+     * @param disabledTests A set of {@link String} for the name of the disabled tests.
      * @return A {@code List<TestInfo>} of the test infos.
      */
-    public List<TestInfo> getTests(String testGroup) {
+    public List<TestInfo> getTests(String testGroup, Set<String> disabledTests) {
         List<TestInfo> tests = new ArrayList<TestInfo>();
 
-        if (mTestCollection.containsKey(testGroup)) {
-            for (TestInfo test : mTestCollection.get(testGroup)) {
-                tests.add(test);
-            }
-        }
+        List<String> testGroups = new ArrayList<>();
+        testGroups.add(testGroup);
         // All presubmit tests should be part of postsubmit too.
         if (testGroup.equals(POSTSUBMIT)) {
-            for (TestInfo test :
-                    mTestCollection.getOrDefault(PRESUBMIT, new ArrayList<TestInfo>())) {
+            testGroups.add(PRESUBMIT);
+        }
+        for (String group : testGroups) {
+            for (TestInfo test : mTestCollection.getOrDefault(group, new ArrayList<TestInfo>())) {
+                if (disabledTests != null && disabledTests.contains(test.getName())) {
+                    CLog.d("Test is disabled: %s.", test);
+                    continue;
+                }
                 tests.add(test);
             }
         }
@@ -173,18 +184,31 @@ public class TestMapping {
      */
     public static Set<TestInfo> getTests(IBuildInfo buildInfo, String testGroup) {
         Set<TestInfo> tests = new HashSet<TestInfo>();
+        Set<String> disabledTests = new HashSet<>();
 
         File testMappingsZip = buildInfo.getFile(TEST_MAPPINGS_ZIP);
         File testMappingsDir = null;
         Stream<Path> stream = null;
         try {
             testMappingsDir = ZipUtil2.extractZipToTemp(testMappingsZip, TEST_MAPPINGS_ZIP);
-            stream =
-                    Files.walk(
-                            Paths.get(testMappingsDir.getAbsolutePath()),
-                            FileVisitOption.FOLLOW_LINKS);
+            Path testMappingsRootPath = Paths.get(testMappingsDir.getAbsolutePath());
+            if (testGroup.equals(PRESUBMIT)) {
+                File disabledPresubmitTestsFile =
+                        new File(testMappingsRootPath.toString(), DISABLED_PRESUBMIT_TESTS);
+                disabledTests.addAll(
+                        Arrays.asList(
+                                FileUtil.readStringFromFile(disabledPresubmitTestsFile)
+                                        .split("\\r?\\n")));
+            }
+
+            stream = Files.walk(testMappingsRootPath, FileVisitOption.FOLLOW_LINKS);
             stream.filter(path -> path.getFileName().toString().equals(TEST_MAPPING))
-                    .forEach(path -> tests.addAll((new TestMapping(path)).getTests(testGroup)));
+                    .forEach(
+                            path ->
+                                    tests.addAll(
+                                            new TestMapping(path, testMappingsRootPath)
+                                                    .getTests(testGroup, disabledTests)));
+
         } catch (IOException e) {
             RuntimeException runtimeException =
                     new RuntimeException(
