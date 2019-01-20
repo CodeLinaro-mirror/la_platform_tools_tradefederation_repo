@@ -80,6 +80,9 @@ public class TestDevice extends NativeDevice {
     static final String LIST_PACKAGES_CMD = "pm list packages -f";
     private static final Pattern PACKAGE_REGEX = Pattern.compile("package:(.*)=(.*)");
 
+    static final String LIST_APEXES_CMD = "pm list packages --apex-only --show-versioncode";
+    private static final Pattern APEXES_REGEX = Pattern.compile("package:(.*) versionCode:(.*)");
+
     private static final int FLAG_PRIMARY = 1; // From the UserInfo class
 
     private static final String[] SETTINGS_NAMESPACE = {"system", "secure", "global"};
@@ -103,6 +106,9 @@ public class TestDevice extends NativeDevice {
 
     private boolean mWasWifiHelperInstalled = false;
 
+    private static final String APEX_SUFFIX = ".apex";
+    private static final String APEX_ARG = "--apex";
+
     /**
      * @param device
      * @param stateMonitor
@@ -125,6 +131,10 @@ public class TestDevice extends NativeDevice {
     private String internalInstallPackage(
             final File packageFile, final boolean reinstall, final List<String> extraArgs)
                     throws DeviceNotAvailableException {
+        List<String> args = new ArrayList<>(extraArgs);
+        if (packageFile.getName().endsWith(APEX_SUFFIX)) {
+            args.add(APEX_ARG);
+        }
         // use array to store response, so it can be returned to caller
         final String[] response = new String[1];
         DeviceAction installAction =
@@ -141,7 +151,7 @@ public class TestDevice extends NativeDevice {
                                             INSTALL_TIMEOUT_MINUTES,
                                             INSTALL_TIMEOUT_TO_OUTPUT_MINUTES,
                                             TimeUnit.MINUTES,
-                                            extraArgs.toArray(new String[] {}));
+                                            args.toArray(new String[] {}));
                             if (receiver.isSuccessfullyCompleted()) {
                                 response[0] = null;
                             } else if (receiver.getErrorMessage() == null) {
@@ -694,6 +704,22 @@ public class TestDevice extends NativeDevice {
                 return true;
             }
         });
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public Set<ApexInfo> getActiveApexes() throws DeviceNotAvailableException {
+        Set<ApexInfo> ret = new HashSet<>();
+        String output = executeShellCommand(LIST_APEXES_CMD);
+        if (output != null) {
+            Matcher m = APEXES_REGEX.matcher(output);
+            while (m.find()) {
+                String name = m.group(1);
+                long version = Long.valueOf(m.group(2));
+                ret.add(new ApexInfo(name, version));
+            }
+        }
+        return ret;
     }
 
     /**
@@ -1324,7 +1350,8 @@ public class TestDevice extends NativeDevice {
                 // Line is "Profile owner (User <id>):
                 String[] tokens = line.split("\\(|\\)| ");
                 int userId = Integer.parseInt(tokens[4]);
-                i++;
+
+                i = moveToNextIndexMatchingRegex(".*admin=.*", lines, i);
                 line = lines[i].trim();
                 // Line is admin=ComponentInfo{<component>}
                 tokens = line.split("\\{|\\}");
@@ -1332,13 +1359,14 @@ public class TestDevice extends NativeDevice {
                 CLog.d("Cleaning up profile owner " + userId + " " + componentName);
                 removeAdmin(componentName, userId);
             } else if (line.contains("Device Owner:")) {
-                i++;
+                i = moveToNextIndexMatchingRegex(".*admin=.*", lines, i);
                 line = lines[i].trim();
                 // Line is admin=ComponentInfo{<component>}
                 String[] tokens = line.split("\\{|\\}");
                 String componentName = tokens[1];
+
                 // Skip to user id line.
-                i += 3;
+                i = moveToNextIndexMatchingRegex(".*User ID:.*", lines, i);
                 line = lines[i].trim();
                 // Line is User ID: <N>
                 tokens = line.split(":");
@@ -1347,6 +1375,30 @@ public class TestDevice extends NativeDevice {
                 removeAdmin(componentName, userId);
             }
         }
+    }
+
+    /**
+     * Search forward from the current index to find a string matching the given regex.
+     *
+     * @param regex The regex to match each line against.
+     * @param lines An array of strings to be searched.
+     * @param currentIndex the index to start searching from.
+     * @return The index of a string beginning with the regex.
+     * @throws IllegalStateException if the line cannot be found.
+     */
+    private int moveToNextIndexMatchingRegex(String regex, String[] lines, int currentIndex) {
+        while (currentIndex < lines.length && !lines[currentIndex].matches(regex)) {
+            currentIndex++;
+        }
+
+        if (currentIndex >= lines.length) {
+            throw new IllegalStateException(
+                    "The output of 'dumpsys device_policy' was not as expected. Owners have not "
+                            + "been removed. This will leave the device in an unstable state and "
+                            + "will lead to further test failures.");
+        }
+
+        return currentIndex;
     }
 
     /**

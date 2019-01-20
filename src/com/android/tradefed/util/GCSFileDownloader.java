@@ -36,6 +36,9 @@ import java.util.regex.Pattern;
 
 /** File downloader to download file from google cloud storage (GCS). */
 public class GCSFileDownloader implements IFileDownloader {
+    public static final String GCS_PREFIX = "gs://";
+    public static final String GCS_APPROX_PREFIX = "gs:/";
+
     private static final long TIMEOUT = 10 * 60 * 1000; // 10minutes
     private static final long RETRY_INTERVAL = 1000; // 1s
     private static final int ATTETMPTS = 3;
@@ -94,6 +97,10 @@ public class GCSFileDownloader implements IFileDownloader {
     }
 
     String[] parseGcsPath(String remotePath) throws BuildRetrievalError {
+        if (remotePath.startsWith(GCS_APPROX_PREFIX) && !remotePath.startsWith(GCS_PREFIX)) {
+            // File object remove double // so we have to rebuild it in some cases
+            remotePath = remotePath.replaceAll(GCS_APPROX_PREFIX, GCS_PREFIX);
+        }
         Matcher m = GCS_PATH_PATTERN.matcher(remotePath);
         if (!m.find()) {
             throw new BuildRetrievalError(

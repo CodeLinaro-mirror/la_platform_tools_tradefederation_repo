@@ -163,7 +163,7 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
         mModuleConfiguration = moduleConfig;
         ConfigurationDescriptor configDescriptor = moduleConfig.getConfigurationDescription();
         mModuleInvocationContext = new InvocationContext();
-        mModuleInvocationContext.setConfigurationDescriptor(configDescriptor);
+        mModuleInvocationContext.setConfigurationDescriptor(configDescriptor.clone());
 
         // If available in the suite, add the abi name
         if (configDescriptor.getAbi() != null) {
@@ -184,7 +184,7 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
         List<String> tokens = configDescriptor.getMetaData(ITestSuite.TOKEN_KEY);
         if (tokens != null) {
             for (String token : tokens) {
-                mRequiredTokens.add(TokenProperty.valueOf(token));
+                mRequiredTokens.add(TokenProperty.valueOf(token.toUpperCase()));
             }
         }
     }
@@ -335,9 +335,26 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
         // Setup
         long prepStartTime = getCurrentTime();
 
-        for (String deviceName : mModuleInvocationContext.getDeviceConfigNames()) {
+        for (int i = 0; i < mModuleInvocationContext.getDeviceConfigNames().size(); i++) {
+            String deviceName = mModuleInvocationContext.getDeviceConfigNames().get(i);
             ITestDevice device = mModuleInvocationContext.getDevice(deviceName);
-            for (ITargetPreparer preparer : mPreparersPerDevice.get(deviceName)) {
+            if (i >= mPreparersPerDevice.size()) {
+                CLog.d(
+                        "Main configuration has more devices than the module configuration. '%s' "
+                                + "will not run any preparation.",
+                        deviceName);
+                continue;
+            }
+            List<ITargetPreparer> preparers = mPreparersPerDevice.get(deviceName);
+            if (preparers == null) {
+                CLog.w(
+                        "Module configuration devices mismatch the main configuration "
+                                + "(Missing device '%s'), resolving preparers by index.",
+                        deviceName);
+                String key = new ArrayList<>(mPreparersPerDevice.keySet()).get(i);
+                preparers = mPreparersPerDevice.get(key);
+            }
+            for (ITargetPreparer preparer : preparers) {
                 preparationException =
                         runPreparerSetup(
                                 device,
@@ -435,6 +452,7 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
                                 moduleLevelListeners,
                                 skipTestCases,
                                 maxRunLimit);
+                retriableTest.setCollectTestsOnly(mCollectTestsOnly);
                 try {
                     retriableTest.run(listener);
                 } catch (DeviceNotAvailableException dnae) {
@@ -690,6 +708,10 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
             if (preparer instanceof ITestLoggerReceiver) {
                 ((ITestLoggerReceiver) preparer).setTestLogger(logger);
             }
+            if (preparer instanceof IInvocationContextReceiver) {
+                ((IInvocationContextReceiver) preparer)
+                        .setInvocationContext(mModuleInvocationContext);
+            }
             preparer.setUp(device, build);
             return null;
         } catch (BuildError | TargetSetupError | DeviceNotAvailableException | RuntimeException e) {
@@ -710,6 +732,10 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
             // set the logger in case they need it.
             if (preparer instanceof ITestLoggerReceiver) {
                 ((ITestLoggerReceiver) preparer).setTestLogger(logger);
+            }
+            if (preparer instanceof IInvocationContextReceiver) {
+                ((IInvocationContextReceiver) preparer)
+                        .setInvocationContext(mModuleInvocationContext);
             }
             preparer.setUp(mModuleInvocationContext);
             return null;
@@ -734,9 +760,25 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
             multiCleaner.tearDown(mModuleInvocationContext, setupException);
         }
 
-        for (String deviceName : mModuleInvocationContext.getDeviceConfigNames()) {
+        for (int i = 0; i < mModuleInvocationContext.getDeviceConfigNames().size(); i++) {
+            String deviceName = mModuleInvocationContext.getDeviceConfigNames().get(i);
             ITestDevice device = mModuleInvocationContext.getDevice(deviceName);
+            if (i >= mPreparersPerDevice.size()) {
+                CLog.d(
+                        "Main configuration has more devices than the module configuration. '%s' "
+                                + "will not run any tear down.",
+                        deviceName);
+                continue;
+            }
             List<ITargetPreparer> preparers = mPreparersPerDevice.get(deviceName);
+            if (preparers == null) {
+                CLog.w(
+                        "Module configuration devices mismatch the main configuration "
+                                + "(Missing device '%s'), resolving preparers by index.",
+                        deviceName);
+                String key = new ArrayList<>(mPreparersPerDevice.keySet()).get(i);
+                preparers = mPreparersPerDevice.get(key);
+            }
             ListIterator<ITargetPreparer> itr = preparers.listIterator(preparers.size());
             while (itr.hasPrevious()) {
                 ITargetPreparer preparer = itr.previous();
