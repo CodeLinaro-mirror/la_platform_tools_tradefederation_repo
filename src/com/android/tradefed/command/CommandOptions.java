@@ -112,6 +112,12 @@ public class CommandOptions implements ICommandOptions {
     private Integer mShardIndex;
 
     @Option(
+        name = "enable-token-sharding",
+        description = "Whether or not to allow sharding with the token support enabled."
+    )
+    private boolean mTokenSharding = false;
+
+    @Option(
         name = "skip-pre-device-setup",
         description =
                 "allow TestInvocation to skip calling device.preInvocationSetup. This is for "
@@ -136,18 +142,9 @@ public class CommandOptions implements ICommandOptions {
                             + "invocation context.")
     private UniqueMultiMap<String, String> mInvocationData = new UniqueMultiMap<>();
 
-    /** @deprecated Remove this when all instances have been removed. */
-    @Deprecated
-    @Option(
-        name = "disable-strict-sharding",
-        description =
-                "Whether or not using the IStrictShardableTest interface of tests when sharding. "
-                        + "Temporary option to disable the new sharding logic while being tested."
-    )
-    private boolean mUseTfSharding = true;
-
     public static final String USE_SANDBOX = "use-sandbox";
     public static final String ENABLE_SANDBOX_TEST_MODE = "sandbox-test-mode";
+    public static final String USE_REMOTE_SANDBOX = "use-remote-sandbox";
 
     @Option(
         name = USE_SANDBOX,
@@ -161,6 +158,12 @@ public class CommandOptions implements ICommandOptions {
                     "Sandbox test mode where the sandbox will use itself to generate another layer "
                             + "of sandboxing. This is used for the sandbox to validate itself.")
     private boolean mSandboxTestMode = false;
+
+    @Option(
+        name = USE_REMOTE_SANDBOX,
+        description = "Whether or not to trigger --use-sandbox in the remote invocation."
+    )
+    private boolean mUseRemoteSandbox = false;
 
     /**
      * Set the help mode for the config.
@@ -377,6 +380,12 @@ public class CommandOptions implements ICommandOptions {
         mShardIndex = shardIndex;
     }
 
+    /** {@inheritDoc} */
+    @Override
+    public boolean shouldUseTokenSharding() {
+        return mTokenSharding;
+    }
+
     /**
      * {@inheritDoc}
      */
@@ -442,5 +451,11 @@ public class CommandOptions implements ICommandOptions {
     @Override
     public void setUseSandboxTestMode(boolean use) {
         mSandboxTestMode = use;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public boolean shouldUseRemoteSandboxMode() {
+        return mUseRemoteSandbox;
     }
 }

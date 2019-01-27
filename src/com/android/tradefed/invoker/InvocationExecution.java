@@ -17,6 +17,7 @@ package com.android.tradefed.invoker;
 
 import com.android.ddmlib.Log.LogLevel;
 import com.android.tradefed.build.BuildInfo;
+import com.android.tradefed.build.BuildInfoKey;
 import com.android.tradefed.build.BuildInfoKey.BuildInfoFileKey;
 import com.android.tradefed.build.BuildRetrievalError;
 import com.android.tradefed.build.IBuildInfo;
@@ -37,7 +38,6 @@ import com.android.tradefed.invoker.TestInvocation.Stage;
 import com.android.tradefed.invoker.shard.IShardHelper;
 import com.android.tradefed.log.ITestLogger;
 import com.android.tradefed.log.LogUtil.CLog;
-import com.android.tradefed.postprocessor.IPostProcessor;
 import com.android.tradefed.result.ITestInvocationListener;
 import com.android.tradefed.result.ITestLoggerReceiver;
 import com.android.tradefed.result.InputStreamSource;
@@ -119,6 +119,7 @@ public class InvocationExecution implements IInvocationExecution {
                 }
                 // TODO: remove build update when reporting is done on context
                 updateBuild(info, config);
+                info.setTestResourceBuild(config.isDeviceConfiguredFake(currentDeviceName));
             }
         } catch (BuildRetrievalError e) {
             CLog.e(e);
@@ -130,6 +131,7 @@ public class InvocationExecution implements IInvocationExecution {
             }
             throw e;
         }
+        createSharedResources(context);
         return true;
     }
 
@@ -408,15 +410,6 @@ public class InvocationExecution implements IInvocationExecution {
     public void runTests(
             IInvocationContext context, IConfiguration config, ITestInvocationListener listener)
             throws Throwable {
-        // Post-processors are the first layer around the final reporters.
-        for (IPostProcessor postProcessor : config.getPostProcessors()) {
-            if (postProcessor.isDisabled()) {
-                CLog.d("%s has been disabled. skipping.", postProcessor);
-            } else {
-                listener = postProcessor.init(listener);
-            }
-        }
-
         for (IRemoteTest test : config.getTests()) {
             // For compatibility of those receivers, they are assumed to be single device alloc.
             if (test instanceof IDeviceTest) {
@@ -527,7 +520,7 @@ public class InvocationExecution implements IInvocationExecution {
      * @param context the {@link IInvocationContext}
      * @param config the {@link IConfiguration}
      */
-    private void updateInvocationContext(IInvocationContext context, IConfiguration config) {
+    void updateInvocationContext(IInvocationContext context, IConfiguration config) {
         // TODO: Once reporting on context is done, only set context attributes
         if (config.getCommandLine() != null) {
             // TODO: obfuscate the password if any.
@@ -561,7 +554,7 @@ public class InvocationExecution implements IInvocationExecution {
      * @param info the {@link IBuildInfo}
      * @param config the {@link IConfiguration}
      */
-    private void updateBuild(IBuildInfo info, IConfiguration config) {
+    void updateBuild(IBuildInfo info, IConfiguration config) {
         if (config.getCommandLine() != null) {
             // TODO: obfuscate the password if any.
             info.addBuildAttribute(TestInvocation.COMMAND_ARGS_KEY, config.getCommandLine());
@@ -641,6 +634,53 @@ public class InvocationExecution implements IInvocationExecution {
             subDir.deleteOnExit();
         } catch (IOException e) {
             CLog.e("Failed to load external test dir %s. Ignoring it.", externalDir);
+            CLog.e(e);
+        }
+    }
+
+    /** Populate the shared resources directory for all non-resource build */
+    private void createSharedResources(IInvocationContext context) {
+        List<IBuildInfo> infos = context.getBuildInfos();
+        if (infos.size() <= 1) {
+            return;
+        }
+        try {
+            File resourcesDir = null;
+            for (IBuildInfo info : infos) {
+                if (info.isTestResourceBuild()) {
+                    if (resourcesDir == null) {
+                        resourcesDir = FileUtil.createTempDir("invocation-resources-dir");
+                    }
+                    // Create a reception sub-folder for each build info resource to avoid mixing
+                    String name =
+                            String.format(
+                                    "%s_%s_%s",
+                                    info.getBuildBranch(),
+                                    info.getBuildId(),
+                                    info.getBuildFlavor());
+                    File buildDir = FileUtil.createTempDir(name, resourcesDir);
+                    for (BuildInfoFileKey key : BuildInfoKey.SHARED_KEY) {
+                        File f = info.getFile(key);
+                        if (f == null) {
+                            continue;
+                        }
+                        File subDir = new File(buildDir, f.getName());
+                        FileUtil.symlinkFile(f, subDir);
+                    }
+                }
+            }
+            if (resourcesDir == null) {
+                return;
+            }
+            // Only set the shared dir on real build if it exists.
+            CLog.d("Creating shared resources directory.");
+            for (IBuildInfo info : infos) {
+                if (!info.isTestResourceBuild()) {
+                    info.setFile(BuildInfoFileKey.SHARED_RESOURCE_DIR, resourcesDir, "v1");
+                }
+            }
+        } catch (IOException e) {
+            CLog.e("Failed to create the shared resources dir.");
             CLog.e(e);
         }
     }

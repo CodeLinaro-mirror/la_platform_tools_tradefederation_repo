@@ -20,6 +20,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
@@ -43,6 +44,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.concurrent.TimeUnit;
 
 /** Unit tests for {@link RunUtil} */
 @RunWith(JUnit4.class)
@@ -142,8 +144,9 @@ public class RunUtilTest {
         mockRunnable.cancel(); // cancel due to exception
         mockRunnable.cancel(); // always ensure execution is cancelled
         EasyMock.replay(mockRunnable);
-        assertEquals(CommandStatus.EXCEPTION,
-                mRunUtil.runTimed(SHORT_TIMEOUT_MS, mockRunnable, true));
+        assertEquals(
+                CommandStatus.EXCEPTION,
+                mRunUtil.runTimed(VERY_LONG_TIMEOUT_MS, mockRunnable, true));
     }
 
     /** Test interrupted case for {@link RunUtil#runTimed(long, IRunnableResult, boolean)}. */
@@ -399,15 +402,15 @@ public class RunUtilTest {
         RunUtil spyUtil = new SpyRunUtil(false);
         String[] command = {"echo", "TEST"};
         CommandResult result =
-                spyUtil.runTimedCmd(SHORT_TIMEOUT_MS, stdoutStream, stderrStream, command);
-        assertEquals(CommandStatus.SUCCESS, result.getStatus());
-        assertEquals(result.getStdout(),
-                "redirected to " + stdoutStream.getClass().getSimpleName());
-        assertEquals(result.getStderr(),
-                "redirected to " + stderrStream.getClass().getSimpleName());
-        assertTrue(stdout.exists());
-        assertTrue(stderr.exists());
+                spyUtil.runTimedCmd(LONG_TIMEOUT_MS, stdoutStream, stderrStream, command);
         try {
+            assertEquals(CommandStatus.SUCCESS, result.getStatus());
+            assertEquals(
+                    result.getStdout(), "redirected to " + stdoutStream.getClass().getSimpleName());
+            assertEquals(
+                    result.getStderr(), "redirected to " + stderrStream.getClass().getSimpleName());
+            assertTrue(stdout.exists());
+            assertTrue(stderr.exists());
             assertEquals("TEST\n", FileUtil.readStringFromFile(stdout));
             assertEquals("", FileUtil.readStringFromFile(stderr));
         } catch (IOException e) {
@@ -426,46 +429,16 @@ public class RunUtilTest {
      */
     @Test
     public void testSetInterruptibleInFuture() {
-        final Thread test =
-                new Thread(
-                        new Runnable() {
-                            @Override
-                            public void run() {
-                                mRunUtil.allowInterrupt(false);
-                                assertFalse(mRunUtil.isInterruptAllowed());
-                                mRunUtil.setInterruptibleInFuture(Thread.currentThread(), 10);
-                                try {
-                                    mRunUtil.sleep(25);
-                                    mRunUtil.sleep(25);
-                                    fail();
-                                } catch (RunInterruptedException rie) {
-                                    assertEquals("TEST", rie.getMessage());
-                                }
-                                success = mRunUtil.isInterruptAllowed();
-                            }
-                        });
-        mRunUtil.interrupt(test, "TEST");
-        test.start();
-        try {
-            test.join();
-        } catch (InterruptedException e) {
-            // Ignore
-        }
-        assertTrue(success);
-    }
+        CommandInterrupter interrupter = Mockito.mock(CommandInterrupter.class);
+        RunUtil runUtil = new RunUtil(interrupter);
 
-    /** Test whether a {@link RunUtil#setInterruptibleInFuture} has not change the state yet. */
-    @Test
-    public void testSetInterruptibleInFuture_beforeTimeout() {
-        mRunUtil.allowInterrupt(false);
-        assertFalse(mRunUtil.isInterruptAllowed());
+        Thread thread = new Thread();
+        runUtil.setInterruptibleInFuture(thread, 123L);
 
-        mRunUtil.setInterruptibleInFuture(Thread.currentThread(), SHORT_TIMEOUT_MS);
-        mRunUtil.sleep(50);
-        // Should still be false
-        assertFalse(mRunUtil.isInterruptAllowed());
-        mRunUtil.sleep(SHORT_TIMEOUT_MS);
-        assertTrue(mRunUtil.isInterruptAllowed());
+        // RunUtil delegates to CommandInterrupter#allowInterruptAsync
+        Mockito.verify(interrupter)
+                .allowInterruptAsync(eq(thread), eq(123L), eq(TimeUnit.MILLISECONDS));
+        Mockito.verifyNoMoreInteractions(interrupter);
     }
 
     /** Test {@link RunUtil#setEnvVariablePriority(EnvPriority)} properly prioritize unset. */

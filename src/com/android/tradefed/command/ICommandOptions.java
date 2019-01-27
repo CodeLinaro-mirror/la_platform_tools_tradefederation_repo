@@ -149,6 +149,9 @@ public interface ICommandOptions {
      */
     public void setShardIndex(Integer shardIndex);
 
+    /** Whether or not sharding should use the token support. */
+    public boolean shouldUseTokenSharding();
+
     /** Return true if the test should skip device setup during TestInvocation setup. */
     public boolean shouldSkipPreDeviceSetup();
 
@@ -169,4 +172,7 @@ public interface ICommandOptions {
 
     /** Sets whether or not we should use the TF sandbox test mode. */
     public void setUseSandboxTestMode(boolean use);
+
+    /** Whether or not to use sandbox mode in remote invocation. */
+    public boolean shouldUseRemoteSandboxMode();
 }

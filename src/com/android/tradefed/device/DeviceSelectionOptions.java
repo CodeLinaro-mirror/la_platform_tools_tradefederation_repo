@@ -15,9 +15,11 @@
  */
 package com.android.tradefed.device;
 
+import com.android.annotations.VisibleForTesting;
 import com.android.ddmlib.IDevice;
 import com.android.tradefed.config.Option;
 import com.android.tradefed.device.DeviceManager.FastbootDevice;
+import com.android.tradefed.device.cloud.VmRemoteDevice;
 import com.android.tradefed.log.LogUtil.CLog;
 
 import java.util.ArrayList;
@@ -36,20 +38,28 @@ import java.util.concurrent.TimeUnit;
  */
 public class DeviceSelectionOptions implements IDeviceSelection {
 
-    /** The different possible types of devices supported. */
+    /** The different possible types of placeholder devices supported. */
     public enum DeviceRequestedType {
-        /** An Android device without framework running. For example: Iot. */
-        NATIVE_ANDROID,
-        /** A standard Android device. */
-        ANDROID,
         /** A placeholder where no device is required to be allocated. */
-        NULL_DEVICE,
+        NULL_DEVICE(NullDevice.class),
         /** Allocate an emulator running locally for the test. */
-        LOCAL_EMULATOR_DEVICE,
+        LOCAL_EMULATOR(StubDevice.class),
         /** Use a placeholder for a remote device that will be connected later. */
-        TCP_DEVICE,
+        TCP_DEVICE(TcpDevice.class),
         /** Use a placeholder for a remote device nested in a virtualized environment. */
-        GCE_DEVICE
+        GCE_DEVICE(RemoteAvdIDevice.class),
+        /** Use a placeholder for a remote device in virtualized environment. */
+        REMOTE_DEVICE(VmRemoteDevice.class);
+
+        private Class<?> mRequiredIDeviceClass;
+
+        DeviceRequestedType(Class<?> requiredIDeviceClass) {
+            mRequiredIDeviceClass = requiredIDeviceClass;
+        }
+
+        public Class<?> getRequiredClass() {
+            return mRequiredIDeviceClass;
+        }
     }
 
     @Option(name = "serial", shortName = 's', description =
@@ -234,9 +244,6 @@ public class DeviceSelectionOptions implements IDeviceSelection {
      */
     @Override
     public boolean deviceRequested() {
-        if (mRequestedType != null) {
-            return mRequestedType.equals(DeviceRequestedType.ANDROID);
-        }
         return mDeviceRequested;
     }
 
@@ -246,7 +253,7 @@ public class DeviceSelectionOptions implements IDeviceSelection {
     @Override
     public boolean emulatorRequested() {
         if (mRequestedType != null) {
-            return mRequestedType.equals(DeviceRequestedType.LOCAL_EMULATOR_DEVICE);
+            return mRequestedType.equals(DeviceRequestedType.LOCAL_EMULATOR);
         }
         return mEmulatorRequested;
     }
@@ -257,7 +264,7 @@ public class DeviceSelectionOptions implements IDeviceSelection {
     @Override
     public boolean stubEmulatorRequested() {
         if (mRequestedType != null) {
-            return mRequestedType.equals(DeviceRequestedType.LOCAL_EMULATOR_DEVICE);
+            return mRequestedType.equals(DeviceRequestedType.LOCAL_EMULATOR);
         }
         return mStubEmulatorRequested;
     }
@@ -289,6 +296,10 @@ public class DeviceSelectionOptions implements IDeviceSelection {
             return mRequestedType.equals(DeviceRequestedType.GCE_DEVICE);
         }
         return mGceDeviceRequested;
+    }
+
+    public boolean remoteDeviceRequested() {
+        return DeviceRequestedType.REMOTE_DEVICE.equals(mRequestedType);
     }
 
     /**
@@ -324,6 +335,10 @@ public class DeviceSelectionOptions implements IDeviceSelection {
      */
     public void setTcpDeviceRequested(boolean tcpDeviceRequested) {
         mTcpDeviceRequested = tcpDeviceRequested;
+    }
+
+    public void setDeviceTypeRequested(DeviceRequestedType requestedType) {
+        mRequestedType = requestedType;
     }
 
     /**
@@ -403,13 +418,14 @@ public class DeviceSelectionOptions implements IDeviceSelection {
     }
 
     /**
-     * Helper function used to fetch environment variable. It is essentially a wrapper around
-     * {@link System#getenv(String)} This is done for unit testing purposes.
+     * Helper function used to fetch environment variable. It is essentially a wrapper around {@link
+     * System#getenv(String)} This is done for unit testing purposes.
      *
      * @param name the environment variable to fetch.
      * @return a {@link String} value of the environment variable or null if not available.
      */
-    String fetchEnvironmentVariable(String name) {
+    @VisibleForTesting
+    public String fetchEnvironmentVariable(String name) {
         return System.getenv(name);
     }
 
@@ -532,22 +548,32 @@ public class DeviceSelectionOptions implements IDeviceSelection {
         if (deviceRequested() && device.isEmulator()) {
             return false;
         }
-        if (device.isEmulator() && (device instanceof StubDevice) && !stubEmulatorRequested()) {
-            // only allocate the stub emulator if requested
-            return false;
-        }
-        if (nullDeviceRequested() != (device instanceof NullDevice)) {
-            return false;
-        }
-        if (tcpDeviceRequested() != (TcpDevice.class.equals(device.getClass()))) {
-            // We only match an exact TcpDevice here, no child class.
-            return false;
-        }
-        if (gceDeviceRequested() != (RemoteAvdIDevice.class.equals(device.getClass()))) {
-            // We only match an exact RemoteAvdIDevice here, no child class.
-            return false;
-        }
 
+        if (mRequestedType != null) {
+            Class<?> classNeeded = mRequestedType.getRequiredClass();
+            if (!(device.getClass().equals(classNeeded))) {
+                return false;
+            }
+        } else {
+            if (device.isEmulator() && (device instanceof StubDevice) && !stubEmulatorRequested()) {
+                // only allocate the stub emulator if requested
+                return false;
+            }
+            if (nullDeviceRequested() != (device instanceof NullDevice)) {
+                return false;
+            }
+            if (tcpDeviceRequested() != (TcpDevice.class.equals(device.getClass()))) {
+                // We only match an exact TcpDevice here, no child class.
+                return false;
+            }
+            if (gceDeviceRequested() != (RemoteAvdIDevice.class.equals(device.getClass()))) {
+                // We only match an exact RemoteAvdIDevice here, no child class.
+                return false;
+            }
+            if (remoteDeviceRequested() != (VmRemoteDevice.class.equals(device.getClass()))) {
+                return false;
+            }
+        }
         return true;
     }
 
