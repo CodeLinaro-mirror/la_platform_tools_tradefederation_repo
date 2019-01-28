@@ -17,6 +17,8 @@
 """Unittests for atest_tf_test_runner."""
 
 import os
+import sys
+import tempfile
 import unittest
 import json
 import socket
@@ -29,6 +31,11 @@ import unittest_utils
 import atest_tf_test_runner as atf_tr
 from test_finders import test_info
 from test_runners import test_runner_base
+
+if sys.version_info[0] == 2:
+    from StringIO import StringIO
+else:
+    from io import StringIO
 
 #pylint: disable=protected-access
 #pylint: disable=invalid-name
@@ -106,15 +113,15 @@ EVENTS_NORMAL = [
         'moduleContextFileName':'serial-util1146216{974}2772610436.ser',
         'moduleName':'someTestModule'}),
     ('TEST_RUN_STARTED', {'testCount': 2}),
-    ('TEST_STARTED', {'start_time':10, 'className':'someClassName',
+    ('TEST_STARTED', {'start_time':52, 'className':'someClassName',
                       'testName':'someTestName'}),
-    ('TEST_ENDED', {'end_time':12, 'className':'someClassName',
+    ('TEST_ENDED', {'end_time':1048, 'className':'someClassName',
                     'testName':'someTestName'}),
-    ('TEST_STARTED', {'start_time':13, 'className':'someClassName2',
+    ('TEST_STARTED', {'start_time':48, 'className':'someClassName2',
                       'testName':'someTestName2'}),
     ('TEST_FAILED', {'className':'someClassName2', 'testName':'someTestName2',
                      'trace': 'someTrace'}),
-    ('TEST_ENDED', {'end_time':18, 'className':'someClassName2',
+    ('TEST_ENDED', {'end_time':9876450, 'className':'someClassName2',
                     'testName':'someTestName2'}),
     ('TEST_RUN_ENDED', {}),
     ('TEST_MODULE_ENDED', {'foo': 'bar'}),
@@ -167,7 +174,7 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
     @mock.patch.object(atf_tr.AtestTradefedTestRunner,
                        '_create_test_args', return_value=['some_args'])
     @mock.patch.object(atf_tr.AtestTradefedTestRunner,
-                       '_generate_run_command', return_value='some_cmd')
+                       'generate_run_commands', return_value='some_cmd')
     @mock.patch.object(atf_tr.AtestTradefedTestRunner,
                        '_process_connection', return_value=None)
     @mock.patch('os.killpg', return_value=None)
@@ -190,9 +197,17 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
         self.tr.run_tests_pretty([MODULE2_INFO], {}, mock_reporter)
 
         # Test early TF exit
+        tmp_file = tempfile.NamedTemporaryFile()
+        with open(tmp_file.name, 'w') as f:
+            f.write("tf msg")
+        self.tr.test_log_file = tmp_file
         mock_exec_w_poll.side_effect = atf_tr.TradeFedExitError()
+        capture_output = StringIO()
+        sys.stdout = capture_output
         self.assertRaises(atf_tr.TradeFedExitError, self.tr.run_tests_pretty,
                           [MODULE2_INFO], {}, mock_reporter)
+        sys.stdout = sys.__stdout__
+        self.assertTrue('tf msg' in capture_output.getvalue())
 
     def test_exec_with_tf_polling(self):
         """Test _exec_with_tf_polling method."""
@@ -279,7 +294,7 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
             status=test_runner_base.PASSED_STATUS,
             details=None,
             test_count=1,
-            test_time='(2ms)',
+            test_time='(996ms)',
             runner_total=None,
             group_total=2
         ))
@@ -290,7 +305,7 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
             status=test_runner_base.FAILED_STATUS,
             details='someTrace',
             test_count=2,
-            test_time='(5ms)',
+            test_time='(2h44m36.402s)',
             runner_total=None,
             group_total=2
         ))
@@ -370,26 +385,31 @@ class AtestTradefedTestRunnerUnittests(unittest.TestCase):
                           self.tr._check_events_are_balanced,
                           name, mock_reporter, state, stack)
 
+
+    @mock.patch.object(atf_tr.AtestTradefedTestRunner, '_generate_metrics_folder')
     @mock.patch('atest_utils.get_result_server_args')
-    def test_generate_run_command(self, mock_resultargs):
-        """Test _generate_run_command method."""
+    def test_generate_run_commands(self, mock_resultargs, mock_mertrics):
+        """Test generate_run_command method."""
         # Basic Run Cmd
         mock_resultargs.return_value = []
+        mock_mertrics.return_value = ''
         unittest_utils.assert_strict_equal(
             self,
-            self.tr._generate_run_command([], {}, ''),
-            RUN_CMD.format(metrics=''))
+            self.tr.generate_run_commands([], {}),
+            [RUN_CMD.format(metrics='')])
+        mock_mertrics.return_value = METRICS_DIR
         unittest_utils.assert_strict_equal(
             self,
-            self.tr._generate_run_command([], {}, METRICS_DIR),
-            RUN_CMD.format(metrics=METRICS_DIR_ARG))
+            self.tr.generate_run_commands([], {}),
+            [RUN_CMD.format(metrics=METRICS_DIR_ARG)])
         # Run cmd with result server args.
         result_arg = '--result_arg'
         mock_resultargs.return_value = [result_arg]
+        mock_mertrics.return_value = ''
         unittest_utils.assert_strict_equal(
             self,
-            self.tr._generate_run_command([], {}, ''),
-            RUN_CMD.format(metrics='') + ' ' + result_arg)
+            self.tr.generate_run_commands([], {}),
+            [RUN_CMD.format(metrics='') + ' ' + result_arg])
 
     def test_flatten_test_filters(self):
         """Test _flatten_test_filters method."""

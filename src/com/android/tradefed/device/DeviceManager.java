@@ -29,6 +29,7 @@ import com.android.tradefed.config.Option;
 import com.android.tradefed.config.OptionClass;
 import com.android.tradefed.device.IDeviceMonitor.DeviceLister;
 import com.android.tradefed.device.IManagedTestDevice.DeviceEventResponse;
+import com.android.tradefed.device.cloud.VmRemoteDevice;
 import com.android.tradefed.host.IHostOptions;
 import com.android.tradefed.log.ILogRegistry.EventType;
 import com.android.tradefed.log.LogRegistry;
@@ -92,6 +93,7 @@ public class DeviceManager implements IDeviceManager {
     private static final String EMULATOR_SERIAL_PREFIX = "emulator";
     private static final String TCP_DEVICE_SERIAL_PREFIX = "tcp-device";
     private static final String GCE_DEVICE_SERIAL_PREFIX = "gce-device";
+    private static final String REMOTE_DEVICE_SERIAL_PREFIX = "remote-device";
 
     /**
      * Pattern for a device listed by 'adb devices':
@@ -140,8 +142,15 @@ public class DeviceManager implements IDeviceManager {
     private int mNumTcpDevicesSupported = 1;
 
     @Option(
-            name = "max-gce-devices",
-            description = "the maximum number of remote devices that can be allocated at one time")
+        name = "max-gce-devices",
+        description = "the maximum number of remote gce devices that can be allocated at one time"
+    )
+    private int mNumGceDevicesSupported = 1;
+
+    @Option(
+        name = "max-remote-devices",
+        description = "the maximum number of remote devices that can be allocated at one time"
+    )
     private int mNumRemoteDevicesSupported = 1;
 
     private boolean mSynchronousMode = false;
@@ -277,6 +286,7 @@ public class DeviceManager implements IDeviceManager {
         addNullDevices();
         addTcpDevices();
         addGceDevices();
+        addRemoteDevices();
 
         List<IMultiDeviceRecovery> recoverers = getGlobalConfig().getMultiDeviceRecoveryHandlers();
         if (recoverers != null) {
@@ -460,11 +470,19 @@ public class DeviceManager implements IDeviceManager {
         }
     }
 
-    /** Add placeholder objects for the max number of tcp devices that can be connected */
+    /** Add placeholder objects for the max number of gce devices that can be connected */
     private void addGceDevices() {
-        for (int i = 0; i < mNumRemoteDevicesSupported; i++) {
+        for (int i = 0; i < mNumGceDevicesSupported; i++) {
             addAvailableDevice(
                     new RemoteAvdIDevice(String.format("%s-%d", GCE_DEVICE_SERIAL_PREFIX, i)));
+        }
+    }
+
+    /** Add placeholder objects for the max number of remote devices that can be managed */
+    private void addRemoteDevices() {
+        for (int i = 0; i < mNumRemoteDevicesSupported; i++) {
+            addAvailableDevice(
+                    new VmRemoteDevice(String.format("%s-%s", REMOTE_DEVICE_SERIAL_PREFIX, i)));
         }
     }
 
@@ -964,7 +982,10 @@ public class DeviceManager implements IDeviceManager {
             return serialStates;
         }
         for (IManagedTestDevice d : mManagedDeviceList) {
-            DeviceDescriptor desc = buildDeviceDescriptor(d);
+            if (d == null) {
+                continue;
+            }
+            DeviceDescriptor desc = d.getDeviceDescriptor();
             if (desc != null) {
                 serialStates.add(desc);
             }
@@ -975,53 +996,21 @@ public class DeviceManager implements IDeviceManager {
     /** {@inheritDoc} */
     @Override
     public DeviceDescriptor getDeviceDescriptor(String serial) {
-        return buildDeviceDescriptor(mManagedDeviceList.find(serial));
-    }
-
-    /** Creates a DeviceDescriptor from a given IManagedTestDevice */
-    private DeviceDescriptor buildDeviceDescriptor(IManagedTestDevice d) {
-        if (d == null) {
+        IManagedTestDevice device = mManagedDeviceList.find(serial);
+        if (device == null) {
             return null;
         }
-        IDeviceSelection selector = getDeviceSelectionOptions();
-        IDevice idevice = d.getIDevice();
-        DeviceDescriptor descriptor = null;
-        try {
-            descriptor =
-                    new DeviceDescriptor(
-                            idevice.getSerialNumber(),
-                            idevice instanceof StubDevice,
-                            idevice.getState(),
-                            d.getAllocationState(),
-                            getDisplay(selector.getDeviceProductType(idevice)),
-                            getDisplay(selector.getDeviceProductVariant(idevice)),
-                            getDisplay(idevice.getProperty("ro.build.version.sdk")),
-                            getDisplay(idevice.getProperty("ro.build.id")),
-                            getDisplay(selector.getBatteryLevel(idevice)),
-                            d.getDeviceClass(),
-                            getDisplay(d.getMacAddress()),
-                            getDisplay(d.getSimState()),
-                            getDisplay(d.getSimOperator()),
-                            idevice);
-        } catch (RuntimeException e) {
-            CLog.e(e);
-            Map<String, String> information = new HashMap<>();
-            information.put("idevice_type", idevice.getClass().getName());
-            information.put("device_type", d.getClass().getName());
-            information.put("allocation_state", d.getAllocationState().toString());
-            logDeviceEvent(EventType.UNEXPECTED_EXCEPTION, d.getSerialNumber(), information);
-        }
-        return descriptor;
+        return device.getDeviceDescriptor();
     }
 
     @Override
-    public void displayDevicesInfo(PrintWriter stream) {
+    public void displayDevicesInfo(PrintWriter stream, boolean includeStub) {
         ArrayList<List<String>> displayRows = new ArrayList<List<String>>();
         displayRows.add(Arrays.asList("Serial", "State", "Allocation", "Product", "Variant",
                 "Build", "Battery"));
         List<DeviceDescriptor> deviceList = listAllDevices();
         sortDeviceList(deviceList);
-        addDevicesInfo(displayRows, deviceList);
+        addDevicesInfo(displayRows, deviceList, includeStub);
         new TableFormatter().displayTable(displayRows, stream);
     }
 
@@ -1061,13 +1050,16 @@ public class DeviceManager implements IDeviceManager {
         return mDeviceSelectionOptions;
     }
 
-    private void addDevicesInfo(List<List<String>> displayRows,
-            List<DeviceDescriptor> sortedDeviceList) {
+    private void addDevicesInfo(
+            List<List<String>> displayRows,
+            List<DeviceDescriptor> sortedDeviceList,
+            boolean includeStub) {
         for (DeviceDescriptor desc : sortedDeviceList) {
-            if (desc.isStubDevice() &&
-                    desc.getState() != DeviceAllocationState.Allocated) {
-                // don't add placeholder devices
-                continue;
+            if (!includeStub) {
+                if (desc.isStubDevice() && desc.getState() != DeviceAllocationState.Allocated) {
+                    // don't add placeholder devices
+                    continue;
+                }
             }
             displayRows.add(Arrays.asList(
                     desc.getSerial(),
@@ -1079,13 +1071,6 @@ public class DeviceManager implements IDeviceManager {
                     desc.getBatteryLevel())
                     );
         }
-    }
-
-    /**
-     * Return the displayable string for given object
-     */
-    private String getDisplay(Object o) {
-        return o == null ? UNKNOWN_DISPLAY_STRING : o.toString();
     }
 
     /**
@@ -1196,17 +1181,8 @@ public class DeviceManager implements IDeviceManager {
 
     @VisibleForTesting
     void logDeviceEvent(EventType event, String serial) {
-        logDeviceEvent(event, serial, null);
-    }
-
-    /** Helper to log the device events. */
-    @VisibleForTesting
-    void logDeviceEvent(EventType event, String serial, Map<String, String> extraArgs) {
         Map<String, String> args = new HashMap<>();
         args.put("serial", serial);
-        if (extraArgs != null) {
-            args.putAll(extraArgs);
-        }
         LogRegistry.getLogRegistry().logEvent(LogLevel.DEBUG, event, args);
     }
 
@@ -1347,6 +1323,11 @@ public class DeviceManager implements IDeviceManager {
     @VisibleForTesting
     void setMaxTcpDevices(int tcpDevices) {
         mNumTcpDevicesSupported = tcpDevices;
+    }
+
+    @VisibleForTesting
+    void setMaxGceDevices(int gceDevices) {
+        mNumGceDevicesSupported = gceDevices;
     }
 
     @VisibleForTesting
