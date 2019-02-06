@@ -63,14 +63,16 @@ public class RemoteInvocationExecution extends InvocationExecution {
 
     public static final long PUSH_TF_TIMEOUT = 120000L;
     public static final long PULL_RESULT_TIMEOUT = 180000L;
+    public static final long REMOTE_PROCESS_RUNNING_WAIT = 15000L;
 
     public static final String REMOTE_USER_DIR = "/home/{$USER}/";
     public static final String PROTO_RESULT_NAME = "output.pb";
-    public static final String STDOUT_FILE = "stdout.txt";
-    public static final String STDERR_FILE = "stderr.txt";
+    public static final String STDOUT_FILE = "remote-tradefed-stdout.txt";
+    public static final String STDERR_FILE = "remote-tradefed-stderr.txt";
 
     private String mRemoteTradefedDir = null;
     private String mRemoteFinalResult = null;
+    private String mRemoteAdbPath = null;
 
     @Override
     public boolean fetchBuild(
@@ -102,11 +104,13 @@ public class RemoteInvocationExecution extends InvocationExecution {
             throws Throwable {
         ManagedRemoteDevice device = (ManagedRemoteDevice) context.getDevices().get(0);
         GceAvdInfo info = device.getRemoteAvdInfo();
+
         // Run remote TF (new tests?)
         IRunUtil runUtil = new RunUtil();
 
         TestDeviceOptions options = device.getOptions();
         String mainRemoteDir = getRemoteMainDir(options);
+        mRemoteAdbPath = String.format("/home/%s/bin/adb", options.getInstanceUser());
 
         String tfPath = System.getProperty("TF_JAR_DIR");
         if (tfPath == null) {
@@ -246,6 +250,12 @@ public class RemoteInvocationExecution extends InvocationExecution {
         // Skip
     }
 
+    @Override
+    String getAdbVersion() {
+        // Do not report the adb version from the parent, the remote child will remote its own.
+        return null;
+    }
+
     private void runRemote(
             ITestInvocationListener currentInvocationListener,
             File configFile,
@@ -258,20 +268,18 @@ public class RemoteInvocationExecution extends InvocationExecution {
         List<String> remoteTfCommand = new ArrayList<>();
         remoteTfCommand.add("pushd");
         remoteTfCommand.add(mRemoteTradefedDir + ";");
+        remoteTfCommand.add(String.format("PATH=%s:$PATH", new File(mRemoteAdbPath).getParent()));
+        remoteTfCommand.add("screen -dmSU tradefed sh -c");
 
-        remoteTfCommand.add("TF_GLOBAL_CONFIG=" + globalConfig.getName());
-        remoteTfCommand.add("nohup");
-        remoteTfCommand.add("./tradefed.sh");
-        remoteTfCommand.add("run");
-        remoteTfCommand.add("commandAndExit");
-        remoteTfCommand.add(mRemoteTradefedDir + configFile.getName());
+        StringBuilder tfCmdBuilder =
+                new StringBuilder("TF_GLOBAL_CONFIG=" + globalConfig.getName());
+        tfCmdBuilder.append(" ENTRY_CLASS=com.android.tradefed.command.CommandRunner");
+        tfCmdBuilder.append(" ./tradefed.sh " + mRemoteTradefedDir + configFile.getName());
         if (config.getCommandOptions().shouldUseRemoteSandboxMode()) {
-            remoteTfCommand.add("--" + CommandOptions.USE_SANDBOX);
+            tfCmdBuilder.append(" --" + CommandOptions.USE_SANDBOX);
         }
-        remoteTfCommand.add("> " + STDOUT_FILE);
-        remoteTfCommand.add("2> " + STDERR_FILE);
-        remoteTfCommand.add("&");
-
+        tfCmdBuilder.append(" > " + STDOUT_FILE + " 2> " + STDERR_FILE);
+        remoteTfCommand.add("\"" + tfCmdBuilder.toString() + "\"");
         // Kick off the actual remote run
         CommandResult resultRemoteExecution =
                 GceManager.remoteSshCommandExecution(
@@ -315,7 +323,9 @@ public class RemoteInvocationExecution extends InvocationExecution {
                                         TimeUtil.formatElapsedTime(maxTimeout))));
                 break;
             }
-            RunUtil.getDefault().sleep(15000L);
+            if (stillRunning) {
+                RunUtil.getDefault().sleep(REMOTE_PROCESS_RUNNING_WAIT);
+            }
         }
         File resultFile = null;
         if (!stillRunning) {
@@ -343,11 +353,10 @@ public class RemoteInvocationExecution extends InvocationExecution {
                         mRemoteTradefedDir + STDOUT_FILE);
         if (stdoutFile != null) {
             try (InputStreamSource source = new FileInputStreamSource(stdoutFile, true)) {
-                currentInvocationListener.testLog("stdout", LogDataType.TEXT, source);
+                currentInvocationListener.testLog(STDOUT_FILE, LogDataType.TEXT, source);
             }
         }
 
-        // TODO: extract potential exception from stderr
         File stderrFile =
                 RemoteFileUtil.fetchRemoteFile(
                         info,
@@ -357,13 +366,14 @@ public class RemoteInvocationExecution extends InvocationExecution {
                         mRemoteTradefedDir + STDERR_FILE);
         if (stderrFile != null) {
             try (InputStreamSource source = new FileInputStreamSource(stderrFile, true)) {
-                currentInvocationListener.testLog("stderr", LogDataType.TEXT, source);
+                currentInvocationListener.testLog(STDERR_FILE, LogDataType.TEXT, source);
             }
         }
 
         if (resultFile != null) {
             // Report result to listener.
-            ProtoResultParser parser = new ProtoResultParser(currentInvocationListener, false);
+            ProtoResultParser parser =
+                    new ProtoResultParser(currentInvocationListener, false, "remote-");
             parser.processFinalizedProto(TestRecordProtoUtil.readFromFile(resultFile));
         }
     }
@@ -380,7 +390,14 @@ public class RemoteInvocationExecution extends InvocationExecution {
     private void resetAdb(GceAvdInfo info, TestDeviceOptions options, IRunUtil runUtil) {
         CommandResult probAdb =
                 GceManager.remoteSshCommandExecution(
-                        info, options, runUtil, 120000L, "adb", "devices");
+                        info, options, runUtil, 120000L, mRemoteAdbPath, "devices");
         CLog.d("remote adb prob: %s", probAdb.getStdout());
+        CLog.d("%s", probAdb.getStderr());
+
+        CommandResult versionAdb =
+                GceManager.remoteSshCommandExecution(
+                        info, options, runUtil, 120000L, mRemoteAdbPath, "version");
+        CLog.d("version adb: %s", versionAdb.getStdout());
+        CLog.d("%s", versionAdb.getStderr());
     }
 }
