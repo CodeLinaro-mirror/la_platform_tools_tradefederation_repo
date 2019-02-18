@@ -79,9 +79,11 @@ import com.android.tradefed.device.cloud.RemoteFileUtilTest;
 import com.android.tradefed.device.helper.TelephonyHelperTest;
 import com.android.tradefed.device.metric.AtraceCollectorTest;
 import com.android.tradefed.device.metric.AtraceRunMetricCollectorTest;
+import com.android.tradefed.device.metric.AutoLogCollectorTest;
 import com.android.tradefed.device.metric.BaseDeviceMetricCollectorTest;
 import com.android.tradefed.device.metric.BuddyInfoMetricCollectorTest;
 import com.android.tradefed.device.metric.BugreportzMetricCollectorTest;
+import com.android.tradefed.device.metric.BugreportzOnFailureCollectorTest;
 import com.android.tradefed.device.metric.DeviceMetricDataTest;
 import com.android.tradefed.device.metric.DumpHeapCollectorTest;
 import com.android.tradefed.device.metric.FilePullerDeviceMetricCollectorTest;
@@ -89,6 +91,7 @@ import com.android.tradefed.device.metric.FilePullerLogCollectorTest;
 import com.android.tradefed.device.metric.GraphicsStatsMetricCollectorTest;
 import com.android.tradefed.device.metric.IncidentReportCollectorTest;
 import com.android.tradefed.device.metric.IonHeapInfoMetricCollectorTest;
+import com.android.tradefed.device.metric.LogcatOnFailureCollectorTest;
 import com.android.tradefed.device.metric.MemInfoMetricCollectorTest;
 import com.android.tradefed.device.metric.PagetypeInfoMetricCollectorTest;
 import com.android.tradefed.device.metric.PerfettoPullerMetricCollectorTest;
@@ -178,6 +181,7 @@ import com.android.tradefed.targetprep.DisableSELinuxTargetPreparerTest;
 import com.android.tradefed.targetprep.FastbootDeviceFlasherTest;
 import com.android.tradefed.targetprep.FlashingResourcesParserTest;
 import com.android.tradefed.targetprep.InstallAllTestZipAppsSetupTest;
+import com.android.tradefed.targetprep.InstallApexModuleTargetPreparerTest;
 import com.android.tradefed.targetprep.InstallApkSetupTest;
 import com.android.tradefed.targetprep.InstrumentationPreparerTest;
 import com.android.tradefed.targetprep.PreloadedClassesPreparerTest;
@@ -421,9 +425,11 @@ import org.junit.runners.Suite.SuiteClasses;
     // device.metric
     AtraceCollectorTest.class,
     AtraceRunMetricCollectorTest.class,
+    AutoLogCollectorTest.class,
     BaseDeviceMetricCollectorTest.class,
     BuddyInfoMetricCollectorTest.class,
     BugreportzMetricCollectorTest.class,
+    BugreportzOnFailureCollectorTest.class,
     DeviceMetricDataTest.class,
     DumpHeapCollectorTest.class,
     FilePullerDeviceMetricCollectorTest.class,
@@ -431,6 +437,7 @@ import org.junit.runners.Suite.SuiteClasses;
     GraphicsStatsMetricCollectorTest.class,
     IncidentReportCollectorTest.class,
     IonHeapInfoMetricCollectorTest.class,
+    LogcatOnFailureCollectorTest.class,
     MemInfoMetricCollectorTest.class,
     PagetypeInfoMetricCollectorTest.class,
     PerfettoPullerMetricCollectorTest.class,
@@ -538,6 +545,7 @@ import org.junit.runners.Suite.SuiteClasses;
     FastbootDeviceFlasherTest.class,
     FlashingResourcesParserTest.class,
     InstallAllTestZipAppsSetupTest.class,
+    InstallApexModuleTargetPreparerTest.class,
     InstallApkSetupTest.class,
     InstrumentationPreparerTest.class,
     PreloadedClassesPreparerTest.class,
@@ -567,6 +575,7 @@ import org.junit.runners.Suite.SuiteClasses;
     // sandbox
     SandboxConfigDumpTest.class,
     SandboxConfigUtilTest.class,
+    SandboxedInvocationExecutionTest.class,
     SandboxInvocationRunnerTest.class,
     TradefedSandboxTest.class,
 
