@@ -19,7 +19,7 @@ import com.android.tradefed.build.BuildRetrievalError;
 import com.android.tradefed.build.IBuildInfo;
 import com.android.tradefed.build.StubBuildProvider;
 import com.android.tradefed.command.CommandOptions;
-import com.android.tradefed.command.Console;
+import com.android.tradefed.command.CommandRunner;
 import com.android.tradefed.config.GlobalConfiguration;
 import com.android.tradefed.config.IConfiguration;
 import com.android.tradefed.config.IDeviceConfiguration;
@@ -67,8 +67,10 @@ public class RemoteInvocationExecution extends InvocationExecution {
 
     public static final String REMOTE_USER_DIR = "/home/{$USER}/";
     public static final String PROTO_RESULT_NAME = "output.pb";
-    public static final String STDOUT_FILE = "remote-tradefed-stdout.txt";
-    public static final String STDERR_FILE = "remote-tradefed-stderr.txt";
+    public static final String STDOUT_FILE = "screen-VM_tradefed-stdout.txt";
+    public static final String STDERR_FILE = "screen-VM_tradefed-stderr.txt";
+    public static final String REMOTE_CONFIG = "configuration";
+    public static final String GLOBAL_REMOTE_CONFIG = "global-remote-configuration";
 
     private String mRemoteTradefedDir = null;
     private String mRemoteFinalResult = null;
@@ -171,7 +173,7 @@ public class RemoteInvocationExecution extends InvocationExecution {
         config.dumpXml(new PrintWriter(configFile));
         try {
             try (InputStreamSource source = new FileInputStreamSource(configFile)) {
-                listener.testLog("remote-configuration", LogDataType.XML, source);
+                listener.testLog(REMOTE_CONFIG, LogDataType.XML, source);
             }
             CLog.d("Pushing Tradefed XML configuration to remote.");
             boolean resultPush =
@@ -205,7 +207,7 @@ public class RemoteInvocationExecution extends InvocationExecution {
                 return;
             }
             try (InputStreamSource source = new FileInputStreamSource(globalConfig)) {
-                listener.testLog("global-remote-configuration", LogDataType.XML, source);
+                listener.testLog(GLOBAL_REMOTE_CONFIG, LogDataType.XML, source);
             }
             boolean resultPushGlobal =
                     RemoteFileUtil.pushFileToRemote(
@@ -273,7 +275,7 @@ public class RemoteInvocationExecution extends InvocationExecution {
 
         StringBuilder tfCmdBuilder =
                 new StringBuilder("TF_GLOBAL_CONFIG=" + globalConfig.getName());
-        tfCmdBuilder.append(" ENTRY_CLASS=com.android.tradefed.command.CommandRunner");
+        tfCmdBuilder.append(" ENTRY_CLASS=" + CommandRunner.class.getCanonicalName());
         tfCmdBuilder.append(" ./tradefed.sh " + mRemoteTradefedDir + configFile.getName());
         if (config.getCommandOptions().shouldUseRemoteSandboxMode()) {
             tfCmdBuilder.append(" --" + CommandOptions.USE_SANDBOX);
@@ -311,7 +313,7 @@ public class RemoteInvocationExecution extends InvocationExecution {
                             "ps",
                             "-ef",
                             "| grep",
-                            Console.class.getCanonicalName());
+                            CommandRunner.class.getCanonicalName());
             CLog.d("ps -ef: stdout: %s\nstderr: %s\n", psRes.getStdout(), psRes.getStderr());
             stillRunning = psRes.getStdout().contains(configFile.getName());
             CLog.d("still running: %s", stillRunning);

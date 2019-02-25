@@ -19,9 +19,7 @@ import com.android.annotations.VisibleForTesting;
 import com.android.tradefed.device.ILogcatReceiver;
 import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.device.LogcatReceiver;
-import com.android.tradefed.invoker.IInvocationContext;
 import com.android.tradefed.metrics.proto.MetricMeasurement.Metric;
-import com.android.tradefed.result.ITestInvocationListener;
 import com.android.tradefed.result.InputStreamSource;
 import com.android.tradefed.result.LogDataType;
 import com.android.tradefed.result.TestDescription;
@@ -44,24 +42,10 @@ public class LogcatOnFailureCollector extends BaseDeviceMetricCollector {
     private Map<ITestDevice, Integer> mOffset = new HashMap<>();
 
     @Override
-    public ITestInvocationListener init(
-            IInvocationContext context, ITestInvocationListener listener) {
-        ITestInvocationListener init = super.init(context, listener);
-        for (ITestDevice device : getDevices()) {
-            ILogcatReceiver receiver = createLogcatReceiver(device);
-            mLogcatReceivers.put(device, receiver);
-            receiver.start();
-        }
-        getRunUtil().sleep(100);
-        for (ITestDevice device : getDevices()) {
-            mLogcatReceivers.get(device).clear();
-        }
-        return init;
-    }
-
-    @Override
     public void onTestRunStart(DeviceMetricData runData) {
         for (ITestDevice device : getDevices()) {
+            // In case of multiple runs for the same test runner, re-init the receiver.
+            initReceiver(device);
             // Get the current offset of the buffer to be able to query later
             int offset = (int) mLogcatReceivers.get(device).getLogcatData().size();
             if (offset > OFFSET_CORRECTION) {
@@ -98,12 +82,7 @@ public class LogcatOnFailureCollector extends BaseDeviceMetricCollector {
 
     @Override
     public void onTestRunEnd(DeviceMetricData runData, Map<String, Metric> currentRunMetrics) {
-        for (ILogcatReceiver receiver : mLogcatReceivers.values()) {
-            receiver.stop();
-            receiver.clear();
-        }
-        mLogcatReceivers.clear();
-        mOffset.clear();
+        clearReceivers();
     }
 
     @VisibleForTesting
@@ -114,5 +93,22 @@ public class LogcatOnFailureCollector extends BaseDeviceMetricCollector {
     @VisibleForTesting
     IRunUtil getRunUtil() {
         return RunUtil.getDefault();
+    }
+
+    private void initReceiver(ITestDevice device) {
+        if (mLogcatReceivers.get(device) == null) {
+            ILogcatReceiver receiver = createLogcatReceiver(device);
+            mLogcatReceivers.put(device, receiver);
+            receiver.start();
+        }
+    }
+
+    private void clearReceivers() {
+        for (ILogcatReceiver receiver : mLogcatReceivers.values()) {
+            receiver.stop();
+            receiver.clear();
+        }
+        mLogcatReceivers.clear();
+        mOffset.clear();
     }
 }
