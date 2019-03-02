@@ -29,9 +29,12 @@ import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.device.NullDevice;
 import com.android.tradefed.device.StubDevice;
+import com.android.tradefed.device.metric.CollectorHelper;
 import com.android.tradefed.device.metric.IMetricCollector;
 import com.android.tradefed.device.metric.IMetricCollectorReceiver;
 import com.android.tradefed.invoker.IInvocationContext;
+import com.android.tradefed.invoker.shard.token.ITokenRequest;
+import com.android.tradefed.invoker.shard.token.TokenProperty;
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.metrics.proto.MetricMeasurement.Metric;
 import com.android.tradefed.result.ITestInvocationListener;
@@ -90,7 +93,8 @@ public abstract class ITestSuite
                 IRuntimeHintProvider,
                 IMetricCollectorReceiver,
                 IConfigurationReceiver,
-                IReportNotExecuted {
+                IReportNotExecuted,
+                ITokenRequest {
 
     /** The Retry Strategy to be used when re-running some tests. */
     public enum RetryStrategy {
@@ -124,6 +128,9 @@ public abstract class ITestSuite
     public static final String SKIP_HOST_ARCH_CHECK = "skip-host-arch-check";
     public static final String PRIMARY_ABI_RUN = "primary-abi-only";
     public static final String PARAMETER_KEY = "parameter";
+    public static final String TOKEN_KEY = "token";
+    public static final String MODULE_METADATA_INCLUDE_FILTER = "module-metadata-include-filter";
+    public static final String MODULE_METADATA_EXCLUDE_FILTER = "module-metadata-exclude-filter";
 
     private static final String PRODUCT_CPU_ABI_KEY = "ro.product.cpu.abi";
 
@@ -136,17 +143,27 @@ public abstract class ITestSuite
     )
     private boolean mBugReportOnFailure = false;
 
-    @Option(name = "logcat-on-failure",
-            description = "Take a logcat snapshot on every test failure.")
+    @Deprecated
+    @Option(
+        name = "logcat-on-failure",
+        description = "Take a logcat snapshot on every test failure."
+    )
     private boolean mLogcatOnFailure = false;
 
-    @Option(name = "logcat-on-failure-size",
-            description = "The max number of logcat data in bytes to capture when "
-            + "--logcat-on-failure is on. Should be an amount that can comfortably fit in memory.")
+    @Deprecated
+    @Option(
+        name = "logcat-on-failure-size",
+        description =
+                "The max number of logcat data in bytes to capture when "
+                        + "--logcat-on-failure is on. Should be an amount that can comfortably fit in memory."
+    )
     private int mMaxLogcatBytes = 500 * 1024; // 500K
 
-    @Option(name = "screenshot-on-failure",
-            description = "Take a screenshot on every test failure.")
+    @Deprecated
+    @Option(
+        name = "screenshot-on-failure",
+        description = "Take a screenshot on every test failure."
+    )
     private boolean mScreenshotOnFailure = false;
 
     @Option(name = "reboot-on-failure",
@@ -211,7 +228,7 @@ public abstract class ITestSuite
     private boolean mPrimaryAbiRun = false;
 
     @Option(
-        name = "module-metadata-include-filter",
+        name = MODULE_METADATA_INCLUDE_FILTER,
         description =
                 "Include modules for execution based on matching of metadata fields: for any of "
                         + "the specified filter name and value, if a module has a metadata field "
@@ -223,7 +240,7 @@ public abstract class ITestSuite
     private MultiMap<String, String> mModuleMetadataIncludeFilter = new MultiMap<>();
 
     @Option(
-        name = "module-metadata-exclude-filter",
+        name = MODULE_METADATA_EXCLUDE_FILTER,
         description =
                 "Exclude modules for execution based on matching of metadata fields: for any of "
                         + "the specified filter name and value, if a module has a metadata field "
@@ -338,18 +355,18 @@ public abstract class ITestSuite
         // Apply our guice scope to all modules objects
         applyGuiceInjection(runConfig);
 
-        if (mModuleMetadataIncludeFilter.isEmpty() && mModuleMetadataExcludeFilter.isEmpty()) {
-            return runConfig;
-        }
         LinkedHashMap<String, IConfiguration> filteredConfig = new LinkedHashMap<>();
         for (Entry<String, IConfiguration> config : runConfig.entrySet()) {
-            if (!filterByConfigMetadata(
-                    config.getValue(),
-                    mModuleMetadataIncludeFilter,
-                    mModuleMetadataExcludeFilter)) {
-                // if the module config did not pass the metadata filters, it's excluded
-                // from execution.
-                continue;
+            if (!mModuleMetadataIncludeFilter.isEmpty()
+                    || !mModuleMetadataExcludeFilter.isEmpty()) {
+                if (!filterByConfigMetadata(
+                        config.getValue(),
+                        mModuleMetadataIncludeFilter,
+                        mModuleMetadataExcludeFilter)) {
+                    // if the module config did not pass the metadata filters, it's excluded
+                    // from execution.
+                    continue;
+                }
             }
             if (!filterByRunnerType(config.getValue(), mAllowedRunners)) {
                 // if the module config did not pass the runner type filter, it's excluded from
@@ -476,12 +493,7 @@ public abstract class ITestSuite
         /** Setup a special listener to take actions on test failures. */
         TestFailureListener failureListener =
                 new TestFailureListener(
-                        mContext.getDevices(),
-                        mBugReportOnFailure,
-                        mLogcatOnFailure,
-                        mScreenshotOnFailure,
-                        mRebootOnFailure,
-                        mMaxLogcatBytes);
+                        mContext.getDevices(), mBugReportOnFailure, mRebootOnFailure);
         /** Create the list of listeners applicable at the module level. */
         List<ITestInvocationListener> moduleListeners = createModuleListeners();
 
@@ -584,7 +596,7 @@ public abstract class ITestSuite
             module.setCollectTestsOnly(mCollectTestsOnly);
         }
         // Pass the run defined collectors to be used.
-        module.setMetricCollectors(mMetricCollectors);
+        module.setMetricCollectors(CollectorHelper.cloneCollectors(mMetricCollectors));
         // Pass the main invocation logSaver
         module.setLogSaver(mMainConfiguration.getLogSaver());
         // Pass the retry strategy to the module
@@ -887,16 +899,30 @@ public abstract class ITestSuite
     /** {@inheritDoc} */
     @Override
     public void reportNotExecuted(ITestInvocationListener listener) {
+        reportNotExecuted(listener, IReportNotExecuted.NOT_EXECUTED_FAILURE);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void reportNotExecuted(ITestInvocationListener listener, String message) {
         List<ModuleDefinition> runModules = createExecutionList();
 
         while (!runModules.isEmpty()) {
             ModuleDefinition module = runModules.remove(0);
             listener.testModuleStarted(module.getModuleInvocationContext());
             listener.testRunStarted(module.getId(), 0);
-            listener.testRunFailed(IReportNotExecuted.NOT_EXECUTED_FAILURE);
+            listener.testRunFailed(message);
             listener.testRunEnded(0, new HashMap<String, Metric>());
             listener.testModuleEnded();
         }
+    }
+
+    public void addModuleMetadataIncludeFilters(MultiMap<String, String> filters) {
+        mModuleMetadataIncludeFilter.putAll(filters);
+    }
+
+    public void addModuleMetadataExcludeFilters(MultiMap<String, String> filters) {
+        mModuleMetadataExcludeFilter.putAll(filters);
     }
 
     /**
@@ -905,6 +931,14 @@ public abstract class ITestSuite
      */
     public ModuleDefinition getDirectModule() {
         return mDirectModule;
+    }
+
+    @Override
+    public Set<TokenProperty> getRequiredTokens() {
+        if (mDirectModule == null) {
+            return null;
+        }
+        return mDirectModule.getRequiredTokens();
     }
 
     /**
@@ -1082,10 +1116,12 @@ public abstract class ITestSuite
         if (preparerWhiteList.isEmpty()) {
             return;
         }
-        List<ITargetPreparer> preparers = new ArrayList<>(config.getTargetPreparers());
-        for (ITargetPreparer prep : preparers) {
-            if (!preparerWhiteList.contains(prep.getClass().getName())) {
-                config.getTargetPreparers().remove(prep);
+        for (IDeviceConfiguration deviceConfig : config.getDeviceConfig()) {
+            List<ITargetPreparer> preparers = new ArrayList<>(deviceConfig.getTargetPreparers());
+            for (ITargetPreparer prep : preparers) {
+                if (!preparerWhiteList.contains(prep.getClass().getName())) {
+                    deviceConfig.getTargetPreparers().remove(prep);
+                }
             }
         }
     }

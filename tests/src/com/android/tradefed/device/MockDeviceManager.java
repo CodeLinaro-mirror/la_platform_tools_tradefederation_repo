@@ -354,11 +354,9 @@ public class MockDeviceManager implements IDeviceManager {
         // ignore
     }
 
-    /**
-     * {@inheritDoc}
-     */
+    /** {@inheritDoc} */
     @Override
-    public void displayDevicesInfo(PrintWriter stream) {
+    public void displayDevicesInfo(PrintWriter stream, boolean includeStub) {
         // ignore
     }
 
@@ -402,6 +400,11 @@ public class MockDeviceManager implements IDeviceManager {
     @Override
     public void removeDeviceMonitor(IDeviceMonitor mon) {
         mDvcMon.removeMonitor(mon);
+    }
+
+    @Override
+    public String getAdbPath() {
+        return "adb";
     }
 
     @Override

@@ -113,6 +113,11 @@ public abstract class BasePostProcessor implements IPostProcessor {
     }
 
     @Override
+    public final void testRunStarted(String runName, int testCount, int attemptNumber) {
+        mForwarder.testRunStarted(runName, testCount, attemptNumber);
+    }
+
+    @Override
     public final void testRunFailed(String errorMessage) {
         mForwarder.testRunFailed(errorMessage);
     }
@@ -175,6 +180,11 @@ public abstract class BasePostProcessor implements IPostProcessor {
     }
 
     @Override
+    public final void testEnded(TestDescription test, HashMap<String, Metric> testMetrics) {
+        testEnded(test, System.currentTimeMillis(), testMetrics);
+    }
+
+    @Override
     public final void testEnded(
             TestDescription test, long endTime, HashMap<String, Metric> testMetrics) {
         try {
@@ -216,7 +226,9 @@ public abstract class BasePostProcessor implements IPostProcessor {
 
     @Override
     public final void setLogSaver(ILogSaver logSaver) {
-        // ignored
+        if (mForwarder instanceof ILogSaverListener) {
+            ((ILogSaverListener) mForwarder).setLogSaver(logSaver);
+        }
     }
 
     @Override

@@ -83,6 +83,7 @@ import java.util.Random;
 import java.util.Set;
 import java.util.TimeZone;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.regex.Matcher;
@@ -413,9 +414,10 @@ public class NativeDevice implements IManagedTestDevice {
                     getSerialNumber());
             return getFastbootVariable(fastbootVar);
         } else {
-            CLog.d("property collection for device %s is null, re-querying for prop %s",
-                    getSerialNumber(), description);
-            return getProperty(propName);
+            CLog.d(
+                    "property collection '%s' for device %s is null.",
+                    description, getSerialNumber());
+            return null;
         }
     }
 
@@ -432,38 +434,7 @@ public class NativeDevice implements IManagedTestDevice {
             CLog.d("Device %s is not online cannot get property %s.", getSerialNumber(), name);
             return null;
         }
-        final String[] result = new String[1];
-        DeviceAction propAction = new DeviceAction() {
-
-            @Override
-            public boolean run() throws IOException, TimeoutException, AdbCommandRejectedException,
-                    ShellCommandUnresponsiveException, InstallException, SyncException {
-                try {
-                    result[0] = getIDevice().getSystemProperty(name).get();
-                } catch (InterruptedException | ExecutionException e) {
-                    // getProperty will stash the original exception inside
-                    // ExecutionException.getCause
-                    // throw the specific original exception if available in case TF ever does
-                    // specific handling for different exceptions
-                    if (e.getCause() instanceof IOException) {
-                        throw (IOException)e.getCause();
-                    } else if (e.getCause() instanceof TimeoutException) {
-                        throw (TimeoutException)e.getCause();
-                    } else if (e.getCause() instanceof AdbCommandRejectedException) {
-                        throw (AdbCommandRejectedException)e.getCause();
-                    } else if (e.getCause() instanceof ShellCommandUnresponsiveException) {
-                        throw (ShellCommandUnresponsiveException)e.getCause();
-                    }
-                    else {
-                        throw new IOException(e);
-                    }
-                }
-                return true;
-            }
-
-        };
-        performDeviceAction("getprop", propAction, MAX_RETRY_ATTEMPTS);
-        return result[0];
+        return getIDevice().getProperty(name);
     }
 
     /** {@inheritDoc} */
@@ -3476,6 +3447,12 @@ public class NativeDevice implements IManagedTestDevice {
         throw new UnsupportedOperationException("No support for Package's feature");
     }
 
+    /** {@inheritDoc} */
+    @Override
+    public Set<ApexInfo> getActiveApexes() throws DeviceNotAvailableException {
+        throw new UnsupportedOperationException("No support for Package's feature");
+    }
+
     /**
      * {@inheritDoc}
      */
@@ -3964,19 +3941,32 @@ public class NativeDevice implements IManagedTestDevice {
     public DeviceDescriptor getDeviceDescriptor() {
         IDeviceSelection selector = new DeviceSelectionOptions();
         IDevice idevice = getIDevice();
-        return new DeviceDescriptor(
-                idevice.getSerialNumber(),
-                idevice instanceof StubDevice,
-                getAllocationState(),
-                getDisplayString(selector.getDeviceProductType(idevice)),
-                getDisplayString(selector.getDeviceProductVariant(idevice)),
-                getDisplayString(idevice.getProperty("ro.build.version.sdk")),
-                getDisplayString(idevice.getProperty("ro.build.id")),
-                getDisplayString(selector.getBatteryLevel(idevice)),
-                getDeviceClass(),
-                getDisplayString(getMacAddress()),
-                getDisplayString(getSimState()),
-                getDisplayString(getSimOperator()));
+        try {
+            boolean isTemporary = false;
+            if (idevice instanceof NullDevice) {
+                isTemporary = ((NullDevice) idevice).isTemporary();
+            }
+            return new DeviceDescriptor(
+                    idevice.getSerialNumber(),
+                    idevice instanceof StubDevice,
+                    idevice.getState(),
+                    getAllocationState(),
+                    getDisplayString(selector.getDeviceProductType(idevice)),
+                    getDisplayString(selector.getDeviceProductVariant(idevice)),
+                    getDisplayString(idevice.getProperty("ro.build.version.sdk")),
+                    getDisplayString(idevice.getProperty("ro.build.id")),
+                    getDisplayString(getBattery()),
+                    getDeviceClass(),
+                    getDisplayString(getMacAddress()),
+                    getDisplayString(getSimState()),
+                    getDisplayString(getSimOperator()),
+                    isTemporary,
+                    idevice);
+        } catch (RuntimeException e) {
+            CLog.e("Exception while building device '%s' description:", getSerialNumber());
+            CLog.e(e);
+        }
+        return null;
     }
 
     /**
@@ -4145,6 +4135,27 @@ public class NativeDevice implements IManagedTestDevice {
             return -1;
         }
         return totalMemory * 1024;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public Integer getBattery() {
+        if (getIDevice() instanceof StubDevice) {
+            return null;
+        }
+        try {
+            // Use default 5 minutes freshness
+            Future<Integer> batteryFuture = getIDevice().getBattery();
+            // Get cached value or wait up to 500ms for battery level query
+            return batteryFuture.get(500, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException
+                | ExecutionException
+                | java.util.concurrent.TimeoutException e) {
+            CLog.w(
+                    "Failed to query battery level for %s: %s",
+                    getIDevice().getSerialNumber(), e.toString());
+        }
+        return null;
     }
 
     /** Validate that pid is an integer and not empty. */

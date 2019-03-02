@@ -31,6 +31,7 @@ import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.device.StubDevice;
 import com.android.tradefed.invoker.IInvocationContext;
 import com.android.tradefed.invoker.TestInvocation;
+import com.android.tradefed.invoker.shard.token.TokenProperty;
 import com.android.tradefed.metrics.proto.MetricMeasurement.Metric;
 import com.android.tradefed.result.ByteArrayInputStreamSource;
 import com.android.tradefed.result.ILogSaver;
@@ -326,9 +327,62 @@ public class ModuleDefinitionTest {
                 EasyMock.isNull());
         mMockListener.testRunStarted(MODULE_NAME, 0);
         mMockListener.testRunEnded(
-                EasyMock.anyLong(), (HashMap<String, Metric>) EasyMock.anyObject());
+                EasyMock.anyLong(), EasyMock.<HashMap<String, Metric>>anyObject());
         replayMocks();
         mModule.run(mMockListener);
+        verifyMocks();
+    }
+
+    /**
+     * If an exception is thrown during tear down, report it for the module if there was no other
+     * errors.
+     */
+    @Test
+    public void testRun_tearDownException() throws Exception {
+        mModule.setBuild(mMockBuildInfo);
+        mModule.setDevice(mMockDevice);
+        EasyMock.expect(mMockPrep.isDisabled()).andReturn(false);
+        mMockPrep.setUp(EasyMock.eq(mMockDevice), EasyMock.eq(mMockBuildInfo));
+        EasyMock.expect(mMockCleaner.isDisabled()).andStubReturn(false);
+        mMockCleaner.setUp(EasyMock.eq(mMockDevice), EasyMock.eq(mMockBuildInfo));
+        mMockTest.setBuild(EasyMock.eq(mMockBuildInfo));
+        mMockTest.setDevice(EasyMock.eq(mMockDevice));
+        mMockTest.run((ITestInvocationListener) EasyMock.anyObject());
+        EasyMock.expect(mMockCleaner.isTearDownDisabled()).andStubReturn(false);
+        mMockCleaner.tearDown(
+                EasyMock.eq(mMockDevice), EasyMock.eq(mMockBuildInfo), EasyMock.isNull());
+        // Exception thrown during tear down do not bubble up to invocation.
+        EasyMock.expectLastCall().andThrow(new RuntimeException("teardown failed"));
+        mMockListener.testRunStarted(MODULE_NAME, 0);
+        mMockListener.testRunFailed("teardown failed");
+        mMockListener.testRunEnded(
+                EasyMock.anyLong(), EasyMock.<HashMap<String, Metric>>anyObject());
+        replayMocks();
+        mModule.run(mMockListener);
+        verifyMocks();
+    }
+
+    /** Test that Module definition properly parse tokens out of the configuration description. */
+    @Test
+    public void testParseTokens() throws Exception {
+        Configuration config = new Configuration("", "");
+        ConfigurationDescriptor descriptor = config.getConfigurationDescription();
+        descriptor.addMetaData(ITestSuite.TOKEN_KEY, Arrays.asList("SIM_CARD"));
+        mModule =
+                new ModuleDefinition(
+                        MODULE_NAME,
+                        mTestList,
+                        mMapDeviceTargetPreparer,
+                        mMultiTargetPrepList,
+                        config);
+        mModule.getModuleInvocationContext().addAllocatedDevice(DEFAULT_DEVICE_NAME, mMockDevice);
+        mModule.getModuleInvocationContext()
+                .addDeviceBuildInfo(DEFAULT_DEVICE_NAME, mMockBuildInfo);
+        mModule.setBuild(mMockBuildInfo);
+        mModule.setDevice(mMockDevice);
+        replayMocks();
+        assertEquals(1, mModule.getRequiredTokens().size());
+        assertEquals(TokenProperty.SIM_CARD, mModule.getRequiredTokens().iterator().next());
         verifyMocks();
     }
 
@@ -847,10 +901,11 @@ public class ModuleDefinitionTest {
                 EasyMock.eq(LogDataType.TEXT),
                 EasyMock.anyObject(),
                 EasyMock.eq(loggedFile));
+        mMockLogSaverListener.logAssociation("testlogclass", loggedFile);
 
         mMockLogSaverListener.testRunStarted(MODULE_NAME, 0);
         mMockLogSaverListener.testRunEnded(
-                EasyMock.anyLong(), (HashMap<String, Metric>) EasyMock.anyObject());
+                EasyMock.anyLong(), EasyMock.<HashMap<String, Metric>>anyObject());
 
         // Simulate how the invoker actually put the log saver
         replayMocks();
@@ -870,14 +925,13 @@ public class ModuleDefinitionTest {
         List<ITestDevice> listDevice = new ArrayList<>();
         listDevice.add(mMockDevice);
         EasyMock.expect(mMockDevice.getSerialNumber()).andReturn("Serial");
-        TestFailureListener failureListener =
-                new TestFailureListener(listDevice, false, true, true, false, 5);
+        TestFailureListener failureListener = new TestFailureListener(listDevice, true, false);
         failureListener.setLogger(mMockListener);
         IConfiguration config = new Configuration("", "");
         TestFailureModuleController moduleConfig = new TestFailureModuleController();
         OptionSetter setter = new OptionSetter(moduleConfig);
         // Module option should override the logcat on failure
-        setter.setOptionValue("logcat-on-failure", "false");
+        setter.setOptionValue("bugreportz-on-failure", "false");
         config.setConfigurationObject(ModuleDefinition.MODULE_CONTROLLER, moduleConfig);
         List<IRemoteTest> testList = new ArrayList<>();
         testList.add(
@@ -901,17 +955,6 @@ public class ModuleDefinitionTest {
         mMockListener.testRunStarted("fakeName", 0);
         mMockListener.testRunEnded(
                 EasyMock.anyLong(), (HashMap<String, Metric>) EasyMock.anyObject());
-        // Only screenshot is captured
-        EasyMock.expect(mMockDevice.getScreenshot())
-                .andReturn(new ByteArrayInputStreamSource("".getBytes()));
-        // Only a screenshot is capture, logcat for that module was disabled.
-        LogFile loggedFile = new LogFile("path", "url", LogDataType.PNG);
-        EasyMock.expect(
-                        mMockLogSaver.saveLogData(
-                                EasyMock.eq("failedclass#failedmethod-Serial-screenshot"),
-                                EasyMock.eq(LogDataType.PNG),
-                                EasyMock.anyObject()))
-                .andReturn(loggedFile);
         replayMocks();
         mModule.run(mMockListener, null, failureListener);
         verifyMocks();

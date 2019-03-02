@@ -27,6 +27,7 @@ import com.android.tradefed.device.TestDeviceOptions;
 import com.android.tradefed.device.metric.IMetricCollector;
 import com.android.tradefed.device.metric.target.DeviceSideCollectorSpecification;
 import com.android.tradefed.log.ILeveledLogOutput;
+import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.log.StdoutLogger;
 import com.android.tradefed.postprocessor.BasePostProcessor;
 import com.android.tradefed.postprocessor.IPostProcessor;
@@ -40,6 +41,7 @@ import com.android.tradefed.targetprep.ITargetPreparer;
 import com.android.tradefed.targetprep.multi.IMultiTargetPreparer;
 import com.android.tradefed.testtype.IRemoteTest;
 import com.android.tradefed.testtype.StubTest;
+import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.MultiMap;
 import com.android.tradefed.util.QuotationAwareTokenizer;
 import com.android.tradefed.util.keystore.IKeyStoreClient;
@@ -51,6 +53,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import org.kxml2.io.KXmlSerializer;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.io.PrintWriter;
@@ -113,6 +116,8 @@ public class Configuration implements IConfiguration {
 
     // Used to track config names that were used to set field values
     private MultiMap<FieldDef, String> mFieldSources = new MultiMap<>();
+    // used to track the files that where dynamically downloaded
+    private Set<File> mRemoteFiles = new HashSet<>();
 
     /**
      * Container struct for built-in config object type
@@ -1266,7 +1271,14 @@ public class Configuration implements IConfiguration {
      */
     @Override
     public void validateOptions() throws ConfigurationException {
-        new ArgsOptionParser(getAllConfigurationObjects()).validateMandatoryOptions();
+        validateOptions(true);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void validateOptions(boolean download) throws ConfigurationException {
+        ArgsOptionParser argsParser = new ArgsOptionParser(getAllConfigurationObjects());
+        argsParser.validateMandatoryOptions();
         ICommandOptions options = getCommandOptions();
         if (options.getShardCount() != null && options.getShardCount() < 1) {
             throw new ConfigurationException("a shard count must be a positive number");
@@ -1275,6 +1287,24 @@ public class Configuration implements IConfiguration {
                 && (options.getShardCount() == null || options.getShardIndex() < 0
                         || options.getShardIndex() >= options.getShardCount())) {
             throw new ConfigurationException("a shard index must be in range [0, shard count)");
+        }
+        // Parent invocation for local sharding should not resolved the dynamic @option yet.
+        if (options.getShardCount() != null && options.getShardIndex() == null) {
+            download = false;
+            CLog.w("Skipping download due to local sharding detected.");
+        }
+        if (download) {
+            CLog.d("Resolve and download remote files from @Option");
+            // Setup and validate the GCS File paths
+            mRemoteFiles.addAll(argsParser.validateRemoteFilePath());
+        }
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void cleanDynamicOptionFiles() {
+        for (File file : mRemoteFiles) {
+            FileUtil.recursiveDelete(file);
         }
     }
 
@@ -1289,6 +1319,14 @@ public class Configuration implements IConfiguration {
     /** {@inheritDoc} */
     @Override
     public void dumpXml(PrintWriter output, List<String> excludeFilters) throws IOException {
+        dumpXml(output, excludeFilters, true);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void dumpXml(
+            PrintWriter output, List<String> excludeFilters, boolean printDeprecatedOptions)
+            throws IOException {
         KXmlSerializer serializer = new KXmlSerializer();
         serializer.setOutput(output);
         serializer.setFeature("http://xmlpull.org/v1/doc/features.html#indent-output", true);
@@ -1300,12 +1338,17 @@ public class Configuration implements IConfiguration {
                     serializer,
                     MULTI_PRE_TARGET_PREPARER_TYPE_NAME,
                     multiPreTargerPrep,
-                    excludeFilters);
+                    excludeFilters,
+                    printDeprecatedOptions);
         }
 
         for (IMultiTargetPreparer multipreparer : getMultiTargetPreparers()) {
             ConfigurationUtil.dumpClassToXml(
-                    serializer, MULTI_PREPARER_TYPE_NAME, multipreparer, excludeFilters);
+                    serializer,
+                    MULTI_PREPARER_TYPE_NAME,
+                    multipreparer,
+                    excludeFilters,
+                    printDeprecatedOptions);
         }
 
         if (getDeviceConfig().size() > 1) {
@@ -1320,80 +1363,132 @@ public class Configuration implements IConfiguration {
                         serializer,
                         BUILD_PROVIDER_TYPE_NAME,
                         deviceConfig.getBuildProvider(),
-                        excludeFilters);
+                        excludeFilters,
+                        printDeprecatedOptions);
                 for (ITargetPreparer preparer : deviceConfig.getTargetPreparers()) {
                     ConfigurationUtil.dumpClassToXml(
-                            serializer, TARGET_PREPARER_TYPE_NAME, preparer, excludeFilters);
+                            serializer,
+                            TARGET_PREPARER_TYPE_NAME,
+                            preparer,
+                            excludeFilters,
+                            printDeprecatedOptions);
                 }
                 ConfigurationUtil.dumpClassToXml(
                         serializer,
                         DEVICE_RECOVERY_TYPE_NAME,
                         deviceConfig.getDeviceRecovery(),
-                        excludeFilters);
+                        excludeFilters,
+                        printDeprecatedOptions);
                 ConfigurationUtil.dumpClassToXml(
                         serializer,
                         DEVICE_REQUIREMENTS_TYPE_NAME,
                         deviceConfig.getDeviceRequirements(),
-                        excludeFilters);
+                        excludeFilters,
+                        printDeprecatedOptions);
                 ConfigurationUtil.dumpClassToXml(
                         serializer,
                         DEVICE_OPTIONS_TYPE_NAME,
                         deviceConfig.getDeviceOptions(),
-                        excludeFilters);
+                        excludeFilters,
+                        printDeprecatedOptions);
                 serializer.endTag(null, Configuration.DEVICE_NAME);
             }
         } else {
             // Put single device tags
             ConfigurationUtil.dumpClassToXml(
-                    serializer, BUILD_PROVIDER_TYPE_NAME, getBuildProvider(), excludeFilters);
+                    serializer,
+                    BUILD_PROVIDER_TYPE_NAME,
+                    getBuildProvider(),
+                    excludeFilters,
+                    printDeprecatedOptions);
             for (ITargetPreparer preparer : getTargetPreparers()) {
                 ConfigurationUtil.dumpClassToXml(
-                        serializer, TARGET_PREPARER_TYPE_NAME, preparer, excludeFilters);
+                        serializer,
+                        TARGET_PREPARER_TYPE_NAME,
+                        preparer,
+                        excludeFilters,
+                        printDeprecatedOptions);
             }
             ConfigurationUtil.dumpClassToXml(
-                    serializer, DEVICE_RECOVERY_TYPE_NAME, getDeviceRecovery(), excludeFilters);
+                    serializer,
+                    DEVICE_RECOVERY_TYPE_NAME,
+                    getDeviceRecovery(),
+                    excludeFilters,
+                    printDeprecatedOptions);
             ConfigurationUtil.dumpClassToXml(
                     serializer,
                     DEVICE_REQUIREMENTS_TYPE_NAME,
                     getDeviceRequirements(),
-                    excludeFilters);
+                    excludeFilters,
+                    printDeprecatedOptions);
             ConfigurationUtil.dumpClassToXml(
-                    serializer, DEVICE_OPTIONS_TYPE_NAME, getDeviceOptions(), excludeFilters);
+                    serializer,
+                    DEVICE_OPTIONS_TYPE_NAME,
+                    getDeviceOptions(),
+                    excludeFilters,
+                    printDeprecatedOptions);
         }
         for (IRemoteTest test : getTests()) {
-            ConfigurationUtil.dumpClassToXml(serializer, TEST_TYPE_NAME, test, excludeFilters);
+            ConfigurationUtil.dumpClassToXml(
+                    serializer, TEST_TYPE_NAME, test, excludeFilters, printDeprecatedOptions);
         }
         ConfigurationUtil.dumpClassToXml(
                 serializer,
                 CONFIGURATION_DESCRIPTION_TYPE_NAME,
                 getConfigurationDescription(),
-                excludeFilters);
+                excludeFilters,
+                printDeprecatedOptions);
         ConfigurationUtil.dumpClassToXml(
-                serializer, LOGGER_TYPE_NAME, getLogOutput(), excludeFilters);
+                serializer,
+                LOGGER_TYPE_NAME,
+                getLogOutput(),
+                excludeFilters,
+                printDeprecatedOptions);
         ConfigurationUtil.dumpClassToXml(
-                serializer, LOG_SAVER_TYPE_NAME, getLogSaver(), excludeFilters);
+                serializer,
+                LOG_SAVER_TYPE_NAME,
+                getLogSaver(),
+                excludeFilters,
+                printDeprecatedOptions);
         for (ITestInvocationListener listener : getTestInvocationListeners()) {
             ConfigurationUtil.dumpClassToXml(
-                    serializer, RESULT_REPORTER_TYPE_NAME, listener, excludeFilters);
+                    serializer,
+                    RESULT_REPORTER_TYPE_NAME,
+                    listener,
+                    excludeFilters,
+                    printDeprecatedOptions);
         }
         ConfigurationUtil.dumpClassToXml(
-                serializer, CMD_OPTIONS_TYPE_NAME, getCommandOptions(), excludeFilters);
+                serializer,
+                CMD_OPTIONS_TYPE_NAME,
+                getCommandOptions(),
+                excludeFilters,
+                printDeprecatedOptions);
 
         for (IMetricCollector collector : getMetricCollectors()) {
             ConfigurationUtil.dumpClassToXml(
-                    serializer, DEVICE_METRICS_COLLECTOR_TYPE_NAME, collector, excludeFilters);
+                    serializer,
+                    DEVICE_METRICS_COLLECTOR_TYPE_NAME,
+                    collector,
+                    excludeFilters,
+                    printDeprecatedOptions);
         }
 
         for (ISystemStatusChecker checker : getSystemStatusCheckers()) {
             ConfigurationUtil.dumpClassToXml(
-                    serializer, SYSTEM_STATUS_CHECKER_TYPE_NAME, checker, excludeFilters);
+                    serializer,
+                    SYSTEM_STATUS_CHECKER_TYPE_NAME,
+                    checker,
+                    excludeFilters,
+                    printDeprecatedOptions);
         }
 
         ConfigurationUtil.dumpClassToXml(
                 serializer,
                 SANBOX_OPTIONS_TYPE_NAME,
                 getConfigurationObject(SANBOX_OPTIONS_TYPE_NAME),
-                excludeFilters);
+                excludeFilters,
+                printDeprecatedOptions);
 
         serializer.endTag(null, ConfigurationUtil.CONFIGURATION_NAME);
         serializer.endDocument();

@@ -13,13 +13,17 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+
 package com.android.tradefed.testtype;
 
 import static com.google.common.truth.Truth.assertThat;
 
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollectionOf;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
@@ -36,12 +40,15 @@ import com.android.tradefed.config.ConfigurationException;
 import com.android.tradefed.config.OptionSetter;
 import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.ITestDevice;
+import com.android.tradefed.device.metric.IMetricCollector;
 import com.android.tradefed.metrics.proto.MetricMeasurement.Metric;
 import com.android.tradefed.result.ByteArrayInputStreamSource;
 import com.android.tradefed.result.ITestInvocationListener;
 import com.android.tradefed.result.ITestLifeCycleReceiver;
 import com.android.tradefed.result.InputStreamSource;
+import com.android.tradefed.result.LogDataType;
 import com.android.tradefed.result.TestDescription;
+import com.android.tradefed.testtype.suite.GranularRetriableTestWrapperTest.CalledMetricCollector;
 import com.android.tradefed.util.ListInstrumentationParser;
 import com.android.tradefed.util.ListInstrumentationParser.InstrumentationTarget;
 
@@ -62,8 +69,10 @@ import org.mockito.MockitoAnnotations;
 import org.mockito.invocation.InvocationOnMock;
 import org.mockito.stubbing.Answer;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /** Unit tests for {@link InstrumentationTest} */
@@ -124,6 +133,7 @@ public class InstrumentationTestTest {
         mInstrumentationTest.setRunnerName(TEST_RUNNER_VALUE);
         mInstrumentationTest.setDevice(mMockTestDevice);
         mInstrumentationTest.setListInstrumentationParser(mMockListInstrumentationParser);
+        mInstrumentationTest.setReRunUsingTestFile(false);
     }
 
     /** Test normal run scenario. */
@@ -425,6 +435,50 @@ public class InstrumentationTestTest {
         inOrder.verify(mMockListener).testStarted(eq(TEST2), anyLong());
         inOrder.verify(mMockListener).testEnded(eq(TEST2), anyLong(), eq(EMPTY_STRING_MAP));
         inOrder.verify(mMockListener).testRunEnded(1, EMPTY_STRING_MAP);
+        inOrder.verifyNoMoreInteractions();
+    }
+
+    /** Verify that all tests are re-run when there is a failure during a coverage run. */
+    @Test
+    public void testRun_mergedCoverage()
+            throws ConfigurationException, DeviceNotAvailableException {
+        mInstrumentationTest.setRerunMode(true);
+        mInstrumentationTest.setCoverage(true);
+        mInstrumentationTest.setMergeCoverageMeasurements(true);
+
+        Collection<TestDescription> expectedTests = ImmutableList.of(TEST1, TEST2);
+
+        // Mock collected tests
+        RunInstrumentationTestsAnswer runTests =
+                (runner, listener) -> {
+                    // perform call back on listener to show run of two tests
+                    listener.testRunStarted(TEST_PACKAGE_VALUE, 2);
+                    listener.testStarted(TEST1);
+                    listener.testEnded(TEST1, EMPTY_STRING_MAP);
+                    listener.testStarted(TEST2);
+                    listener.testEnded(TEST2, EMPTY_STRING_MAP);
+                    listener.testRunEnded(1, EMPTY_STRING_MAP);
+                    return true;
+                };
+
+        doAnswer(runTests)
+                .when(mMockTestDevice)
+                .runInstrumentationTests(
+                        any(IRemoteAndroidTestRunner.class), any(ITestLifeCycleReceiver.class));
+
+        mInstrumentationTest.run(mMockListener);
+
+        InOrder inOrder = Mockito.inOrder(mMockListener);
+        inOrder.verify(mMockListener).testRunStarted(TEST_PACKAGE_VALUE, 2);
+        inOrder.verify(mMockListener).testStarted(eq(TEST1), anyLong());
+        inOrder.verify(mMockListener).testEnded(eq(TEST1), anyLong(), eq(EMPTY_STRING_MAP));
+        inOrder.verify(mMockListener).testStarted(eq(TEST2), anyLong());
+        inOrder.verify(mMockListener).testEnded(eq(TEST2), anyLong(), eq(EMPTY_STRING_MAP));
+        inOrder.verify(mMockListener).testRunEnded(1, EMPTY_STRING_MAP);
+        inOrder.verify(mMockListener).testRunStarted(eq("mergeCoverageMeasurements"), anyInt());
+        inOrder.verify(mMockListener)
+                .testLog(eq("merged_runtime_coverage"), eq(LogDataType.COVERAGE), any());
+        inOrder.verify(mMockListener).testRunEnded(anyLong(), eq(EMPTY_STRING_MAP));
         inOrder.verifyNoMoreInteractions();
     }
 
@@ -770,57 +824,6 @@ public class InstrumentationTestTest {
     }
 
     @Test
-    public void testAddScreenshotListener_enabled() {
-        mInstrumentationTest.setScreenshotOnFailure(true);
-
-        ITestInvocationListener listener =
-                mInstrumentationTest.addScreenshotListenerIfEnabled(mMockListener);
-        assertThat(listener).isInstanceOf(InstrumentationTest.FailedTestScreenshotGenerator.class);
-    }
-
-    @Test
-    public void testAddScreenshotListener_disabled() {
-        mInstrumentationTest.setScreenshotOnFailure(false);
-
-        ITestInvocationListener listener =
-                mInstrumentationTest.addScreenshotListenerIfEnabled(mMockListener);
-        assertThat(listener).isSameAs(mMockListener);
-    }
-
-    @Test
-    public void testAddLogcatListener_enabled() {
-        mInstrumentationTest.setLogcatOnFailure(true);
-
-        ITestInvocationListener listener =
-                mInstrumentationTest.addLogcatListenerIfEnabled(mMockListener);
-        assertThat(listener).isInstanceOf(InstrumentationTest.FailedTestLogcatGenerator.class);
-    }
-
-    @Test
-    public void testAddLogcatListener_setMaxSize() {
-        int maxSize = 1234;
-        mInstrumentationTest.setLogcatOnFailure(true);
-        mInstrumentationTest.setLogcatOnFailureSize(maxSize);
-
-        ITestInvocationListener listener =
-                mInstrumentationTest.addLogcatListenerIfEnabled(mMockListener);
-        assertThat(listener).isInstanceOf(InstrumentationTest.FailedTestLogcatGenerator.class);
-
-        InstrumentationTest.FailedTestLogcatGenerator logcatGenerator =
-                (InstrumentationTest.FailedTestLogcatGenerator) listener;
-        assertThat(logcatGenerator.getMaxSize()).isEqualTo(maxSize);
-    }
-
-    @Test
-    public void testAddLogcatListener_disabled() {
-        mInstrumentationTest.setLogcatOnFailure(false);
-
-        ITestInvocationListener listener =
-                mInstrumentationTest.addLogcatListenerIfEnabled(mMockListener);
-        assertThat(listener).isSameAs(mMockListener);
-    }
-
-    @Test
     public void testAddCoverageListener_enabled() {
         mInstrumentationTest.setCoverage(true);
 
@@ -838,10 +841,56 @@ public class InstrumentationTestTest {
         assertThat(listener).isSameAs(mMockListener);
     }
 
+    /** Test normal run scenario when {@link IMetricCollector} are specified. */
+    @Test
+    public void testRun_withCollectors() throws DeviceNotAvailableException {
+        // verify the mock listener is passed through to the runner
+        RunInstrumentationTestsAnswer runTests =
+                (runner, listener) -> {
+                    // perform call back on listener to show run of two tests
+                    listener.testRunStarted(TEST_PACKAGE_VALUE, 2);
+                    listener.testStarted(TEST1);
+                    listener.testEnded(TEST1, EMPTY_STRING_MAP);
+                    listener.testStarted(TEST2);
+                    listener.testEnded(TEST2, EMPTY_STRING_MAP);
+                    listener.testRunEnded(1, EMPTY_STRING_MAP);
+                    return true;
+                };
+        doAnswer(runTests)
+                .when(mMockTestDevice)
+                .runInstrumentationTests(
+                        any(IRemoteAndroidTestRunner.class), any(ITestInvocationListener.class));
+
+        List<IMetricCollector> collectors = new ArrayList<>();
+        CalledMetricCollector calledCollector = new CalledMetricCollector();
+        CalledMetricCollector notCalledCollector = new CalledMetricCollector();
+        notCalledCollector.setDisable(true);
+        collectors.add(notCalledCollector);
+        collectors.add(calledCollector);
+        mInstrumentationTest.setMetricCollectors(collectors);
+        mInstrumentationTest.run(mMockListener);
+
+        InOrder inOrder = Mockito.inOrder(mInstrumentationTest, mMockTestDevice, mMockListener);
+        ArgumentCaptor<IRemoteAndroidTestRunner> runner =
+                ArgumentCaptor.forClass(IRemoteAndroidTestRunner.class);
+        inOrder.verify(mInstrumentationTest).setRunnerArgs(runner.capture());
+        inOrder.verify(mMockTestDevice, times(2))
+                .runInstrumentationTests(eq(runner.getValue()), any(ITestLifeCycleReceiver.class));
+
+        inOrder.verify(mMockListener).testRunStarted(TEST_PACKAGE_VALUE, 2);
+        inOrder.verify(mMockListener).testStarted(eq(TEST1), anyLong());
+        inOrder.verify(mMockListener).testEnded(eq(TEST1), anyLong(), eq(EMPTY_STRING_MAP));
+        inOrder.verify(mMockListener).testStarted(eq(TEST2), anyLong());
+        inOrder.verify(mMockListener).testEnded(eq(TEST2), anyLong(), eq(EMPTY_STRING_MAP));
+        inOrder.verify(mMockListener).testRunEnded(1, EMPTY_STRING_MAP);
+
+        assertTrue(calledCollector.wasCalled);
+        assertFalse(notCalledCollector.wasCalled);
+    }
+
     private static class FakeTestRunner extends RemoteAndroidTestRunner {
 
         private Map<String, String> mArgs = new HashMap<>();
-        private String mRunOptions;
 
         FakeTestRunner(String packageName, String runnerName) {
             super(packageName, runnerName, null);

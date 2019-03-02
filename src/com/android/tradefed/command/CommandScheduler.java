@@ -17,7 +17,6 @@
 package com.android.tradefed.command;
 
 import com.android.ddmlib.DdmPreferences;
-import com.android.ddmlib.IDevice;
 import com.android.ddmlib.Log;
 import com.android.ddmlib.Log.LogLevel;
 import com.android.tradefed.command.CommandFileParser.CommandLine;
@@ -63,6 +62,8 @@ import com.android.tradefed.result.ITestInvocationListener;
 import com.android.tradefed.result.ResultForwarder;
 import com.android.tradefed.sandbox.ISandbox;
 import com.android.tradefed.sandbox.TradefedSandbox;
+import com.android.tradefed.testtype.IRemoteTest;
+import com.android.tradefed.testtype.suite.retry.RetryRescheduler;
 import com.android.tradefed.util.ArrayUtil;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.QuotationAwareTokenizer;
@@ -100,7 +101,6 @@ import java.util.Set;
 import java.util.Timer;
 import java.util.TimerTask;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
@@ -185,6 +185,8 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
             + " when Invocation become interruptible. (Default behavior).", isTimeVal = true)
     private long mShutdownTimeout = 0;
 
+    private HostState mHostState = HostState.UNKNOWN;
+
     private enum CommandState {
         WAITING_FOR_DEVICE("Wait_for_device"),
         EXECUTING("Executing"),
@@ -199,6 +201,22 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
         public String getDisplayName() {
             return mDisplayName;
         }
+    }
+
+    /** Enums of different status of host */
+    public enum HostState {
+        UNKNOWN,
+        RUNNING,
+        QUITTING,
+        KILLING;
+    }
+
+    private void setHostState(HostState state) {
+        mHostState = state;
+    }
+
+    public HostState getHostState() {
+        return mHostState;
     }
 
     /**
@@ -750,12 +768,10 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
                         .getDeviceConfigByName(deviceName).getDeviceOptions().getCutoffBattery();
 
                 if (mInvocationContext.getDevice(deviceName) != null && cutoffBattery != null) {
-                    final IDevice device = mInvocationContext.getDevice(deviceName).getIDevice();
-                    int batteryLevel = -1;
-                    try {
-                        batteryLevel = device.getBattery(500, TimeUnit.MILLISECONDS).get();
-                    } catch (InterruptedException | ExecutionException e) {
-                        // fall through
+                    final ITestDevice device = mInvocationContext.getDevice(deviceName);
+                    Integer batteryLevel = device.getBattery();
+                    if (batteryLevel == null) {
+                        return;
                     }
                     CLog.d("device %s: battery level=%d%%", device.getSerialNumber(), batteryLevel);
                     // This logic is based on the assumption that batterLevel will be 0 or -1 if TF
@@ -847,6 +863,7 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
             mStarted = true;
         }
         super.start();
+        setHostState(HostState.RUNNING);
     }
 
     /**
@@ -1131,9 +1148,17 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
         return false;
     }
 
-    /** Returns true if the configuration used is the retry one. */
-    private boolean isRetryCommand(String configName) {
-        return RetryConfigurationFactory.RETRY_CONFIG_NAME.equals(configName);
+    /** Returns true if the configuration used is a retry one. */
+    private boolean isRetryCommand(IConfiguration config) {
+        // If a configuration is made of the RetryRunner only, it is meant to run as a retry.
+        if (config.getTests().size() != 1) {
+            return false;
+        }
+        IRemoteTest rerunner = config.getTests().get(0);
+        if (rerunner instanceof RetryRescheduler) {
+            return true;
+        }
+        return false;
     }
 
     /** Create a {@link ISandbox} that the invocation will use to run. */
@@ -1149,11 +1174,12 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
             return SandboxConfigurationFactory.getInstance()
                     .createConfigurationFromArgs(args, getKeyStoreClient(), sandbox, new RunUtil());
         }
-        if (isRetryCommand(args[0])) {
-            return RetryConfigurationFactory.getInstance()
-                    .createConfigurationFromArgs(args, null, getKeyStoreClient());
+        IConfiguration config =
+                getConfigFactory().createConfigurationFromArgs(args, null, getKeyStoreClient());
+        if (isRetryCommand(config)) {
+            return RetryConfigurationFactory.getInstance().createRetryConfiguration(config);
         }
-        return getConfigFactory().createConfigurationFromArgs(args, null, getKeyStoreClient());
+        return config;
     }
 
     private boolean internalAddCommand(String[] args, long totalExecTime, String cmdFilePath)
@@ -1172,7 +1198,7 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
                 CLog.logAndDisplay(LogLevel.ERROR, "Failed to get json command usage: %s", e);
             }
         } else if (config.getCommandOptions().isDryRunMode()) {
-            config.validateOptions();
+            config.validateOptions(false);
             String cmdLine = QuotationAwareTokenizer.combineTokens(args);
             CLog.d("Dry run mode; skipping adding command: %s", cmdLine);
             if (config.getCommandOptions().isNoisyDryRunMode()) {
@@ -1557,6 +1583,11 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
      */
     @Override
     public synchronized void shutdown() {
+        setHostState(HostState.QUITTING);
+        doShutdown();
+    }
+
+    private synchronized void doShutdown() {
         assertStarted();
         if (!isShuttingDown()) {
             CLog.d("initiating shutdown");
@@ -1577,6 +1608,7 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
     @Override
     public synchronized void shutdownOnEmpty() {
         assertStarted();
+        setHostState(HostState.QUITTING);
         if (!isShuttingDown()) {
             CLog.d("initiating shutdown on empty");
             mShutdownOnEmpty = true;
@@ -1708,8 +1740,8 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
      */
     @Override
     public synchronized void shutdownHard() {
-        shutdown();
-
+        setHostState(HostState.KILLING);
+        doShutdown();
         CLog.logAndDisplay(LogLevel.WARN, "Stopping invocation threads...");
         for (InvocationThread thread : mInvocationThreadMap.values()) {
             thread.disableReporters();

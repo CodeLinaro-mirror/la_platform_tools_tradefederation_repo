@@ -29,6 +29,8 @@ import com.android.tradefed.testtype.IRemoteTest;
 import com.android.tradefed.testtype.suite.params.ModuleParameters;
 import com.android.tradefed.util.ArrayUtil;
 
+import com.google.common.annotations.VisibleForTesting;
+
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.util.ArrayList;
@@ -49,6 +51,7 @@ public class BaseTestSuite extends ITestSuite {
     public static final String TEST_ARG_OPTION = "test-arg";
     public static final String TEST_OPTION = "test";
     public static final char TEST_OPTION_SHORT_NAME = 't';
+    public static final String CONFIG_PATTERNS_OPTION = "config-patterns";
     private static final String MODULE_ARG_OPTION = "module-arg";
 
     @Option(
@@ -85,7 +88,7 @@ public class BaseTestSuite extends ITestSuite {
         name = MODULE_ARG_OPTION,
         description =
                 "the arguments to pass to a module. The expected format is"
-                        + "\"<module-name>:<arg-name>:[<arg-key>:=]<arg-value>\"",
+                        + "\"<module-name>:[{alias}]<arg-name>:[<arg-key>:=]<arg-value>\"",
         importance = Importance.ALWAYS
     )
     private List<String> mModuleArgs = new ArrayList<>();
@@ -128,7 +131,7 @@ public class BaseTestSuite extends ITestSuite {
     private boolean mSkipJarLoading = false;
 
     @Option(
-        name = "config-patterns",
+        name = CONFIG_PATTERNS_OPTION,
         description =
                 "The pattern(s) of the configurations that should be loaded from a directory."
                         + " If none is explicitly specified, .*.xml and .*.config will be used."
@@ -152,6 +155,15 @@ public class BaseTestSuite extends ITestSuite {
                         + "modules"
     )
     private ModuleParameters mForceParameter = null;
+
+    @Option(
+        name = "exclude-module-parameters",
+        description =
+                "Exclude some modules parameter from being evaluated in the run combinations."
+                        + "For example: 'instant_app' would exclude all the instant_app version of "
+                        + "modules."
+    )
+    private Set<ModuleParameters> mExcludedModuleParameters = new HashSet<>();
 
     private SuiteModuleLoader mModuleRepo;
     private Map<String, List<SuiteTestFilter>> mIncludeFiltersParsed = new HashMap<>();
@@ -178,6 +190,7 @@ public class BaseTestSuite extends ITestSuite {
                             mIncludeFiltersParsed, mExcludeFiltersParsed, mTestArgs, mModuleArgs);
             mModuleRepo.setParameterizedModules(mEnableParameter);
             mModuleRepo.setModuleParameter(mForceParameter);
+            mModuleRepo.setExcludedModuleParameters(mExcludedModuleParameters);
 
             List<File> testsDirectories = new ArrayList<>();
 
@@ -277,6 +290,11 @@ public class BaseTestSuite extends ITestSuite {
         mModuleArgs.addAll(moduleArgs);
     }
 
+    /** Add config patterns */
+    public void addConfigPatterns(List<String> patterns) {
+        mConfigPatterns.addAll(patterns);
+    }
+
     /**
      * Create the {@link SuiteModuleLoader} responsible to load the {@link IConfiguration} and
      * assign them some of the options.
@@ -363,5 +381,20 @@ public class BaseTestSuite extends ITestSuite {
         }
         filters.clear();
         filters.addAll(cleanedFilters);
+    }
+
+    /* Return a {@link boolean} for the setting of prioritize-host-config.*/
+    boolean getPrioritizeHostConfig() {
+        return mPrioritizeHostConfig;
+    }
+
+    /**
+     * Set option prioritize-host-config.
+     *
+     * @param prioritizeHostConfig true to prioritize host config, i.e., run host test if possible.
+     */
+    @VisibleForTesting
+    protected void setPrioritizeHostConfig(boolean prioritizeHostConfig) {
+        mPrioritizeHostConfig = prioritizeHostConfig;
     }
 }

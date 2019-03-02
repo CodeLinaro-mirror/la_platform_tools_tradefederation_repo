@@ -43,14 +43,25 @@ public class ModuleListener extends CollectingTestListener {
     private ITestInvocationListener mMainListener;
     private boolean mHasFailed = false;
 
+    private boolean mCollectTestsOnly = false;
+    /** Track runs in progress for logging purpose */
+    private boolean mRunInProgress = false;
+
     /** Constructor. */
     public ModuleListener(ITestInvocationListener listener) {
         mMainListener = listener;
+        mRunInProgress = false;
         setIsAggregrateMetrics(true);
+    }
+
+    /** Sets whether or not we are only collecting the tests. */
+    public void setCollectTestsOnly(boolean collectTestsOnly) {
+        mCollectTestsOnly = collectTestsOnly;
     }
 
     @Override
     public void testRunStarted(String name, int numTests, int attemptNumber) {
+        mRunInProgress = true;
         // In case of retry of the same run, do not add the expected count again. This allows
         // situation where test runner has a built-in retry (like InstrumentationTest) and calls
         // testRunStart several times to be counted properly.
@@ -71,6 +82,13 @@ public class ModuleListener extends CollectingTestListener {
         super.testRunFailed(errorMessage);
     }
 
+    /** {@inheritDoc} */
+    @Override
+    public void testRunEnded(long elapsedTime, HashMap<String, Metric> runMetrics) {
+        super.testRunEnded(elapsedTime, runMetrics);
+        mRunInProgress = false;
+    }
+
     /** Returns whether or not the listener session has failed. */
     public boolean hasFailed() {
         return mHasFailed;
@@ -79,7 +97,9 @@ public class ModuleListener extends CollectingTestListener {
     /** {@inheritDoc} */
     @Override
     public void testStarted(TestDescription test, long startTime) {
-        CLog.d("ModuleListener.testStarted(%s)", test.toString());
+        if (!mCollectTestsOnly) {
+            CLog.d("ModuleListener.testStarted(%s)", test.toString());
+        }
         mTestFailed = false;
         super.testStarted(test, startTime);
         if (mSkip) {
@@ -89,7 +109,7 @@ public class ModuleListener extends CollectingTestListener {
 
     /** Helper to log the test passed if it didn't fail. */
     private void logTestPassed(String testName) {
-        if (!mTestFailed) {
+        if (!mTestFailed && !mCollectTestsOnly) {
             CLog.logAndDisplay(
                     LogLevel.INFO, "[%d/%d] %s pass", mTestsRan, getExpectedTests(), testName);
         }
@@ -153,6 +173,19 @@ public class ModuleListener extends CollectingTestListener {
         if (mMainListener instanceof ILogSaverListener) {
             ((ILogSaverListener) mMainListener)
                     .testLogSaved(dataName, dataType, dataStream, logFile);
+        }
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void logAssociation(String dataName, LogFile logFile) {
+        if (mRunInProgress) {
+            super.logAssociation(dataName, logFile);
+        } else {
+            // If no runs are in progress, any logs is reported at the module level.
+            if (mMainListener instanceof ILogSaverListener) {
+                ((ILogSaverListener) mMainListener).logAssociation(dataName, logFile);
+            }
         }
     }
 

@@ -20,6 +20,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
@@ -43,6 +44,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.concurrent.TimeUnit;
 
 /** Unit tests for {@link RunUtil} */
 @RunWith(JUnit4.class)
@@ -51,7 +53,6 @@ public class RunUtilTest {
     private RunUtil mRunUtil;
     private RunnableResult mMockRunnableResult;
     private long mSleepTime = 0L;
-    private boolean success = false;
     private static final long VERY_SHORT_TIMEOUT_MS = 10L;
     private static final long SHORT_TIMEOUT_MS = 200L;
     private static final long LONG_TIMEOUT_MS = 1000L;
@@ -80,16 +81,10 @@ public class RunUtilTest {
         }
 
         @Override
-        IRunnableResult createRunnableResult(
-                CommandResult result,
-                OutputStream stdout,
-                OutputStream stderr,
-                boolean closeStreamAfterRun,
-                String... command) {
-            IRunnableResult real =
-                    super.createRunnableResult(
-                            result, stdout, stderr, closeStreamAfterRun, command);
-            mMockRunnableResult = (RunnableResult) Mockito.spy(real);
+        RunnableResult createRunnableResult(
+                OutputStream stdout, OutputStream stderr, String... command) {
+            RunnableResult real = super.createRunnableResult(stdout, stderr, command);
+            mMockRunnableResult = Mockito.spy(real);
             try {
                 if (mShouldThrow) {
                     // Test if the binary does not exists, startProcess throws directly in this case
@@ -142,8 +137,9 @@ public class RunUtilTest {
         mockRunnable.cancel(); // cancel due to exception
         mockRunnable.cancel(); // always ensure execution is cancelled
         EasyMock.replay(mockRunnable);
-        assertEquals(CommandStatus.EXCEPTION,
-                mRunUtil.runTimed(SHORT_TIMEOUT_MS, mockRunnable, true));
+        assertEquals(
+                CommandStatus.EXCEPTION,
+                mRunUtil.runTimed(VERY_LONG_TIMEOUT_MS, mockRunnable, true));
     }
 
     /** Test interrupted case for {@link RunUtil#runTimed(long, IRunnableResult, boolean)}. */
@@ -160,8 +156,8 @@ public class RunUtilTest {
             runUtil.runTimed(VERY_SHORT_TIMEOUT_MS, runnable, true);
             fail("RunInterruptedException was expected, but not thrown.");
         } catch (RunInterruptedException e) {
-            // execution was cancelled due to interruption
-            Mockito.verify(runnable, Mockito.times(1)).cancel();
+            // Execution was cancelled due to interruption
+            Mockito.verify(runnable, Mockito.atLeast(1)).cancel();
         }
     }
 
@@ -340,7 +336,7 @@ public class RunUtilTest {
             fail("Failed to create output files: " + e.getMessage());
         }
         RunUtil spyUtil = new SpyRunUtil(false);
-        String[] command = {"echo", "TEST"};
+        String[] command = {"unused", "cmd"};
         CommandResult result =
                 spyUtil.runTimedCmd(LONG_TIMEOUT_MS, stdoutStream, stderrStream, command);
         assertEquals(CommandStatus.SUCCESS, result.getStatus());
@@ -351,8 +347,8 @@ public class RunUtilTest {
         assertTrue(stdout.exists());
         assertTrue(stderr.exists());
         try {
-            assertEquals("TEST\n", FileUtil.readStringFromFile(stdout));
-            assertEquals("", FileUtil.readStringFromFile(stderr));
+            assertEquals("TEST STDOUT\n", FileUtil.readStringFromFile(stdout));
+            assertEquals("TEST STDERR\n", FileUtil.readStringFromFile(stderr));
         } catch (IOException e) {
             fail(e.getMessage());
         } finally {
@@ -369,11 +365,11 @@ public class RunUtilTest {
     @Test
     public void testRuntimedCmd_regularOutput_fileNull() {
         RunUtil spyUtil = new SpyRunUtil(false);
-        String[] command = {"echo", "TEST"};
+        String[] command = {"unused", "cmd"};
         CommandResult result = spyUtil.runTimedCmd(LONG_TIMEOUT_MS, null, null, command);
         assertEquals(CommandStatus.SUCCESS, result.getStatus());
-        assertEquals(result.getStdout(), "TEST\n");
-        assertEquals(result.getStderr(), "");
+        assertEquals(result.getStdout(), "TEST STDOUT\n");
+        assertEquals(result.getStderr(), "TEST STDERR\n");
     }
 
     /**
@@ -397,19 +393,19 @@ public class RunUtilTest {
             fail("Failed to create output files: " + e.getMessage());
         }
         RunUtil spyUtil = new SpyRunUtil(false);
-        String[] command = {"echo", "TEST"};
+        String[] command = {"unused", "cmd"};
         CommandResult result =
-                spyUtil.runTimedCmd(SHORT_TIMEOUT_MS, stdoutStream, stderrStream, command);
-        assertEquals(CommandStatus.SUCCESS, result.getStatus());
-        assertEquals(result.getStdout(),
-                "redirected to " + stdoutStream.getClass().getSimpleName());
-        assertEquals(result.getStderr(),
-                "redirected to " + stderrStream.getClass().getSimpleName());
-        assertTrue(stdout.exists());
-        assertTrue(stderr.exists());
+                spyUtil.runTimedCmd(LONG_TIMEOUT_MS, stdoutStream, stderrStream, command);
         try {
-            assertEquals("TEST\n", FileUtil.readStringFromFile(stdout));
-            assertEquals("", FileUtil.readStringFromFile(stderr));
+            assertEquals(CommandStatus.SUCCESS, result.getStatus());
+            assertEquals(
+                    result.getStdout(), "redirected to " + stdoutStream.getClass().getSimpleName());
+            assertEquals(
+                    result.getStderr(), "redirected to " + stderrStream.getClass().getSimpleName());
+            assertTrue(stdout.exists());
+            assertTrue(stderr.exists());
+            assertEquals("TEST STDOUT\n", FileUtil.readStringFromFile(stdout));
+            assertEquals("TEST STDERR\n", FileUtil.readStringFromFile(stderr));
         } catch (IOException e) {
             fail(e.getMessage());
         } finally {
@@ -426,46 +422,16 @@ public class RunUtilTest {
      */
     @Test
     public void testSetInterruptibleInFuture() {
-        final Thread test =
-                new Thread(
-                        new Runnable() {
-                            @Override
-                            public void run() {
-                                mRunUtil.allowInterrupt(false);
-                                assertFalse(mRunUtil.isInterruptAllowed());
-                                mRunUtil.setInterruptibleInFuture(Thread.currentThread(), 10);
-                                try {
-                                    mRunUtil.sleep(25);
-                                    mRunUtil.sleep(25);
-                                    fail();
-                                } catch (RunInterruptedException rie) {
-                                    assertEquals("TEST", rie.getMessage());
-                                }
-                                success = mRunUtil.isInterruptAllowed();
-                            }
-                        });
-        mRunUtil.interrupt(test, "TEST");
-        test.start();
-        try {
-            test.join();
-        } catch (InterruptedException e) {
-            // Ignore
-        }
-        assertTrue(success);
-    }
+        CommandInterrupter interrupter = Mockito.mock(CommandInterrupter.class);
+        RunUtil runUtil = new RunUtil(interrupter);
 
-    /** Test whether a {@link RunUtil#setInterruptibleInFuture} has not change the state yet. */
-    @Test
-    public void testSetInterruptibleInFuture_beforeTimeout() {
-        mRunUtil.allowInterrupt(false);
-        assertFalse(mRunUtil.isInterruptAllowed());
+        Thread thread = new Thread();
+        runUtil.setInterruptibleInFuture(thread, 123L);
 
-        mRunUtil.setInterruptibleInFuture(Thread.currentThread(), SHORT_TIMEOUT_MS);
-        mRunUtil.sleep(50);
-        // Should still be false
-        assertFalse(mRunUtil.isInterruptAllowed());
-        mRunUtil.sleep(SHORT_TIMEOUT_MS);
-        assertTrue(mRunUtil.isInterruptAllowed());
+        // RunUtil delegates to CommandInterrupter#allowInterruptAsync
+        Mockito.verify(interrupter)
+                .allowInterruptAsync(eq(thread), eq(123L), eq(TimeUnit.MILLISECONDS));
+        Mockito.verifyNoMoreInteractions(interrupter);
     }
 
     /** Test {@link RunUtil#setEnvVariablePriority(EnvPriority)} properly prioritize unset. */
@@ -501,9 +467,33 @@ public class RunUtilTest {
         assertEquals(expected + "\n", result.getStdout());
     }
 
+    @Test
+    public void testGotExitCodeFromCommand() {
+        RunUtil testRunUtil = new RunUtil();
+        CommandResult result =
+                testRunUtil.runTimedCmd(VERY_LONG_TIMEOUT_MS, "/bin/bash", "-c", "exit 2");
+        assertEquals("", result.getStdout());
+        assertEquals("", result.getStderr());
+        assertEquals(2, (int) result.getExitCode());
+    }
+
+    @Test
+    public void testSetRedirectStderrToStdout() {
+        RunUtil testRunUtil = new RunUtil();
+        testRunUtil.setRedirectStderrToStdout(true);
+        CommandResult result =
+                testRunUtil.runTimedCmd(
+                        VERY_LONG_TIMEOUT_MS,
+                        "/bin/bash",
+                        "-c",
+                        "echo 'TEST STDOUT'; echo 'TEST STDERR' >&2");
+        assertEquals("TEST STDOUT\nTEST STDERR\n", result.getStdout());
+        assertEquals("", result.getStderr());
+    }
+
     /**
-     * Implementation of {@link Process} to simulate a success of 'echo Test' without actually
-     * calling the underlying system.
+     * Implementation of {@link Process} to simulate a success of a command that echos to both
+     * stdout and stderr without actually calling the underlying system.
      */
     private class FakeProcess extends Process {
 
@@ -519,13 +509,12 @@ public class RunUtilTest {
 
         @Override
         public InputStream getInputStream() {
-            ByteArrayInputStream stream = new ByteArrayInputStream("TEST\n".getBytes());
-            return stream;
+            return new ByteArrayInputStream("TEST STDOUT\n".getBytes());
         }
 
         @Override
         public InputStream getErrorStream() {
-            return new ByteArrayInputStream("".getBytes());
+            return new ByteArrayInputStream("TEST STDERR\n".getBytes());
         }
 
         @Override

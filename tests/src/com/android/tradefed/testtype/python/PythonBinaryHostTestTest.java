@@ -15,13 +15,11 @@
  */
 package com.android.tradefed.testtype.python;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.fail;
-
 import com.android.tradefed.build.IBuildInfo;
 import com.android.tradefed.config.OptionSetter;
 import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.device.StubDevice;
+import com.android.tradefed.metrics.proto.MetricMeasurement.Metric;
 import com.android.tradefed.result.ITestInvocationListener;
 import com.android.tradefed.result.LogDataType;
 import com.android.tradefed.targetprep.adb.AdbStopServerPreparer;
@@ -31,12 +29,14 @@ import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.IRunUtil;
 
 import org.easymock.EasyMock;
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
 
 import java.io.File;
+import java.util.HashMap;
 
 /** Unit tests for {@link PythonBinaryHostTest}. */
 @RunWith(JUnit4.class)
@@ -46,9 +46,11 @@ public class PythonBinaryHostTestTest {
     private IBuildInfo mMockBuildInfo;
     private ITestDevice mMockDevice;
     private ITestInvocationListener mMockListener;
+    private File mFakeAdb;
 
     @Before
-    public void setUp() {
+    public void setUp() throws Exception {
+        mFakeAdb = FileUtil.createTempFile("adb-python-tests", "");
         mMockRunUtil = EasyMock.createMock(IRunUtil.class);
         mMockBuildInfo = EasyMock.createMock(IBuildInfo.class);
         mMockListener = EasyMock.createMock(ITestInvocationListener.class);
@@ -59,6 +61,11 @@ public class PythonBinaryHostTestTest {
                     IRunUtil getRunUtil() {
                         return mMockRunUtil;
                     }
+
+                    @Override
+                    String getAdbPath() {
+                        return mFakeAdb.getAbsolutePath();
+                    }
                 };
         EasyMock.expect(mMockBuildInfo.getFile(AdbStopServerPreparer.ADB_BINARY_KEY))
                 .andReturn(null);
@@ -68,6 +75,11 @@ public class PythonBinaryHostTestTest {
         mMockRunUtil.setEnvVariable(PythonBinaryHostTest.ANDROID_SERIAL_VAR, "SERIAL");
     }
 
+    @After
+    public void tearDown() throws Exception {
+        FileUtil.deleteFile(mFakeAdb);
+    }
+
     /** Test that when running a python binary the output is parsed to obtain results. */
     @Test
     public void testRun() throws Exception {
@@ -75,6 +87,9 @@ public class PythonBinaryHostTestTest {
         try {
             OptionSetter setter = new OptionSetter(mTest);
             setter.setOptionValue("python-binaries", binary.getAbsolutePath());
+
+            expectedAdbPath(mFakeAdb);
+
             CommandResult res = new CommandResult();
             res.setStatus(CommandStatus.SUCCESS);
             res.setStderr("TEST_RUN_STARTED {\"testCount\": 5, \"runName\": \"TestSuite\"}");
@@ -84,7 +99,7 @@ public class PythonBinaryHostTestTest {
                     .andReturn(res);
             mMockListener.testRunStarted(binary.getName(), 5);
             mMockListener.testLog(
-                    EasyMock.eq(PythonBinaryHostTest.PYTHON_OUTPUT),
+                    EasyMock.eq(binary.getName() + "-stderr"),
                     EasyMock.eq(LogDataType.TEXT),
                     EasyMock.anyObject());
             EasyMock.expect(mMockDevice.getIDevice()).andReturn(new StubDevice("serial"));
@@ -113,25 +128,7 @@ public class PythonBinaryHostTestTest {
             OptionSetter setter = new OptionSetter(mTest);
             setter.setOptionValue("python-binaries", binary.getAbsolutePath());
 
-            CommandResult pathRes = new CommandResult();
-            pathRes.setStatus(CommandStatus.SUCCESS);
-            pathRes.setStdout("bin/");
-            EasyMock.expect(
-                            mMockRunUtil.runTimedCmd(
-                                    PythonBinaryHostTest.PATH_TIMEOUT_MS,
-                                    "/bin/bash",
-                                    "-c",
-                                    "echo $PATH"))
-                    .andReturn(pathRes);
-            mMockRunUtil.setEnvVariable("PATH", "/test:bin/");
-
-            CommandResult versionRes = new CommandResult();
-            versionRes.setStatus(CommandStatus.SUCCESS);
-            versionRes.setStdout("bin/");
-            EasyMock.expect(
-                            mMockRunUtil.runTimedCmd(
-                                    PythonBinaryHostTest.PATH_TIMEOUT_MS, "adb", "version"))
-                    .andReturn(versionRes);
+            expectedAdbPath(new File("/test/adb"));
 
             CommandResult res = new CommandResult();
             res.setStatus(CommandStatus.SUCCESS);
@@ -142,7 +139,7 @@ public class PythonBinaryHostTestTest {
                     .andReturn(res);
             mMockListener.testRunStarted(binary.getName(), 5);
             mMockListener.testLog(
-                    EasyMock.eq(PythonBinaryHostTest.PYTHON_OUTPUT),
+                    EasyMock.eq(binary.getName() + "-stderr"),
                     EasyMock.eq(LogDataType.TEXT),
                     EasyMock.anyObject());
             EasyMock.expect(mMockDevice.getIDevice()).andReturn(new StubDevice("serial"));
@@ -165,6 +162,9 @@ public class PythonBinaryHostTestTest {
         try {
             OptionSetter setter = new OptionSetter(mTest);
             setter.setOptionValue("python-binaries", binary.getAbsolutePath());
+
+            expectedAdbPath(mFakeAdb);
+
             CommandResult res = new CommandResult();
             res.setStatus(CommandStatus.EXCEPTION);
             res.setStderr("Could not execute.");
@@ -175,18 +175,17 @@ public class PythonBinaryHostTestTest {
             EasyMock.expect(mMockDevice.getIDevice()).andReturn(new StubDevice("serial"));
 
             mMockListener.testLog(
-                    EasyMock.eq("python-output"),
+                    EasyMock.eq(binary.getName() + "-stderr"),
                     EasyMock.eq(LogDataType.TEXT),
                     EasyMock.anyObject());
+            // Report a failure if we cannot parse the logs
+            mMockListener.testRunStarted(binary.getName(), 0);
+            mMockListener.testRunFailed(EasyMock.anyObject());
+            mMockListener.testRunEnded(
+                    EasyMock.anyLong(), EasyMock.<HashMap<String, Metric>>anyObject());
 
             EasyMock.replay(mMockRunUtil, mMockBuildInfo, mMockListener, mMockDevice);
-            try {
-                mTest.run(mMockListener);
-                fail("Should have thrown an exception.");
-            } catch (RuntimeException expected) {
-                // expected
-                assertEquals("Failed to parse Python unittest result", expected.getMessage());
-            }
+            mTest.run(mMockListener);
             EasyMock.verify(mMockRunUtil, mMockBuildInfo, mMockListener, mMockDevice);
         } finally {
             FileUtil.deleteFile(binary);
@@ -203,6 +202,9 @@ public class PythonBinaryHostTestTest {
         try {
             OptionSetter setter = new OptionSetter(mTest);
             setter.setOptionValue("python-binaries", binary.getAbsolutePath());
+
+            expectedAdbPath(mFakeAdb);
+
             CommandResult res = new CommandResult();
             res.setStatus(CommandStatus.FAILED);
             res.setStderr("TEST_RUN_STARTED {\"testCount\": 5, \"runName\": \"TestSuite\"}");
@@ -212,7 +214,7 @@ public class PythonBinaryHostTestTest {
                     .andReturn(res);
             mMockListener.testRunStarted(binary.getName(), 5);
             mMockListener.testLog(
-                    EasyMock.eq(PythonBinaryHostTest.PYTHON_OUTPUT),
+                    EasyMock.eq(binary.getName() + "-stderr"),
                     EasyMock.eq(LogDataType.TEXT),
                     EasyMock.anyObject());
             EasyMock.expect(mMockDevice.getIDevice()).andReturn(new StubDevice("serial"));
@@ -222,5 +224,27 @@ public class PythonBinaryHostTestTest {
         } finally {
             FileUtil.deleteFile(binary);
         }
+    }
+
+    private void expectedAdbPath(File adbPath) {
+        CommandResult pathRes = new CommandResult();
+        pathRes.setStatus(CommandStatus.SUCCESS);
+        pathRes.setStdout("bin/");
+        EasyMock.expect(
+                        mMockRunUtil.runTimedCmd(
+                                PythonBinaryHostTest.PATH_TIMEOUT_MS,
+                                "/bin/bash",
+                                "-c",
+                                "echo $PATH"))
+                .andReturn(pathRes);
+        mMockRunUtil.setEnvVariable("PATH", String.format("%s:bin/", adbPath.getParent()));
+
+        CommandResult versionRes = new CommandResult();
+        versionRes.setStatus(CommandStatus.SUCCESS);
+        versionRes.setStdout("bin/");
+        EasyMock.expect(
+                        mMockRunUtil.runTimedCmd(
+                                PythonBinaryHostTest.PATH_TIMEOUT_MS, "adb", "version"))
+                .andReturn(versionRes);
     }
 }

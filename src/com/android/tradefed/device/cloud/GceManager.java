@@ -32,11 +32,11 @@ import com.android.tradefed.util.ArrayUtil;
 import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.FileUtil;
+import com.android.tradefed.util.GoogleApiClientUtil;
 import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.RunUtil;
 
 import com.google.api.client.auth.oauth2.Credential;
-import com.google.api.client.googleapis.auth.oauth2.GoogleCredential;
 import com.google.api.client.googleapis.javanet.GoogleNetHttpTransport;
 import com.google.api.client.json.JsonFactory;
 import com.google.api.client.json.jackson2.JacksonFactory;
@@ -48,8 +48,6 @@ import com.google.common.annotations.VisibleForTesting;
 import com.google.common.net.HostAndPort;
 
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.security.GeneralSecurityException;
 import java.util.Arrays;
@@ -69,8 +67,6 @@ public class GceManager {
     private TestDeviceOptions mDeviceOptions;
     private IBuildInfo mBuildInfo;
     private List<IBuildInfo> mTestResourceBuildInfos;
-    private File mGceBootFailureLogCat = null;
-    private File mGceBootFailureSerialLog = null;
 
     private String mGceInstanceName = null;
     private String mGceHost = null;
@@ -267,13 +263,7 @@ public class GceManager {
             gceArgs.add("--email");
             gceArgs.add(getTestDeviceOptions().getGceAccount());
         }
-        // Add flags to collect logcat and serial logs in case of boot failures.
-        mGceBootFailureLogCat = FileUtil.createTempFile("gce_logcat_boot", ".tar.gz");
-        gceArgs.add("--logcat_file");
-        gceArgs.add(mGceBootFailureLogCat.getAbsolutePath());
-        mGceBootFailureSerialLog = FileUtil.createTempFile("gce_serial_boot", ".tar.gz");
-        gceArgs.add("--serial_log_file");
-        gceArgs.add(mGceBootFailureSerialLog.getAbsolutePath());
+        // Do not pass flags --logcat_file and --serial_log_file to collect logcat and serial logs.
 
         // Add additional args passed in.
         gceArgs.addAll(getTestDeviceOptions().getGceDriverParams());
@@ -288,6 +278,10 @@ public class GceManager {
                     String.format(
                             "GCE launcher %s is invalid",
                             getTestDeviceOptions().getAvdDriverBinary()));
+        }
+        if (mGceAvdInfo == null) {
+            CLog.d("No instance to shutdown.");
+            return;
         }
         List<String> gceArgs =
                 ArrayUtil.list(getTestDeviceOptions().getAvdDriverBinary().getAbsolutePath());
@@ -351,7 +345,8 @@ public class GceManager {
         }
         String remoteFilePath = match.group(2);
         File localTmpFile = FileUtil.createTempFile("bugreport-ssh", ".zip");
-        if (!fetchRemoteFile(gceAvd, options, runUtil, remoteFilePath, localTmpFile)) {
+        if (!RemoteFileUtil.fetchRemoteFile(
+                gceAvd, options, runUtil, REMOTE_FILE_OP_TIMEOUT, remoteFilePath, localTmpFile)) {
             FileUtil.deleteFile(localTmpFile);
             return null;
         }
@@ -392,7 +387,8 @@ public class GceManager {
         CLog.d(pullOutput);
         String remoteFilePath = "./" + new File(deviceFilePath).getName();
         File localTmpFile = FileUtil.createTempFile("bugreport-ssh", ".zip");
-        if (!fetchRemoteFile(gceAvd, options, runUtil, remoteFilePath, localTmpFile)) {
+        if (!RemoteFileUtil.fetchRemoteFile(
+                gceAvd, options, runUtil, REMOTE_FILE_OP_TIMEOUT, remoteFilePath, localTmpFile)) {
             FileUtil.deleteFile(localTmpFile);
             return null;
         }
@@ -417,24 +413,68 @@ public class GceManager {
             IRunUtil runUtil,
             String remoteFilePath,
             LogDataType type) {
-        File remoteFile = fetchRemoteFile(gceAvd, options, runUtil, remoteFilePath);
+        logNestedRemoteFile(logger, gceAvd, options, runUtil, remoteFilePath, type, null);
+    }
+
+    /**
+     * Fetch a remote file from a nested instance and log it.
+     *
+     * @param logger The {@link ITestLogger} where to log the file.
+     * @param gceAvd The {@link GceAvdInfo} that describe the device.
+     * @param options a {@link TestDeviceOptions} describing the device options to be used for the
+     *     GCE device.
+     * @param runUtil a {@link IRunUtil} to execute commands.
+     * @param remoteFilePath The remote path where to find the file.
+     * @param type the {@link LogDataType} of the logged file.
+     * @param baseName The base name to use to log the file. If null the actual file name will be
+     *     used.
+     */
+    public static void logNestedRemoteFile(
+            ITestLogger logger,
+            GceAvdInfo gceAvd,
+            TestDeviceOptions options,
+            IRunUtil runUtil,
+            String remoteFilePath,
+            LogDataType type,
+            String baseName) {
+        File remoteFile =
+                RemoteFileUtil.fetchRemoteFile(
+                        gceAvd, options, runUtil, REMOTE_FILE_OP_TIMEOUT, remoteFilePath);
         if (remoteFile != null) {
             try (InputStreamSource remoteFileStream = new FileInputStreamSource(remoteFile, true)) {
-                logger.testLog(remoteFile.getName(), type, remoteFileStream);
+                String name = baseName;
+                if (name == null) {
+                    name = remoteFile.getName();
+                }
+                logger.testLog(name, type, remoteFileStream);
             }
         }
     }
 
+    /**
+     * Execute the remote command via ssh on an instance.
+     *
+     * @param gceAvd The {@link GceAvdInfo} that describe the device.
+     * @param options a {@link TestDeviceOptions} describing the device options to be used for the
+     *     GCE device.
+     * @param runUtil a {@link IRunUtil} to execute commands.
+     * @param timeoutMs The timeout in millisecond for the command. 0 means no timeout.
+     * @param command The remote command to execute.
+     * @return {@link CommandResult} containing the result of the execution.
+     */
+    public static CommandResult remoteSshCommandExecution(
+            GceAvdInfo gceAvd,
+            TestDeviceOptions options,
+            IRunUtil runUtil,
+            long timeoutMs,
+            String... command) {
+        return RemoteSshUtil.remoteSshCommandExec(gceAvd, options, runUtil, timeoutMs, command);
+    }
+
     private static String remoteSshCommandExec(
             GceAvdInfo gceAvd, TestDeviceOptions options, IRunUtil runUtil, String... command) {
-        List<String> sshCmd =
-                GceRemoteCmdFormatter.getSshCommand(
-                        options.getSshPrivateKeyPath(),
-                        null,
-                        options.getInstanceUser(),
-                        gceAvd.hostAndPort().getHostText(),
-                        command);
-        CommandResult res = runUtil.runTimedCmd(BUGREPORT_TIMEOUT, sshCmd.toArray(new String[0]));
+        CommandResult res =
+                remoteSshCommandExecution(gceAvd, options, runUtil, BUGREPORT_TIMEOUT, command);
         if (!CommandStatus.SUCCESS.equals(res.getStatus())) {
             CLog.e("issue when attempting to execute '%s':", Arrays.asList(command));
             CLog.e("%s", res.getStderr());
@@ -442,71 +482,6 @@ public class GceManager {
         // We attempt to get a clean output from our command
         String output = res.getStdout().trim();
         return output;
-    }
-
-    /**
-     * Fetch a remote file in the device or container instance.
-     *
-     * @param gceAvd The {@link GceAvdInfo} that describe the device.
-     * @param options a {@link TestDeviceOptions} describing the device options to be used for the
-     *     GCE device.
-     * @param runUtil a {@link IRunUtil} to execute commands.
-     * @param remoteFilePath The remote path where to find the file.
-     * @param localFile The local {@link File} where the remote file will be pulled
-     * @return True if successful, False otherwise
-     */
-    public static boolean fetchRemoteFile(
-            GceAvdInfo gceAvd,
-            TestDeviceOptions options,
-            IRunUtil runUtil,
-            String remoteFilePath,
-            File localFile) {
-        List<String> scpCmd =
-                GceRemoteCmdFormatter.getScpCommand(
-                        options.getSshPrivateKeyPath(),
-                        null,
-                        options.getInstanceUser(),
-                        gceAvd.hostAndPort().getHostText(),
-                        remoteFilePath,
-                        localFile.getAbsolutePath());
-        CommandResult resScp =
-                runUtil.runTimedCmd(REMOTE_FILE_OP_TIMEOUT, scpCmd.toArray(new String[0]));
-        if (!CommandStatus.SUCCESS.equals(resScp.getStatus())) {
-            CLog.e("issue when fetching file:");
-            CLog.e("%s", resScp.getStderr());
-            return false;
-        } else {
-            return true;
-        }
-    }
-
-    /**
-     * Fetch a remote file in the device or container instance, and name it after the remote file
-     * name.
-     *
-     * @param gceAvd The {@link GceAvdInfo} that describe the device.
-     * @param options a {@link TestDeviceOptions} describing the device options to be used for the
-     *     GCE device.
-     * @param runUtil a {@link IRunUtil} to execute commands.
-     * @param remoteFilePath The remote path where to find the file.
-     * @return The pulled {@link File} or Null if unsuccessful
-     */
-    public static File fetchRemoteFile(
-            GceAvdInfo gceAvd, TestDeviceOptions options, IRunUtil runUtil, String remoteFilePath) {
-        String fileName = new File(remoteFilePath).getName();
-        File localFile = null;
-        try {
-            localFile =
-                    FileUtil.createTempFile(
-                            FileUtil.getBaseName(fileName), FileUtil.getExtension(fileName));
-            if (fetchRemoteFile(gceAvd, options, runUtil, remoteFilePath, localFile)) {
-                return localFile;
-            }
-        } catch (IOException e) {
-            CLog.e(e);
-        }
-        FileUtil.deleteFile(localFile);
-        return null;
     }
 
     /**
@@ -554,58 +529,21 @@ public class GceManager {
     private static Credential createCredential(AcloudConfigParser config, File jsonKeyFile)
             throws GeneralSecurityException, IOException {
         if (jsonKeyFile != null) {
-            return createCredential(jsonKeyFile);
+            return GoogleApiClientUtil.createCredentialFromJsonKeyFile(jsonKeyFile, SCOPES);
         } else if (config.getValueForKey(AcloudKeys.SERVICE_ACCOUNT_JSON_PRIVATE_KEY) != null) {
-            return createCredential(
-                    new File(config.getValueForKey(AcloudKeys.SERVICE_ACCOUNT_JSON_PRIVATE_KEY)));
+            jsonKeyFile =
+                    new File(config.getValueForKey(AcloudKeys.SERVICE_ACCOUNT_JSON_PRIVATE_KEY));
+            return GoogleApiClientUtil.createCredentialFromJsonKeyFile(jsonKeyFile, SCOPES);
         } else {
             String serviceAccount = config.getValueForKey(AcloudKeys.SERVICE_ACCOUNT_NAME);
             String serviceKey = config.getValueForKey(AcloudKeys.SERVICE_ACCOUNT_PRIVATE_KEY);
-            return createCredential(serviceAccount, new File(serviceKey));
-        }
-    }
-
-    /**
-     * Create credentials to interact with the compute project.
-     *
-     * @param serviceAccount The service account name (something@developer.gserviceaccount.com).
-     * @param p12KeyFile The p12 private key to use for secret.
-     * @return The {@link Credential} created.
-     */
-    private static Credential createCredential(String serviceAccount, File p12KeyFile)
-            throws GeneralSecurityException, IOException {
-        return new GoogleCredential.Builder()
-                .setTransport(GoogleNetHttpTransport.newTrustedTransport())
-                .setJsonFactory(JacksonFactory.getDefaultInstance())
-                .setServiceAccountId(serviceAccount)
-                .setServiceAccountScopes(SCOPES)
-                .setServiceAccountPrivateKeyFromP12File(p12KeyFile)
-                .build();
-    }
-
-    /**
-     * Create credentials to interact with the compute project.
-     *
-     * @param jsonKeyFile The json private key to use for secret.
-     * @return The {@link Credential} created.
-     */
-    private static Credential createCredential(File jsonKeyFile)
-            throws IOException, GeneralSecurityException {
-        try {
-            return GoogleCredential.fromStream(
-                            new FileInputStream(jsonKeyFile),
-                            GoogleNetHttpTransport.newTrustedTransport(),
-                            JacksonFactory.getDefaultInstance())
-                    .createScoped(SCOPES);
-        } catch (FileNotFoundException e) {
-            throw new IOException(e.getMessage(), e);
+            return GoogleApiClientUtil.createCredentialFromP12File(
+                    serviceAccount, new File(serviceKey), SCOPES);
         }
     }
 
     public void cleanUp() {
         // Clean up logs file if any was created.
-        FileUtil.deleteFile(mGceBootFailureLogCat);
-        FileUtil.deleteFile(mGceBootFailureSerialLog);
     }
 
     /** Returns the instance of the {@link IRunUtil}. */
@@ -643,16 +581,6 @@ public class GceManager {
      */
     private TestDeviceOptions getTestDeviceOptions() {
         return mDeviceOptions;
-    }
-
-    /** Returns the boot logcat of the gce instance. */
-    public File getGceBootLogcatLog() {
-        return mGceBootFailureLogCat;
-    }
-
-    /** Returns the boot serial log of the gce instance. */
-    public File getGceBootSerialLog() {
-        return mGceBootFailureSerialLog;
     }
 
     @VisibleForTesting

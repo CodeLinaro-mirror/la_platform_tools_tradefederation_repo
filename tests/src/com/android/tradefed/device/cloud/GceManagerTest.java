@@ -18,7 +18,6 @@ package com.android.tradefed.device.cloud;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.mockito.Mockito.doReturn;
 
@@ -48,6 +47,7 @@ import org.mockito.Mockito;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -181,18 +181,10 @@ public class GceManagerTest {
                             mGceManager.getAvdConfigFile().getAbsolutePath(),
                             "--report_file",
                             reportFile.getAbsolutePath(),
-                            "-v",
-                            "--logcat_file",
-                            mGceManager.getGceBootLogcatLog().getAbsolutePath(),
-                            "--serial_log_file",
-                            mGceManager.getGceBootSerialLog().getAbsolutePath());
+                            "-v");
             assertEquals(expected, result);
-            assertTrue(mGceManager.getGceBootLogcatLog().exists());
-            assertTrue(mGceManager.getGceBootSerialLog().exists());
         } finally {
             FileUtil.deleteFile(reportFile);
-            FileUtil.deleteFile(mGceManager.getGceBootLogcatLog());
-            FileUtil.deleteFile(mGceManager.getGceBootSerialLog());
         }
         EasyMock.verify(mMockBuildInfo);
     }
@@ -229,18 +221,10 @@ public class GceManagerTest {
                             "/path/to/key.json",
                             "--report_file",
                             reportFile.getAbsolutePath(),
-                            "-v",
-                            "--logcat_file",
-                            mGceManager.getGceBootLogcatLog().getAbsolutePath(),
-                            "--serial_log_file",
-                            mGceManager.getGceBootSerialLog().getAbsolutePath());
+                            "-v");
             assertEquals(expected, result);
-            assertTrue(mGceManager.getGceBootLogcatLog().exists());
-            assertTrue(mGceManager.getGceBootSerialLog().exists());
         } finally {
             FileUtil.deleteFile(reportFile);
-            FileUtil.deleteFile(mGceManager.getGceBootLogcatLog());
-            FileUtil.deleteFile(mGceManager.getGceBootSerialLog());
         }
         EasyMock.verify(mMockBuildInfo);
     }
@@ -279,18 +263,10 @@ public class GceManagerTest {
                             mGceManager.getAvdConfigFile().getAbsolutePath(),
                             "--report_file",
                             reportFile.getAbsolutePath(),
-                            "-v",
-                            "--logcat_file",
-                            mGceManager.getGceBootLogcatLog().getAbsolutePath(),
-                            "--serial_log_file",
-                            mGceManager.getGceBootSerialLog().getAbsolutePath());
+                            "-v");
             assertEquals(expected, result);
-            assertTrue(mGceManager.getGceBootLogcatLog().exists());
-            assertTrue(mGceManager.getGceBootSerialLog().exists());
         } finally {
             FileUtil.deleteFile(reportFile);
-            FileUtil.deleteFile(mGceManager.getGceBootLogcatLog());
-            FileUtil.deleteFile(mGceManager.getGceBootSerialLog());
         }
         EasyMock.verify(mMockBuildInfo);
     }
@@ -327,19 +303,11 @@ public class GceManagerTest {
                             "--report_file",
                             reportFile.getAbsolutePath(),
                             "-v",
-                            "--logcat_file",
-                            mGceManager.getGceBootLogcatLog().getAbsolutePath(),
-                            "--serial_log_file",
-                            mGceManager.getGceBootSerialLog().getAbsolutePath(),
                             "--report-internal-ip",
                             "--no-autoconnect");
             assertEquals(expected, result);
-            assertTrue(mGceManager.getGceBootLogcatLog().exists());
-            assertTrue(mGceManager.getGceBootSerialLog().exists());
         } finally {
             FileUtil.deleteFile(reportFile);
-            FileUtil.deleteFile(mGceManager.getGceBootLogcatLog());
-            FileUtil.deleteFile(mGceManager.getGceBootSerialLog());
         }
         EasyMock.verify(mMockBuildInfo);
     }
@@ -412,18 +380,10 @@ public class GceManagerTest {
                             mGceManager.getAvdConfigFile().getAbsolutePath(),
                             "--report_file",
                             reportFile.getAbsolutePath(),
-                            "-v",
-                            "--logcat_file",
-                            mGceManager.getGceBootLogcatLog().getAbsolutePath(),
-                            "--serial_log_file",
-                            mGceManager.getGceBootSerialLog().getAbsolutePath());
+                            "-v");
             assertEquals(expected, result);
-            assertTrue(mGceManager.getGceBootLogcatLog().exists());
-            assertTrue(mGceManager.getGceBootSerialLog().exists());
         } finally {
             FileUtil.deleteFile(reportFile);
-            FileUtil.deleteFile(mGceManager.getGceBootLogcatLog());
-            FileUtil.deleteFile(mGceManager.getGceBootSerialLog());
         }
         EasyMock.verify(mMockBuildInfo);
     }
@@ -653,9 +613,13 @@ public class GceManagerTest {
         GceAvdInfo fakeInfo = new GceAvdInfo("ins-gce", HostAndPort.fromHost("127.0.0.1"));
         CommandResult res = new CommandResult(CommandStatus.SUCCESS);
         res.setStdout("bugreport success!\nOK:/bugreports/bugreport.zip\n");
+        OutputStream stdout = null;
+        OutputStream stderr = null;
         EasyMock.expect(
                         mMockRunUtil.runTimedCmd(
                                 EasyMock.anyLong(),
+                                EasyMock.eq(stdout),
+                                EasyMock.eq(stderr),
                                 EasyMock.eq("ssh"),
                                 EasyMock.eq("-o"),
                                 EasyMock.eq("UserKnownHostsFile=/dev/null"),
@@ -703,9 +667,13 @@ public class GceManagerTest {
         GceAvdInfo fakeInfo = new GceAvdInfo("ins-gce", HostAndPort.fromHost("127.0.0.1"));
         CommandResult res = new CommandResult(CommandStatus.SUCCESS);
         res.setStdout("bugreport success!\nOK:/bugreports/bugreport.zip\n");
+        OutputStream stdout = null;
+        OutputStream stderr = null;
         EasyMock.expect(
                         mMockRunUtil.runTimedCmd(
                                 EasyMock.anyLong(),
+                                EasyMock.eq(stdout),
+                                EasyMock.eq(stderr),
                                 EasyMock.eq("ssh"),
                                 EasyMock.eq("-o"),
                                 EasyMock.eq("UserKnownHostsFile=/dev/null"),
@@ -723,6 +691,8 @@ public class GceManagerTest {
         EasyMock.expect(
                         mMockRunUtil.runTimedCmd(
                                 EasyMock.anyLong(),
+                                EasyMock.eq(stdout),
+                                EasyMock.eq(stderr),
                                 EasyMock.eq("ssh"),
                                 EasyMock.eq("-o"),
                                 EasyMock.eq("UserKnownHostsFile=/dev/null"),
@@ -772,9 +742,13 @@ public class GceManagerTest {
         GceAvdInfo fakeInfo = new GceAvdInfo("ins-gce", HostAndPort.fromHost("127.0.0.1"));
         CommandResult res = new CommandResult(CommandStatus.FAILED);
         res.setStdout("bugreport failed!\n");
+        OutputStream stdout = null;
+        OutputStream stderr = null;
         EasyMock.expect(
                         mMockRunUtil.runTimedCmd(
                                 EasyMock.anyLong(),
+                                EasyMock.eq(stdout),
+                                EasyMock.eq(stderr),
                                 EasyMock.eq("ssh"),
                                 EasyMock.eq("-o"),
                                 EasyMock.eq("UserKnownHostsFile=/dev/null"),
@@ -796,67 +770,6 @@ public class GceManagerTest {
             FileUtil.deleteFile(bugreport);
             EasyMock.verify(mMockRunUtil);
         }
-    }
-
-    /** Test fetching a remote file via scp. */
-    @Test
-    public void testFetchRemoteFile() throws Exception {
-        GceAvdInfo fakeInfo = new GceAvdInfo("ins-gce", HostAndPort.fromHost("127.0.0.1"));
-        String remotePath = "/home/vsoc-01/cuttlefish_runtime/kernel.log";
-        CommandResult res = new CommandResult(CommandStatus.SUCCESS);
-        EasyMock.expect(
-                        mMockRunUtil.runTimedCmd(
-                                EasyMock.anyLong(),
-                                EasyMock.eq("scp"),
-                                EasyMock.eq("-o"),
-                                EasyMock.eq("UserKnownHostsFile=/dev/null"),
-                                EasyMock.eq("-o"),
-                                EasyMock.eq("StrictHostKeyChecking=no"),
-                                EasyMock.eq("-o"),
-                                EasyMock.eq("ServerAliveInterval=10"),
-                                EasyMock.eq("-i"),
-                                EasyMock.anyObject(),
-                                EasyMock.eq("root@127.0.0.1:" + remotePath),
-                                EasyMock.anyObject()))
-                .andReturn(res);
-        EasyMock.replay(mMockRunUtil);
-        File resFile = null;
-        try {
-            resFile = GceManager.fetchRemoteFile(fakeInfo, mOptions, mMockRunUtil, remotePath);
-            // The original remote name is used.
-            assertTrue(resFile.getName().startsWith("kernel"));
-        } finally {
-            FileUtil.deleteFile(resFile);
-        }
-        EasyMock.verify(mMockRunUtil);
-    }
-
-    /** Test when fetching a remote file fails. */
-    @Test
-    public void testFetchRemoteFile_fail() throws Exception {
-        GceAvdInfo fakeInfo = new GceAvdInfo("ins-gce", HostAndPort.fromHost("127.0.0.1"));
-        String remotePath = "/home/vsoc-01/cuttlefish_runtime/kernel.log";
-        CommandResult res = new CommandResult(CommandStatus.FAILED);
-        res.setStderr("Failed to fetch file.");
-        EasyMock.expect(
-                        mMockRunUtil.runTimedCmd(
-                                EasyMock.anyLong(),
-                                EasyMock.eq("scp"),
-                                EasyMock.eq("-o"),
-                                EasyMock.eq("UserKnownHostsFile=/dev/null"),
-                                EasyMock.eq("-o"),
-                                EasyMock.eq("StrictHostKeyChecking=no"),
-                                EasyMock.eq("-o"),
-                                EasyMock.eq("ServerAliveInterval=10"),
-                                EasyMock.eq("-i"),
-                                EasyMock.anyObject(),
-                                EasyMock.eq("root@127.0.0.1:" + remotePath),
-                                EasyMock.anyObject()))
-                .andReturn(res);
-        EasyMock.replay(mMockRunUtil);
-        File resFile = GceManager.fetchRemoteFile(fakeInfo, mOptions, mMockRunUtil, remotePath);
-        assertNull(resFile);
-        EasyMock.verify(mMockRunUtil);
     }
 
     /**

@@ -22,8 +22,10 @@ import com.android.tradefed.invoker.InvocationContext;
 import com.android.tradefed.invoker.proto.InvocationContext.Context;
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.metrics.proto.MetricMeasurement.Metric;
+import com.android.tradefed.result.FileInputStreamSource;
 import com.android.tradefed.result.ILogSaverListener;
 import com.android.tradefed.result.ITestInvocationListener;
+import com.android.tradefed.result.InputStreamSource;
 import com.android.tradefed.result.LogDataType;
 import com.android.tradefed.result.LogFile;
 import com.android.tradefed.result.TestDescription;
@@ -31,10 +33,12 @@ import com.android.tradefed.result.proto.LogFileProto.LogFileInfo;
 import com.android.tradefed.result.proto.TestRecordProto.ChildReference;
 import com.android.tradefed.result.proto.TestRecordProto.TestRecord;
 
+import com.google.common.base.Strings;
 import com.google.protobuf.Any;
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.google.protobuf.Timestamp;
 
+import java.io.File;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map.Entry;
@@ -51,11 +55,27 @@ public class ProtoResultParser {
     private boolean mReportInvocation = false;
     /** The invocation context */
     private IInvocationContext mContext;
+    /** Prefix that will be added to the files logged through the parser. */
+    private String mFilePrefix;
+
+    private boolean mQuietParsing = true;
 
     /** Ctor. */
     public ProtoResultParser(ITestInvocationListener listener, boolean reportInvocation) {
+        this(listener, reportInvocation, "subprocess-");
+    }
+
+    /** Ctor. */
+    public ProtoResultParser(
+            ITestInvocationListener listener, boolean reportInvocation, String prefixForFile) {
         mListener = listener;
         mReportInvocation = reportInvocation;
+        mFilePrefix = prefixForFile;
+    }
+
+    /** Sets whether or not to print when events are received. */
+    public void setQuiet(boolean quiet) {
+        mQuietParsing = quiet;
     }
 
     /**
@@ -125,7 +145,7 @@ public class ProtoResultParser {
                 evalProto(childProto.getChildrenList(), inRun);
                 if (childProto.hasDescription()) {
                     // Module end
-                    mListener.testModuleEnded();
+                    handleModuleProto(childProto);
                 } else {
                     // run end
                     handleTestRunEnd(childProto);
@@ -155,6 +175,7 @@ public class ProtoResultParser {
             throw new RuntimeException(e);
         }
 
+        log("Invocation started proto");
         if (!mReportInvocation) {
             CLog.d("Skipping invocation start reporting.");
             return;
@@ -180,6 +201,13 @@ public class ProtoResultParser {
             throw new RuntimeException(e);
         }
 
+        if (endInvocationProto.hasDebugInfo()) {
+            // TODO: Re-interpret the exception with proper type.
+            String trace = endInvocationProto.getDebugInfo().getTrace();
+            mListener.invocationFailed(new Throwable(trace));
+        }
+
+        log("Invocation ended proto");
         if (!mReportInvocation) {
             CLog.d("Skipping invocation ended reporting.");
             return;
@@ -194,8 +222,7 @@ public class ProtoResultParser {
     /** Handles module level of the invocation: They have a Description for the module context. */
     private void handleModuleProto(TestRecord moduleProto) {
         if (moduleProto.hasEndTime()) {
-            handleLogs(moduleProto);
-            mListener.testModuleEnded();
+            handleModuleEnded(moduleProto);
         } else {
             handleModuleStart(moduleProto);
         }
@@ -206,6 +233,7 @@ public class ProtoResultParser {
         if (!anyDescription.is(Context.class)) {
             throw new RuntimeException("Expected Any description of type Context");
         }
+        log("Test module started proto");
         try {
             IInvocationContext moduleContext =
                     InvocationContext.fromProto(anyDescription.unpack(Context.class));
@@ -213,6 +241,12 @@ public class ProtoResultParser {
         } catch (InvalidProtocolBufferException e) {
             throw new RuntimeException(e);
         }
+    }
+
+    private void handleModuleEnded(TestRecord moduleProto) {
+        handleLogs(moduleProto);
+        log("Test module ended proto");
+        mListener.testModuleEnded();
     }
 
     /** Handles the test run level of the invocation. */
@@ -229,14 +263,13 @@ public class ProtoResultParser {
     }
 
     private void handleTestRunStart(TestRecord runProto) {
+        String id = runProto.getTestRecordId();
+        log("Test run started proto: %s", id);
         if (runProto.getAttemptId() != 0) {
             mListener.testRunStarted(
-                    runProto.getTestRecordId(),
-                    (int) runProto.getNumExpectedChildren(),
-                    (int) runProto.getAttemptId());
+                    id, (int) runProto.getNumExpectedChildren(), (int) runProto.getAttemptId());
         } else {
-            mListener.testRunStarted(
-                    runProto.getTestRecordId(), (int) runProto.getNumExpectedChildren());
+            mListener.testRunStarted(id, (int) runProto.getNumExpectedChildren());
         }
     }
 
@@ -246,6 +279,7 @@ public class ProtoResultParser {
             mListener.testRunFailed(runProto.getDebugInfo().getErrorMessage());
         }
         handleLogs(runProto);
+        log("Test run ended proto: %s", runProto.getTestRecordId());
         long elapsedTime =
                 timeStampToMillis(runProto.getEndTime())
                         - timeStampToMillis(runProto.getStartTime());
@@ -260,6 +294,7 @@ public class ProtoResultParser {
         if (testcaseProto.hasEndTime()) {
             handleTestCaseEnd(description, testcaseProto);
         } else {
+            log("Test case started proto: %s", description.toString());
             mListener.testStarted(description, timeStampToMillis(testcaseProto.getStartTime()));
         }
     }
@@ -268,13 +303,20 @@ public class ProtoResultParser {
         switch (testcaseProto.getStatus()) {
             case FAIL:
                 mListener.testFailed(description, testcaseProto.getDebugInfo().getErrorMessage());
+                log(
+                        "Test case failed proto: %s - %s",
+                        description.toString(), testcaseProto.getDebugInfo().getErrorMessage());
                 break;
             case ASSUMPTION_FAILURE:
                 mListener.testAssumptionFailure(
                         description, testcaseProto.getDebugInfo().getTrace());
+                log(
+                        "Test case assumption failure proto: %s - %s",
+                        description.toString(), testcaseProto.getDebugInfo().getTrace());
                 break;
             case IGNORED:
                 mListener.testIgnored(description);
+                log("Test case ignored proto: %s", description.toString());
                 break;
             case PASS:
                 break;
@@ -285,6 +327,7 @@ public class ProtoResultParser {
         }
         handleLogs(testcaseProto);
         HashMap<String, Metric> metrics = new HashMap<>(testcaseProto.getMetrics());
+        log("Test case ended proto: %s", description.toString());
         mListener.testEnded(description, timeStampToMillis(testcaseProto.getEndTime()), metrics);
     }
 
@@ -307,8 +350,25 @@ public class ProtoResultParser {
                                 info.getIsCompressed(),
                                 LogDataType.valueOf(info.getLogType()),
                                 info.getSize());
-                CLog.e("Logging %s from subprocess", entry.getKey());
-                logger.logAssociation("subprocess-" + entry.getKey(), file);
+                if (file.getPath() == null) {
+                    CLog.e("Log '%s' was registered but without a path.", entry.getKey());
+                    return;
+                }
+                File path = new File(file.getPath());
+                if (Strings.isNullOrEmpty(file.getUrl()) && path.exists()) {
+                    try (InputStreamSource source = new FileInputStreamSource(path)) {
+                        LogDataType type = file.getType();
+                        // File might have already been compressed
+                        if (file.getPath().endsWith(LogDataType.ZIP.getFileExt())) {
+                            type = LogDataType.ZIP;
+                        }
+                        log("Logging %s from subprocess: %s ", entry.getKey(), file.getPath());
+                        logger.testLog(mFilePrefix + entry.getKey(), type, source);
+                    }
+                } else {
+                    log("Logging %s from subprocess: %s", entry.getKey(), file.getUrl());
+                    logger.logAssociation(mFilePrefix + entry.getKey(), file);
+                }
             } catch (InvalidProtocolBufferException e) {
                 CLog.e("Couldn't unpack %s as a LogFileInfo", entry.getKey());
                 CLog.e(e);
@@ -328,6 +388,12 @@ public class ProtoResultParser {
                 continue;
             }
             info.addBuildAttributes(endInvocationInfo.getBuildAttributes());
+        }
+    }
+
+    private void log(String format, Object... obj) {
+        if (!mQuietParsing) {
+            CLog.d(format, obj);
         }
     }
 }

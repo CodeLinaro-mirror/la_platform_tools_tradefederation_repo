@@ -70,7 +70,14 @@ public class DeviceSelectionOptionsTest {
 
     @Before
     public void setUp() throws Exception {
-        mDeviceSelection = new DeviceSelectionOptions();
+        // Avoid any issue related to env. variable.
+        mDeviceSelection =
+                new DeviceSelectionOptions() {
+                    @Override
+                    public String fetchEnvironmentVariable(String name) {
+                        return null;
+                    }
+                };
         mMockDevice = EasyMock.createMock(IDevice.class);
         EasyMock.expect(mMockDevice.getSerialNumber()).andStubReturn(DEVICE_SERIAL);
         EasyMock.expect(mMockDevice.isEmulator()).andStubReturn(Boolean.FALSE);
@@ -144,7 +151,7 @@ public class DeviceSelectionOptionsTest {
         return new DeviceSelectionOptions() {
             // We don't have the environment variable set, return null.
             @Override
-            String fetchEnvironmentVariable(String name) {
+            public String fetchEnvironmentVariable(String name) {
                 return value;
             }
         };
@@ -321,10 +328,15 @@ public class DeviceSelectionOptionsTest {
     /** Test that a real device is matched when requested */
     @Test
     public void testMatches_device() {
+        IDevice mockIpDevice = EasyMock.createMock(IDevice.class);
+        EasyMock.expect(mockIpDevice.getSerialNumber()).andStubReturn("127.0.0.1:5555");
+        EasyMock.expect(mockIpDevice.isEmulator()).andStubReturn(Boolean.FALSE);
+
         mDeviceSelection.setDeviceRequested(true);
-        EasyMock.replay(mMockDevice, mMockEmulatorDevice);
+        EasyMock.replay(mMockDevice, mMockEmulatorDevice, mockIpDevice);
         assertTrue(mDeviceSelection.matches(mMockDevice));
         assertFalse(mDeviceSelection.matches(mMockEmulatorDevice));
+        assertFalse(mDeviceSelection.matches(mockIpDevice));
     }
 
     /** Test that a emulator is matched when requested */

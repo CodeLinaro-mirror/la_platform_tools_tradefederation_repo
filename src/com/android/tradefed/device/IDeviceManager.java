@@ -210,8 +210,9 @@ public interface IDeviceManager {
      * for commonly used {@link IDeviceSelection} options.
      *
      * @param printWriter the {@link PrintWriter} to output the description to
+     * @param includeStub Whether or not to display stub devices too.
      */
-    public void displayDevicesInfo(PrintWriter printWriter);
+    public void displayDevicesInfo(PrintWriter printWriter, boolean includeStub);
 
     /**
      * Informs the manager that a listener is interested in fastboot state changes.
@@ -251,9 +252,10 @@ public interface IDeviceManager {
      */
     public void removeDeviceMonitor(IDeviceMonitor mon);
 
-    /**
-     * Returns the path to the fastboot binary path to use.
-     */
+    /** Returns the path to the adb binary to use. */
+    public String getAdbPath();
+
+    /** Returns the path to the fastboot binary to use. */
     public String getFastbootPath();
 
     /**

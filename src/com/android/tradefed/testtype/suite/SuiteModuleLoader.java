@@ -48,10 +48,13 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Retrieves Compatibility test module definitions from the repository. TODO: Add the expansion of
@@ -69,6 +72,7 @@ public class SuiteModuleLoader {
 
     private boolean mAllowParameterizedModules = false;
     private ModuleParameters mForcedModuleParameter = null;
+    private Set<ModuleParameters> mExcludedModuleParameters = new HashSet<>();
 
     /**
      * Ctor for the SuiteModuleLoader.
@@ -99,6 +103,11 @@ public class SuiteModuleLoader {
     /** Sets the only {@link ModuleParameters} type that should be run. */
     public final void setModuleParameter(ModuleParameters param) {
         mForcedModuleParameter = param;
+    }
+
+    /** Sets the set of {@link ModuleParameters} that should not be considered at all. */
+    public final void setExcludedModuleParameters(Set<ModuleParameters> excludedParams) {
+        mExcludedModuleParameters = excludedParams;
     }
 
     /** Main loading of configurations, looking into a folder */
@@ -244,6 +253,10 @@ public class SuiteModuleLoader {
                     // If we find any parameterized combination.
                     for (IModuleParameter param : params) {
                         if (param instanceof NegativeHandler) {
+                            if (mForcedParameter != null
+                                    && !param.getClass().equals(mForcedParameter.getClass())) {
+                                skipCreatingBaseConfig = true;
+                            }
                             continue;
                         }
                         if (mForcedParameter != null) {
@@ -440,6 +453,13 @@ public class SuiteModuleLoader {
                         "Expected delimiter ':' between option name and values.");
             }
             String optionName = remainder.substring(0, optionNameSep);
+            Pattern pattern = Pattern.compile("\\{(.*)\\}(.*)");
+            Matcher match = pattern.matcher(optionName);
+            if (match.find()) {
+                String alias = match.group(1);
+                String name = match.group(2);
+                optionName = alias + ":" + name;
+            }
             String optionValueString = remainder.substring(optionNameSep + 1);
             // TODO: See if QuotationTokenizer can be improved for multi-character delimiter.
             // or change the delimiter to a single char.
@@ -478,6 +498,11 @@ public class SuiteModuleLoader {
                                 moduleName, suiteParam, duplicateModule.get(family)));
             } else {
                 duplicateModule.put(suiteParam.getFamily(), suiteParam);
+            }
+            // Do not consider the excluded parameterization dimension
+            if (mExcludedModuleParameters.contains(suiteParam)) {
+                CLog.d("'%s' was excluded via exclude-module-parameters.");
+                continue;
             }
             IModuleParameter handler = ModuleParametersHelper.getParameterHandler(suiteParam);
             params.add(handler);
@@ -534,7 +559,7 @@ public class SuiteModuleLoader {
         config.getConfigurationDescription().setAbi(abi);
         config.getConfigurationDescription().setModuleName(name);
 
-        config.validateOptions();
+        config.validateOptions(false);
     }
 
     /** Whether or not the base configuration should be created for all abis or not. */

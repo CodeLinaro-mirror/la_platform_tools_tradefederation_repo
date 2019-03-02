@@ -31,6 +31,7 @@ import com.android.tradefed.result.LogFile;
 import com.android.tradefed.result.TestDescription;
 import com.android.tradefed.result.proto.TestRecordProto.TestRecord;
 import com.android.tradefed.testtype.suite.ModuleDefinition;
+import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.proto.TfMetricProtoUtil;
 
 import org.easymock.Capture;
@@ -40,6 +41,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
 
+import java.io.File;
 import java.util.HashMap;
 
 /** Unit tests for {@link ProtoResultParser}. */
@@ -128,6 +130,7 @@ public class ProtoResultParserTest {
         HashMap<String, Metric> metrics = new HashMap<String, Metric>();
         metrics.put("metric1", TfMetricProtoUtil.stringToMetric("value1"));
         LogFile logFile = new LogFile("path", "url", false, LogDataType.TEXT, 5);
+        Throwable failure = new RuntimeException("invoc failure");
         Capture<LogFile> capture = new Capture<>();
 
         // Verify Mocks
@@ -144,11 +147,13 @@ public class ProtoResultParserTest {
         mMockListener.testEnded(test2, 60L, metrics);
         mMockListener.logAssociation(EasyMock.eq("subprocess-run_log1"), EasyMock.anyObject());
         mMockListener.testRunEnded(
-                EasyMock.anyLong(), (HashMap<String, Metric>) EasyMock.anyObject());
+                EasyMock.anyLong(), EasyMock.<HashMap<String, Metric>>anyObject());
         mMockListener.logAssociation(EasyMock.eq("subprocess-module_log1"), EasyMock.anyObject());
         mMockListener.testModuleEnded();
         mMockListener.logAssociation(
                 EasyMock.eq("subprocess-invocation_log1"), EasyMock.anyObject());
+        // Invocation failure is replayed
+        mMockListener.invocationFailed(EasyMock.anyObject());
         mMockListener.invocationEnded(500L);
 
         EasyMock.replay(mMockListener);
@@ -167,6 +172,8 @@ public class ProtoResultParserTest {
         mTestParser.logAssociation("log1", logFile);
 
         mTestParser.testEnded(test2, 60L, metrics);
+
+        mTestParser.invocationFailed(failure);
         // run log
         mTestParser.logAssociation(
                 "run_log1", new LogFile("path", "url", false, LogDataType.LOGCAT, 5));
@@ -210,7 +217,7 @@ public class ProtoResultParserTest {
 
         mMockListener.testRunFailed("run failure");
         mMockListener.testRunEnded(
-                EasyMock.anyLong(), (HashMap<String, Metric>) EasyMock.anyObject());
+                EasyMock.anyLong(), EasyMock.<HashMap<String, Metric>>anyObject());
 
         mMockListener.invocationEnded(500L);
 
@@ -238,6 +245,7 @@ public class ProtoResultParserTest {
         HashMap<String, Metric> metrics = new HashMap<String, Metric>();
         metrics.put("metric1", TfMetricProtoUtil.stringToMetric("value1"));
         LogFile logFile = new LogFile("path", "url", false, LogDataType.TEXT, 5);
+        LogFile logModuleFile = new LogFile("path", "url", false, LogDataType.TEXT, 5);
 
         // Verify Mocks
         mMockListener.invocationStarted(EasyMock.anyObject());
@@ -253,7 +261,8 @@ public class ProtoResultParserTest {
         mMockListener.testEnded(test2, 60L, metrics);
         mMockListener.logAssociation(EasyMock.eq("subprocess-run_log1"), EasyMock.anyObject());
         mMockListener.testRunEnded(
-                EasyMock.anyLong(), (HashMap<String, Metric>) EasyMock.anyObject());
+                EasyMock.anyLong(), EasyMock.<HashMap<String, Metric>>anyObject());
+        mMockListener.logAssociation(EasyMock.eq("subprocess-log-module"), EasyMock.anyObject());
         mMockListener.testModuleEnded();
 
         mMockListener.invocationEnded(500L);
@@ -263,6 +272,8 @@ public class ProtoResultParserTest {
         mFinalTestParser.invocationStarted(mInvocationContext);
         // Run modules
         mFinalTestParser.testModuleStarted(createModuleContext("arm64 module1"));
+        // test log at module level
+        mFinalTestParser.logAssociation("log-module", logModuleFile);
         mFinalTestParser.testRunStarted("run1", 2);
 
         mFinalTestParser.testStarted(test1, 5L);
@@ -300,7 +311,7 @@ public class ProtoResultParserTest {
 
         mMockListener.testRunFailed("run failure");
         mMockListener.testRunEnded(
-                EasyMock.anyLong(), (HashMap<String, Metric>) EasyMock.anyObject());
+                EasyMock.anyLong(), EasyMock.<HashMap<String, Metric>>anyObject());
 
         mMockListener.invocationEnded(500L);
 
@@ -338,13 +349,13 @@ public class ProtoResultParserTest {
 
         mMockListener.testRunFailed("run failure");
         mMockListener.testRunEnded(
-                EasyMock.anyLong(), (HashMap<String, Metric>) EasyMock.anyObject());
+                EasyMock.anyLong(), EasyMock.<HashMap<String, Metric>>anyObject());
 
         mMockListener.testRunStarted("run1", 1, 1);
         mMockListener.testStarted(test1, 5L);
         mMockListener.testEnded(test1, 10L, new HashMap<String, Metric>());
         mMockListener.testRunEnded(
-                EasyMock.anyLong(), (HashMap<String, Metric>) EasyMock.anyObject());
+                EasyMock.anyLong(), EasyMock.<HashMap<String, Metric>>anyObject());
 
         mMockListener.invocationEnded(500L);
 
@@ -372,7 +383,7 @@ public class ProtoResultParserTest {
      * process.
      */
     @Test
-    public void testEvents_subprocess() {
+    public void testEvents_subprocess() throws Exception {
         // In subprocess, we do not report invocationStart/end again
         mParser = new ProtoResultParser(mMockListener, false);
 
@@ -395,11 +406,19 @@ public class ProtoResultParserTest {
         mMockListener.testEnded(test2, 60L, metrics);
         mMockListener.logAssociation(EasyMock.eq("subprocess-run_log1"), EasyMock.anyObject());
         mMockListener.testRunEnded(
-                EasyMock.anyLong(), (HashMap<String, Metric>) EasyMock.anyObject());
+                EasyMock.anyLong(), EasyMock.<HashMap<String, Metric>>anyObject());
         mMockListener.logAssociation(EasyMock.eq("subprocess-module_log1"), EasyMock.anyObject());
         mMockListener.testModuleEnded();
         mMockListener.logAssociation(
                 EasyMock.eq("subprocess-invocation_log1"), EasyMock.anyObject());
+        mMockListener.testLog(
+                EasyMock.eq("subprocess-host_log"),
+                EasyMock.eq(LogDataType.TEXT),
+                EasyMock.anyObject());
+        mMockListener.testLog(
+                EasyMock.eq("subprocess-host_log_zip"),
+                EasyMock.eq(LogDataType.ZIP),
+                EasyMock.anyObject());
 
         EasyMock.replay(mMockListener);
         // Invocation start
@@ -428,22 +447,36 @@ public class ProtoResultParserTest {
 
         mTestParser.logAssociation(
                 "invocation_log1", new LogFile("path", "url", false, LogDataType.LOGCAT, 5));
-        // Invocation ends
-        mTestParser.invocationEnded(500L);
-        EasyMock.verify(mMockListener);
+        File tmpLogFile = FileUtil.createTempFile("host_log", ".txt");
+        File tmpZipLogFile = FileUtil.createTempFile("zip_host_log", ".zip");
+        try {
+            mTestParser.logAssociation(
+                    "host_log",
+                    new LogFile(tmpLogFile.getAbsolutePath(), "", false, LogDataType.TEXT, 5));
+            mTestParser.logAssociation(
+                    "host_log_zip",
+                    new LogFile(tmpZipLogFile.getAbsolutePath(), "", false, LogDataType.TEXT, 5));
+            // Invocation ends
+            mTestParser.invocationEnded(500L);
+            EasyMock.verify(mMockListener);
 
-        // Check capture
-        LogFile capturedFile = capture.getValue();
-        assertEquals(logFile.getPath(), capturedFile.getPath());
-        assertEquals(logFile.getUrl(), capturedFile.getUrl());
-        assertEquals(logFile.getType(), capturedFile.getType());
-        assertEquals(logFile.getSize(), capturedFile.getSize());
+            // Check capture
+            LogFile capturedFile = capture.getValue();
+            assertEquals(logFile.getPath(), capturedFile.getPath());
+            assertEquals(logFile.getUrl(), capturedFile.getUrl());
+            assertEquals(logFile.getType(), capturedFile.getType());
+            assertEquals(logFile.getSize(), capturedFile.getSize());
 
-        // Check Context
-        assertNotNull(mParser.getInvocationContext());
-        IInvocationContext context = mParser.getInvocationContext();
-        assertEquals(
-                "build_value", context.getBuildInfos().get(0).getBuildAttributes().get(TEST_KEY));
+            // Check Context
+            assertNotNull(mParser.getInvocationContext());
+            IInvocationContext context = mParser.getInvocationContext();
+            assertEquals(
+                    "build_value",
+                    context.getBuildInfos().get(0).getBuildAttributes().get(TEST_KEY));
+        } finally {
+            FileUtil.deleteFile(tmpLogFile);
+            FileUtil.deleteFile(tmpZipLogFile);
+        }
     }
 
     /** Helper to create a module context. */

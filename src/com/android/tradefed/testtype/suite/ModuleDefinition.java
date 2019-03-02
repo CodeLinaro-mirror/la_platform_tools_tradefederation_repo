@@ -24,8 +24,11 @@ import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.device.ITestDevice.RecoveryMode;
 import com.android.tradefed.device.StubDevice;
 import com.android.tradefed.device.metric.IMetricCollector;
+import com.android.tradefed.device.metric.LogcatOnFailureCollector;
+import com.android.tradefed.device.metric.ScreenshotOnFailureCollector;
 import com.android.tradefed.invoker.IInvocationContext;
 import com.android.tradefed.invoker.InvocationContext;
+import com.android.tradefed.invoker.shard.token.TokenProperty;
 import com.android.tradefed.log.ILogRegistry.EventType;
 import com.android.tradefed.log.ITestLogger;
 import com.android.tradefed.log.LogRegistry;
@@ -67,11 +70,13 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.ListIterator;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Set;
 
 /**
  * Container for the test run configuration. This class is an helper to prepare and run the tests.
@@ -114,7 +119,7 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
     private IBuildInfo mBuild;
     private ITestDevice mDevice;
     private Map<ITestDevice, IBuildInfo> mDeviceInfos;
-    private List<IMetricCollector> mRunMetricCollectors;
+    private List<IMetricCollector> mRunMetricCollectors = new ArrayList<>();
     private boolean mCollectTestsOnly = false;
 
     private List<TestRunResult> mTestsResults = new ArrayList<>();
@@ -138,6 +143,9 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
     private RetryStrategy mRetryStrategy = RetryStrategy.RETRY_TEST_CASE_FAILURE;
     private boolean mMergeAttempts = true;
 
+    // Token during sharding
+    private Set<TokenProperty> mRequiredTokens = new HashSet<>();
+
     /**
      * Constructor
      *
@@ -157,7 +165,7 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
         mModuleConfiguration = moduleConfig;
         ConfigurationDescriptor configDescriptor = moduleConfig.getConfigurationDescription();
         mModuleInvocationContext = new InvocationContext();
-        mModuleInvocationContext.setConfigurationDescriptor(configDescriptor);
+        mModuleInvocationContext.setConfigurationDescriptor(configDescriptor.clone());
 
         // If available in the suite, add the abi name
         if (configDescriptor.getAbi() != null) {
@@ -173,6 +181,14 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
 
         mMultiPreparers.addAll(multiPreparers);
         mPreparersPerDevice = preparersPerDevice;
+
+        // Get the tokens of the module
+        List<String> tokens = configDescriptor.getMetaData(ITestSuite.TOKEN_KEY);
+        if (tokens != null) {
+            for (String token : tokens) {
+                mRequiredTokens.add(TokenProperty.valueOf(token.toUpperCase()));
+            }
+        }
     }
 
     /**
@@ -252,7 +268,10 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
 
     /** Inject the List of {@link IMetricCollector} to be used by the module. */
     public void setMetricCollectors(List<IMetricCollector> collectors) {
-        mRunMetricCollectors = collectors;
+        if (collectors == null) {
+            return;
+        }
+        mRunMetricCollectors.addAll(collectors);
     }
 
     /** Pass the invocation log saver to the module so it can use it if necessary. */
@@ -321,9 +340,26 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
         // Setup
         long prepStartTime = getCurrentTime();
 
-        for (String deviceName : mModuleInvocationContext.getDeviceConfigNames()) {
+        for (int i = 0; i < mModuleInvocationContext.getDeviceConfigNames().size(); i++) {
+            String deviceName = mModuleInvocationContext.getDeviceConfigNames().get(i);
             ITestDevice device = mModuleInvocationContext.getDevice(deviceName);
-            for (ITargetPreparer preparer : mPreparersPerDevice.get(deviceName)) {
+            if (i >= mPreparersPerDevice.size()) {
+                CLog.d(
+                        "Main configuration has more devices than the module configuration. '%s' "
+                                + "will not run any preparation.",
+                        deviceName);
+                continue;
+            }
+            List<ITargetPreparer> preparers = mPreparersPerDevice.get(deviceName);
+            if (preparers == null) {
+                CLog.w(
+                        "Module configuration devices mismatch the main configuration "
+                                + "(Missing device '%s'), resolving preparers by index.",
+                        deviceName);
+                String key = new ArrayList<>(mPreparersPerDevice.keySet()).get(i);
+                preparers = mPreparersPerDevice.get(key);
+            }
+            for (ITargetPreparer preparer : preparers) {
                 preparationException =
                         runPreparerSetup(
                                 device,
@@ -421,6 +457,7 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
                                 moduleLevelListeners,
                                 skipTestCases,
                                 maxRunLimit);
+                retriableTest.setCollectTestsOnly(mCollectTestsOnly);
                 try {
                     retriableTest.run(listener);
                 } catch (DeviceNotAvailableException dnae) {
@@ -463,14 +500,19 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
             }
         } finally {
             long cleanStartTime = getCurrentTime();
+            RuntimeException tearDownException = null;
             try {
                 // Tear down
                 runTearDown(preparationException);
-            } catch (DeviceNotAvailableException tearDownException) {
+            } catch (DeviceNotAvailableException dnae) {
                 CLog.e(
                         "Module %s failed during tearDown with: %s",
-                        getId(), StreamUtil.getStackTrace(tearDownException));
-                throw tearDownException;
+                        getId(), StreamUtil.getStackTrace(dnae));
+                throw dnae;
+            } catch (RuntimeException e) {
+                CLog.e("Exception while running tearDown:");
+                CLog.e(e);
+                tearDownException = e;
             } finally {
                 if (failureListener != null) {
                     failureListener.join();
@@ -479,7 +521,8 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
                 // finalize results
                 if (preparationException == null) {
                     if (mMergeAttempts) {
-                        reportFinalResults(listener, mExpectedTests, mTestsResults, null);
+                        reportFinalResults(
+                                listener, mExpectedTests, mTestsResults, null, tearDownException);
                     } else {
                         // Push the attempts one by one
                         for (int i = 0; i < maxRunLimit; i++) {
@@ -498,7 +541,12 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
                             }
 
                             if (!runResultList.isEmpty()) {
-                                reportFinalResults(listener, expectedCount, runResultList, i);
+                                reportFinalResults(
+                                        listener,
+                                        expectedCount,
+                                        runResultList,
+                                        i,
+                                        tearDownException);
                             } else {
                                 CLog.d("No results to be forwarded for attempt %s.", i);
                             }
@@ -511,8 +559,8 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
 
     /**
      * Create a wrapper class for the {@link IRemoteTest} which has built-in logic to schedule
-     * multiple test runs for the same module, and have the ability to run testcases in a more
-     * granulated level (a subset of testcases in the module).
+     * multiple test runs for the same module, and have the ability to run testcases at a more
+     * granular level (a subset of testcases in the module).
      *
      * @param test the {@link IRemoteTest} that is being wrapped.
      * @param failureListener a particular listener to collect logs on testFail. Can be null.
@@ -566,7 +614,8 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
             ITestInvocationListener listener,
             int totalExpectedTests,
             List<TestRunResult> listResults,
-            Integer attempt) {
+            Integer attempt,
+            RuntimeException tearDownException) {
         long elapsedTime = 0l;
         HashMap<String, Metric> metricsProto = new HashMap<>();
         if (attempt != null) {
@@ -615,6 +664,11 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
             listener.testRunFailed(error);
             CLog.e(error);
             mIsFailedModule = true;
+        }
+
+        if (!mIsFailedModule && tearDownException != null) {
+            // If no error was reported yet, report the teardown exception.
+            listener.testRunFailed(tearDownException.getMessage());
         }
 
         // Provide a strong association of the run to its logs.
@@ -676,6 +730,10 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
             if (preparer instanceof ITestLoggerReceiver) {
                 ((ITestLoggerReceiver) preparer).setTestLogger(logger);
             }
+            if (preparer instanceof IInvocationContextReceiver) {
+                ((IInvocationContextReceiver) preparer)
+                        .setInvocationContext(mModuleInvocationContext);
+            }
             preparer.setUp(device, build);
             return null;
         } catch (BuildError | TargetSetupError | DeviceNotAvailableException | RuntimeException e) {
@@ -696,6 +754,10 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
             // set the logger in case they need it.
             if (preparer instanceof ITestLoggerReceiver) {
                 ((ITestLoggerReceiver) preparer).setTestLogger(logger);
+            }
+            if (preparer instanceof IInvocationContextReceiver) {
+                ((IInvocationContextReceiver) preparer)
+                        .setInvocationContext(mModuleInvocationContext);
             }
             preparer.setUp(mModuleInvocationContext);
             return null;
@@ -720,9 +782,25 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
             multiCleaner.tearDown(mModuleInvocationContext, setupException);
         }
 
-        for (String deviceName : mModuleInvocationContext.getDeviceConfigNames()) {
+        for (int i = 0; i < mModuleInvocationContext.getDeviceConfigNames().size(); i++) {
+            String deviceName = mModuleInvocationContext.getDeviceConfigNames().get(i);
             ITestDevice device = mModuleInvocationContext.getDevice(deviceName);
+            if (i >= mPreparersPerDevice.size()) {
+                CLog.d(
+                        "Main configuration has more devices than the module configuration. '%s' "
+                                + "will not run any tear down.",
+                        deviceName);
+                continue;
+            }
             List<ITargetPreparer> preparers = mPreparersPerDevice.get(deviceName);
+            if (preparers == null) {
+                CLog.w(
+                        "Module configuration devices mismatch the main configuration "
+                                + "(Missing device '%s'), resolving preparers by index.",
+                        deviceName);
+                String key = new ArrayList<>(mPreparersPerDevice.keySet()).get(i);
+                preparers = mPreparersPerDevice.get(key);
+            }
             ListIterator<ITargetPreparer> itr = preparers.listIterator(preparers.size());
             while (itr.hasPrevious()) {
                 ITargetPreparer preparer = itr.previous();
@@ -788,6 +866,10 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
         return mIsFailedModule;
     }
 
+    public Set<TokenProperty> getRequiredTokens() {
+        return mRequiredTokens;
+    }
+
     /** {@inheritDoc} */
     @Override
     public String toString() {
@@ -836,10 +918,13 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
             BaseModuleController controller = (BaseModuleController) ctrlObject;
             // module_controller can also control the log collection for the one module
             if (failureListener != null) {
-                failureListener.applyModuleConfiguration(
-                        controller.shouldCaptureBugreport(),
-                        controller.shouldCaptureLogcat(),
-                        controller.shouldCaptureScreenshot());
+                failureListener.applyModuleConfiguration(controller.shouldCaptureBugreport());
+            }
+            if (!controller.shouldCaptureLogcat()) {
+                mRunMetricCollectors.removeIf(c -> (c instanceof LogcatOnFailureCollector));
+            }
+            if (!controller.shouldCaptureScreenshot()) {
+                mRunMetricCollectors.removeIf(c -> (c instanceof ScreenshotOnFailureCollector));
             }
             return controller.shouldRunModule(mModuleInvocationContext);
         }
