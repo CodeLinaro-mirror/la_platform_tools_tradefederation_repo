@@ -44,6 +44,18 @@ public class TestMappingSuiteRunner extends BaseTestSuite {
     )
     private String mTestGroup = null;
 
+    @Option(
+        name = "test-mapping-keyword",
+        description =
+                "Keyword to be matched to the `keywords` setting of a test configured in "
+                        + "a TEST_MAPPING file. The test will only run if it has all the keywords "
+                        + "specified in the option. If option test-mapping-test-group is not set, "
+                        + "test-mapping-keyword option is ignored as the tests to run are not "
+                        + "loaded directly from TEST_MAPPING files but is supplied via the "
+                        + "--include-filter arg."
+    )
+    private Set<String> mKeywords = new HashSet<>();
+
     /** Special definition in the test mapping structure. */
     private static final String TEST_MAPPING_INCLUDE_FILTER = "include-filter";
 
@@ -75,6 +87,10 @@ public class TestMappingSuiteRunner extends BaseTestSuite {
                     "At least one of the options, --test-mapping-test-group or --include-filter, "
                             + "should be set.");
         }
+        if (mTestGroup == null && !mKeywords.isEmpty()) {
+            throw new RuntimeException(
+                    "Must specify --test-mapping-test-group when applying --test-mapping-keyword.");
+        }
         if (mTestGroup != null && !includeFilter.isEmpty()) {
             throw new RuntimeException(
                     "If options --test-mapping-test-group is set, option --include-filter should "
@@ -83,7 +99,8 @@ public class TestMappingSuiteRunner extends BaseTestSuite {
 
         if (mTestGroup != null) {
             Set<TestInfo> testsToRun =
-                    TestMapping.getTests(getBuildInfo(), mTestGroup, getPrioritizeHostConfig());
+                    TestMapping.getTests(
+                            getBuildInfo(), mTestGroup, getPrioritizeHostConfig(), mKeywords);
             if (testsToRun.isEmpty()) {
                 throw new RuntimeException(
                         String.format("No test found for the given group: %s.", mTestGroup));
