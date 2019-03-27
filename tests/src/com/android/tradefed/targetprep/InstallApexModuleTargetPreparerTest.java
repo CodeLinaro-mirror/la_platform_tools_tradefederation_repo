@@ -21,13 +21,14 @@ import static org.junit.Assert.fail;
 
 import com.android.tradefed.build.IBuildInfo;
 import com.android.tradefed.command.remote.DeviceDescriptor;
-import com.android.tradefed.config.OptionSetter;
 import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.device.ITestDevice.ApexInfo;
 import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.FileUtil;
 
+import java.util.ArrayList;
+import java.util.List;
 import org.easymock.EasyMock;
 import org.junit.After;
 import org.junit.Before;
@@ -47,18 +48,28 @@ public class InstallApexModuleTargetPreparerTest {
     private InstallApexModuleTargetPreparer mInstallApexModuleTargetPreparer;
     private IBuildInfo mMockBuildInfo;
     private ITestDevice mMockDevice;
-    private OptionSetter mSetter;
     private File mFakeApex;
+    private File mFakeApk;
     private static final String APEX_PACKAGE_NAME = "com.android.FAKE_APEX_PACKAGE_NAME";
+    private static final String APK_PACKAGE_NAME = "com.android.FAKE_APK_PACKAGE_NAME";
     private static final String APEX_PACKAGE_KEYWORD = "FAKE_APEX_PACKAGE_NAME";
-    private static final String APEX_VERSION = "1";
+    private static final long APEX_VERSION = 1;
     private static final String APEX_NAME = "fakeApex.apex";
-    private static final String REMOVE_EXISITING_APEX_UNDER_DATA_COMMAND =
-            "rm -rf /data/apex/*FAKE_APEX_PACKAGE_NAME*";
+    private static final String APK_NAME = "fakeApk.apk";
+    private static final String REMOVE_EXISTING_APEX_UNDER_DATA_COMMAND =
+            "rm -rf /data/apex/active/*FAKE_APEX_PACKAGE_NAME*";
+    private static final String REMOVE_EXISTING_APEX_UNDER_STAGING_COMMAND =
+            "rm -rf /data/pkg_staging/*";
 
     @Before
     public void setUp() throws Exception {
         mFakeApex = FileUtil.createTempFile("fakeApex", ".apex");
+        mFakeApk = FileUtil.createTempFile("fakeApk", ".apk");
+        mMockDevice = EasyMock.createMock(ITestDevice.class);
+        mMockBuildInfo = EasyMock.createMock(IBuildInfo.class);
+        EasyMock.expect(mMockDevice.getSerialNumber()).andStubReturn(SERIAL);
+        EasyMock.expect(mMockDevice.getDeviceDescriptor()).andStubReturn(null);
+
         mInstallApexModuleTargetPreparer =
                 new InstallApexModuleTargetPreparer() {
                     @Override
@@ -68,38 +79,55 @@ public class InstallApexModuleTargetPreparerTest {
 
                     @Override
                     protected File getLocalPathForFilename(
-                            IBuildInfo buildInfo, String apexFileName, ITestDevice device)
+                            IBuildInfo buildInfo, String appFileName, ITestDevice device)
                             throws TargetSetupError {
-                        return mFakeApex;
+                        if (appFileName.endsWith(".apex")) {
+                            return mFakeApex;
+                        }
+                        if (appFileName.endsWith(".apk")) {
+                            return mFakeApk;
+                        }
+                        return null;
                     }
 
                     @Override
                     protected String parsePackageName(
-                            File testApexFile, DeviceDescriptor deviceDescriptor) {
-                        return APEX_PACKAGE_NAME;
+                            File testAppFile, DeviceDescriptor deviceDescriptor) {
+                        if (testAppFile.getName().endsWith(".apex")) {
+                            return APEX_PACKAGE_NAME;
+                        }
+                        if (testAppFile.getName().endsWith(".apk")) {
+                            return APK_PACKAGE_NAME;
+                        }
+                        return null;
+                    }
+
+                    @Override
+                    protected ApexInfo retrieveApexInfo(
+                            File apex, DeviceDescriptor deviceDescriptor) {
+                        ApexInfo apexInfo = new ApexInfo(APEX_PACKAGE_NAME, APEX_VERSION);
+                        return apexInfo;
                     }
                 };
         mInstallApexModuleTargetPreparer.addTestFileName(APEX_NAME);
-        mSetter = new OptionSetter(mInstallApexModuleTargetPreparer);
-        mSetter.setOptionValue("apex-packageName", APEX_PACKAGE_NAME);
-        mSetter.setOptionValue("apex-version", APEX_VERSION);
-
-        mMockDevice = EasyMock.createMock(ITestDevice.class);
-        mMockBuildInfo = EasyMock.createMock(IBuildInfo.class);
-        EasyMock.expect(mMockDevice.getSerialNumber()).andStubReturn(SERIAL);
-        EasyMock.expect(mMockDevice.getDeviceDescriptor()).andStubReturn(null);
     }
 
     @After
     public void tearDown() throws Exception {
         FileUtil.deleteFile(mFakeApex);
+        FileUtil.deleteFile(mFakeApk);
     }
 
     @Test
     public void testSetupSuccess_removeExistingStagedApexSuccess() throws Exception {
         CommandResult resRemoveExistingApex = new CommandResult();
         resRemoveExistingApex.setStatus(CommandStatus.SUCCESS);
-        EasyMock.expect(mMockDevice.executeShellV2Command(REMOVE_EXISITING_APEX_UNDER_DATA_COMMAND))
+        EasyMock.expect(mMockDevice.executeShellV2Command(REMOVE_EXISTING_APEX_UNDER_DATA_COMMAND))
+                .andReturn(resRemoveExistingApex)
+                .once();
+        EasyMock.expect(
+                        mMockDevice.executeShellV2Command(
+                                REMOVE_EXISTING_APEX_UNDER_STAGING_COMMAND))
                 .andReturn(resRemoveExistingApex)
                 .once();
         mockSuccessfulInstallPackageAndReboot();
@@ -116,14 +144,18 @@ public class InstallApexModuleTargetPreparerTest {
     public void testSetupFail_removeExistingStagedApexFail() throws Exception {
         CommandResult resRemoveExistingApex = new CommandResult();
         resRemoveExistingApex.setStatus(CommandStatus.FAILED);
-        EasyMock.expect(mMockDevice.executeShellV2Command(REMOVE_EXISITING_APEX_UNDER_DATA_COMMAND))
+        EasyMock.expect(mMockDevice.executeShellV2Command(REMOVE_EXISTING_APEX_UNDER_DATA_COMMAND))
                 .andReturn(resRemoveExistingApex);
         try {
             EasyMock.replay(mMockBuildInfo, mMockDevice);
             mInstallApexModuleTargetPreparer.setUp(mMockDevice, mMockBuildInfo);
             fail("Should have thrown a TargetSetupError.");
         } catch (TargetSetupError expected) {
-            assertTrue(expected.getMessage().contains("Failed to clean up data/apex on device"));
+            assertTrue(
+                    expected.getMessage()
+                            .contains(
+                                    "Failed to clean up com.android.FAKE_APEX_PACKAGE_NAME "
+                                            + "under /data/apex/active on device"));
         } finally {
             EasyMock.verify(mMockBuildInfo, mMockDevice);
         }
@@ -133,7 +165,12 @@ public class InstallApexModuleTargetPreparerTest {
     public void testSetupSuccess_getActivatedPackageSuccess() throws Exception {
         CommandResult resRemoveExistingApex = new CommandResult();
         resRemoveExistingApex.setStatus(CommandStatus.SUCCESS);
-        EasyMock.expect(mMockDevice.executeShellV2Command(REMOVE_EXISITING_APEX_UNDER_DATA_COMMAND))
+        EasyMock.expect(mMockDevice.executeShellV2Command(REMOVE_EXISTING_APEX_UNDER_DATA_COMMAND))
+                .andReturn(resRemoveExistingApex)
+                .once();
+        EasyMock.expect(
+                        mMockDevice.executeShellV2Command(
+                                REMOVE_EXISTING_APEX_UNDER_STAGING_COMMAND))
                 .andReturn(resRemoveExistingApex)
                 .once();
         mockSuccessfulInstallPackageAndReboot();
@@ -150,7 +187,12 @@ public class InstallApexModuleTargetPreparerTest {
     public void testSetupFail_getActivatedPackageFail() throws Exception {
         CommandResult resRemoveExistingApex = new CommandResult();
         resRemoveExistingApex.setStatus(CommandStatus.SUCCESS);
-        EasyMock.expect(mMockDevice.executeShellV2Command(REMOVE_EXISITING_APEX_UNDER_DATA_COMMAND))
+        EasyMock.expect(mMockDevice.executeShellV2Command(REMOVE_EXISTING_APEX_UNDER_DATA_COMMAND))
+                .andReturn(resRemoveExistingApex)
+                .once();
+        EasyMock.expect(
+                        mMockDevice.executeShellV2Command(
+                                REMOVE_EXISTING_APEX_UNDER_STAGING_COMMAND))
                 .andReturn(resRemoveExistingApex)
                 .once();
         mockSuccessfulInstallPackageAndReboot();
@@ -173,7 +215,12 @@ public class InstallApexModuleTargetPreparerTest {
     public void testSetupFail_apexActivationFail() throws Exception {
         CommandResult resRemoveExistingApex = new CommandResult();
         resRemoveExistingApex.setStatus(CommandStatus.SUCCESS);
-        EasyMock.expect(mMockDevice.executeShellV2Command(REMOVE_EXISITING_APEX_UNDER_DATA_COMMAND))
+        EasyMock.expect(mMockDevice.executeShellV2Command(REMOVE_EXISTING_APEX_UNDER_DATA_COMMAND))
+                .andReturn(resRemoveExistingApex)
+                .once();
+        EasyMock.expect(
+                        mMockDevice.executeShellV2Command(
+                                REMOVE_EXISTING_APEX_UNDER_STAGING_COMMAND))
                 .andReturn(resRemoveExistingApex)
                 .once();
         mockSuccessfulInstallPackageAndReboot();
@@ -186,30 +233,36 @@ public class InstallApexModuleTargetPreparerTest {
             mInstallApexModuleTargetPreparer.setUp(mMockDevice, mMockBuildInfo);
             fail("Should have thrown a TargetSetupError.");
         } catch (TargetSetupError expected) {
-            assertTrue(
-                    expected.getMessage()
-                            .contains(
-                                    String.format(
-                                            "Failed to activate %s on device %s.",
-                                            mInstallApexModuleTargetPreparer
-                                                    .getTestsFileName()
-                                                    .toString(),
-                                            mMockDevice.getSerialNumber())));
+            String failureMsg =
+                    String.format(
+                            "packageName: %s, versionCode: %d", APEX_PACKAGE_NAME, APEX_VERSION);
+            assertTrue(expected.getMessage().contains(failureMsg));
         } finally {
             EasyMock.verify(mMockBuildInfo, mMockDevice);
         }
     }
 
     @Test
-    public void testTearDown() throws Exception {
+    public void testSetupAndTearDown() throws Exception {
         CommandResult resRemoveExistingApex = new CommandResult();
         resRemoveExistingApex.setStatus(CommandStatus.SUCCESS);
-        EasyMock.expect(mMockDevice.executeShellV2Command(REMOVE_EXISITING_APEX_UNDER_DATA_COMMAND))
+        EasyMock.expect(mMockDevice.executeShellV2Command(REMOVE_EXISTING_APEX_UNDER_DATA_COMMAND))
                 .andReturn(resRemoveExistingApex)
-                .once();
+                .times(2);
+        EasyMock.expect(
+                        mMockDevice.executeShellV2Command(
+                                REMOVE_EXISTING_APEX_UNDER_STAGING_COMMAND))
+                .andReturn(resRemoveExistingApex)
+                .times(2);
+        mockSuccessfulInstallPackageAndReboot();
+        Set<ApexInfo> activatedApex = new HashSet<ApexInfo>();
+        activatedApex.add(new ApexInfo("com.android.FAKE_APEX_PACKAGE_NAME", 1));
+        EasyMock.expect(mMockDevice.getActiveApexes()).andReturn(activatedApex);
         mMockDevice.reboot();
         EasyMock.expectLastCall();
+
         EasyMock.replay(mMockBuildInfo, mMockDevice);
+        mInstallApexModuleTargetPreparer.setUp(mMockDevice, mMockBuildInfo);
         mInstallApexModuleTargetPreparer.tearDown(mMockDevice, mMockBuildInfo, null);
         EasyMock.verify(mMockBuildInfo, mMockDevice);
     }
@@ -229,9 +282,48 @@ public class InstallApexModuleTargetPreparerTest {
                         testApex2PackageName));
     }
 
+    @Test
+    public void testSetupAndTearDown_MultiInstall() throws Exception {
+        mInstallApexModuleTargetPreparer.addTestFileName(APK_NAME);
+        CommandResult resRemoveExistingApex = new CommandResult();
+        resRemoveExistingApex.setStatus(CommandStatus.SUCCESS);
+        EasyMock.expect(mMockDevice.executeShellV2Command(REMOVE_EXISTING_APEX_UNDER_DATA_COMMAND))
+                .andReturn(resRemoveExistingApex)
+                .times(2);
+        EasyMock.expect(
+                        mMockDevice.executeShellV2Command(
+                                REMOVE_EXISTING_APEX_UNDER_STAGING_COMMAND))
+                .andReturn(resRemoveExistingApex)
+                .times(2);
+        mockSuccessfulInstallMultiPackageAndReboot();
+        Set<ApexInfo> activatedApex = new HashSet<ApexInfo>();
+        activatedApex.add(new ApexInfo("com.android.FAKE_APEX_PACKAGE_NAME", 1));
+        EasyMock.expect(mMockDevice.getActiveApexes()).andReturn(activatedApex);
+        EasyMock.expect(mMockDevice.uninstallPackage(APK_PACKAGE_NAME)).andReturn(null).once();
+        mMockDevice.reboot();
+        EasyMock.expectLastCall();
+
+        EasyMock.replay(mMockBuildInfo, mMockDevice);
+        mInstallApexModuleTargetPreparer.setUp(mMockDevice, mMockBuildInfo);
+        mInstallApexModuleTargetPreparer.tearDown(mMockDevice, mMockBuildInfo, null);
+        EasyMock.verify(mMockBuildInfo, mMockDevice);
+    }
+
     private void mockSuccessfulInstallPackageAndReboot() throws Exception {
         EasyMock.expect(mMockDevice.installPackage((File) EasyMock.anyObject(), EasyMock.eq(true)))
                 .andReturn(null)
+                .once();
+        mMockDevice.reboot();
+        EasyMock.expectLastCall().once();
+    }
+
+    private void mockSuccessfulInstallMultiPackageAndReboot() throws Exception {
+        List<String> trainInstallCmd = new ArrayList<>();
+        trainInstallCmd.add("install-multi-package");
+        trainInstallCmd.add(mFakeApex.getAbsolutePath());
+        trainInstallCmd.add(mFakeApk.getAbsolutePath());
+        EasyMock.expect(mMockDevice.executeAdbCommand(trainInstallCmd.toArray(new String[0])))
+                .andReturn("Success")
                 .once();
         mMockDevice.reboot();
         EasyMock.expectLastCall().once();
