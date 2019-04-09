@@ -41,14 +41,10 @@ import constants
 import module_info
 import result_reporter
 import test_runner_handler
+
+from metrics import metrics
+from metrics import metrics_utils
 from test_runners import regression_test_runner
-# TODO: Delete SEND_CC_LOG and try/except when no proto ImportError happened.
-SEND_CC_LOG = True
-try:
-    from metrics import metrics
-    from metrics import metrics_utils
-except ImportError:
-    SEND_CC_LOG = False
 
 EXPECTED_VARS = frozenset([
     constants.ANDROID_BUILD_TOP,
@@ -200,22 +196,21 @@ def _validate_exec_mode(args, test_infos, host_tests=None):
             tests can be either deviceless or device tests.
     """
     all_device_modes = [x.get_supported_exec_mode() for x in test_infos]
+    err_msg = None
     # In the case of '$atest <device-only> --host', exit.
     if (host_tests or args.host) and constants.DEVICE_TEST in all_device_modes:
         err_msg = ('Test side and option(--host) conflict. Please remove '
                    '--host if the test run on device side.')
-        logging.error(err_msg)
-        sys.exit(constants.EXIT_CODE_ERROR)
     # In the case of '$atest <host-only> <device-only> --host' or
     # '$atest <host-only> <device-only>', exit.
     if (constants.DEVICELESS_TEST in all_device_modes and
             constants.DEVICE_TEST in all_device_modes):
         err_msg = 'There are host-only and device-only tests in command.'
-        logging.error(err_msg)
-        sys.exit(constants.EXIT_CODE_ERROR)
     if host_tests is False and constants.DEVICELESS_TEST in all_device_modes:
         err_msg = 'There are host-only tests in command.'
+    if err_msg:
         logging.error(err_msg)
+        metrics_utils.send_exit_event(constants.EXIT_CODE_ERROR, logs=err_msg)
         sys.exit(constants.EXIT_CODE_ERROR)
     # In the case of '$atest <host-only>', we add --host to run on host-side.
     # The option should only be overriden if `host_tests` is not set.
@@ -485,7 +480,6 @@ def _dry_run(results_dir, extra_args, test_infos):
         results_dir: Path for saving atest logs.
         extra_args: Dict of extra args for test runners to utilize.
         test_infos: A list of TestInfos.
-
     """
     for test_runner, tests in test_runner_handler.group_tests_by_test_runners(test_infos):
         runner = test_runner(results_dir)
@@ -494,6 +488,19 @@ def _dry_run(results_dir, extra_args, test_infos):
             print('Would run test via command: %s'
                   % (atest_utils.colorize(run_cmd, constants.GREEN)))
 
+def _print_testable_modules(mod_info, suite):
+    """Print the testable modules for a given suite.
+
+    Args:
+        mod_info: ModuleInfo object.
+        suite: A string of suite name.
+    """
+    testable_modules = mod_info.get_testable_modules(suite)
+    print('\n%s' % atest_utils.colorize('%s Testable %s modules' % (
+        len(testable_modules), suite), constants.CYAN))
+    print('-------')
+    for module in sorted(testable_modules):
+        print('\t%s' % module)
 
 # pylint: disable=too-many-statements
 # pylint: disable=too-many-branches
@@ -510,39 +517,35 @@ def main(argv):
     _configure_logging(args.verbose)
     _validate_args(args)
     atest_metrics.log_start_event()
-    if SEND_CC_LOG:
-        metrics_utils.get_start_time()
-        metrics.AtestStartEvent(
-            command_line=' '.join(argv),
-            test_references=args.tests,
-            cwd=os.getcwd(),
-            os=platform.platform())
+    metrics_utils.get_start_time()
+    metrics.AtestStartEvent(
+        command_line=' '.join(argv),
+        test_references=args.tests,
+        cwd=os.getcwd(),
+        os=platform.platform())
     results_dir = make_test_run_dir()
     mod_info = module_info.ModuleInfo(force_build=args.rebuild_module_info)
     translator = cli_translator.CLITranslator(module_info=mod_info)
+    if args.list_modules:
+        _print_testable_modules(mod_info, args.list_modules)
+        return constants.EXIT_CODE_SUCCESS
     build_targets = set()
     test_infos = set()
     if _will_run_tests(args):
         build_targets, test_infos = translator.translate(args)
         if not test_infos:
-            if SEND_CC_LOG:
-                metrics_utils.send_exit_event(constants.EXIT_CODE_TEST_NOT_FOUND)
             return constants.EXIT_CODE_TEST_NOT_FOUND
         if not is_from_test_mapping(test_infos):
             _validate_exec_mode(args, test_infos)
         else:
             _validate_tm_tests_exec_mode(args, test_infos)
     if args.info:
-        if SEND_CC_LOG:
-            metrics_utils.send_exit_event(constants.EXIT_CODE_SUCCESS)
         return _print_test_info(mod_info, test_infos)
     build_targets |= test_runner_handler.get_test_runner_reqs(mod_info,
                                                               test_infos)
     extra_args = get_extra_args(args)
     if args.dry_run:
         _dry_run(results_dir, extra_args, test_infos)
-        if SEND_CC_LOG:
-            metrics_utils.send_exit_event(constants.EXIT_CODE_SUCCESS)
         return constants.EXIT_CODE_SUCCESS
 
     if args.detect_regression:
@@ -556,8 +559,6 @@ def main(argv):
         build_targets.add(mod_info.module_info_target)
         success = atest_utils.build(build_targets, args.verbose)
         if not success:
-            if SEND_CC_LOG:
-                metrics_utils.send_exit_event(constants.EXIT_CODE_BUILD_FAILURE)
             return constants.EXIT_CODE_BUILD_FAILURE
     elif constants.TEST_STEP not in steps:
         logging.warn('Install step without test step currently not '
@@ -580,9 +581,9 @@ def main(argv):
                 None, regression_args, reporter)
     if tests_exit_code != constants.EXIT_CODE_SUCCESS:
         tests_exit_code = constants.EXIT_CODE_TEST_FAILURE
-    if SEND_CC_LOG:
-        metrics_utils.send_exit_event(tests_exit_code)
     return tests_exit_code
 
 if __name__ == '__main__':
-    sys.exit(main(sys.argv[1:]))
+    EXIT_CODE = main(sys.argv[1:])
+    metrics_utils.send_exit_event(EXIT_CODE)
+    sys.exit(EXIT_CODE)

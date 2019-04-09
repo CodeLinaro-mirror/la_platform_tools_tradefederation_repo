@@ -29,6 +29,7 @@ import com.android.tradefed.result.InputStreamSource;
 import com.android.tradefed.util.KeyguardControllerState;
 import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.StreamUtil;
+import com.android.tradefed.util.UserUtil;
 
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Strings;
@@ -1074,6 +1075,17 @@ public class TestDevice extends NativeDevice {
         return createUser(name, false, false);
     }
 
+    /** {@inheritDoc} */
+    @Override
+    public int createUserNoThrow(String name) throws DeviceNotAvailableException {
+        try {
+            return createUser(name);
+        } catch (IllegalStateException e) {
+            CLog.e("Error creating user: " + e.toString());
+            return -1;
+        }
+    }
+
     /**
      * {@inheritDoc}
      */
@@ -1111,10 +1123,29 @@ public class TestDevice extends NativeDevice {
      */
     @Override
     public boolean startUser(int userId) throws DeviceNotAvailableException {
-        final String output = executeShellCommand(String.format("am start-user %s", userId));
+        return startUser(userId, false);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public boolean startUser(int userId, boolean waitFlag) throws DeviceNotAvailableException {
+        if (waitFlag) {
+            checkApiLevelAgainstNextRelease("start-user -w", 29);
+        }
+        String cmd = "am start-user " + (waitFlag ? "-w " : "") + userId;
+
+        CLog.d("Starting user with command: %s", cmd);
+        final String output = executeShellCommand(cmd);
         if (output.startsWith("Error")) {
             CLog.e("Failed to start user: %s", output);
             return false;
+        }
+        if (waitFlag) {
+            String state = executeShellCommand("am get-started-user-state " + userId);
+            if (!state.contains("RUNNING_UNLOCKED")) {
+                CLog.w("User %s is not RUNNING_UNLOCKED after start-user -w. (%s).", userId, state);
+                return false;
+            }
         }
         return true;
     }
@@ -1219,6 +1250,19 @@ public class TestDevice extends NativeDevice {
         }
         CLog.w("Could not find any flags for userId: %d in output: %s", userId, commandOutput);
         return INVALID_USER_ID;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public boolean isUserSecondary(int userId) throws DeviceNotAvailableException {
+        if (userId == UserUtil.USER_SYSTEM) {
+            return false;
+        }
+        int flags = getUserFlags(userId);
+        if (flags == INVALID_USER_ID) {
+            return false;
+        }
+        return (flags & UserUtil.FLAGS_NOT_SECONDARY) == 0;
     }
 
     /**
