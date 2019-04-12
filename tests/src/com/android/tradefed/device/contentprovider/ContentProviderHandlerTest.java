@@ -24,6 +24,7 @@ import static org.mockito.Mockito.doReturn;
 import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
+import com.android.tradefed.util.FileUtil;
 
 import org.junit.After;
 import org.junit.Before;
@@ -32,6 +33,7 @@ import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
 import org.mockito.Mockito;
 
+import java.io.File;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -53,12 +55,25 @@ public class ContentProviderHandlerTest {
         mProvider.tearDown();
     }
 
+    /** Test the install flow. */
     @Test
     public void testSetUp_install() throws Exception {
         Set<String> set = new HashSet<>();
         doReturn(set).when(mMockDevice).getInstalledPackageNames();
         doReturn(1).when(mMockDevice).getCurrentUser();
         doReturn(null).when(mMockDevice).installPackage(any(), eq(true), eq(true));
+        doReturn(null)
+                .when(mMockDevice)
+                .executeShellV2Command(
+                        String.format(
+                                "cmd appops set %s android:legacy_storage allow",
+                                ContentProviderHandler.PACKAGE_NAME));
+        CommandResult res = new CommandResult(CommandStatus.SUCCESS);
+        res.setStdout("LEGACY_STORAGE: allow");
+        doReturn(res)
+                .when(mMockDevice)
+                .executeShellV2Command(
+                        String.format("cmd appops get %s", ContentProviderHandler.PACKAGE_NAME));
 
         assertTrue(mProvider.setUp());
     }
@@ -115,5 +130,29 @@ public class ContentProviderHandlerTest {
                                         + "/"
                                         + devicePath));
         assertFalse(mProvider.deleteFile(devicePath));
+    }
+
+    /** Test {@link ContentProviderHandler#pushFile(File, String)}. */
+    @Test
+    public void testPushFile() throws Exception {
+        File toPush = FileUtil.createTempFile("content-provider-test", ".txt");
+        try {
+            String devicePath = "path/somewhere/file.txt";
+            CommandResult result = new CommandResult(CommandStatus.SUCCESS);
+            result.setStderr("");
+            doReturn(99).when(mMockDevice).getCurrentUser();
+            doReturn(result)
+                    .when(mMockDevice)
+                    .executeShellV2Command(
+                            eq(
+                                    "content write --user 99 --uri "
+                                            + ContentProviderHandler.CONTENT_PROVIDER_URI
+                                            + "/"
+                                            + devicePath),
+                            eq(toPush));
+            assertTrue(mProvider.pushFile(toPush, devicePath));
+        } finally {
+            FileUtil.deleteFile(toPush);
+        }
     }
 }
