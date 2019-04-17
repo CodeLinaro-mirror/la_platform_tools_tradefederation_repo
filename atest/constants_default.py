@@ -26,6 +26,9 @@ RESULT_SERVER_TIMEOUT = 5
 # Result arguments if tests are configured in TEST_MAPPING.
 TEST_MAPPING_RESULT_SERVER_ARGS = []
 
+# Google service key for gts tests.
+GTS_GOOGLE_SERVICE_ACCOUNT = ''
+
 # Arg constants.
 WAIT_FOR_DEBUGGER = 'WAIT_FOR_DEBUGGER'
 DISABLE_INSTALL = 'DISABLE_INSTALL'
@@ -130,6 +133,7 @@ CONTRIBUTOR_AGREEMENT_URL = {
 }
 PRIVACY_POLICY_URL = 'https://policies.google.com/privacy'
 TERMS_SERVICE_URL = 'https://policies.google.com/terms'
+DUMMY_UUID = '00000000-0000-4000-8000-000000000000'
 
 # VTS plans
 VTS_STAGING_PLAN = 'vts-staging-default'

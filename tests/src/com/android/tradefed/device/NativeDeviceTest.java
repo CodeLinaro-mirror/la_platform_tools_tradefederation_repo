@@ -620,6 +620,17 @@ public class NativeDeviceTest {
         fail("stopUser should have thrown an exception.");
     }
 
+    /** Unit test for {@link NativeDevice#startUser(int, boolean)}. */
+    @Test
+    public void testStartUserFlags_exception() throws Exception {
+        try {
+            mTestDevice.startUser(0, true);
+        } catch (UnsupportedOperationException onse) {
+            return;
+        }
+        fail("startUser should have thrown an exception.");
+    }
+
     /** Unit test for {@link NativeDevice#isUserRunning(int)}. */
     @Test
     public void testIsUserIdRunning_exception() throws Exception {
@@ -1199,34 +1210,44 @@ public class NativeDeviceTest {
     /** Unit test for {@link NativeDevice#getBugreportz()}. */
     @Test
     public void testGetBugreportz() throws IOException {
-        mTestDevice = new TestableAndroidNativeDevice() {
-            @Override
-            public void executeShellCommand(
-                    String command, IShellOutputReceiver receiver,
-                    long maxTimeToOutputShellResponse, TimeUnit timeUnit, int retryAttempts)
+        mTestDevice =
+                new TestableAndroidNativeDevice() {
+                    @Override
+                    public void executeShellCommand(
+                            String command,
+                            IShellOutputReceiver receiver,
+                            long maxTimeToOutputShellResponse,
+                            TimeUnit timeUnit,
+                            int retryAttempts)
                             throws DeviceNotAvailableException {
-                String fakeRep = "OK:/data/0/com.android.shell/bugreports/bugreport1970-10-27.zip";
-                receiver.addOutput(fakeRep.getBytes(), 0, fakeRep.getBytes().length);
-            }
-            @Override
-            public boolean doesFileExist(String destPath) throws DeviceNotAvailableException {
-                return true;
-            }
-            @Override
-            public boolean pullFile(String remoteFilePath, File localFile)
-                    throws DeviceNotAvailableException {
-                return true;
-            }
-            @Override
-            public String executeShellCommand(String command) throws DeviceNotAvailableException {
-                assertEquals("rm /data/0/com.android.shell/bugreports/*", command);
-                return null;
-            }
-            @Override
-            public int getApiLevel() throws DeviceNotAvailableException {
-                return 24;
-            }
-        };
+                        String fakeRep =
+                                "OK:/data/0/com.android.shell/bugreports/bugreport1970-10-27.zip";
+                        receiver.addOutput(fakeRep.getBytes(), 0, fakeRep.getBytes().length);
+                    }
+
+                    @Override
+                    public boolean doesFileExist(String destPath)
+                            throws DeviceNotAvailableException {
+                        return true;
+                    }
+
+                    @Override
+                    public boolean pullFile(String remoteFilePath, File localFile)
+                            throws DeviceNotAvailableException {
+                        return true;
+                    }
+
+                    @Override
+                    public void deleteFile(String deviceFilePath)
+                            throws DeviceNotAvailableException {
+                        assertEquals("/data/0/com.android.shell/bugreports/*", deviceFilePath);
+                    }
+
+                    @Override
+                    public int getApiLevel() throws DeviceNotAvailableException {
+                        return 24;
+                    }
+                };
         FileInputStreamSource f = null;
         try {
             f = (FileInputStreamSource) mTestDevice.getBugreportz();
@@ -1853,7 +1874,7 @@ public class NativeDeviceTest {
                     public String executeShellCommand(String command)
                             throws DeviceNotAvailableException {
                         CLog.e("%s", command);
-                        assertEquals("date -u 102010212016.21", command);
+                        assertEquals("TZ=UTC date -u 102010212016.21", command);
                         return command;
                     }
                 };
@@ -1884,7 +1905,7 @@ public class NativeDeviceTest {
                     public String executeShellCommand(String command)
                             throws DeviceNotAvailableException {
                         CLog.e("%s", command);
-                        assertEquals("date -u 1476958881", command);
+                        assertEquals("TZ=UTC date -u 1476958881", command);
                         return command;
                     }
                 };

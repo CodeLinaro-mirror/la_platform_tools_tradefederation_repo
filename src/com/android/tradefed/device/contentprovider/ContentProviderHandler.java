@@ -17,11 +17,12 @@ package com.android.tradefed.device.contentprovider;
 
 import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.ITestDevice;
-import com.android.tradefed.device.WifiHelper;
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.FileUtil;
+
+import com.google.common.base.Strings;
 
 import java.io.File;
 import java.io.IOException;
@@ -41,6 +42,7 @@ public class ContentProviderHandler {
     public static final String CONTENT_PROVIDER_URI = "content://android.tradefed.contentprovider";
     private static final String APK_NAME = "TradefedContentProvider.apk";
     private static final String CONTENT_PROVIDER_APK_RES = "/apks/contentprovider/" + APK_NAME;
+    private static final String PROPERTY_RESULT = "LEGACY_STORAGE: allow";
 
     private ITestDevice mDevice;
     private File mContentProviderApk = null;
@@ -55,40 +57,63 @@ public class ContentProviderHandler {
      *
      * @return True if ready to be used, False otherwise.
      */
-    public boolean setUp() throws DeviceNotAvailableException, IOException {
+    public boolean setUp() throws DeviceNotAvailableException {
         Set<String> packageNames = mDevice.getInstalledPackageNames();
         if (packageNames.contains(PACKAGE_NAME)) {
             return true;
         }
         if (mContentProviderApk == null) {
-            mContentProviderApk = extractResourceApk();
+            try {
+                mContentProviderApk = extractResourceApk();
+            } catch (IOException e) {
+                CLog.e(e);
+                return false;
+            }
         }
         // Install package for all users
-        String output = mDevice.installPackage(mContentProviderApk, true, true);
-        if (output == null) {
+        String output =
+                mDevice.installPackage(
+                        mContentProviderApk,
+                        /** reinstall */
+                        true,
+                        /** grant permission */
+                        true);
+        if (output != null) {
+            CLog.e("Something went wrong while installing the content provider apk: %s", output);
+            FileUtil.deleteFile(mContentProviderApk);
+            return false;
+        }
+        // Enable appops legacy storage
+        mDevice.executeShellV2Command(
+                String.format("cmd appops set %s android:legacy_storage allow", PACKAGE_NAME));
+        // Check that it worked and set on the system
+        CommandResult appOpsResult =
+                mDevice.executeShellV2Command(String.format("cmd appops get %s", PACKAGE_NAME));
+        if (CommandStatus.SUCCESS.equals(appOpsResult.getStatus())
+                && appOpsResult.getStdout().contains(PROPERTY_RESULT)) {
             return true;
         }
-        CLog.e("Something went wrong while installing the content provider apk: %s", output);
+        CLog.e("Failed to set legacy_storage: %s", appOpsResult.getStderr());
         FileUtil.deleteFile(mContentProviderApk);
         return false;
     }
 
     /** Clean the device from the content provider helper. */
-    public void tearDown() throws Exception {
+    public void tearDown() throws DeviceNotAvailableException {
         FileUtil.deleteFile(mContentProviderApk);
         mDevice.uninstallPackage(PACKAGE_NAME);
     }
 
     /**
      * Content provider callback that delete a file at the URI location. File will be deleted from
-     * the disk.
+     * the device content.
      *
      * @param deviceFilePath The path on the device of the file to delete.
      * @return True if successful, False otherwise
      * @throws DeviceNotAvailableException
      */
     public boolean deleteFile(String deviceFilePath) throws DeviceNotAvailableException {
-        String contentUri = String.format("%s/%s", CONTENT_PROVIDER_URI, deviceFilePath);
+        String contentUri = createContentUri(deviceFilePath);
         String deleteCommand =
                 String.format(
                         "content delete --user %d --uri %s", mDevice.getCurrentUser(), contentUri);
@@ -103,11 +128,55 @@ public class ContentProviderHandler {
         return false;
     }
 
+    /**
+     * Content provider callback that push a file to the URI location.
+     *
+     * @param fileToPush The {@link File} to be pushed to the device.
+     * @param deviceFilePath The path on the device where to push the file.
+     * @return True if successful, False otherwise
+     * @throws DeviceNotAvailableException
+     * @throws IllegalArgumentException
+     */
+    public boolean pushFile(File fileToPush, String deviceFilePath)
+            throws DeviceNotAvailableException, IllegalArgumentException {
+        if (fileToPush.isDirectory()) {
+            throw new IllegalArgumentException(
+                    String.format("File '%s' to push is a directory.", fileToPush));
+        }
+        if (!fileToPush.exists()) {
+            throw new IllegalArgumentException(
+                    String.format("File '%s' to push does not exist.", fileToPush));
+        }
+        String contentUri = createContentUri(deviceFilePath);
+        String pushCommand =
+                String.format(
+                        "content write --user %d --uri %s", mDevice.getCurrentUser(), contentUri);
+        CommandResult pushResult = mDevice.executeShellV2Command(pushCommand, fileToPush);
+
+        String stderr = pushResult.getStderr();
+        if (CommandStatus.SUCCESS.equals(pushResult.getStatus())) {
+            // Command above returns success even if it prints stack failure.
+            if (Strings.isNullOrEmpty(stderr)) {
+                return true;
+            }
+        }
+        CLog.e(
+                "Failed to push a file '%s' at %s using content provider. Error: '%s'",
+                fileToPush, deviceFilePath, stderr);
+        return false;
+    }
+
     /** Helper method to extract the content provider apk. */
     private File extractResourceApk() throws IOException {
         File apkTempFile = FileUtil.createTempFile(APK_NAME, ".apk");
-        InputStream apkStream = WifiHelper.class.getResourceAsStream(CONTENT_PROVIDER_APK_RES);
+        InputStream apkStream =
+                ContentProviderHandler.class.getResourceAsStream(CONTENT_PROVIDER_APK_RES);
         FileUtil.writeToFile(apkStream, apkTempFile);
         return apkTempFile;
+    }
+
+    /** Returns the full URI string for the given device path. */
+    private String createContentUri(String deviceFilePath) {
+        return String.format("%s/%s", CONTENT_PROVIDER_URI, deviceFilePath);
     }
 }
