@@ -280,6 +280,11 @@ public class BaseTestSuite extends ITestSuite {
         mExcludeFilters.addAll(excludeFilters);
     }
 
+    /** Gets a copy of exclude-filters for the compatibility test */
+    protected Set<String> getExcludeFilter() {
+        return new HashSet<String>(mExcludeFilters);
+    }
+
     /** Returns the current {@link SuiteModuleLoader}. */
     public SuiteModuleLoader getModuleLoader() {
         return mModuleRepo;
@@ -375,7 +380,10 @@ public class BaseTestSuite extends ITestSuite {
     private static void checkFilters(Set<String> filters, String moduleName) {
         Set<String> cleanedFilters = new HashSet<String>();
         for (String filter : filters) {
-            if (moduleName.equals(SuiteTestFilter.createFrom(filter).getName())) {
+            SuiteTestFilter filterObject = SuiteTestFilter.createFrom(filter);
+            String filterName = filterObject.getName();
+            String filterBaseName = filterObject.getBaseName();
+            if (moduleName.equals(filterName) || moduleName.equals(filterBaseName)) {
                 cleanedFilters.add(filter); // Module name matches, filter passes
             }
         }

@@ -22,6 +22,7 @@ import re
 
 # pylint: disable=import-error
 import atest_error
+import atest_utils
 import constants
 from test_finders import test_info
 from test_finders import test_finder_base
@@ -52,53 +53,6 @@ class ModuleFinder(test_finder_base.TestFinderBase):
         self.root_dir = os.environ.get(constants.ANDROID_BUILD_TOP)
         self.module_info = module_info
 
-    def _has_test_config(self, mod_info):
-        """Validate if this module has a test config.
-
-        A module can have a test config in the following manner:
-          - AndroidTest.xml at the module path.
-          - test_config be set in module-info.json.
-          - Auto-generated config via the auto_test_config key in module-info.json.
-
-        Args:
-            mod_info: Dict of module info to check.
-
-        Returns:
-            True if this module has a test config, False otherwise.
-        """
-        # Check if test_config in module-info is set.
-        for test_config in mod_info.get(constants.MODULE_TEST_CONFIG, []):
-            if os.path.isfile(os.path.join(self.root_dir, test_config)):
-                return True
-        # Check for AndroidTest.xml at the module path.
-        for path in mod_info.get(constants.MODULE_PATH, []):
-            if os.path.isfile(os.path.join(self.root_dir, path,
-                                           constants.MODULE_CONFIG)):
-                return True
-        # Check if the module has an auto-generated config.
-        return self._is_auto_gen_test_config(mod_info.get(constants.MODULE_NAME))
-
-    def _is_testable_module(self, mod_info):
-        """Check if module is something we can test.
-
-        A module is testable if:
-          - it's installed.
-          - it's a robolectric module (or shares path with one).
-
-        Args:
-            mod_info: Dict of module info to check.
-
-        Returns:
-            True if we can test this module, False otherwise.
-        """
-        if not mod_info:
-            return False
-        if mod_info.get(constants.MODULE_INSTALLED) and self._has_test_config(mod_info):
-            return True
-        if self._is_robolectric_test(mod_info.get(constants.MODULE_NAME)):
-            return True
-        return False
-
     def _determine_testable_module(self, path):
         """Determine which module the user is trying to test.
 
@@ -117,9 +71,9 @@ class ModuleFinder(test_finder_base.TestFinderBase):
             # Robolectric tests always exist in pairs of 2, one module to build
             # the test and another to run it. For now, we are assuming they are
             # isolated in their own folders and will return if we find one.
-            if self._is_robolectric_test(mod):
+            if self.module_info.is_robolectric_test(mod):
                 return mod
-            if self._is_testable_module(mod_info):
+            if self.module_info.is_testable_module(mod_info):
                 testable_modules.append(mod_info.get(constants.MODULE_NAME))
         return test_finder_utils.extract_test_from_tests(testable_modules)
 
@@ -171,50 +125,6 @@ class ModuleFinder(test_finder_base.TestFinderBase):
         test.build_targets.add(test.test_name)
         return test
 
-    def _get_robolectric_test_name(self, module_name):
-        """Returns run robolectric module.
-
-        There are at least 2 modules in every robolectric module path, return
-        the module that we can run as a build target.
-
-        Arg:
-            module_name: String of module.
-
-        Returns:
-            String of module that is the run robolectric module, None if none
-            could be found.
-        """
-        module_name_info = self.module_info.get_module_info(module_name)
-        if not module_name_info:
-            return None
-        for mod in self.module_info.get_module_names(
-                module_name_info.get(constants.MODULE_PATH, [])[0]):
-            mod_info = self.module_info.get_module_info(mod)
-            if test_finder_utils.is_robolectric_module(mod_info):
-                return mod
-        return None
-
-    def _is_robolectric_test(self, module_name):
-        """Check if module is a robolectric test.
-
-        A module can be a robolectric test if the specified module has their
-        class set as ROBOLECTRIC (or shares their path with a module that does).
-
-        Args:
-            module_name: String of module to check.
-
-        Returns:
-            True if the module is a robolectric module, else False.
-        """
-        # Check 1, module class is ROBOLECTRIC
-        mod_info = self.module_info.get_module_info(module_name)
-        if mod_info and test_finder_utils.is_robolectric_module(mod_info):
-            return True
-        # Check 2, shared modules in the path have class ROBOLECTRIC_CLASS.
-        if self._get_robolectric_test_name(module_name):
-            return True
-        return False
-
     def _update_to_robolectric_test_info(self, test):
         """Update the fields for a robolectric test.
 
@@ -225,7 +135,7 @@ class ModuleFinder(test_finder_base.TestFinderBase):
           TestInfo with robolectric fields.
         """
         test.test_runner = self._ROBOLECTRIC_RUNNER
-        test.test_name = self._get_robolectric_test_name(test.test_name)
+        test.test_name = self.module_info.get_robolectric_test_name(test.test_name)
         return test
 
     def _process_test_info(self, test):
@@ -238,7 +148,7 @@ class ModuleFinder(test_finder_base.TestFinderBase):
             test: TestInfo that has been filled out by a find method.
 
         Return:
-            TestInfo that has been modified as needed and retrurn None if
+            TestInfo that has been modified as needed and return None if
             this module can't be found in the module_info.
         """
         module_name = test.test_name
@@ -251,26 +161,11 @@ class ModuleFinder(test_finder_base.TestFinderBase):
         # Check if this is only a vts module.
         if self._is_vts_module(test.test_name):
             return self._update_to_vts_test_info(test)
-        elif self._is_robolectric_test(test.test_name):
+        elif self.module_info.is_robolectric_test(test.test_name):
             return self._update_to_robolectric_test_info(test)
         rel_config = test.data[constants.TI_REL_CONFIG]
         test.build_targets = self._get_build_targets(module_name, rel_config)
         return test
-
-    def _is_auto_gen_test_config(self, module_name):
-        """Check if the test config file will be generated automatically.
-
-        Args:
-            module_name: A string of the module name.
-
-        Returns:
-            True if the test config file will be generated automatically.
-        """
-        if self.module_info.is_module(module_name):
-            mod_info = self.module_info.get_module_info(module_name)
-            auto_test_config = mod_info.get('auto_test_config', [])
-            return auto_test_config and auto_test_config[0]
-        return False
 
     def _get_build_targets(self, module_name, rel_config):
         """Get the test deps.
@@ -283,7 +178,7 @@ class ModuleFinder(test_finder_base.TestFinderBase):
             Set of build targets.
         """
         targets = set()
-        if not self._is_auto_gen_test_config(module_name):
+        if not self.module_info.is_auto_gen_test_config(module_name):
             config_file = os.path.join(self.root_dir, rel_config)
             targets = test_finder_utils.get_targets_from_xml(config_file,
                                                              self.module_info)
@@ -313,9 +208,66 @@ class ModuleFinder(test_finder_base.TestFinderBase):
             test_config_list = mod_info.get(constants.MODULE_TEST_CONFIG, [])
             if test_config_list:
                 test_config = test_config_list[0]
-            if not self._is_auto_gen_test_config(module_name) and test_config != '':
+            if not self.module_info.is_auto_gen_test_config(module_name) and test_config != '':
                 return test_config
         return rel_config
+
+    def _get_test_info_filter(self, path, methods, module_name, **kwargs):
+        """Get test info filter.
+
+        Args:
+            path: A string of the test's path.
+            methods: A set of method name strings.
+            module_name: A string of the module name.
+            rel_module_dir: Optional. A string of the module dir relative to
+                root.
+            class_name: Optional. A string of the class name.
+            is_native_test: Optional. A boolean variable of whether to search
+                for a native test or not.
+
+        Returns:
+            A set of test info filter.
+        """
+        _, file_name = test_finder_utils.get_dir_path_and_filename(path)
+        ti_filter = frozenset()
+        if kwargs.get('is_native_test', None):
+            ti_filter = frozenset([test_info.TestFilter(
+                test_finder_utils.get_cc_filter(
+                    kwargs.get('class_name', '*'), methods), frozenset())])
+        # Path to java file.
+        elif file_name and _JAVA_EXT_RE.match(file_name):
+            full_class_name = test_finder_utils.get_fully_qualified_class_name(
+                path)
+            ti_filter = frozenset(
+                [test_info.TestFilter(full_class_name, methods)])
+        # Path to cc file.
+        elif file_name and _CC_EXT_RE.match(file_name):
+            if not test_finder_utils.has_cc_class(path):
+                raise atest_error.MissingCCTestCaseError(
+                    "Can't find CC class in %s" % path)
+            if methods:
+                ti_filter = frozenset(
+                    [test_info.TestFilter(test_finder_utils.get_cc_filter(
+                        kwargs.get('class_name', '*'), methods), frozenset())])
+        # Path to non-module dir, treat as package.
+        elif (not file_name
+              and not self.module_info.is_auto_gen_test_config(module_name)
+              and kwargs.get('rel_module_dir', None) !=
+              os.path.relpath(path, self.root_dir)):
+            dir_items = [os.path.join(path, f) for f in os.listdir(path)]
+            for dir_item in dir_items:
+                if _JAVA_EXT_RE.match(dir_item):
+                    package_name = test_finder_utils.get_package_name(dir_item)
+                    if package_name:
+                        # methods should be empty frozenset for package.
+                        if methods:
+                            raise atest_error.MethodWithoutClassError(
+                                '%s: Method filtering requires class'
+                                % str(methods))
+                        ti_filter = frozenset(
+                            [test_info.TestFilter(package_name, methods)])
+                        break
+        return ti_filter
 
     def find_test_by_module_name(self, module_name):
         """Find test for the given module name.
@@ -327,7 +279,7 @@ class ModuleFinder(test_finder_base.TestFinderBase):
             A populated TestInfo namedtuple if found, else None.
         """
         mod_info = self.module_info.get_module_info(module_name)
-        if self._is_testable_module(mod_info):
+        if self.module_info.is_testable_module(mod_info):
             # path is a list with only 1 element.
             rel_config = os.path.join(mod_info['path'][0],
                                       constants.MODULE_CONFIG)
@@ -373,14 +325,9 @@ class ModuleFinder(test_finder_base.TestFinderBase):
                                                           is_native_test)
         if not test_path:
             return None
-        if is_native_test:
-            test_filter = frozenset([test_info.TestFilter(
-                test_finder_utils.get_cc_filter(class_name, methods), frozenset())])
-        else:
-            full_class_name = test_finder_utils.get_fully_qualified_class_name(
-                test_path)
-            test_filter = frozenset([test_info.TestFilter(full_class_name,
-                                                          methods)])
+        test_filter = self._get_test_info_filter(
+            test_path, methods, module_name, class_name=class_name,
+            is_native_test=is_native_test)
         if not rel_config:
             test_dir = os.path.dirname(test_path)
             rel_module_dir = test_finder_utils.find_parent_module_dir(
@@ -415,10 +362,13 @@ class ModuleFinder(test_finder_base.TestFinderBase):
         module_info = self.find_test_by_module_name(module_name)
         if not module_info:
             return None
-        # Find by java class.
-        find_result = self.find_test_by_class_name(
-            class_name, module_info.test_name,
-            module_info.data.get(constants.TI_REL_CONFIG))
+        # If the target module is NATIVE_TEST, search CC classes only.
+        find_result = None
+        if not self.module_info.is_native_test(module_name):
+            # Find by java class.
+            find_result = self.find_test_by_class_name(
+                class_name, module_info.test_name,
+                module_info.data.get(constants.TI_REL_CONFIG))
         # Find by cc class.
         if not find_result:
             find_result = self.find_test_by_cc_class_name(
@@ -515,7 +465,7 @@ class ModuleFinder(test_finder_base.TestFinderBase):
         path = os.path.realpath(path)
         if not os.path.exists(path):
             return None
-        dir_path, file_name = test_finder_utils.get_dir_path_and_filename(path)
+        dir_path, _ = test_finder_utils.get_dir_path_and_filename(path)
         # Module/Class
         rel_module_dir = test_finder_utils.find_parent_module_dir(
             self.root_dir, dir_path, self.module_info)
@@ -526,38 +476,8 @@ class ModuleFinder(test_finder_base.TestFinderBase):
         # The real test config might be record in module-info.
         rel_config = self._get_module_test_config(module_name, rel_config=rel_config)
         data = {constants.TI_REL_CONFIG: rel_config,
-                constants.TI_FILTER: frozenset()}
-        # Path is to java file.
-        if file_name and _JAVA_EXT_RE.match(file_name):
-            full_class_name = test_finder_utils.get_fully_qualified_class_name(
-                path)
-            data[constants.TI_FILTER] = frozenset(
-                [test_info.TestFilter(full_class_name, methods)])
-        # Path is to cc file.
-        elif file_name and _CC_EXT_RE.match(file_name):
-            if not test_finder_utils.has_cc_class(path):
-                raise atest_error.MissingCCTestCaseError(
-                    "Can't find CC class in %s" % path)
-            if methods:
-                data[constants.TI_FILTER] = frozenset(
-                    [test_info.TestFilter(test_finder_utils.get_cc_filter(
-                        '*', methods), frozenset())])
-        # Path to non-module dir, treat as package.
-        elif (not file_name and not self._is_auto_gen_test_config(module_name)
-              and rel_module_dir != os.path.relpath(path, self.root_dir)):
-            dir_items = [os.path.join(path, f) for f in os.listdir(path)]
-            for dir_item in dir_items:
-                if _JAVA_EXT_RE.match(dir_item):
-                    package_name = test_finder_utils.get_package_name(dir_item)
-                    if package_name:
-                        # methods should be empty frozenset for package.
-                        if methods:
-                            raise atest_error.MethodWithoutClassError(
-                                '%s: Method filtering requires class'
-                                % str(methods))
-                        data[constants.TI_FILTER] = frozenset(
-                            [test_info.TestFilter(package_name, methods)])
-                        break
+                constants.TI_FILTER: self._get_test_info_filter(
+                    path, methods, module_name, rel_module_dir=rel_module_dir)}
         return self._process_test_info(test_info.TestInfo(
             test_name=module_name,
             test_runner=self._TEST_RUNNER,
@@ -579,5 +499,76 @@ class ModuleFinder(test_finder_base.TestFinderBase):
         Returns:
             A populated TestInfo namedtuple if test found, else None.
         """
-        return self.find_test_by_class_name(class_name, module_name,
-                                            rel_config, is_native_test=True)
+        # Check if class_name is prepended with file name. If so, trim the
+        # prefix and keep only the class_name.
+        if '.' in class_name:
+            # Assume the class name has a format of file_name.class_name
+            class_name = class_name[class_name.rindex('.')+1:]
+            logging.info('Search with updated class name: %s', class_name)
+        return self.find_test_by_class_name(
+            class_name, module_name, rel_config, is_native_test=True)
+
+    def get_testable_modules_with_ld(self, user_input, ld_range=0):
+        """Calculate the edit distances of the input and testable modules.
+
+        The user input will be calculated across all testable modules and
+        results in integers generated by Levenshtein Distance algorithm.
+        To increase the speed of the calculation, a bound can be applied to
+        this method to prevent from calculating every testable modules.
+
+        Guessing from typos, e.g. atest atest_unitests, implies a tangible range
+        of length that Atest only needs to search within it, and the default of
+        the bound is 2.
+
+        Guessing from keywords however, e.g. atest --search Camera, means that
+        the uncertainty of the module name is way higher, and Atest should walk
+        through all testable modules and return the highest possibilities.
+
+        Args:
+            user_input: A string of the user input.
+            ld_range: An integer that range the searching scope. If the length of
+                      user_input is 10, then Atest will calculate modules of which
+                      length is between 8 and 12. 0 is equivalent to unlimited.
+
+        Returns:
+            A List of LDs and possible module names. If the user_input is "fax",
+            the output will be like:
+            [[2, "fog"], [2, "Fix"], [4, "duck"], [7, "Duckies"]]
+
+            Which means the most lilely names of "fax" are fog and Fix(LD=2),
+            while Dickies is the most unlikely one(LD=7).
+        """
+        atest_utils.colorful_print('\nSearching for similar module names using '
+                                   'fuzzy search...', constants.CYAN)
+        testable_modules = sorted(self.module_info.get_testable_modules(), key=len)
+        lower_bound = len(user_input) - ld_range
+        upper_bound = len(user_input) + ld_range
+        testable_modules_with_ld = []
+        for module_name in testable_modules:
+            # Dispose those too short or too lengthy.
+            if ld_range != 0:
+                if len(module_name) < lower_bound:
+                    continue
+                elif len(module_name) > upper_bound:
+                    break
+            testable_modules_with_ld.append(
+                [test_finder_utils.get_levenshtein_distance(
+                    user_input, module_name), module_name])
+        return testable_modules_with_ld
+
+    def get_fuzzy_searching_results(self, user_input):
+        """Give results which have no more than allowance of edit distances.
+
+        Args:
+            user_input: the target module name for fuzzy searching.
+
+        Return:
+            A list of guessed modules.
+        """
+        modules_with_ld = self.get_testable_modules_with_ld(user_input,
+                                                            ld_range=constants.LD_RANGE)
+        guessed_modules = []
+        for _distance, _module in modules_with_ld:
+            if _distance <= abs(constants.LD_RANGE):
+                guessed_modules.append(_module)
+        return guessed_modules

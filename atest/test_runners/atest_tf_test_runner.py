@@ -17,15 +17,14 @@ Atest Tradefed test runner class.
 """
 
 from __future__ import print_function
-import errno
 import json
 import logging
 import os
 import re
-import signal
 import socket
 import subprocess
-import sys
+
+from functools import partial
 
 # pylint: disable=import-error
 import atest_utils
@@ -34,7 +33,6 @@ from event_handler import EventHandler
 from test_finders import test_info
 from test_runners import test_runner_base
 
-OLD_OUTPUT_ENV_VAR = 'ATEST_OLD_OUTPUT'
 POLL_FREQ_SECS = 10
 SOCKET_HOST = '127.0.0.1'
 SOCKET_QUEUE_MAX = 1
@@ -69,6 +67,30 @@ class AtestTradefedTestRunner(test_runner_base.TestRunnerBase):
                              'template': self._TF_TEMPLATE,
                              'args': ''}
         self.is_verbose = logging.getLogger().isEnabledFor(logging.DEBUG)
+        self.root_dir = os.environ.get(constants.ANDROID_BUILD_TOP)
+
+    def _try_set_gts_authentication_key(self):
+        """Set GTS authentication key if it is available or exists.
+
+        Strategy:
+            Get APE_API_KEY from os.environ:
+                - If APE_API_KEY is already set by user -> do nothing.
+            Get the APE_API_KEY from constants:
+                - If the key file exists -> set to env var.
+            If APE_API_KEY isn't set and the key file doesn't exist:
+                - Warn user some GTS tests may fail without authentication.
+        """
+        if os.environ.get('APE_API_KEY'):
+            logging.debug('APE_API_KEY is set by developer.')
+            return
+        ape_api_key = constants.GTS_GOOGLE_SERVICE_ACCOUNT
+        key_path = os.path.join(self.root_dir, ape_api_key)
+        if ape_api_key and os.path.exists(key_path):
+            logging.debug('Set APE_API_KEY: %s', ape_api_key)
+            os.environ['APE_API_KEY'] = ape_api_key
+        else:
+            logging.debug('APE_API_KEY not set, some GTS tests may fail'
+                          'without authentication.')
 
     def run_tests(self, test_infos, extra_args, reporter):
         """Run the list of test_infos. See base class for more.
@@ -81,7 +103,9 @@ class AtestTradefedTestRunner(test_runner_base.TestRunnerBase):
         Returns:
             0 if tests succeed, non-zero otherwise.
         """
-        if os.getenv(OLD_OUTPUT_ENV_VAR):
+        # Set google service key if it's available or found before running tests.
+        self._try_set_gts_authentication_key()
+        if os.getenv(test_runner_base.OLD_OUTPUT_ENV_VAR):
             return self.run_tests_raw(test_infos, extra_args, reporter)
         return self.run_tests_pretty(test_infos, extra_args, reporter)
 
@@ -106,8 +130,6 @@ class AtestTradefedTestRunner(test_runner_base.TestRunnerBase):
             ret_code |= self.wait_for_subprocess(subproc)
         return ret_code
 
-    # pylint: disable=broad-except
-    # pylint: disable=too-many-locals
     def run_tests_pretty(self, test_infos, extra_args, reporter):
         """Run the list of test_infos. See base class for more.
 
@@ -126,43 +148,26 @@ class AtestTradefedTestRunner(test_runner_base.TestRunnerBase):
             run_cmds = self.generate_run_commands(test_infos, extra_args,
                                                   server.getsockname()[1])
             subproc = self.run(run_cmds[0], output_to_stdout=self.is_verbose)
-            try:
-                signal.signal(signal.SIGINT, self._signal_passer(subproc))
-                conn, addr = self._exec_with_tf_polling(server.accept, subproc)
-                logging.debug('Accepted connection from %s', addr)
-                event_handler = EventHandler(reporter, self.NAME)
-                self._process_connection(conn, event_handler)
-            except Exception as error:
-                # exc_info=1 tells logging to log the stacktrace
-                logging.debug('Caught exception:', exc_info=1)
-                # Remember our current exception scope, before new try block
-                # Python3 will make this easier, the error itself stores
-                # the scope via error.__traceback__ and it provides a
-                # "raise from error" pattern.
-                # https://docs.python.org/3.5/reference/simple_stmts.html#raise
-                exc_type, exc_msg, traceback_obj = sys.exc_info()
-                # If atest crashes, try to kill TF subproc group as well.
-                try:
-                    logging.debug('Killing TF subproc: %s', subproc.pid)
-                    os.killpg(os.getpgid(subproc.pid), signal.SIGINT)
-                except OSError:
-                    # this wipes our previous stack context, which is why
-                    # we have to save it above.
-                    logging.debug('Subproc already terminated, skipping')
-                finally:
-                    if self.test_log_file:
-                        with open(self.test_log_file.name, 'r') as f:
-                            intro_msg = "Unexpected Tradefed Issue. Raw Output:"
-                            print(atest_utils.colorize(intro_msg, constants.RED))
-                            print(f.read())
-                    # Ignore socket.recv() raising due to ctrl-c
-                    if not error.args or error.args[0] != errno.EINTR:
-                        raise exc_type, exc_msg, traceback_obj
-            finally:
-                server.close()
-                subproc.wait()
-                ret_code |= subproc.returncode
+            event_handler = EventHandler(reporter, self.NAME)
+            self.handle_subprocess(subproc, partial(self._start_monitor,
+                                                    server,
+                                                    subproc,
+                                                    event_handler))
+            server.close()
+            ret_code |= self.wait_for_subprocess(subproc)
         return ret_code
+
+    def _start_monitor(self, server, tf_subproc, event_handler):
+        """Polling and process event.
+
+        Args:
+            server: Socket server object.
+            tf_subproc: The tradefed subprocess to poll.
+            event_handler: EventHandler object.
+        """
+        conn, addr = self._exec_with_tf_polling(server.accept, tf_subproc)
+        logging.debug('Accepted connection from %s', addr)
+        self._process_connection(conn, event_handler)
 
     def _start_socket_server(self):
         """Start a TCP server."""
@@ -372,8 +377,9 @@ class AtestTradefedTestRunner(test_runner_base.TestRunnerBase):
 
         # TODO(b/122889707) Remove this after finding the root cause.
         env_serial = os.environ.get(constants.ANDROID_SERIAL)
-        # Use the env variable ANDROID_SERIAL if it's set by user.
-        if env_serial and '--serial' not in args_to_add:
+        # Use the env variable ANDROID_SERIAL if it's set by user but only when
+        # the target tests are not deviceless tests.
+        if env_serial and '--serial' not in args_to_add and '-n' not in args_to_add:
             args_to_add.append("--serial")
             args_to_add.append(env_serial)
 
@@ -417,10 +423,11 @@ class AtestTradefedTestRunner(test_runner_base.TestRunnerBase):
             test_runner = None
             build_targets = set()
             data = {}
+            module_args = []
             for test_info_i in group:
-                # We can overwrite existing data since it'll mostly just
-                # comprise of filters and relative configs.
                 data.update(test_info_i.data)
+                # Extend data with constants.TI_MODULE_ARG instead of overwriting.
+                module_args.extend(test_info_i.data.get(constants.TI_MODULE_ARG, []))
                 test_runner = test_info_i.test_runner
                 build_targets |= test_info_i.build_targets
                 test_filters = test_info_i.data.get(constants.TI_FILTER)
@@ -430,6 +437,8 @@ class AtestTradefedTestRunner(test_runner_base.TestRunnerBase):
                     filters = set()
                     continue
                 filters |= test_filters
+            if module_args:
+                data[constants.TI_MODULE_ARG] = module_args
             data[constants.TI_FILTER] = self._flatten_test_filters(filters)
             results.add(
                 test_info.TestInfo(test_name=module,

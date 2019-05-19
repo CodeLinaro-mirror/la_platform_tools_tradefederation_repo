@@ -29,12 +29,14 @@ import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.device.NullDevice;
 import com.android.tradefed.device.StubDevice;
+import com.android.tradefed.device.cloud.NestedRemoteDevice;
 import com.android.tradefed.device.metric.CollectorHelper;
 import com.android.tradefed.device.metric.IMetricCollector;
 import com.android.tradefed.device.metric.IMetricCollectorReceiver;
 import com.android.tradefed.invoker.IInvocationContext;
 import com.android.tradefed.invoker.shard.token.ITokenRequest;
 import com.android.tradefed.invoker.shard.token.TokenProperty;
+import com.android.tradefed.log.ITestLogger;
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.metrics.proto.MetricMeasurement.Metric;
 import com.android.tradefed.result.ITestInvocationListener;
@@ -67,6 +69,7 @@ import com.google.inject.Injector;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -75,6 +78,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Random;
 import java.util.Set;
 
 /**
@@ -195,6 +199,20 @@ public abstract class ITestSuite
     )
     private boolean mReportSystemChecker = false;
 
+    @Deprecated
+    @Option(
+        name = "random-order",
+        description = "Whether randomizing the order of the modules to be ran or not."
+    )
+    private boolean mRandomOrder = false;
+
+    @Deprecated
+    @Option(
+        name = "random-seed",
+        description = "Seed to randomize the order of the modules."
+    )
+    private long mRandomSeed = -1;
+
     @Option(
         name = "collect-tests-only",
         description =
@@ -261,6 +279,18 @@ public abstract class ITestSuite
     private Set<String> mAllowedPreparers = new HashSet<>();
 
     @Option(
+        name = "intra-module-sharding",
+        description = "Whether or not to allow intra-module sharding."
+    )
+    private boolean mIntraModuleSharding = true;
+
+    @Option(
+        name = "isolated-module",
+        description = "Whether or not to attempt the module isolation between modules"
+    )
+    private boolean mIsolatedModule = false;
+
+    @Option(
         name = "reboot-before-test",
         description = "Reboot the device before the test suite starts."
     )
@@ -305,6 +335,9 @@ public abstract class ITestSuite
 
     // Guice object
     private Injector mInjector;
+
+    // Current modules to run, null if not started to run yet.
+    private List<ModuleDefinition> mRunModules = null;
 
     /**
      * Get the current Guice {@link Injector} from the invocation. It should allow us to continue
@@ -415,10 +448,33 @@ public abstract class ITestSuite
             module.setBuild(mBuildInfo);
             runModules.add(module);
         }
+
+        /** Randomize all the modules to be ran if random-order is set and no sharding.*/
+        if (mRandomOrder) {
+            randomizeTestModules(runModules, mRandomSeed);
+        }
+
         CLog.logAndDisplay(LogLevel.DEBUG, "[Total Unique Modules = %s]", runModules.size());
         // Free the map once we are done with it.
         runConfig = null;
         return runModules;
+    }
+
+    /**
+     * Helper method that handle randomizing the order of the modules.
+     *
+     * @param runModules The {@code List<ModuleDefinition>} of the test modules to be ran.
+     * @param randomSeed The {@code long} seed used to randomize the order of test modules, use the
+     *     current time as seed if no specified seed provided.
+     */
+    @VisibleForTesting
+    void randomizeTestModules(List<ModuleDefinition> runModules, long randomSeed) {
+        // Use current time as seed if no specified seed provided.
+        if (randomSeed == -1) {
+            randomSeed = System.currentTimeMillis();
+        }
+        CLog.i("Randomizing all the modules with seed: %s", randomSeed);
+        Collections.shuffle(runModules, new Random(randomSeed));
     }
 
     private void checkClassLoad(Set<String> classes, String type) {
@@ -464,9 +520,9 @@ public abstract class ITestSuite
         checkClassLoad(mAllowedRunners, RUNNER_WHITELIST);
         checkClassLoad(mAllowedPreparers, PREPARER_WHITELIST);
 
-        List<ModuleDefinition> runModules = createExecutionList();
+        mRunModules = createExecutionList();
         // Check if we have something to run.
-        if (runModules.isEmpty()) {
+        if (mRunModules.isEmpty()) {
             CLog.i("No tests to be run.");
             return;
         }
@@ -498,38 +554,37 @@ public abstract class ITestSuite
         List<ITestInvocationListener> moduleListeners = createModuleListeners();
 
         // Only print the running log if we are going to run something.
-        if (runModules.get(0).hasTests()) {
+        if (mRunModules.get(0).hasTests()) {
             CLog.logAndDisplay(
                     LogLevel.INFO,
                     "%s running %s modules: %s",
                     mDevice.getSerialNumber(),
-                    runModules.size(),
-                    runModules);
+                    mRunModules.size(),
+                    mRunModules);
         }
 
         /** Run all the module, make sure to reduce the list to release resources as we go. */
         try {
-            while (!runModules.isEmpty()) {
-                ModuleDefinition module = runModules.remove(0);
+            while (!mRunModules.isEmpty()) {
+                ModuleDefinition module = mRunModules.remove(0);
                 // Before running the module we ensure it has tests at this point or skip completely
                 // to avoid running SystemCheckers and preparation for nothing.
                 if (module.hasTests()) {
                     continue;
                 }
 
+                // Populate the module context with devices and builds
+                for (String deviceName : mContext.getDeviceConfigNames()) {
+                    module.getModuleInvocationContext()
+                            .addAllocatedDevice(deviceName, mContext.getDevice(deviceName));
+                    module.getModuleInvocationContext()
+                            .addDeviceBuildInfo(deviceName, mContext.getBuildInfo(deviceName));
+                }
+                listener.testModuleStarted(module.getModuleInvocationContext());
+                // Trigger module start on module level listener too
+                new ResultForwarder(moduleListeners)
+                        .testModuleStarted(module.getModuleInvocationContext());
                 try {
-                    // Populate the module context with devices and builds
-                    for (String deviceName : mContext.getDeviceConfigNames()) {
-                        module.getModuleInvocationContext()
-                                .addAllocatedDevice(deviceName, mContext.getDevice(deviceName));
-                        module.getModuleInvocationContext()
-                                .addDeviceBuildInfo(deviceName, mContext.getBuildInfo(deviceName));
-                    }
-                    listener.testModuleStarted(module.getModuleInvocationContext());
-                    // Trigger module start on module level listener too
-                    new ResultForwarder(moduleListeners)
-                            .testModuleStarted(module.getModuleInvocationContext());
-
                     runSingleModule(module, listener, moduleListeners, failureListener);
                 } finally {
                     // Trigger module end on module level listener too
@@ -538,18 +593,14 @@ public abstract class ITestSuite
                     // execution
                     listener.testModuleEnded();
                 }
+                // Module isolation routine
+                moduleIsolation(mContext, listener);
             }
         } catch (DeviceNotAvailableException e) {
             CLog.e(
                     "A DeviceNotAvailableException occurred, following modules did not run: %s",
-                    runModules);
-            for (ModuleDefinition module : runModules) {
-                listener.testModuleStarted(module.getModuleInvocationContext());
-                listener.testRunStarted(module.getId(), 0);
-                listener.testRunFailed("Module did not run due to device not available.");
-                listener.testRunEnded(0, new HashMap<String, Metric>());
-                listener.testModuleEnded();
-            }
+                    mRunModules);
+            reportNotExecuted(listener, "Module did not run due to device not available.");
             throw e;
         }
     }
@@ -561,6 +612,31 @@ public abstract class ITestSuite
      */
     protected List<ITestInvocationListener> createModuleListeners() {
         return new ArrayList<>();
+    }
+
+    /**
+     * Routine that attempt to reset a device between modules in order to provide isolation.
+     *
+     * @param context The invocation context.
+     * @param logger A logger where extra logs can be saved.
+     * @throws DeviceNotAvailableException
+     */
+    private void moduleIsolation(IInvocationContext context, ITestLogger logger)
+            throws DeviceNotAvailableException {
+        // TODO: we can probably make it smarter: Did any test ran for example?
+        ITestDevice device = context.getDevices().get(0);
+        if (mIsolatedModule && (device instanceof NestedRemoteDevice)) {
+            boolean res =
+                    ((NestedRemoteDevice) device)
+                            .resetVirtualDevice(logger, context.getBuildInfos().get(0));
+            if (!res) {
+                String serial = device.getSerialNumber();
+                throw new DeviceNotAvailableException(
+                        String.format(
+                                "Failed to reset the AVD '%s' during module isolation.", serial),
+                        serial);
+            }
+        }
     }
 
     /**
@@ -623,6 +699,7 @@ public abstract class ITestSuite
         long startTime = System.currentTimeMillis();
         CLog.i("Running system status checker before module execution: %s", moduleName);
         Map<String, String> failures = new LinkedHashMap<>();
+        boolean bugreportNeeded = false;
         for (ISystemStatusChecker checker : checkers) {
             // Check if the status checker should be skipped.
             if (mSystemStatusCheckBlacklist.contains(checker.getClass().getName())) {
@@ -638,18 +715,19 @@ public abstract class ITestSuite
             } catch (RuntimeException e) {
                 // Catch RuntimeException to avoid leaking throws that go to the invocation.
                 result.setErrorMessage(e.getMessage());
+                result.setBugreportNeeded(true);
             }
             if (!CheckStatus.SUCCESS.equals(result.getStatus())) {
                 String errorMessage =
                         (result.getErrorMessage() == null) ? "" : result.getErrorMessage();
                 failures.put(checker.getClass().getCanonicalName(), errorMessage);
+                bugreportNeeded = bugreportNeeded | result.isBugreportNeeded();
                 CLog.w("System status checker [%s] failed.", checker.getClass().getCanonicalName());
             }
         }
         if (!failures.isEmpty()) {
-            CLog.w("There are failed system status checkers: %s capturing a bugreport",
-                    failures.toString());
-            if (!(device.getIDevice() instanceof StubDevice)) {
+            CLog.w("There are failed system status checkers: %s", failures.toString());
+            if (bugreportNeeded && !(device.getIDevice() instanceof StubDevice)) {
                 device.logBugreport(
                         String.format("bugreport-checker-pre-module-%s", moduleName), listener);
             }
@@ -672,6 +750,7 @@ public abstract class ITestSuite
         long startTime = System.currentTimeMillis();
         CLog.i("Running system status checker after module execution: %s", moduleName);
         Map<String, String> failures = new LinkedHashMap<>();
+        boolean bugreportNeeded = false;
         for (ISystemStatusChecker checker : checkers) {
             // Check if the status checker should be skipped.
             if (mSystemStatusCheckBlacklist.contains(checker.getClass().getName())) {
@@ -684,18 +763,19 @@ public abstract class ITestSuite
             } catch (RuntimeException e) {
                 // Catch RuntimeException to avoid leaking throws that go to the invocation.
                 result.setErrorMessage(e.getMessage());
+                result.setBugreportNeeded(true);
             }
             if (!CheckStatus.SUCCESS.equals(result.getStatus())) {
                 String errorMessage =
                         (result.getErrorMessage() == null) ? "" : result.getErrorMessage();
                 failures.put(checker.getClass().getCanonicalName(), errorMessage);
+                bugreportNeeded = bugreportNeeded | result.isBugreportNeeded();
                 CLog.w("System status checker [%s] failed", checker.getClass().getCanonicalName());
             }
         }
         if (!failures.isEmpty()) {
-            CLog.w("There are failed system status checkers: %s capturing a bugreport",
-                    failures.toString());
-            if (!(device.getIDevice() instanceof StubDevice)) {
+            CLog.w("There are failed system status checkers: %s", failures.toString());
+            if (bugreportNeeded && !(device.getIDevice() instanceof StubDevice)) {
                 device.logBugreport(
                         String.format("bugreport-checker-post-module-%s", moduleName), listener);
             }
@@ -717,7 +797,7 @@ public abstract class ITestSuite
             return;
         }
         // Avoid messing with the final test count by making them empty runs.
-        listener.testRunStarted(identifier + "_" + moduleName, 0);
+        listener.testRunStarted(identifier + "_" + moduleName, 0, 0, System.currentTimeMillis());
         if (!failures.isEmpty()) {
             listener.testRunFailed(String.format("%s failed '%s' checkers", moduleName, failures));
         }
@@ -744,7 +824,7 @@ public abstract class ITestSuite
         // The test pool mechanism prevent this from creating too much overhead.
         List<ModuleDefinition> splitModules =
                 ModuleSplitter.splitConfiguration(
-                        runConfig, shardCountHint, mShouldMakeDynamicModule);
+                        runConfig, shardCountHint, mShouldMakeDynamicModule, mIntraModuleSharding);
         runConfig.clear();
         runConfig = null;
 
@@ -785,6 +865,9 @@ public abstract class ITestSuite
                 }
                 if (test instanceof IInvocationContextReceiver) {
                     ((IInvocationContextReceiver) test).setInvocationContext(mContext);
+                }
+                if (test instanceof ITestCollector) {
+                    ((ITestCollector) test).setCollectTestsOnly(mCollectTestsOnly);
                 }
             }
         }
@@ -905,15 +988,18 @@ public abstract class ITestSuite
     /** {@inheritDoc} */
     @Override
     public void reportNotExecuted(ITestInvocationListener listener, String message) {
-        List<ModuleDefinition> runModules = createExecutionList();
+        // If the runner is already in progress, report the remaining tests as not executed.
+        List<ModuleDefinition> runModules = null;
+        if (mRunModules != null) {
+            runModules = new ArrayList<>(mRunModules);
+        }
+        if (runModules == null) {
+            runModules = createExecutionList();
+        }
 
         while (!runModules.isEmpty()) {
             ModuleDefinition module = runModules.remove(0);
-            listener.testModuleStarted(module.getModuleInvocationContext());
-            listener.testRunStarted(module.getId(), 0);
-            listener.testRunFailed(message);
-            listener.testRunEnded(0, new HashMap<String, Metric>());
-            listener.testModuleEnded();
+            module.reportNotExecuted(listener, message);
         }
     }
 
@@ -1012,7 +1098,15 @@ public abstract class ITestSuite
             Set<String> hostAbis = getHostAbis();
             return hostAbis.iterator().next();
         }
-        return device.getProperty(PRODUCT_CPU_ABI_KEY).trim();
+        String property = device.getProperty(PRODUCT_CPU_ABI_KEY);
+        if (property == null) {
+            String serial = device.getSerialNumber();
+            throw new DeviceNotAvailableException(
+                    String.format(
+                            "Device '%s' was not online to query %s", serial, PRODUCT_CPU_ABI_KEY),
+                    serial);
+        }
+        return property.trim();
     }
 
     /** Returns the list of abis supported by the device or host if it's a null device. */
