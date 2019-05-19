@@ -62,6 +62,7 @@ import com.android.tradefed.testtype.suite.module.IModuleController.RunStrategy;
 import com.android.tradefed.util.StreamUtil;
 import com.android.tradefed.util.proto.TfMetricProtoUtil;
 
+import com.google.api.client.repackaged.com.google.common.base.Joiner;
 import com.google.common.annotations.VisibleForTesting;
 
 import java.io.PrintWriter;
@@ -131,7 +132,7 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
     private long mElapsedPreparation = 0l;
     private long mElapsedTearDown = 0l;
 
-    private long mElapsedTest = 0l;
+    private long mStartTestTime = 0l;
 
     // Tracking of retry performance
     private long mRetryTime = 0L;
@@ -336,7 +337,9 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
         }
 
         CLog.d("Running module %s", getId());
-        Exception preparationException = null;
+        // Exception generated during setUp or run of the tests
+        Throwable preparationException = null;
+        DeviceNotAvailableException runException = null;
         // Setup
         long prepStartTime = getCurrentTime();
 
@@ -403,7 +406,7 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
                 ITestInvocationListener forwarder = new ResultForwarder(allListeners);
                 // For reporting purpose we create a failure placeholder with the error stack
                 // similar to InitializationError of JUnit.
-                forwarder.testRunStarted(getId(), 1);
+                forwarder.testRunStarted(getId(), 1, 0, System.currentTimeMillis());
                 StringWriter sw = new StringWriter();
                 preparationException.printStackTrace(new PrintWriter(sw));
                 forwarder.testRunFailed(sw.toString());
@@ -417,7 +420,7 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
                 }
                 return;
             }
-            mElapsedTest = getCurrentTime();
+            mStartTestTime = getCurrentTime();
             while (true) {
                 IRemoteTest test = poll();
                 if (test == null) {
@@ -461,6 +464,7 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
                 try {
                     retriableTest.run(listener);
                 } catch (DeviceNotAvailableException dnae) {
+                    runException = dnae;
                     // We do special logging of some information in Context of the module for easier
                     // debugging.
                     CLog.e(
@@ -502,8 +506,9 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
             long cleanStartTime = getCurrentTime();
             RuntimeException tearDownException = null;
             try {
+                Throwable exception = (runException != null) ? runException : preparationException;
                 // Tear down
-                runTearDown(preparationException);
+                runTearDown(exception);
             } catch (DeviceNotAvailableException dnae) {
                 CLog.e(
                         "Module %s failed during tearDown with: %s",
@@ -619,17 +624,18 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
         long elapsedTime = 0l;
         HashMap<String, Metric> metricsProto = new HashMap<>();
         if (attempt != null) {
-            listener.testRunStarted(getId(), totalExpectedTests, attempt);
+            listener.testRunStarted(getId(), totalExpectedTests, attempt, mStartTestTime);
         } else {
-            listener.testRunStarted(getId(), totalExpectedTests);
+            listener.testRunStarted(getId(), totalExpectedTests, 0, mStartTestTime);
         }
         int numResults = 0;
         Map<String, LogFile> aggLogFiles = new LinkedHashMap<>();
+        List<String> runFailureMessages = new ArrayList<>();
         for (TestRunResult runResult : listResults) {
             numResults += runResult.getTestResults().size();
             forwardTestResults(runResult.getTestResults(), listener);
             if (runResult.isRunFailure()) {
-                listener.testRunFailed(runResult.getRunFailureMessage());
+                runFailureMessages.add(runResult.getRunFailureMessage());
                 mIsFailedModule = true;
             }
             elapsedTime += runResult.getElapsedTime();
@@ -661,14 +667,17 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
                     String.format(
                             "Module %s only ran %d out of %d expected tests.",
                             getId(), numResults, totalExpectedTests);
-            listener.testRunFailed(error);
+            runFailureMessages.add(error);
             CLog.e(error);
             mIsFailedModule = true;
         }
 
-        if (!mIsFailedModule && tearDownException != null) {
-            // If no error was reported yet, report the teardown exception.
-            listener.testRunFailed(tearDownException.getMessage());
+        if (tearDownException != null) {
+            runFailureMessages.add(tearDownException.getMessage());
+        }
+        // If there is any errors report them all at once
+        if (!runFailureMessages.isEmpty()) {
+            listener.testRunFailed(Joiner.on(TestRunResult.ERROR_DIVIDER).join(runFailureMessages));
         }
 
         // Provide a strong association of the run to its logs.
@@ -677,7 +686,7 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
                 ((ILogSaverListener) listener).logAssociation(logFile.getKey(), logFile.getValue());
             }
         }
-        listener.testRunEnded(getCurrentTime() - mElapsedTest, metricsProto);
+        listener.testRunEnded(getCurrentTime() - mStartTestTime, metricsProto);
     }
 
     private void forwardTestResults(
@@ -718,7 +727,7 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
     }
 
     /** Run all the prepare steps. */
-    private Exception runPreparerSetup(
+    private Throwable runPreparerSetup(
             ITestDevice device, IBuildInfo build, ITargetPreparer preparer, ITestLogger logger) {
         if (preparer.isDisabled()) {
             // If disabled skip completely.
@@ -736,7 +745,14 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
             }
             preparer.setUp(device, build);
             return null;
-        } catch (BuildError | TargetSetupError | DeviceNotAvailableException | RuntimeException e) {
+        } catch (BuildError
+                | TargetSetupError
+                | DeviceNotAvailableException
+                | RuntimeException
+                | AssertionError e) {
+            // We catch all the TargetPreparer possible exception + RuntimeException to avoid
+            // specific issues + AssertionError since it's widely used in tests and doesn't notify
+            // something very wrong with the harness.
             CLog.e("Unexpected Exception from preparer: %s", preparer.getClass().getName());
             CLog.e(e);
             return e;
@@ -744,7 +760,7 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
     }
 
     /** Run all multi target preparer step. */
-    private Exception runMultiPreparerSetup(IMultiTargetPreparer preparer, ITestLogger logger) {
+    private Throwable runMultiPreparerSetup(IMultiTargetPreparer preparer, ITestLogger logger) {
         if (preparer.isDisabled()) {
             // If disabled skip completely.
             return null;
@@ -761,7 +777,14 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
             }
             preparer.setUp(mModuleInvocationContext);
             return null;
-        } catch (BuildError | TargetSetupError | DeviceNotAvailableException | RuntimeException e) {
+        } catch (BuildError
+                | TargetSetupError
+                | DeviceNotAvailableException
+                | RuntimeException
+                | AssertionError e) {
+            // We catch all the MultiTargetPreparer possible exception + RuntimeException to avoid
+            // specific issues + AssertionError since it's widely used in tests and doesn't notify
+            // something very wrong with the harness.
             CLog.e("Unexpected Exception from preparer: %s", preparer.getClass().getName());
             CLog.e(e);
             return e;
@@ -769,7 +792,7 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
     }
 
     /** Run all the tear down steps from preparers. */
-    private void runTearDown(Exception setupException) throws DeviceNotAvailableException {
+    private void runTearDown(Throwable exception) throws DeviceNotAvailableException {
         // Tear down
         List<IMultiTargetPreparer> cleanerList = new ArrayList<>(mMultiPreparers);
         Collections.reverse(cleanerList);
@@ -779,7 +802,7 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
                 continue;
             }
             CLog.d("Multi cleaner: %s", multiCleaner.getClass().getSimpleName());
-            multiCleaner.tearDown(mModuleInvocationContext, setupException);
+            multiCleaner.tearDown(mModuleInvocationContext, exception);
         }
 
         for (int i = 0; i < mModuleInvocationContext.getDeviceConfigNames().size(); i++) {
@@ -816,15 +839,14 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
                     try {
                         // If an exception was generated in setup with a DNAE do not attempt any
                         // recovery again in case we hit the device not available again.
-                        if (setupException != null
-                                && setupException instanceof DeviceNotAvailableException) {
+                        if (exception != null && exception instanceof DeviceNotAvailableException) {
                             origMode = device.getRecoveryMode();
                             device.setRecoveryMode(RecoveryMode.NONE);
                         }
                         cleaner.tearDown(
                                 device,
                                 mModuleInvocationContext.getBuildInfo(deviceName),
-                                setupException);
+                                exception);
                     } finally {
                         if (origMode != null) {
                             device.setRecoveryMode(origMode);
@@ -904,6 +926,15 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
     /** Returns the {@link IInvocationContext} associated with the module. */
     public IInvocationContext getModuleInvocationContext() {
         return mModuleInvocationContext;
+    }
+
+    /** Report completely not executed modules. */
+    public final void reportNotExecuted(ITestInvocationListener listener, String message) {
+        listener.testModuleStarted(getModuleInvocationContext());
+        listener.testRunStarted(getId(), 0, 0, System.currentTimeMillis());
+        listener.testRunFailed(message);
+        listener.testRunEnded(0, new HashMap<String, Metric>());
+        listener.testModuleEnded();
     }
 
     /**

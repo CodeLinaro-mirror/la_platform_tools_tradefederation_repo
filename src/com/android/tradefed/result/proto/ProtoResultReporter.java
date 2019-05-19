@@ -52,6 +52,8 @@ public abstract class ProtoResultReporter implements ITestInvocationListener, IL
     private IInvocationContext mContext;
 
     private Throwable mInvocationFailure = null;
+    /** Whether or not a testModuleStart had currently been called. */
+    private boolean mModuleInProgress = false;
 
     /**
      * Handling of the partial invocation test record proto after {@link
@@ -155,6 +157,10 @@ public abstract class ProtoResultReporter implements ITestInvocationListener, IL
 
     @Override
     public final void invocationEnded(long elapsedTime) {
+        if (mModuleInProgress) {
+            // If we had a module in progress, and a new module start occurs, complete the call
+            testModuleEnded();
+        }
         // Populate end time of invocation
         Timestamp endTime = createTimeStamp(mInvocationStartTime + elapsedTime);
         mInvocationRecordBuilder.setEndTime(endTime);
@@ -182,6 +188,10 @@ public abstract class ProtoResultReporter implements ITestInvocationListener, IL
 
     @Override
     public final void testModuleStarted(IInvocationContext moduleContext) {
+        if (mModuleInProgress) {
+            // If we had a module in progress, and a new module start occurs, complete the call
+            testModuleEnded();
+        }
         TestRecord.Builder moduleBuilder = TestRecord.newBuilder();
         moduleBuilder.setParentTestRecordId(mInvocationRecordBuilder.getTestRecordId());
         moduleBuilder.setTestRecordId(
@@ -189,6 +199,7 @@ public abstract class ProtoResultReporter implements ITestInvocationListener, IL
         moduleBuilder.setStartTime(createTimeStamp(System.currentTimeMillis()));
         moduleBuilder.setDescription(Any.pack(moduleContext.toProto()));
         mLatestChild.add(moduleBuilder);
+        mModuleInProgress = true;
         try {
             processTestModuleStarted(moduleBuilder.build());
         } catch (RuntimeException e) {
@@ -200,6 +211,7 @@ public abstract class ProtoResultReporter implements ITestInvocationListener, IL
     @Override
     public final void testModuleEnded() {
         TestRecord.Builder moduleBuilder = mLatestChild.pop();
+        mModuleInProgress = false;
         moduleBuilder.setEndTime(createTimeStamp(System.currentTimeMillis()));
         TestRecord.Builder parentBuilder = mLatestChild.peek();
 
@@ -223,12 +235,17 @@ public abstract class ProtoResultReporter implements ITestInvocationListener, IL
 
     @Override
     public void testRunStarted(String runName, int testCount, int attemptNumber) {
+        testRunStarted(runName, testCount, attemptNumber, System.currentTimeMillis());
+    }
+
+    @Override
+    public void testRunStarted(String runName, int testCount, int attemptNumber, long startTime) {
         TestRecord.Builder runBuilder = TestRecord.newBuilder();
         TestRecord.Builder parent = mLatestChild.peek();
         runBuilder.setParentTestRecordId(parent.getTestRecordId());
         runBuilder.setTestRecordId(runName);
         runBuilder.setNumExpectedChildren(testCount);
-        runBuilder.setStartTime(createTimeStamp(System.currentTimeMillis()));
+        runBuilder.setStartTime(createTimeStamp(startTime));
         runBuilder.setAttemptId(attemptNumber);
 
         mLatestChild.add(runBuilder);
@@ -260,8 +277,8 @@ public abstract class ProtoResultReporter implements ITestInvocationListener, IL
     @Override
     public final void testRunEnded(long elapsedTimeMillis, HashMap<String, Metric> runMetrics) {
         TestRecord.Builder runBuilder = mLatestChild.pop();
-        // TODO: Make sure the end time match the elapsed time
-        runBuilder.setEndTime(createTimeStamp(System.currentTimeMillis()));
+        long startTime = timeStampToMillis(runBuilder.getStartTime());
+        runBuilder.setEndTime(createTimeStamp(startTime + elapsedTimeMillis));
         runBuilder.putAllMetrics(runMetrics);
         TestRecord.Builder parentBuilder = mLatestChild.peek();
 
@@ -380,6 +397,10 @@ public abstract class ProtoResultReporter implements ITestInvocationListener, IL
                 .setSeconds(currentTimeMs / 1000)
                 .setNanos((int) ((currentTimeMs % 1000) * 1000000))
                 .build();
+    }
+
+    private long timeStampToMillis(Timestamp stamp) {
+        return stamp.getSeconds() * 1000L + (stamp.getNanos() / 1000000L);
     }
 
     private LogFileInfo createFileProto(LogFile logFile) {

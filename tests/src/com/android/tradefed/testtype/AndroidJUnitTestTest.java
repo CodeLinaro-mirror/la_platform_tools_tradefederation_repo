@@ -195,6 +195,47 @@ public class AndroidJUnitTestTest {
         EasyMock.verify(mMockRemoteRunner, mMockTestDevice);
     }
 
+    /** Test list of tests to run is filtered by include filters using regex. */
+    @Test
+    public void testRun_includeFilterSingleTestsRegex() throws Exception {
+        // expect this call
+        mMockRemoteRunner.addInstrumentationArg("tests_regex", ".*testName$");
+        setRunTestExpectations();
+        EasyMock.replay(mMockRemoteRunner, mMockTestDevice);
+        mAndroidJUnitTest.addIncludeFilter(".*testName$");
+        mAndroidJUnitTest.run(mMockListener);
+        EasyMock.verify(mMockRemoteRunner, mMockTestDevice);
+    }
+
+    /** Test list of tests to run is filtered by include filters using multiple regex. */
+    @Test
+    public void testRun_includeFilterMultipleTestsRegex() throws Exception {
+        // expect this call
+        mMockRemoteRunner.addInstrumentationArg("tests_regex", "\"(.*test2|.*testName$)\"");
+        setRunTestExpectations();
+        EasyMock.replay(mMockRemoteRunner, mMockTestDevice);
+        mAndroidJUnitTest.addIncludeFilter(".*test2");
+        mAndroidJUnitTest.addIncludeFilter(".*testName$");
+        mAndroidJUnitTest.run(mMockListener);
+        EasyMock.verify(mMockRemoteRunner, mMockTestDevice);
+    }
+
+    /** Test list of tests to run is filtered by include filters using invalid regex. */
+    @Test
+    public void testRun_includeFilterInvalidTestsRegex() throws Exception {
+        setRunTestExpectations();
+        EasyMock.replay(mMockRemoteRunner, mMockTestDevice);
+        // regex with unbalanced parenthesis.
+        mAndroidJUnitTest.addIncludeFilter("(testName");
+        try {
+            mAndroidJUnitTest.run(mMockListener);
+        } catch (RuntimeException expected) {
+            //expected.
+            return;
+        }
+        fail("RuntimeException not raised for filter with invalid regular expression.");
+    }
+
     /** Test list of tests to run is filtered by include and exclude filters. */
     @Test
     public void testRun_includeAndExcludeFilters() throws Exception {
@@ -223,7 +264,8 @@ public class AndroidJUnitTestTest {
                 EasyMock.<File>anyObject(), EasyMock.<String>anyObject())).andReturn(Boolean.TRUE);
         EasyMock.expect(mMockTestDevice.executeShellCommand(EasyMock.<String>anyObject()))
                 .andReturn("")
-                .times(2);
+                .times(1);
+        mMockTestDevice.deleteFile("/data/local/tmp/ajur");
         EasyMock.replay(mMockRemoteRunner, mMockTestDevice);
 
         File tmpFile = FileUtil.createTempFile("testFile", ".txt");
@@ -248,7 +290,8 @@ public class AndroidJUnitTestTest {
                 EasyMock.<File>anyObject(), EasyMock.<String>anyObject())).andReturn(Boolean.TRUE);
         EasyMock.expect(mMockTestDevice.executeShellCommand(EasyMock.<String>anyObject()))
                 .andReturn("")
-                .times(2);
+                .times(1);
+        mMockTestDevice.deleteFile("/data/local/tmp/ajur");
         EasyMock.replay(mMockRemoteRunner, mMockTestDevice);
 
         File tmpFile = FileUtil.createTempFile("notTestFile", ".txt");
@@ -279,7 +322,8 @@ public class AndroidJUnitTestTest {
                 EasyMock.<String>anyObject())).andReturn(Boolean.TRUE).times(2);
         EasyMock.expect(mMockTestDevice.executeShellCommand(EasyMock.<String>anyObject()))
                 .andReturn("")
-                .times(3);
+                .times(2);
+        mMockTestDevice.deleteFile("/data/local/tmp/ajur");
         EasyMock.replay(mMockRemoteRunner, mMockTestDevice);
 
         File tmpFileInclude = FileUtil.createTempFile("includeFile", ".txt");
@@ -351,7 +395,8 @@ public class AndroidJUnitTestTest {
                 .times(2);
         EasyMock.expect(mMockTestDevice.executeShellCommand(EasyMock.<String>anyObject()))
                 .andReturn("")
-                .times(3);
+                .times(2);
+        mMockTestDevice.deleteFile("/data/local/tmp/ajur");
         EasyMock.replay(mMockRemoteRunner, mMockTestDevice);
 
         File tmpFileInclude = FileUtil.createTempFile("includeFile", ".txt");

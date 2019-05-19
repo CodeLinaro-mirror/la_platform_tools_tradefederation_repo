@@ -488,7 +488,7 @@ public class DeviceSetup extends BaseTargetPreparer implements ITargetCleaner {
             if (mPreviousProperties != null) {
                 device.pushFile(mPreviousProperties, "/data/local.prop");
             } else {
-                device.executeShellCommand("rm -f /data/local.prop");
+                device.deleteFile("/data/local.prop");
             }
             device.reboot();
         }
@@ -892,7 +892,8 @@ public class DeviceSetup extends BaseTargetPreparer implements ITargetCleaner {
             return;
         }
         for (Map.Entry<String, String> ssidToPsk : mWifiSsidToPsk.entrySet()) {
-            if (device.connectToWifiNetwork(ssidToPsk.getKey(), ssidToPsk.getValue())) {
+            String psk = "".equals(ssidToPsk.getValue()) ? null : ssidToPsk.getValue();
+            if (device.connectToWifiNetwork(ssidToPsk.getKey(), psk)) {
                 return;
             }
         }

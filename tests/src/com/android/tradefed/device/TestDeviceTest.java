@@ -23,14 +23,17 @@ import com.android.ddmlib.InstallException;
 import com.android.ddmlib.InstallReceiver;
 import com.android.ddmlib.RawImage;
 import com.android.ddmlib.ShellCommandUnresponsiveException;
+import com.android.ddmlib.SplitApkInstaller;
 import com.android.ddmlib.TimeoutException;
 import com.android.ddmlib.testrunner.IRemoteAndroidTestRunner;
 import com.android.ddmlib.testrunner.ITestRunListener;
 import com.android.ddmlib.testrunner.RemoteAndroidTestRunner;
+import com.android.sdklib.AndroidVersion;
 import com.android.tradefed.config.OptionSetter;
 import com.android.tradefed.device.ITestDevice.ApexInfo;
 import com.android.tradefed.device.ITestDevice.MountPointInfo;
 import com.android.tradefed.device.ITestDevice.RecoveryMode;
+import com.android.tradefed.device.contentprovider.ContentProviderHandler;
 import com.android.tradefed.host.HostOptions;
 import com.android.tradefed.host.IHostOptions;
 import com.android.tradefed.log.LogUtil.CLog;
@@ -45,6 +48,7 @@ import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.KeyguardControllerState;
 import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.StreamUtil;
+import com.android.tradefed.util.UserUtil;
 import com.android.tradefed.util.ZipUtil2;
 
 import junit.framework.TestCase;
@@ -61,6 +65,7 @@ import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -370,8 +375,9 @@ public class TestDeviceTest extends TestCase {
      * Test {@link TestDevice#getProductType()} when device is in adb and IDevice has not cached
      * product type property
      */
-    public void testGetProductType_adb() throws Exception {
+    public void testGetProductType_adbWithRetry() throws Exception {
         EasyMock.expect(mMockIDevice.getProperty(DeviceProperties.BOARD)).andReturn(null);
+        EasyMock.expect(mMockIDevice.getProperty(DeviceProperties.HARDWARE)).andReturn(null);
         final String expectedOutput = "nexusone";
         injectSystemProperty(DeviceProperties.BOARD, expectedOutput);
         EasyMock.replay(mMockIDevice);
@@ -393,6 +399,19 @@ public class TestDeviceTest extends TestCase {
         } catch (DeviceNotAvailableException e) {
             // expected
         }
+    }
+
+    /**
+     * Verify that {@link TestDevice#getProductType()} falls back to ro.hardware
+     *
+     * @throws Exception
+     */
+    public void testGetProductType_legacy() throws Exception {
+        final String expectedOutput = "nexusone";
+        injectSystemProperty(DeviceProperties.BOARD, "");
+        injectSystemProperty(DeviceProperties.HARDWARE, expectedOutput);
+        EasyMock.replay(mMockIDevice);
+        assertEquals(expectedOutput, mTestDevice.getProductType());
     }
 
     /**
@@ -1721,6 +1740,55 @@ public class TestDeviceTest extends TestCase {
         assertNull(mTestDevice.installPackage(new File(apexFile), true));
     }
 
+    /** Test SplitApkInstaller with Split Apk Not Supported */
+    public void testInstallPackages_splitApkNotSupported() throws Exception {
+        List<File> mLocalApks = new ArrayList<File>();
+        for (int i = 0; i < 3; i++) {
+            mLocalApks.add(File.createTempFile("test", ".apk"));
+        }
+        List<String> mInstallOptions = new ArrayList<String>();
+        try {
+            EasyMock.expect(mMockIDevice.getVersion())
+                    .andStubReturn(
+                            new AndroidVersion(
+                                    AndroidVersion.ALLOW_SPLIT_APK_INSTALLATION.getApiLevel() - 1));
+            EasyMock.expectLastCall();
+            EasyMock.replay(mMockIDevice);
+            SplitApkInstaller.create(mMockIDevice, mLocalApks, true, mInstallOptions);
+            fail("IllegalArgumentException expected");
+        } catch (IllegalArgumentException e) {
+            // expected
+        } finally {
+            EasyMock.verify(mMockIDevice);
+            for (File apkFile : mLocalApks) {
+                apkFile.delete();
+            }
+        }
+    }
+
+    /** Test SplitApkInstaller with Split Apk Supported */
+    public void testInstallPackages_splitApkSupported() throws Exception {
+        List<File> mLocalApks = new ArrayList<File>();
+        for (int i = 0; i < 3; i++) {
+            mLocalApks.add(File.createTempFile("test", ".apk"));
+        }
+        List<String> mInstallOptions = new ArrayList<String>();
+        try {
+            EasyMock.expect(mMockIDevice.getVersion())
+                    .andStubReturn(
+                            new AndroidVersion(
+                                    AndroidVersion.ALLOW_SPLIT_APK_INSTALLATION.getApiLevel()));
+            EasyMock.expectLastCall();
+            EasyMock.replay(mMockIDevice);
+            SplitApkInstaller.create(mMockIDevice, mLocalApks, true, mInstallOptions);
+            EasyMock.verify(mMockIDevice);
+        } finally {
+            for (File apkFile : mLocalApks) {
+                apkFile.delete();
+            }
+        }
+    }
+
     /**
      * Test default installPackages on device without runtime permission support list of args
      *
@@ -2525,6 +2593,31 @@ public class TestDeviceTest extends TestCase {
     }
 
     /**
+     * Test that successful user creation is handled by {@link
+     * TestDevice#createUserNoThrow(String)}.
+     */
+    public void testCreateUserNoThrow() throws Exception {
+        final String createUserCommand = "pm create-user foo";
+        injectShellResponse(createUserCommand, "Success: created user id 10");
+        replayMocks();
+        assertEquals(10, mTestDevice.createUserNoThrow("foo"));
+    }
+
+    /** Test that {@link TestDevice#createUserNoThrow(String)} fails when bad output */
+    public void testCreateUserNoThrow_wrongOutput() throws Exception {
+        mTestDevice =
+                new TestableTestDevice() {
+                    @Override
+                    public String executeShellCommand(String command)
+                            throws DeviceNotAvailableException {
+                        return "Success: created user id WRONG";
+                    }
+                };
+
+        assertEquals(-1, mTestDevice.createUserNoThrow("TEST"));
+    }
+
+    /**
      * Test that successful user removal is handled by {@link TestDevice#removeUser(int)}.
      */
     public void testRemoveUser() throws Exception {
@@ -2581,6 +2674,48 @@ public class TestDeviceTest extends TestCase {
         injectShellResponse(startUserCommand, "Error: could not start user\n");
         replayMocks();
         assertFalse(mTestDevice.startUser(10));
+    }
+
+    /** Test that successful user start is handled by {@link TestDevice#startUser(int, boolean)}. */
+    public void testStartUser_wait() throws Exception {
+        mTestDevice =
+                new TestableTestDevice() {
+                    @Override
+                    public int getApiLevel() throws DeviceNotAvailableException {
+                        return 29;
+                    }
+
+                    @Override
+                    public String getProperty(String name) throws DeviceNotAvailableException {
+                        return "Q\n";
+                    }
+                };
+        injectShellResponse("am start-user -w 10", "Success: user started\n");
+        injectShellResponse("am get-started-user-state 10", "RUNNING_UNLOCKED\n");
+        replayMocks();
+        assertTrue(mTestDevice.startUser(10, true));
+    }
+
+    /** Test that waitFlag for startUser throws when called on API level before it was supported. */
+    public void testStartUser_wait_api27() throws Exception {
+        mTestDevice =
+                new TestableTestDevice() {
+                    @Override
+                    public int getApiLevel() throws DeviceNotAvailableException {
+                        return 27;
+                    }
+
+                    @Override
+                    public String getProperty(String name) throws DeviceNotAvailableException {
+                        return "O\n";
+                    }
+                };
+        try {
+            mTestDevice.startUser(10, true);
+            fail("IllegalArgumentException should be thrown");
+        } catch (IllegalArgumentException ex) {
+            // expected
+        }
     }
 
     /**
@@ -2801,6 +2936,40 @@ public class TestDeviceTest extends TestCase {
         };
         int flags = mTestDevice.getUserFlags(3);
         assertEquals(21, flags);
+    }
+
+    /** Unit test for {@link TestDevice#isUserSecondary(int)} */
+    public void testIsUserSecondary() throws Exception {
+        mTestDevice =
+                new TestableTestDevice() {
+                    @Override
+                    public String executeShellCommand(String command)
+                            throws DeviceNotAvailableException {
+                        return String.format(
+                                "Users:\n\tUserInfo{0:Owner:0}\n\t"
+                                        + "UserInfo{10:Primary:%x} Running\n\t"
+                                        + "UserInfo{11:Guest:%x}\n\t"
+                                        + "UserInfo{12:Secondary:0}\n\t"
+                                        + "UserInfo{13:Managed:%x}\n\t"
+                                        + "UserInfo{100:Restricted:%x}\n\t",
+                                UserUtil.FLAG_PRIMARY,
+                                UserUtil.FLAG_GUEST,
+                                UserUtil.FLAG_MANAGED_PROFILE,
+                                UserUtil.FLAG_RESTRICTED);
+                    }
+
+                    @Override
+                    public int getApiLevel() throws DeviceNotAvailableException {
+                        return 22;
+                    }
+                };
+        assertEquals(false, mTestDevice.isUserSecondary(0));
+        assertEquals(false, mTestDevice.isUserSecondary(-1));
+        assertEquals(false, mTestDevice.isUserSecondary(10));
+        assertEquals(false, mTestDevice.isUserSecondary(11));
+        assertEquals(true, mTestDevice.isUserSecondary(12));
+        assertEquals(false, mTestDevice.isUserSecondary(13));
+        assertEquals(false, mTestDevice.isUserSecondary(100));
     }
 
     /**
@@ -4010,7 +4179,8 @@ public class TestDeviceTest extends TestCase {
         injectShellResponse("pidof system_server", "929");
         injectShellResponse("am dumpheap 929 /data/dump.hprof", "");
         injectShellResponse("ls \"/data/dump.hprof\"", "/data/dump.hprof");
-        injectShellResponse("rm /data/dump.hprof", "");
+        injectShellResponse("rm -rf /data/dump.hprof", "");
+
         EasyMock.replay(mMockIDevice, mMockRunUtil);
         File res = mTestDevice.dumpHeap("system_server", "/data/dump.hprof");
         assertNotNull(res);
@@ -4094,6 +4264,11 @@ public class TestDeviceTest extends TestCase {
                             throws DeviceNotAvailableException {
                         return mMockWifi;
                     }
+
+                    @Override
+                    ContentProviderHandler getContentProvider() throws DeviceNotAvailableException {
+                        return null;
+                    }
                 };
         mMockIDevice.executeShellCommand(
                 EasyMock.eq("dumpsys package com.android.tradefed.utils.wifi"),
@@ -4106,6 +4281,74 @@ public class TestDeviceTest extends TestCase {
         replayMocks();
         mTestDevice.getIpAddress();
         mTestDevice.postInvocationTearDown();
+        verifyMocks();
+    }
+
+    /** Test that displays can be collected. */
+    public void testListDisplayId() throws Exception {
+        OutputStream stdout = null, stderr = null;
+        CommandResult res = new CommandResult(CommandStatus.SUCCESS);
+        res.setStdout("Display 0 color modes:\nDisplay 5 color modes:\n");
+        EasyMock.expect(
+                        mMockRunUtil.runTimedCmd(
+                                100L,
+                                stdout,
+                                stderr,
+                                "adb",
+                                "-s",
+                                "serial",
+                                "shell",
+                                "dumpsys",
+                                "SurfaceFlinger",
+                                "|",
+                                "grep",
+                                "'color",
+                                "modes:'"))
+                .andReturn(res);
+        replayMocks();
+        Set<Integer> displays = mTestDevice.listDisplayIds();
+        assertEquals(2, displays.size());
+        assertTrue(displays.contains(0));
+        assertTrue(displays.contains(5));
+        verifyMocks();
+    }
+
+    /** Test for {@link TestDevice#getScreenshot(int)}. */
+    public void testScreenshotByDisplay() throws Exception {
+        mTestDevice =
+                new TestableTestDevice() {
+                    @Override
+                    public File pullFile(String remoteFilePath) throws DeviceNotAvailableException {
+                        assertEquals("/data/local/tmp/display_0.png", remoteFilePath);
+                        return new File("fakewhatever");
+                    }
+                };
+        CommandResult res = new CommandResult(CommandStatus.SUCCESS);
+        OutputStream outStream = null;
+        EasyMock.expect(
+                        mMockRunUtil.runTimedCmd(
+                                120000L,
+                                outStream,
+                                outStream,
+                                "adb",
+                                "-s",
+                                "serial",
+                                "shell",
+                                "screencap",
+                                "-p",
+                                "-d",
+                                "0",
+                                "/data/local/tmp/display_0.png"))
+                .andReturn(res);
+        mMockIDevice.executeShellCommand(
+                EasyMock.eq("rm -rf /data/local/tmp/display_0.png"),
+                EasyMock.anyObject(),
+                EasyMock.anyLong(),
+                EasyMock.anyObject());
+        replayMocks();
+        InputStreamSource source = mTestDevice.getScreenshot(0);
+        assertNotNull(source);
+        StreamUtil.close(source);
         verifyMocks();
     }
 }

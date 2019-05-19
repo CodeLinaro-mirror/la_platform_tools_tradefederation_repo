@@ -29,7 +29,9 @@ import com.android.tradefed.device.DeviceSelectionOptions;
 import com.android.tradefed.device.TestDeviceOptions;
 import com.android.tradefed.device.cloud.GceAvdInfo;
 import com.android.tradefed.device.cloud.GceManager;
+import com.android.tradefed.device.cloud.LaunchCvdHelper;
 import com.android.tradefed.device.cloud.ManagedRemoteDevice;
+import com.android.tradefed.device.cloud.MultiUserSetupUtil;
 import com.android.tradefed.device.cloud.RemoteFileUtil;
 import com.android.tradefed.log.ITestLogger;
 import com.android.tradefed.log.LogUtil.CLog;
@@ -49,6 +51,7 @@ import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.TimeUtil;
 import com.android.tradefed.util.proto.TestRecordProtoUtil;
 
+import com.google.common.base.Joiner;
 import com.google.common.base.Strings;
 import com.google.protobuf.InvalidProtocolBufferException;
 
@@ -66,6 +69,9 @@ public class RemoteInvocationExecution extends InvocationExecution {
     public static final long PUSH_TF_TIMEOUT = 150000L;
     public static final long PULL_RESULT_TIMEOUT = 180000L;
     public static final long REMOTE_PROCESS_RUNNING_WAIT = 15000L;
+    public static final long LAUNCH_EXTRA_DEVICE = 7 * 60 * 1000L;
+    public static final long NEW_USER_TIMEOUT = 5 * 60 * 1000L;
+    public static final String REMOTE_VM_VARIABLE = "REMOTE_VM_ENV";
 
     public static final String REMOTE_USER_DIR = "/home/{$USER}/";
     public static final String PROTO_RESULT_NAME = "output.pb";
@@ -117,6 +123,90 @@ public class RemoteInvocationExecution extends InvocationExecution {
 
         TestDeviceOptions options = device.getOptions();
         String mainRemoteDir = getRemoteMainDir(options);
+        // Handle sharding
+        if (config.getCommandOptions().getShardCount() != null
+                && config.getCommandOptions().getShardIndex() == null) {
+            if (config.getCommandOptions().getShardCount() > 1) {
+                // For each device after the first one we need to start a new device.
+                for (int i = 2; i < config.getCommandOptions().getShardCount() + 1; i++) {
+                    String useridString = MultiUserSetupUtil.getUserNumber(i);
+                    String username = String.format("vsoc-%s", useridString);
+                    CommandResult userSetup =
+                            MultiUserSetupUtil.prepareRemoteUser(
+                                    username, info, options, runUtil, NEW_USER_TIMEOUT);
+                    if (userSetup != null) {
+                        String errorMsg =
+                                String.format("Failed to setup user: %s", userSetup.getStderr());
+                        CLog.e(errorMsg);
+                        listener.invocationFailed(new RuntimeException(errorMsg));
+                        return;
+                    }
+
+                    CommandResult homeDirSetup =
+                            MultiUserSetupUtil.prepareRemoteHomeDir(
+                                    options.getInstanceUser(),
+                                    username,
+                                    info,
+                                    options,
+                                    runUtil,
+                                    NEW_USER_TIMEOUT);
+                    if (homeDirSetup != null) {
+                        String errorMsg =
+                                String.format(
+                                        "Failed to setup home dir: %s", homeDirSetup.getStderr());
+                        CLog.e(errorMsg);
+                        listener.invocationFailed(new RuntimeException(errorMsg));
+                        return;
+                    }
+
+                    // Create the cvd user if missing
+                    CommandResult cvdSetup =
+                            MultiUserSetupUtil.addExtraCvdUser(
+                                    i, info, options, runUtil, NEW_USER_TIMEOUT);
+                    if (cvdSetup != null) {
+                        String errorMsg =
+                                String.format("Failed to setup user: %s", cvdSetup.getStderr());
+                        CLog.e(errorMsg);
+                        listener.invocationFailed(new RuntimeException(errorMsg));
+                        return;
+                    }
+
+                    // Setup the tuntap interface if needed
+                    CommandResult tapSetup =
+                            MultiUserSetupUtil.setupNetworkInterface(
+                                    i, info, options, runUtil, NEW_USER_TIMEOUT);
+                    if (tapSetup != null) {
+                        String errorMsg =
+                                String.format(
+                                        "Failed to setup network interface: %s",
+                                        tapSetup.getStderr());
+                        CLog.e(errorMsg);
+                        listener.invocationFailed(new RuntimeException(errorMsg));
+                        return;
+                    }
+
+                    List<String> startCommand =
+                            LaunchCvdHelper.createSimpleDeviceCommand(username, true);
+                    CommandResult startDeviceRes =
+                            GceManager.remoteSshCommandExecution(
+                                    info,
+                                    options,
+                                    runUtil,
+                                    LAUNCH_EXTRA_DEVICE,
+                                    Joiner.on(" ").join(startCommand));
+                    if (!CommandStatus.SUCCESS.equals(startDeviceRes.getStatus())) {
+                        String errorMsg =
+                                String.format(
+                                        "Failed to start %s: %s",
+                                        username, startDeviceRes.getStderr());
+                        CLog.e(errorMsg);
+                        listener.invocationFailed(new RuntimeException(errorMsg));
+                        return;
+                    }
+                }
+            }
+        }
+
         mRemoteAdbPath = String.format("/home/%s/bin/adb", options.getInstanceUser());
 
         String tfPath = System.getProperty("TF_JAR_DIR");
@@ -166,26 +256,9 @@ public class RemoteInvocationExecution extends InvocationExecution {
         CLog.d("stderr: %s", listRemoteDir.getStderr());
         mRemoteFinalResult = mRemoteTradefedDir + PROTO_RESULT_NAME;
 
-        // Setup the remote reporting to a proto file
-        FileProtoResultReporter reporter = new FileProtoResultReporter();
-        reporter.setFileOutput(new File(mRemoteFinalResult));
-        config.setTestInvocationListener(reporter);
-
-        for (IDeviceConfiguration deviceConfig : config.getDeviceConfig()) {
-            deviceConfig.getDeviceRequirements().setSerial();
-            if (deviceConfig.getDeviceRequirements() instanceof DeviceSelectionOptions) {
-                ((DeviceSelectionOptions) deviceConfig.getDeviceRequirements())
-                        .setDeviceTypeRequested(null);
-            }
-        }
-
-        File configFile = FileUtil.createTempFile(config.getName(), ".xml");
+        File configFile = createRemoteConfig(config, listener);
         File globalConfig = null;
-        config.dumpXml(new PrintWriter(configFile));
         try {
-            try (InputStreamSource source = new FileInputStreamSource(configFile)) {
-                listener.testLog(REMOTE_CONFIG, LogDataType.XML, source);
-            }
             CLog.d("Pushing Tradefed XML configuration to remote.");
             boolean resultPush =
                     RemoteFileUtil.pushFileToRemote(
@@ -238,7 +311,7 @@ public class RemoteInvocationExecution extends InvocationExecution {
             }
 
             resetAdb(info, options, runUtil);
-            runRemote(listener, configFile, info, options, runUtil, config, globalConfig);
+            runRemote(listener, context, configFile, info, options, runUtil, config, globalConfig);
             collectAdbLogs(info, options, runUtil, listener);
         } finally {
             FileUtil.recursiveDelete(configFile);
@@ -254,7 +327,11 @@ public class RemoteInvocationExecution extends InvocationExecution {
     }
 
     @Override
-    public void doTeardown(IInvocationContext context, IConfiguration config, Throwable exception)
+    public void doTeardown(
+            IInvocationContext context,
+            IConfiguration config,
+            ITestLogger logger,
+            Throwable exception)
             throws Throwable {
         // Only run device post invocation teardown
         super.runDevicePostInvocationTearDown(context, config);
@@ -266,13 +343,14 @@ public class RemoteInvocationExecution extends InvocationExecution {
     }
 
     @Override
-    String getAdbVersion() {
+    protected String getAdbVersion() {
         // Do not report the adb version from the parent, the remote child will remote its own.
         return null;
     }
 
     private void runRemote(
             ITestInvocationListener currentInvocationListener,
+            IInvocationContext context,
             File configFile,
             GceAvdInfo info,
             TestDeviceOptions options,
@@ -288,6 +366,8 @@ public class RemoteInvocationExecution extends InvocationExecution {
 
         StringBuilder tfCmdBuilder =
                 new StringBuilder("TF_GLOBAL_CONFIG=" + globalConfig.getName());
+        // Set an env variable to notify that this a remote environment.
+        tfCmdBuilder.append(" " + REMOTE_VM_VARIABLE + "=1");
         tfCmdBuilder.append(" ENTRY_CLASS=" + CommandRunner.class.getCanonicalName());
         tfCmdBuilder.append(" ./tradefed.sh " + mRemoteTradefedDir + configFile.getName());
         if (config.getCommandOptions().shouldUseRemoteSandboxMode()) {
@@ -360,7 +440,7 @@ public class RemoteInvocationExecution extends InvocationExecution {
         if (resultFile != null) {
             // Report result to listener.
             ProtoResultParser parser =
-                    new ProtoResultParser(currentInvocationListener, false, "remote-");
+                    new ProtoResultParser(currentInvocationListener, context, false, "remote-");
             parser.processFinalizedProto(TestRecordProtoUtil.readFromFile(resultFile));
         }
     }
@@ -463,6 +543,11 @@ public class RemoteInvocationExecution extends InvocationExecution {
         String uidString = uid.getStdout().trim();
         CLog.d("Remote $UID for adb is: %s", uidString);
 
+        if (Strings.isNullOrEmpty(uidString)) {
+            CLog.w("Could not determine adb log path.");
+            return;
+        }
+
         GceManager.logNestedRemoteFile(
                 logger,
                 info,
@@ -471,5 +556,39 @@ public class RemoteInvocationExecution extends InvocationExecution {
                 folder + "/adb." + uidString + ".log",
                 LogDataType.TEXT,
                 "full_adb.log");
+    }
+
+    /**
+     * Create the configuration that will run in the remote VM.
+     *
+     * @param config The main {@link IConfiguration}.
+     * @param logger A logger where to save the XML configuration for debugging.
+     * @return A file containing the dumped remote XML configuration.
+     * @throws IOException
+     */
+    private File createRemoteConfig(IConfiguration config, ITestLogger logger) throws IOException {
+        // Setup the remote reporting to a proto file
+        List<ITestInvocationListener> reporters = new ArrayList<>();
+        FileProtoResultReporter protoReporter = new FileProtoResultReporter();
+        protoReporter.setFileOutput(new File(mRemoteFinalResult));
+        reporters.add(protoReporter);
+
+        config.setTestInvocationListeners(reporters);
+
+        for (IDeviceConfiguration deviceConfig : config.getDeviceConfig()) {
+            deviceConfig.getDeviceRequirements().setSerial();
+            if (deviceConfig.getDeviceRequirements() instanceof DeviceSelectionOptions) {
+                ((DeviceSelectionOptions) deviceConfig.getDeviceRequirements())
+                        .setDeviceTypeRequested(null);
+            }
+        }
+
+        // Dump and log the configuration
+        File configFile = FileUtil.createTempFile(config.getName(), ".xml");
+        config.dumpXml(new PrintWriter(configFile));
+        try (InputStreamSource source = new FileInputStreamSource(configFile)) {
+            logger.testLog(REMOTE_CONFIG, LogDataType.XML, source);
+        }
+        return configFile;
     }
 }
