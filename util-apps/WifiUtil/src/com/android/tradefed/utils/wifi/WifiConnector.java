@@ -22,7 +22,6 @@ import android.net.wifi.SupplicantState;
 import android.net.wifi.WifiConfiguration;
 import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
-import android.os.SystemClock;
 import android.util.Log;
 
 import org.json.JSONException;
@@ -89,12 +88,12 @@ public class WifiConnector {
             throw new WifiException(
                 String.format("Failed %s due to invalid timeout (%d ms)", description, timeout));
         }
-        long startTime = SystemClock.uptimeMillis();
+        long startTime = System.currentTimeMillis();
         long endTime = startTime + timeout;
         try {
-            while (SystemClock.uptimeMillis() < endTime) {
+            while (System.currentTimeMillis() < endTime) {
                 if (checker.call()) {
-                    long elapsed = SystemClock.uptimeMillis() - startTime;
+                    long elapsed = System.currentTimeMillis() - startTime;
                     Log.i(TAG, String.format(
                         "Time elapsed waiting for %s: %d ms", description, elapsed));
                     return elapsed;
