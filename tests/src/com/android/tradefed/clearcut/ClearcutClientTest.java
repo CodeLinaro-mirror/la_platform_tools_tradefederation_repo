@@ -35,7 +35,13 @@ public class ClearcutClientTest {
 
     @Before
     public void setUp() {
-        mClient = new ClearcutClient("url", true);
+        mClient =
+                new ClearcutClient("url") {
+                    @Override
+                    boolean isGoogleUser() {
+                        return false;
+                    }
+                };
     }
 
     @After
@@ -66,6 +72,30 @@ public class ClearcutClientTest {
             assertEquals("test", grouping);
         } finally {
             FileUtil.deleteFile(testFile);
+        }
+    }
+
+    @Test
+    public void testDisableClient() {
+        ClearcutClient c =
+                new ClearcutClient("url") {
+                    @Override
+                    boolean isClearcutDisabled() {
+                        return true;
+                    }
+
+                    @Override
+                    boolean isGoogleUser() {
+                        throw new RuntimeException("Should not be called if disabled");
+                    }
+                };
+        try {
+            c.notifyTradefedStartEvent();
+            c.notifyTradefedStartEvent();
+            c.notifyTradefedStartEvent();
+            assertEquals(0, c.getQueueSize());
+        } finally {
+            c.stop();
         }
     }
 }

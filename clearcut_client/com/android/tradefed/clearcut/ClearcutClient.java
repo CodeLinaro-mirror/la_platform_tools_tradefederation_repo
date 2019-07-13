@@ -22,7 +22,10 @@ import com.android.asuite.clearcut.Clientanalytics.LogRequest;
 import com.android.asuite.clearcut.Clientanalytics.LogResponse;
 import com.android.asuite.clearcut.Common.UserType;
 import com.android.tradefed.log.LogUtil.CLog;
+import com.android.tradefed.util.CommandResult;
+import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.FileUtil;
+import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.StreamUtil;
 import com.android.tradefed.util.net.HttpHelper;
 
@@ -34,7 +37,9 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.net.HttpURLConnection;
+import java.net.InetAddress;
 import java.net.URL;
+import java.net.UnknownHostException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -44,6 +49,8 @@ import java.util.concurrent.TimeUnit;
 /** Client that allows reporting usage metrics to clearcut. */
 public class ClearcutClient {
 
+    public static final String DISABLE_CLEARCUT_KEY = "DISABLE_CLEARCUT";
+
     private static final String CLEARCUT_PROD_URL = "https://play.googleapis.com/log";
     private static final int CLIENT_TYPE = 1;
     private static final int INTERNAL_LOG_SOURCE = 971;
@@ -51,6 +58,9 @@ public class ClearcutClient {
 
     private static final long SCHEDULER_INITIAL_DELAY_SECONDS = 2;
     private static final long SCHEDULER_PERDIOC_SECONDS = 30;
+
+    private static final String GOOGLE_EMAIL = "@google.com";
+    private static final String GOOGLE_HOSTNAME = ".google.com";
 
     private File mCachedUuidFile = new File(System.getProperty("user.home"), ".tradefed");
     private String mRunId;
@@ -63,12 +73,27 @@ public class ClearcutClient {
     private List<LogRequest> mExternalEventQueue;
     // The pool executor to actually post the metrics
     private ScheduledThreadPoolExecutor mExecutor;
+    // Whether the clearcut client should be inop
+    private boolean mDisabled = false;
 
-    public ClearcutClient(String url, boolean isExternalUser) {
-        if (isExternalUser) {
-            mLogSource = EXTERNAL_LOG_SOURCE;
-        } else {
+    public ClearcutClient() {
+        this(null);
+    }
+
+    /**
+     * Create Client with customized posting URL and forcing whether it's internal or external user.
+     */
+    @VisibleForTesting
+    protected ClearcutClient(String url) {
+        mDisabled = isClearcutDisabled();
+
+        // We still have to set the 'final' variable so go through the assignments before returning
+        if (!mDisabled && isGoogleUser()) {
             mLogSource = INTERNAL_LOG_SOURCE;
+            mUserType = UserType.GOOGLE;
+        } else {
+            mLogSource = EXTERNAL_LOG_SOURCE;
+            mUserType = UserType.EXTERNAL;
         }
         if (url == null) {
             mUrl = CLEARCUT_PROD_URL;
@@ -76,12 +101,12 @@ public class ClearcutClient {
             mUrl = url;
         }
         mRunId = UUID.randomUUID().toString();
-        if (isExternalUser) {
-            mUserType = UserType.EXTERNAL;
-        } else {
-            mUserType = UserType.GOOGLE;
-        }
         mExternalEventQueue = new ArrayList<>();
+
+        if (mDisabled) {
+            return;
+        }
+
         // Print the notice
         System.out.println(NoticeMessageUtil.getNoticeMessage(mUserType));
 
@@ -103,12 +128,14 @@ public class ClearcutClient {
 
     /** Send the first event to notify that Tradefed was started. */
     public void notifyTradefedStartEvent() {
+        if (mDisabled) {
+            return;
+        }
         LogRequest.Builder request = createBaseLogRequest();
         LogEvent.Builder logEvent = LogEvent.newBuilder();
         logEvent.setEventTimeMs(System.currentTimeMillis());
         logEvent.setSourceExtension(
-                ClearcutEventHelper.createStartEvent(getGroupingKey(), mRunId, mUserType)
-                        .toByteString());
+                ClearcutEventHelper.createStartEvent(getGroupingKey(), mRunId, mUserType));
         request.addLogEvent(logEvent);
         queueEvent(request.build());
     }
@@ -128,6 +155,13 @@ public class ClearcutClient {
     public void queueEvent(LogRequest event) {
         synchronized (mExternalEventQueue) {
             mExternalEventQueue.add(event);
+        }
+    }
+
+    /** Returns the current queue size. */
+    public final int getQueueSize() {
+        synchronized (mExternalEventQueue) {
+            return mExternalEventQueue.size();
         }
     }
 
@@ -156,6 +190,35 @@ public class ClearcutClient {
             }
         }
         return uuid;
+    }
+
+    /** Returns True if clearcut is disabled, False otherwise. */
+    @VisibleForTesting
+    boolean isClearcutDisabled() {
+        return "1".equals(System.getenv(DISABLE_CLEARCUT_KEY));
+    }
+
+    /** Returns True if the user is a Googler, False otherwise. */
+    @VisibleForTesting
+    boolean isGoogleUser() {
+        CommandResult gitRes =
+                RunUtil.getDefault()
+                        .runTimedCmdSilently(60000L, "git", "config", "--get", "user.email");
+        if (CommandStatus.SUCCESS.equals(gitRes.getStatus())) {
+            String stdout = gitRes.getStdout();
+            if (stdout != null && stdout.trim().endsWith(GOOGLE_EMAIL)) {
+                return true;
+            }
+        }
+        try {
+            String hostname = InetAddress.getLocalHost().getHostName();
+            if (hostname.contains(GOOGLE_HOSTNAME)) {
+                return true;
+            }
+        } catch (UnknownHostException e) {
+            // Ignore
+        }
+        return false;
     }
 
     private LogRequest.Builder createBaseLogRequest() {
