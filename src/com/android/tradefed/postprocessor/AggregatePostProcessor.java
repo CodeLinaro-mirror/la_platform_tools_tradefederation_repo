@@ -44,6 +44,7 @@ public class AggregatePostProcessor extends BasePostProcessor {
     private static final String STATS_KEY_VAR = "var";
     private static final String STATS_KEY_STDEV = "stdev";
     private static final String STATS_KEY_MEDIAN = "median";
+    private static final String STATS_KEY_TOTAL = "total";
     // Separator for final upload
     private static final String STATS_KEY_SEPARATOR = "-";
 
@@ -109,8 +110,8 @@ public class AggregatePostProcessor extends BasePostProcessor {
         for (Map.Entry<String, Metric> entry : rawMetrics.entrySet()) {
             String values = entry.getValue().getMeasurements().getSingleString();
             List<String> splitVals = Arrays.asList(values.split(",", 0));
-            // Build stats only for the keys with more than one value.
-            if (isAllDoubleValues(splitVals) && splitVals.size() > 1) {
+            // Build stats for keys with any values, even only one.
+            if (isAllDoubleValues(splitVals)) {
                 buildStats(entry.getKey(), splitVals, aggregateMetrics);
             }
         }
@@ -186,6 +187,7 @@ public class AggregatePostProcessor extends BasePostProcessor {
         stats.put(STATS_KEY_VAR, variance);
         stats.put(STATS_KEY_STDEV, Math.sqrt(variance));
         stats.put(STATS_KEY_MEDIAN, median);
+        stats.put(STATS_KEY_TOTAL, sum);
         return stats;
     }
 }

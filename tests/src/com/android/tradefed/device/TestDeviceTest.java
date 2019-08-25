@@ -48,7 +48,6 @@ import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.KeyguardControllerState;
 import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.StreamUtil;
-import com.android.tradefed.util.UserUtil;
 import com.android.tradefed.util.ZipUtil2;
 
 import junit.framework.TestCase;
@@ -1309,8 +1308,8 @@ public class TestDeviceTest extends TestCase {
      */
     public void testRuntimePermissionSupportedLmpRelease() throws Exception {
         injectSystemProperty("ro.build.version.sdk", "21");
-        injectSystemProperty(TestDevice.BUILD_CODENAME_PROP, "REL");
-        injectSystemProperty(TestDevice.BUILD_ID_PROP, "1642709");
+        injectSystemProperty(DeviceProperties.BUILD_CODENAME, "REL");
+        injectSystemProperty(DeviceProperties.BUILD_ID, "1642709");
         replayMocks();
         assertFalse(mTestDevice.isRuntimePermissionSupported());
     }
@@ -1322,8 +1321,8 @@ public class TestDeviceTest extends TestCase {
      */
     public void testRuntimePermissionSupportedLmpMr1Dev() throws Exception {
         injectSystemProperty("ro.build.version.sdk", "22");
-        injectSystemProperty(TestDevice.BUILD_CODENAME_PROP, "REL");
-        injectSystemProperty(TestDevice.BUILD_ID_PROP, "1844090");
+        injectSystemProperty(DeviceProperties.BUILD_CODENAME, "REL");
+        injectSystemProperty(DeviceProperties.BUILD_ID, "1844090");
         replayMocks();
         assertFalse(mTestDevice.isRuntimePermissionSupported());
     }
@@ -1335,8 +1334,8 @@ public class TestDeviceTest extends TestCase {
      */
     public void testRuntimePermissionSupportedNonMncLocal() throws Exception {
         injectSystemProperty("ro.build.version.sdk", "21");
-        injectSystemProperty(TestDevice.BUILD_CODENAME_PROP, "LMP");
-        injectSystemProperty(TestDevice.BUILD_ID_PROP, "eng.foo.20150414.190304");
+        injectSystemProperty(DeviceProperties.BUILD_CODENAME, "LMP");
+        injectSystemProperty(DeviceProperties.BUILD_ID, "eng.foo.20150414.190304");
         replayMocks();
         assertFalse(mTestDevice.isRuntimePermissionSupported());
     }
@@ -2486,6 +2485,46 @@ public class TestDeviceTest extends TestCase {
         assertEquals(3, actual.get(1).intValue());
     }
 
+    /** Test that a single user is handled by {@link TestDevice#listUsers()}. */
+    public void testListUsersInfo_oneUser() throws Exception {
+        final String listUsersCommand = "pm list users";
+        injectShellResponse(
+                listUsersCommand, ArrayUtil.join("\r\n", "Users:", "UserInfo{0:Foo:13} running"));
+        replayMocks();
+        Map<Integer, UserInfo> actual = mTestDevice.getUserInfos();
+        assertNotNull(actual);
+        assertEquals(1, actual.size());
+        UserInfo user0 = actual.get(0);
+        assertEquals(0, user0.userId());
+        assertEquals("Foo", user0.userName());
+        assertEquals(0x13, user0.flag());
+        assertEquals(true, user0.isRunning());
+    }
+
+    /** Test that multiple user is handled by {@link TestDevice#listUsers()}. */
+    public void testListUsersInfo_multiUsers() throws Exception {
+        final String listUsersCommand = "pm list users";
+        injectShellResponse(
+                listUsersCommand,
+                ArrayUtil.join(
+                        "\r\n", "Users:", "UserInfo{0:Foo:13} running", "UserInfo{10:FooBar:14}"));
+        replayMocks();
+        Map<Integer, UserInfo> actual = mTestDevice.getUserInfos();
+        assertNotNull(actual);
+        assertEquals(2, actual.size());
+        UserInfo user0 = actual.get(0);
+        assertEquals(0, user0.userId());
+        assertEquals("Foo", user0.userName());
+        assertEquals(0x13, user0.flag());
+        assertEquals(true, user0.isRunning());
+
+        UserInfo user10 = actual.get(10);
+        assertEquals(10, user10.userId());
+        assertEquals("FooBar", user10.userName());
+        assertEquals(0x14, user10.flag());
+        assertEquals(false, user10.isRunning());
+    }
+
     /**
      * Test that multi user output is handled by {@link TestDevice#getMaxNumberOfUsersSupported()}.
      */
@@ -2511,7 +2550,7 @@ public class TestDeviceTest extends TestCase {
      */
     public void testMaxNumberOfRunningUsersSupported() throws Exception {
         injectSystemProperty("ro.build.version.sdk", "28");
-        injectSystemProperty(TestDevice.BUILD_CODENAME_PROP, "REL");
+        injectSystemProperty(DeviceProperties.BUILD_CODENAME, "REL");
         final String getMaxRunningUsersCommand = "pm get-max-running-users";
         injectShellResponse(getMaxRunningUsersCommand, "Maximum supported running users: 4");
         replayMocks();
@@ -2521,7 +2560,7 @@ public class TestDeviceTest extends TestCase {
     /** Test that invalid output is handled by {@link TestDevice#getMaxNumberOfUsersSupported()}. */
     public void testMaxNumberOfRunningUsersSupported_invalid() throws Exception {
         injectSystemProperty("ro.build.version.sdk", "28");
-        injectSystemProperty(TestDevice.BUILD_CODENAME_PROP, "REL");
+        injectSystemProperty(DeviceProperties.BUILD_CODENAME, "REL");
         final String getMaxRunningUsersCommand = "pm get-max-running-users";
         injectShellResponse(getMaxRunningUsersCommand, "not the output we expect");
         replayMocks();
@@ -2808,7 +2847,7 @@ public class TestDeviceTest extends TestCase {
      * @throws Exception
      */
     public void testGetBuildSigningKeys_test_keys() throws Exception {
-        injectSystemProperty(TestDevice.BUILD_TAGS, "test-keys");
+        injectSystemProperty(DeviceProperties.BUILD_TAGS, "test-keys");
         replayMocks();
         assertEquals("test-keys", mTestDevice.getBuildSigningKeys());
     }
@@ -2819,7 +2858,7 @@ public class TestDeviceTest extends TestCase {
      * @throws Exception
      */
     public void testGetBuildSigningKeys_test_keys_commas() throws Exception {
-        injectSystemProperty(TestDevice.BUILD_TAGS, "test-keys,foo,bar,yadda");
+        injectSystemProperty(DeviceProperties.BUILD_TAGS, "test-keys,foo,bar,yadda");
         replayMocks();
         assertEquals("test-keys", mTestDevice.getBuildSigningKeys());
     }
@@ -2829,7 +2868,7 @@ public class TestDeviceTest extends TestCase {
      * @throws Exception
      */
     public void testGetBuildSigningKeys_not_matched() throws Exception {
-        injectSystemProperty(TestDevice.BUILD_TAGS, "huh,foo,bar,yadda");
+        injectSystemProperty(DeviceProperties.BUILD_TAGS, "huh,foo,bar,yadda");
         replayMocks();
         assertNull(mTestDevice.getBuildSigningKeys());
     }
@@ -2980,10 +3019,10 @@ public class TestDeviceTest extends TestCase {
                                         + "UserInfo{12:Secondary:0}\n\t"
                                         + "UserInfo{13:Managed:%x}\n\t"
                                         + "UserInfo{100:Restricted:%x}\n\t",
-                                UserUtil.FLAG_PRIMARY,
-                                UserUtil.FLAG_GUEST,
-                                UserUtil.FLAG_MANAGED_PROFILE,
-                                UserUtil.FLAG_RESTRICTED);
+                                UserInfo.FLAG_PRIMARY,
+                                UserInfo.FLAG_GUEST,
+                                UserInfo.FLAG_MANAGED_PROFILE,
+                                UserInfo.FLAG_RESTRICTED);
                     }
 
                     @Override
@@ -3149,8 +3188,12 @@ public class TestDeviceTest extends TestCase {
                     @Override
                     public String executeShellCommand(String command)
                             throws DeviceNotAvailableException {
-                        test.setName(getClass().getCanonicalName() + "#testSwitchUser_delay");
-                        test.start();
+                        if (!started) {
+                            started = true;
+                            test.setDaemon(true);
+                            test.setName(getClass().getCanonicalName() + "#testSwitchUser_delay");
+                            test.start();
+                        }
                         return "";
                     }
 
@@ -3174,6 +3217,7 @@ public class TestDeviceTest extends TestCase {
                         return 100;
                     }
 
+                    boolean started = false;
                     Thread test =
                             new Thread(
                                     new Runnable() {
@@ -4306,7 +4350,7 @@ public class TestDeviceTest extends TestCase {
         mMockWifi.cleanUp();
         replayMocks();
         mTestDevice.getIpAddress();
-        mTestDevice.postInvocationTearDown();
+        mTestDevice.postInvocationTearDown(null);
         verifyMocks();
     }
 
@@ -4376,5 +4420,42 @@ public class TestDeviceTest extends TestCase {
         assertNotNull(source);
         StreamUtil.close(source);
         verifyMocks();
+    }
+
+    /** Test {@link TestDevice#doesFileExist(String)}. */
+    public void testDoesFileExists() throws Exception {
+        injectShellResponse("ls \"/data/local/tmp/file\"", "file");
+        EasyMock.replay(mMockIDevice);
+        assertTrue(mTestDevice.doesFileExist("/data/local/tmp/file"));
+        EasyMock.verify(mMockIDevice);
+    }
+
+    /** Test {@link TestDevice#doesFileExist(String)} when the file does not exists. */
+    public void testDoesFileExists_notExists() throws Exception {
+        injectShellResponse(
+                "ls \"/data/local/tmp/file\"",
+                "ls: cannot access 'file': No such file or directory\n");
+        EasyMock.replay(mMockIDevice);
+        assertFalse(mTestDevice.doesFileExist("/data/local/tmp/file"));
+        EasyMock.verify(mMockIDevice);
+    }
+
+    /**
+     * Test {@link TestDevice#doesFileExist(String)} when the file exists on an sdcard from another
+     * user.
+     */
+    public void testDoesFileExists_sdcard() throws Exception {
+        mTestDevice =
+                new TestableTestDevice() {
+                    @Override
+                    public int getCurrentUser()
+                            throws DeviceNotAvailableException, DeviceRuntimeException {
+                        return 10;
+                    }
+                };
+        injectShellResponse("ls \"/storage/emulated/10/file\"", "file");
+        EasyMock.replay(mMockIDevice);
+        assertTrue(mTestDevice.doesFileExist("/sdcard/file"));
+        EasyMock.verify(mMockIDevice);
     }
 }
