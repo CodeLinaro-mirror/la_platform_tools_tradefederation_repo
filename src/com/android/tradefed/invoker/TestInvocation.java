@@ -135,6 +135,7 @@ public class TestInvocation implements ITestInvocation {
 
     private String mStatus = "(not invoked)";
     private String mStopCause = null;
+    private boolean mTestStarted = false;
 
     /**
      * A {@link ResultForwarder} for forwarding resumed invocations.
@@ -213,7 +214,8 @@ public class TestInvocation implements ITestInvocation {
             ITestInvocationListener listener,
             boolean devicePreSetupDone)
             throws Throwable {
-
+        ReportHostLog reportThread = new ReportHostLog(listener, config);
+        Runtime.getRuntime().addShutdownHook(reportThread);
         boolean resumed = false;
         String bugreportName = null;
         long startTime = System.currentTimeMillis();
@@ -294,8 +296,11 @@ public class TestInvocation implements ITestInvocation {
             reportFailure(t, listener, config, context, invocationPath);
             throw t;
         } finally {
-            for (ITestDevice device : context.getDevices()) {
-                invocationPath.reportLogs(device, listener, Stage.TEST);
+            // Only capture logcat for TEST if we started the test phase.
+            if (mTestStarted) {
+                for (ITestDevice device : context.getDevices()) {
+                    invocationPath.reportLogs(device, listener, Stage.TEST);
+                }
             }
             getRunUtil().allowInterrupt(false);
             if (config.getCommandOptions().takeBugreportOnInvocationEnded() ||
@@ -353,6 +358,8 @@ public class TestInvocation implements ITestInvocation {
                     PrettyPrintDelimiter.printStageDelimiter(message);
                 }
                 reportHostLog(listener, config);
+                // If host_log is reported, remove the hook
+                Runtime.getRuntime().removeShutdownHook(reportThread);
 
                 elapsedTime = System.currentTimeMillis() - startTime;
                 if (!resumed) {
@@ -394,6 +401,7 @@ public class TestInvocation implements ITestInvocation {
         logDeviceBatteryLevel(context, "initial -> setup");
         invocationPath.doSetup(context, config, listener);
         logDeviceBatteryLevel(context, "setup -> test");
+        mTestStarted = true;
         invocationPath.runTests(context, config, listener);
         logDeviceBatteryLevel(context, "after test");
     }
@@ -960,5 +968,23 @@ public class TestInvocation implements ITestInvocation {
                     String.format("%s-%s", testTag, config.getCommandOptions().getTestTagSuffix());
         }
         return testTag;
+    }
+
+    /** Helper Thread that ensures host_log is reported in case of killed JVM */
+    private class ReportHostLog extends Thread {
+
+        private ITestInvocationListener mListener;
+        private IConfiguration mConfiguration;
+
+        public ReportHostLog(ITestInvocationListener listener, IConfiguration config) {
+            mListener = listener;
+            mConfiguration = config;
+        }
+
+        @Override
+        public void run() {
+            // Report all the logs that always be reported anyway.
+            reportHostLog(mListener, mConfiguration);
+        }
     }
 }

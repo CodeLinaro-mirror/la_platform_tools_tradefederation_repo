@@ -2527,7 +2527,7 @@ public class NativeDevice implements IManagedTestDevice {
 
     /** {@inheritDoc} */
     @Override
-    public InputStreamSource getScreenshot(int displayId) throws DeviceNotAvailableException {
+    public InputStreamSource getScreenshot(long displayId) throws DeviceNotAvailableException {
         throw new UnsupportedOperationException("No support for Screenshot");
     }
 
@@ -3703,6 +3703,11 @@ public class NativeDevice implements IManagedTestDevice {
             String prop = getProperty(DeviceProperties.SDK_VERSION);
             apiLevel = Integer.parseInt(prop);
         } catch (NumberFormatException nfe) {
+            CLog.w(
+                    "Unable to get API level from "
+                            + DeviceProperties.SDK_VERSION
+                            + ", falling back to UNKNOWN.",
+                    nfe);
             // ignore, return unknown instead
         }
         return apiLevel;
@@ -4617,7 +4622,7 @@ public class NativeDevice implements IManagedTestDevice {
 
     /** {@inheritDoc} */
     @Override
-    public Set<Integer> listDisplayIds() throws DeviceNotAvailableException {
+    public Set<Long> listDisplayIds() throws DeviceNotAvailableException {
         throw new UnsupportedOperationException("dumpsys SurfaceFlinger is not supported.");
     }
 

@@ -90,10 +90,16 @@ public interface ITestDevice extends INativeDevice {
     public static class ApexInfo {
         public final String name;
         public final long versionCode;
+        public final String sourceDir;
 
-        public ApexInfo(String name, long versionCode) {
+        public ApexInfo(String name, long versionCode, String sourceDir) {
             this.name = name;
             this.versionCode = versionCode;
+            this.sourceDir = sourceDir;
+        }
+
+        public ApexInfo(String name, long versionCode) {
+            this(name, versionCode, "");
         }
 
         @Override
@@ -113,7 +119,12 @@ public interface ITestDevice extends INativeDevice {
 
         @Override
         public String toString() {
-            return "packageName: " + name + ", versionCode: " + versionCode;
+            return "packageName: "
+                    + name
+                    + ", versionCode: "
+                    + versionCode
+                    + ", sourceDir: "
+                    + sourceDir;
         }
     }
 
@@ -390,7 +401,7 @@ public interface ITestDevice extends INativeDevice {
      *     screenshot was not successful.
      * @throws DeviceNotAvailableException
      */
-    public InputStreamSource getScreenshot(int displayId) throws DeviceNotAvailableException;
+    public InputStreamSource getScreenshot(long displayId) throws DeviceNotAvailableException;
 
     /**
      * Clears the last connected wifi network. This should be called when starting a new invocation
@@ -927,5 +938,5 @@ public interface ITestDevice extends INativeDevice {
      * @return The list of displays. Default always returns the default display 0.
      * @throws DeviceNotAvailableException
      */
-    public Set<Integer> listDisplayIds() throws DeviceNotAvailableException;
+    public Set<Long> listDisplayIds() throws DeviceNotAvailableException;
 }
