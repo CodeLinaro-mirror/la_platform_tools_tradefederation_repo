@@ -50,10 +50,14 @@ import com.android.tradefed.result.TestRunResult;
 import com.android.tradefed.result.ddmlib.DefaultRemoteAndroidTestRunner;
 import com.android.tradefed.retry.IRetryDecision;
 import com.android.tradefed.retry.RetryStrategy;
+import com.android.tradefed.testtype.coverage.CoverageOptions;
+import com.android.tradefed.testtype.coverage.CoverageOptions.Toolchain;
 import com.android.tradefed.util.AbiFormatter;
 import com.android.tradefed.util.ArrayUtil;
+import com.android.tradefed.util.JavaCodeCoverageFlusher;
 import com.android.tradefed.util.ListInstrumentationParser;
 import com.android.tradefed.util.ListInstrumentationParser.InstrumentationTarget;
+import com.android.tradefed.util.NativeCodeCoverageFlusher;
 import com.android.tradefed.util.StringEscapeUtils;
 
 import com.google.common.annotations.VisibleForTesting;
@@ -319,19 +323,19 @@ public class InstrumentationTest
 
     private boolean mIsRerun = false;
 
-    private IConfiguration mConfig = null;
+    private IConfiguration mConfiguration = null;
     private IInvocationContext mContext;
     private List<IMetricCollector> mCollectors = new ArrayList<>();
 
     /** {@inheritDoc} */
     @Override
     public void setConfiguration(IConfiguration config) {
-        mConfig = config;
+        mConfiguration = config;
     }
 
     /** Gets the {@link IConfiguration} for this test. */
     public IConfiguration getConfiguration() {
-        return mConfig;
+        return mConfiguration;
     }
 
     /**
@@ -885,7 +889,7 @@ public class InstrumentationTest
         if (mDebug) {
             mRunner.setDebug(true);
         }
-        if (mConfig.getCoverageOptions().isCoverageEnabled()) {
+        if (mConfiguration != null && mConfiguration.getCoverageOptions().isCoverageEnabled()) {
             mRunner.addInstrumentationArg("coverage", "true");
         }
 
@@ -911,6 +915,24 @@ public class InstrumentationTest
         // Add the extra listeners only to the actual run and not the --collect-test-only one
         if (!mExtraDeviceListener.isEmpty()) {
             mRunner.addInstrumentationArg("listener", ArrayUtil.join(",", mExtraDeviceListener));
+        }
+
+        // Clear coverage measurements on the device before running.
+        if (mConfiguration != null
+                && mConfiguration.getCoverageOptions().isCoverageFlushEnabled()) {
+            CoverageOptions options = mConfiguration.getCoverageOptions();
+
+            if (options.getCoverageToolchains().contains(Toolchain.GCOV)) {
+                NativeCodeCoverageFlusher flusher =
+                        new NativeCodeCoverageFlusher(mDevice, options.getCoverageProcesses());
+                flusher.resetCoverage();
+            }
+
+            if (options.getCoverageToolchains().contains(Toolchain.JACOCO)) {
+                JavaCodeCoverageFlusher flusher =
+                        new JavaCodeCoverageFlusher(mDevice, options.getCoverageProcesses());
+                flusher.resetCoverage();
+            }
         }
 
         if (testsToRun == null) {
@@ -953,10 +975,16 @@ public class InstrumentationTest
      * if this feature is disabled.
      */
     ITestInvocationListener addJavaCoverageListenerIfEnabled(ITestInvocationListener listener) {
-        if (mConfig.getCoverageOptions().isCoverageEnabled()
-                && mConfig.getCoverageOptions().getCoverageToolchains().contains(JACOCO)) {
-            // TODO(b/137857876): Pass cross-process coverage options to the Java listener.
-            return new JavaCodeCoverageListener(getDevice(), mMergeCoverageMeasurements, listener);
+        if (mConfiguration == null) {
+            return listener;
+        }
+        if (mConfiguration.getCoverageOptions().isCoverageEnabled()
+                && mConfiguration.getCoverageOptions().getCoverageToolchains().contains(JACOCO)) {
+            return new JavaCodeCoverageListener(
+                    getDevice(),
+                    mConfiguration.getCoverageOptions(),
+                    mMergeCoverageMeasurements,
+                    listener);
         }
         return listener;
     }
@@ -966,10 +994,13 @@ public class InstrumentationTest
      * listener} if this feature is disabled.
      */
     ITestInvocationListener addNativeCoverageListenerIfEnabled(ITestInvocationListener listener) {
-        if (mConfig.getCoverageOptions().isCoverageEnabled()
-                && mConfig.getCoverageOptions().getCoverageToolchains().contains(GCOV)) {
+        if (mConfiguration == null) {
+            return listener;
+        }
+        if (mConfiguration.getCoverageOptions().isCoverageEnabled()
+                && mConfiguration.getCoverageOptions().getCoverageToolchains().contains(GCOV)) {
             return new NativeCodeCoverageListener(
-                    getDevice(), mConfig.getCoverageOptions(), listener);
+                    getDevice(), mConfiguration.getCoverageOptions(), listener);
         }
         return listener;
     }
@@ -1016,9 +1047,10 @@ public class InstrumentationTest
                 }
             }
             // Don't re-run any completed tests, unless this is a coverage run.
-            if (!mConfig.getCoverageOptions().isCoverageEnabled()) {
+            if (mConfiguration != null
+                    && !mConfiguration.getCoverageOptions().isCoverageEnabled()) {
                 expectedTests.removeAll(testTracker.getCurrentRunResults().getCompletedTests());
-                IRetryDecision decision = mConfig.getRetryDecision();
+                IRetryDecision decision = mConfiguration.getRetryDecision();
                 if (!RetryStrategy.NO_RETRY.equals(decision.getRetryStrategy())
                         && decision.getMaxRetryCount() > 1) {
                     // Delegate retry to the module/invocation level.
