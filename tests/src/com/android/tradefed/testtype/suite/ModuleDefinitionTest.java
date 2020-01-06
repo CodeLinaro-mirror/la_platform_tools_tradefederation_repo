@@ -35,6 +35,7 @@ import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.device.ITestDevice.RecoveryMode;
 import com.android.tradefed.device.StubDevice;
 import com.android.tradefed.invoker.IInvocationContext;
+import com.android.tradefed.invoker.TestInformation;
 import com.android.tradefed.invoker.TestInvocation;
 import com.android.tradefed.invoker.shard.token.TokenProperty;
 import com.android.tradefed.metrics.proto.MetricMeasurement.Metric;
@@ -91,6 +92,7 @@ public class ModuleDefinitionTest {
     private static final String MODULE_NAME = "fakeName";
     private static final String DEFAULT_DEVICE_NAME = "DEFAULT_DEVICE";
     private ModuleDefinition mModule;
+    private TestInformation mModuleInfo;
     private List<IRemoteTest> mTestList;
     private ITestInterface mMockTest;
     private ITargetPreparer mMockPrep;
@@ -144,7 +146,8 @@ public class ModuleDefinitionTest {
         }
 
         @Override
-        public void run(ITestInvocationListener listener) throws DeviceNotAvailableException {
+        public void run(TestInformation testInfo, ITestInvocationListener listener)
+                throws DeviceNotAvailableException {
             Assert.assertNotNull(mConfig);
             listener.testRunStarted(mRunName, mNumTest);
             for (int i = 0; i < mNumTest; i++) {
@@ -204,7 +207,8 @@ public class ModuleDefinitionTest {
         }
 
         @Override
-        public void run(ITestInvocationListener listener) throws DeviceNotAvailableException {
+        public void run(TestInformation testInfo, ITestInvocationListener listener)
+                throws DeviceNotAvailableException {
             // The runner generates several set of different runs.
             for (int j = 0; j < mRepeatedRun; j++) {
                 String runName = mBaseRunName + j;
@@ -272,7 +276,8 @@ public class ModuleDefinitionTest {
 
     private class DirectFailureTestObject implements IRemoteTest {
         @Override
-        public void run(ITestInvocationListener listener) throws DeviceNotAvailableException {
+        public void run(TestInformation testInfo, ITestInvocationListener listener)
+                throws DeviceNotAvailableException {
             throw new RuntimeException("early failure!");
         }
     }
@@ -318,6 +323,10 @@ public class ModuleDefinitionTest {
         mModule.getModuleInvocationContext().addAllocatedDevice(DEFAULT_DEVICE_NAME, mMockDevice);
         mModule.getModuleInvocationContext()
                 .addDeviceBuildInfo(DEFAULT_DEVICE_NAME, mMockBuildInfo);
+        mModuleInfo =
+                TestInformation.newBuilder()
+                        .setInvocationContext(mModule.getModuleInvocationContext())
+                        .build();
     }
 
     /** Helper for replaying mocks. */
@@ -351,8 +360,8 @@ public class ModuleDefinitionTest {
     }
 
     /**
-     * Test that {@link ModuleDefinition#run(ITestInvocationListener)} is properly going through the
-     * execution flow.
+     * Test that {@link ModuleDefinition#run(TestInformation, ITestInvocationListener)} is properly
+     * going through the execution flow.
      */
     @Test
     public void testRun() throws Exception {
@@ -365,7 +374,8 @@ public class ModuleDefinitionTest {
         mMockTest.setBuild(EasyMock.eq(mMockBuildInfo));
         mMockTest.setDevice(EasyMock.eq(mMockDevice));
         mMockTest.setConfiguration(EasyMock.anyObject());
-        mMockTest.run((ITestInvocationListener) EasyMock.anyObject());
+        EasyMock.expectLastCall().times(2);
+        mMockTest.run(EasyMock.eq(mModuleInfo), EasyMock.anyObject());
         EasyMock.expect(mMockCleaner.isTearDownDisabled()).andStubReturn(false);
         mMockCleaner.tearDown(EasyMock.eq(mMockDevice), EasyMock.eq(mMockBuildInfo),
                 EasyMock.isNull());
@@ -374,7 +384,7 @@ public class ModuleDefinitionTest {
         mMockListener.testRunEnded(
                 EasyMock.anyLong(), EasyMock.<HashMap<String, Metric>>anyObject());
         replayMocks();
-        mModule.run(mMockListener);
+        mModule.run(mModuleInfo, mMockListener);
         verifyMocks();
     }
 
@@ -393,7 +403,8 @@ public class ModuleDefinitionTest {
         mMockTest.setBuild(EasyMock.eq(mMockBuildInfo));
         mMockTest.setDevice(EasyMock.eq(mMockDevice));
         mMockTest.setConfiguration(EasyMock.anyObject());
-        mMockTest.run((ITestInvocationListener) EasyMock.anyObject());
+        EasyMock.expectLastCall().times(2);
+        mMockTest.run(EasyMock.eq(mModuleInfo), EasyMock.anyObject());
         EasyMock.expect(mMockCleaner.isTearDownDisabled()).andStubReturn(false);
         mMockCleaner.tearDown(
                 EasyMock.eq(mMockDevice), EasyMock.eq(mMockBuildInfo), EasyMock.isNull());
@@ -405,7 +416,7 @@ public class ModuleDefinitionTest {
         mMockListener.testRunEnded(
                 EasyMock.anyLong(), EasyMock.<HashMap<String, Metric>>anyObject());
         replayMocks();
-        mModule.run(mMockListener);
+        mModule.run(mModuleInfo, mMockListener);
         verifyMocks();
     }
 
@@ -430,6 +441,10 @@ public class ModuleDefinitionTest {
         mModule.getModuleInvocationContext().addAllocatedDevice(DEFAULT_DEVICE_NAME, mMockDevice);
         mModule.getModuleInvocationContext()
                 .addDeviceBuildInfo(DEFAULT_DEVICE_NAME, mMockBuildInfo);
+        mModuleInfo =
+                TestInformation.newBuilder()
+                        .setInvocationContext(mModule.getModuleInvocationContext())
+                        .build();
         mModule.setBuild(mMockBuildInfo);
         mModule.setDevice(mMockDevice);
         EasyMock.expect(mMockPrep.isDisabled()).andReturn(false);
@@ -475,7 +490,7 @@ public class ModuleDefinitionTest {
         replayMocks();
         CollectingTestListener errorChecker = new CollectingTestListener();
         // DeviceUnresponsive should not throw since it indicates that the device was recovered.
-        mModule.run(new ResultForwarder(mMockListener, errorChecker));
+        mModule.run(mModuleInfo, new ResultForwarder(mMockListener, errorChecker));
         // Only one module
         assertEquals(1, mModule.getTestsResults().size());
         assertEquals(0, mModule.getTestsResults().get(0).getNumCompleteTests());
@@ -512,8 +527,8 @@ public class ModuleDefinitionTest {
     }
 
     /**
-     * Test that {@link ModuleDefinition#run(ITestInvocationListener)} is properly going through the
-     * execution flow and skip target preparers if disabled.
+     * Test that {@link ModuleDefinition#run(TestInformation, ITestInvocationListener)} is properly
+     * going through the execution flow and skip target preparers if disabled.
      */
     @Test
     public void testRun_disabledPreparation() throws Exception {
@@ -525,19 +540,20 @@ public class ModuleDefinitionTest {
         mMockTest.setBuild(EasyMock.eq(mMockBuildInfo));
         mMockTest.setDevice(EasyMock.eq(mMockDevice));
         mMockTest.setConfiguration(EasyMock.anyObject());
-        mMockTest.run((ITestInvocationListener) EasyMock.anyObject());
+        EasyMock.expectLastCall().times(2);
+        mMockTest.run(EasyMock.eq(mModuleInfo), EasyMock.anyObject());
         mMockListener.testRunStarted(
                 EasyMock.eq(MODULE_NAME), EasyMock.eq(0), EasyMock.eq(0), EasyMock.anyLong());
         mMockListener.testRunEnded(
                 EasyMock.anyLong(), EasyMock.<HashMap<String, Metric>>anyObject());
         replayMocks();
-        mModule.run(mMockListener);
+        mModule.run(mModuleInfo, mMockListener);
         verifyMocks();
     }
 
     /**
-     * Test that {@link ModuleDefinition#run(ITestInvocationListener)} is properly going through the
-     * execution flow and skip target cleanup if teardown is disabled.
+     * Test that {@link ModuleDefinition#run(TestInformation, ITestInvocationListener)} is properly
+     * going through the execution flow and skip target cleanup if teardown is disabled.
      */
     @Test
     public void testRun_disabledTearDown() throws Exception {
@@ -551,7 +567,8 @@ public class ModuleDefinitionTest {
         mMockTest.setBuild(EasyMock.eq(mMockBuildInfo));
         mMockTest.setDevice(EasyMock.eq(mMockDevice));
         mMockTest.setConfiguration(EasyMock.anyObject());
-        mMockTest.run((ITestInvocationListener) EasyMock.anyObject());
+        EasyMock.expectLastCall().times(2);
+        mMockTest.run(EasyMock.eq(mModuleInfo), EasyMock.anyObject());
         EasyMock.expect(mMockCleaner.isTearDownDisabled()).andStubReturn(true);
         // But no teardown expected from Cleaner.
         mMockListener.testRunStarted(
@@ -559,13 +576,13 @@ public class ModuleDefinitionTest {
         mMockListener.testRunEnded(
                 EasyMock.anyLong(), EasyMock.<HashMap<String, Metric>>anyObject());
         replayMocks();
-        mModule.run(mMockListener);
+        mModule.run(mModuleInfo, mMockListener);
         verifyMocks();
     }
 
     /**
-     * Test that {@link ModuleDefinition#run(ITestInvocationListener)} properly propagate an early
-     * preparation failure.
+     * Test that {@link ModuleDefinition#run(TestInformation, ITestInvocationListener)} properly
+     * propagate an early preparation failure.
      */
     @Test
     public void testRun_failPreparation() throws Exception {
@@ -590,6 +607,10 @@ public class ModuleDefinitionTest {
         mModule.getModuleInvocationContext().addAllocatedDevice(DEFAULT_DEVICE_NAME, mMockDevice);
         mModule.getModuleInvocationContext()
                 .addDeviceBuildInfo(DEFAULT_DEVICE_NAME, mMockBuildInfo);
+        mModuleInfo =
+                TestInformation.newBuilder()
+                        .setInvocationContext(mModule.getModuleInvocationContext())
+                        .build();
         mMockCleaner.tearDown(EasyMock.eq(mMockDevice), EasyMock.eq(mMockBuildInfo),
                 EasyMock.isNull());
         mMockListener.testRunStarted(
@@ -598,13 +619,13 @@ public class ModuleDefinitionTest {
         mMockListener.testRunEnded(
                 EasyMock.anyLong(), EasyMock.<HashMap<String, Metric>>anyObject());
         replayMocks();
-        mModule.run(mMockListener);
+        mModule.run(mModuleInfo, mMockListener);
         verifyMocks();
     }
 
     /**
-     * Test that {@link ModuleDefinition#run(ITestInvocationListener)} properly propagate an early
-     * preparation failure, even for a runtime exception.
+     * Test that {@link ModuleDefinition#run(TestInformation, ITestInvocationListener)} properly
+     * propagate an early preparation failure, even for a runtime exception.
      */
     @Test
     public void testRun_failPreparation_runtime() throws Exception {
@@ -628,6 +649,10 @@ public class ModuleDefinitionTest {
         mModule.getModuleInvocationContext().addAllocatedDevice(DEFAULT_DEVICE_NAME, mMockDevice);
         mModule.getModuleInvocationContext()
                 .addDeviceBuildInfo(DEFAULT_DEVICE_NAME, mMockBuildInfo);
+        mModuleInfo =
+                TestInformation.newBuilder()
+                        .setInvocationContext(mModule.getModuleInvocationContext())
+                        .build();
         mMockCleaner.tearDown(
                 EasyMock.eq(mMockDevice), EasyMock.eq(mMockBuildInfo), EasyMock.isNull());
         mMockListener.testRunStarted(
@@ -636,7 +661,7 @@ public class ModuleDefinitionTest {
         mMockListener.testRunEnded(
                 EasyMock.anyLong(), EasyMock.<HashMap<String, Metric>>anyObject());
         replayMocks();
-        mModule.run(mMockListener);
+        mModule.run(mModuleInfo, mMockListener);
         verifyMocks();
     }
 
@@ -663,6 +688,10 @@ public class ModuleDefinitionTest {
         mModule.getModuleInvocationContext().addAllocatedDevice(DEFAULT_DEVICE_NAME, mMockDevice);
         mModule.getModuleInvocationContext()
                 .addDeviceBuildInfo(DEFAULT_DEVICE_NAME, mMockBuildInfo);
+        mModuleInfo =
+                TestInformation.newBuilder()
+                        .setInvocationContext(mModule.getModuleInvocationContext())
+                        .build();
         mMockCleaner.tearDown(
                 EasyMock.eq(mMockDevice), EasyMock.eq(mMockBuildInfo), EasyMock.isNull());
         mMockListener.testRunStarted(
@@ -671,13 +700,13 @@ public class ModuleDefinitionTest {
         mMockListener.testRunEnded(
                 EasyMock.anyLong(), EasyMock.<HashMap<String, Metric>>anyObject());
         replayMocks();
-        mModule.run(mMockListener);
+        mModule.run(mModuleInfo, mMockListener);
         verifyMocks();
     }
 
     /**
-     * Test that {@link ModuleDefinition#run(ITestInvocationListener)} properly pass the results of
-     * early failures to both main listener and module listeners.
+     * Test that {@link ModuleDefinition#run(TestInformation, ITestInvocationListener)} properly
+     * pass the results of early failures to both main listener and module listeners.
      */
     @Test
     public void testRun_failPreparation_moduleListener() throws Exception {
@@ -704,6 +733,10 @@ public class ModuleDefinitionTest {
         mModule.getModuleInvocationContext().addAllocatedDevice(DEFAULT_DEVICE_NAME, mMockDevice);
         mModule.getModuleInvocationContext()
                 .addDeviceBuildInfo(DEFAULT_DEVICE_NAME, mMockBuildInfo);
+        mModuleInfo =
+                TestInformation.newBuilder()
+                        .setInvocationContext(mModule.getModuleInvocationContext())
+                        .build();
         mMockCleaner.tearDown(
                 EasyMock.eq(mMockDevice), EasyMock.eq(mMockBuildInfo), EasyMock.isNull());
         mMockListener.testRunStarted(
@@ -720,12 +753,12 @@ public class ModuleDefinitionTest {
 
         EasyMock.replay(mockModuleListener);
         replayMocks();
-        mModule.run(mMockListener, Arrays.asList(mockModuleListener), null);
+        mModule.run(mModuleInfo, mMockListener, Arrays.asList(mockModuleListener), null);
         verifyMocks();
         EasyMock.verify(mockModuleListener);
     }
 
-    /** Test that {@link ModuleDefinition#run(ITestInvocationListener)} */
+    /** Test that {@link ModuleDefinition#run(TestInformation, ITestInvocationListener)} */
     @Test
     public void testRun_failPreparation_unresponsive() throws Exception {
         final String exceptionMessage = "ouch I failed";
@@ -748,6 +781,10 @@ public class ModuleDefinitionTest {
         mModule.getModuleInvocationContext().addAllocatedDevice(DEFAULT_DEVICE_NAME, mMockDevice);
         mModule.getModuleInvocationContext()
                 .addDeviceBuildInfo(DEFAULT_DEVICE_NAME, mMockBuildInfo);
+        mModuleInfo =
+                TestInformation.newBuilder()
+                        .setInvocationContext(mModule.getModuleInvocationContext())
+                        .build();
         mMockCleaner.tearDown(
                 EasyMock.eq(mMockDevice), EasyMock.eq(mMockBuildInfo), EasyMock.isNull());
         mMockListener.testRunStarted(
@@ -757,7 +794,7 @@ public class ModuleDefinitionTest {
                 EasyMock.anyLong(), EasyMock.<HashMap<String, Metric>>anyObject());
         replayMocks();
         try {
-            mModule.run(mMockListener);
+            mModule.run(mModuleInfo, mMockListener);
             fail("Should have thrown an exception.");
         } catch (DeviceUnresponsiveException expected) {
             // The exception is still bubbled up.
@@ -767,8 +804,8 @@ public class ModuleDefinitionTest {
     }
 
     /**
-     * Test that {@link ModuleDefinition#run(ITestInvocationListener)} is properly going through the
-     * execution flow with actual test callbacks.
+     * Test that {@link ModuleDefinition#run(TestInformation, ITestInvocationListener)} is properly
+     * going through the execution flow with actual test callbacks.
      */
     @Test
     public void testRun_fullPass() throws Exception {
@@ -786,6 +823,10 @@ public class ModuleDefinitionTest {
         mModule.getModuleInvocationContext().addAllocatedDevice(DEFAULT_DEVICE_NAME, mMockDevice);
         mModule.getModuleInvocationContext()
                 .addDeviceBuildInfo(DEFAULT_DEVICE_NAME, mMockBuildInfo);
+        mModuleInfo =
+                TestInformation.newBuilder()
+                        .setInvocationContext(mModule.getModuleInvocationContext())
+                        .build();
         mModule.setBuild(mMockBuildInfo);
         mModule.setDevice(mMockDevice);
         EasyMock.expect(mMockPrep.isDisabled()).andReturn(false);
@@ -811,13 +852,13 @@ public class ModuleDefinitionTest {
         mMockListener.testRunEnded(
                 EasyMock.anyLong(), EasyMock.<HashMap<String, Metric>>anyObject());
         replayMocks();
-        mModule.run(mMockListener);
+        mModule.run(mModuleInfo, mMockListener);
         verifyMocks();
     }
 
     /**
-     * Test that {@link ModuleDefinition#run(ITestInvocationListener)} is properly going through the
-     * execution flow with actual test callbacks.
+     * Test that {@link ModuleDefinition#run(TestInformation, ITestInvocationListener)} is properly
+     * going through the execution flow with actual test callbacks.
      */
     @Test
     public void testRun_partialRun() throws Exception {
@@ -835,6 +876,10 @@ public class ModuleDefinitionTest {
         mModule.getModuleInvocationContext().addAllocatedDevice(DEFAULT_DEVICE_NAME, mMockDevice);
         mModule.getModuleInvocationContext()
                 .addDeviceBuildInfo(DEFAULT_DEVICE_NAME, mMockBuildInfo);
+        mModuleInfo =
+                TestInformation.newBuilder()
+                        .setInvocationContext(mModule.getModuleInvocationContext())
+                        .build();
         mModule.setBuild(mMockBuildInfo);
         mModule.setDevice(mMockDevice);
         EasyMock.expect(mMockPrep.isDisabled()).andReturn(false);
@@ -871,7 +916,7 @@ public class ModuleDefinitionTest {
         EasyMock.expect(mMockDevice.getSerialNumber()).andStubReturn("serial");
         replayMocks();
         try {
-            mModule.run(mMockListener);
+            mModule.run(mModuleInfo, mMockListener);
             fail("Should have thrown an exception.");
         } catch (DeviceNotAvailableException expected) {
             // expected
@@ -898,6 +943,10 @@ public class ModuleDefinitionTest {
         mModule.getModuleInvocationContext().addAllocatedDevice(DEFAULT_DEVICE_NAME, mMockDevice);
         mModule.getModuleInvocationContext()
                 .addDeviceBuildInfo(DEFAULT_DEVICE_NAME, mMockBuildInfo);
+        mModuleInfo =
+                TestInformation.newBuilder()
+                        .setInvocationContext(mModule.getModuleInvocationContext())
+                        .build();
         mModule.setBuild(mMockBuildInfo);
         mModule.setDevice(mMockDevice);
         EasyMock.expect(mMockPrep.isDisabled()).andReturn(false);
@@ -932,7 +981,7 @@ public class ModuleDefinitionTest {
                 .andReturn(true);
 
         replayMocks();
-        mModule.run(mMockListener);
+        mModule.run(mModuleInfo, mMockListener);
         // Only one module
         assertEquals(1, mModule.getTestsResults().size());
         assertEquals(2, mModule.getTestsResults().get(0).getNumCompleteTests());
@@ -993,7 +1042,7 @@ public class ModuleDefinitionTest {
         testList.add(
                 new IRemoteTest() {
                     @Override
-                    public void run(ITestInvocationListener listener)
+                    public void run(TestInformation testInfo, ITestInvocationListener listener)
                             throws DeviceNotAvailableException {
                         listener.testRunStarted("test", 1);
                         listener.testFailed(
@@ -1011,9 +1060,13 @@ public class ModuleDefinitionTest {
         mModule.getModuleInvocationContext().addAllocatedDevice(DEFAULT_DEVICE_NAME, mMockDevice);
         mModule.getModuleInvocationContext()
                 .addDeviceBuildInfo(DEFAULT_DEVICE_NAME, mMockBuildInfo);
+        mModuleInfo =
+                TestInformation.newBuilder()
+                        .setInvocationContext(mModule.getModuleInvocationContext())
+                        .build();
         // module is completely skipped, no tests is recorded.
         replayMocks();
-        mModule.run(mMockListener, null, null);
+        mModule.run(mModuleInfo, mMockListener, null, null);
         verifyMocks();
     }
 
@@ -1036,7 +1089,7 @@ public class ModuleDefinitionTest {
         testList.add(
                 new IRemoteTest() {
                     @Override
-                    public void run(ITestInvocationListener listener)
+                    public void run(TestInformation testInfo, ITestInvocationListener listener)
                             throws DeviceNotAvailableException {
                         TestDescription tid = new TestDescription("class", "method");
                         listener.testRunStarted("test", 1);
@@ -1058,6 +1111,10 @@ public class ModuleDefinitionTest {
         mModule.getModuleInvocationContext().addAllocatedDevice(DEFAULT_DEVICE_NAME, mMockDevice);
         mModule.getModuleInvocationContext()
                 .addDeviceBuildInfo(DEFAULT_DEVICE_NAME, mMockBuildInfo);
+        mModuleInfo =
+                TestInformation.newBuilder()
+                        .setInvocationContext(mModule.getModuleInvocationContext())
+                        .build();
         // expect the module to run but tests to be ignored
         mMockListener.testRunStarted(
                 EasyMock.anyObject(), EasyMock.anyInt(), EasyMock.eq(0), EasyMock.anyLong());
@@ -1070,7 +1127,7 @@ public class ModuleDefinitionTest {
         mMockListener.testRunEnded(
                 EasyMock.anyLong(), EasyMock.<HashMap<String, Metric>>anyObject());
         replayMocks();
-        mModule.run(mMockListener, null, null);
+        mModule.run(mModuleInfo, mMockListener, null, null);
         verifyMocks();
     }
 
@@ -1078,7 +1135,8 @@ public class ModuleDefinitionTest {
     public class TestLogClass implements ITestInterface {
 
         @Override
-        public void run(ITestInvocationListener listener) throws DeviceNotAvailableException {
+        public void run(TestInformation testInfo, ITestInvocationListener listener)
+                throws DeviceNotAvailableException {
             listener.testLog(
                     "testlogclass",
                     LogDataType.TEXT,
@@ -1124,6 +1182,10 @@ public class ModuleDefinitionTest {
         mModule.getModuleInvocationContext().addAllocatedDevice(DEFAULT_DEVICE_NAME, mMockDevice);
         mModule.getModuleInvocationContext()
                 .addDeviceBuildInfo(DEFAULT_DEVICE_NAME, mMockBuildInfo);
+        mModuleInfo =
+                TestInformation.newBuilder()
+                        .setInvocationContext(mModule.getModuleInvocationContext())
+                        .build();
         mModule.setBuild(mMockBuildInfo);
         mModule.setDevice(mMockDevice);
         EasyMock.expect(mMockPrep.isDisabled()).andReturn(false);
@@ -1163,7 +1225,7 @@ public class ModuleDefinitionTest {
         replayMocks();
         LogSaverResultForwarder forwarder =
                 new LogSaverResultForwarder(mMockLogSaver, Arrays.asList(mMockLogSaverListener));
-        mModule.run(forwarder);
+        mModule.run(mModuleInfo, forwarder);
         verifyMocks();
     }
 
@@ -1189,7 +1251,7 @@ public class ModuleDefinitionTest {
         testList.add(
                 new IRemoteTest() {
                     @Override
-                    public void run(ITestInvocationListener listener)
+                    public void run(TestInformation testInfo, ITestInvocationListener listener)
                             throws DeviceNotAvailableException {
                         listener.testFailed(
                                 new TestDescription("failedclass", "failedmethod"), "trace");
@@ -1210,7 +1272,7 @@ public class ModuleDefinitionTest {
         mMockListener.testRunEnded(
                 EasyMock.anyLong(), EasyMock.<HashMap<String, Metric>>anyObject());
         replayMocks();
-        mModule.run(mMockListener, null, failureListener);
+        mModule.run(mModuleInfo, mMockListener, null, failureListener);
         verifyMocks();
     }
 
@@ -1231,6 +1293,10 @@ public class ModuleDefinitionTest {
         mModule.getModuleInvocationContext().addAllocatedDevice(DEFAULT_DEVICE_NAME, mMockDevice);
         mModule.getModuleInvocationContext()
                 .addDeviceBuildInfo(DEFAULT_DEVICE_NAME, mMockBuildInfo);
+        mModuleInfo =
+                TestInformation.newBuilder()
+                        .setInvocationContext(mModule.getModuleInvocationContext())
+                        .build();
         mModule.setBuild(mMockBuildInfo);
         mModule.setDevice(mMockDevice);
         EasyMock.expect(mMockPrep.isDisabled()).andReturn(false);
@@ -1272,7 +1338,7 @@ public class ModuleDefinitionTest {
 
         replayMocks();
         // DeviceUnresponsive should not throw since it indicates that the device was recovered.
-        mModule.run(mMockListener);
+        mModule.run(mModuleInfo, mMockListener);
         // Only one module
         assertEquals(1, mModule.getTestsResults().size());
         assertEquals(0, mModule.getTestsResults().get(0).getNumCompleteTests());
@@ -1301,6 +1367,10 @@ public class ModuleDefinitionTest {
         mModule.getModuleInvocationContext().addAllocatedDevice(DEFAULT_DEVICE_NAME, mMockDevice);
         mModule.getModuleInvocationContext()
                 .addDeviceBuildInfo(DEFAULT_DEVICE_NAME, mMockBuildInfo);
+        mModuleInfo =
+                TestInformation.newBuilder()
+                        .setInvocationContext(mModule.getModuleInvocationContext())
+                        .build();
         mModule.setBuild(mMockBuildInfo);
         mModule.setDevice(mMockDevice);
         EasyMock.expect(mMockPrep.isDisabled()).andReturn(false);
@@ -1345,13 +1415,14 @@ public class ModuleDefinitionTest {
         replayMocks();
         LogSaverResultForwarder forwarder =
                 new LogSaverResultForwarder(mMockLogSaver, Arrays.asList(mMockLogSaverListener));
-        mModule.run(forwarder, Arrays.asList(mMockListener), null);
+        mModule.run(mModuleInfo, forwarder, Arrays.asList(mMockListener), null);
         verifyMocks();
     }
 
     /**
-     * Test that {@link ModuleDefinition#run(ITestInvocationListener)} is properly going through the
-     * execution flow and reports properly when the runner generates multiple runs.
+     * Test that {@link ModuleDefinition#run(TestInformation, ITestInvocationListener)} is properly
+     * going through the execution flow and reports properly when the runner generates multiple
+     * runs.
      */
     @Test
     public void testMultiRun() throws Exception {
@@ -1370,7 +1441,10 @@ public class ModuleDefinitionTest {
         mModule.getModuleInvocationContext().addAllocatedDevice(DEFAULT_DEVICE_NAME, mMockDevice);
         mModule.getModuleInvocationContext()
                 .addDeviceBuildInfo(DEFAULT_DEVICE_NAME, mMockBuildInfo);
-
+        mModuleInfo =
+                TestInformation.newBuilder()
+                        .setInvocationContext(mModule.getModuleInvocationContext())
+                        .build();
         mModule.setBuild(mMockBuildInfo);
         mModule.setDevice(mMockDevice);
         EasyMock.expect(mMockPrep.isDisabled()).andReturn(false);
@@ -1404,7 +1478,7 @@ public class ModuleDefinitionTest {
         mMockListener.testRunEnded(
                 EasyMock.anyLong(), (HashMap<String, Metric>) EasyMock.anyObject());
         replayMocks();
-        mModule.run(mMockListener);
+        mModule.run(mModuleInfo, mMockListener);
         verifyMocks();
     }
 
@@ -1423,6 +1497,10 @@ public class ModuleDefinitionTest {
         mModule.getModuleInvocationContext().addAllocatedDevice(DEFAULT_DEVICE_NAME, mMockDevice);
         mModule.getModuleInvocationContext()
                 .addDeviceBuildInfo(DEFAULT_DEVICE_NAME, mMockBuildInfo);
+        mModuleInfo =
+                TestInformation.newBuilder()
+                        .setInvocationContext(mModule.getModuleInvocationContext())
+                        .build();
         mModule.setBuild(mMockBuildInfo);
         mModule.setDevice(mMockDevice);
 
@@ -1443,7 +1521,7 @@ public class ModuleDefinitionTest {
                 EasyMock.anyLong(), (HashMap<String, Metric>) EasyMock.anyObject());
 
         replayMocks();
-        mModule.run(mMockListener);
+        mModule.run(mModuleInfo, mMockListener);
         verifyMocks();
     }
 
@@ -1472,7 +1550,10 @@ public class ModuleDefinitionTest {
         mModule.getModuleInvocationContext().addAllocatedDevice(DEFAULT_DEVICE_NAME, mMockDevice);
         mModule.getModuleInvocationContext()
                 .addDeviceBuildInfo(DEFAULT_DEVICE_NAME, mMockBuildInfo);
-
+        mModuleInfo =
+                TestInformation.newBuilder()
+                        .setInvocationContext(mModule.getModuleInvocationContext())
+                        .build();
         mModule.setBuild(mMockBuildInfo);
         mModule.setDevice(mMockDevice);
         EasyMock.expect(mMockPrep.isDisabled()).andReturn(false);
@@ -1535,7 +1616,7 @@ public class ModuleDefinitionTest {
                     EasyMock.anyLong(), (HashMap<String, Metric>) EasyMock.anyObject());
         }
         replayMocks();
-        mModule.run(mMockListener, null, null, 3);
+        mModule.run(mModuleInfo, mMockListener, null, null, 3);
         verifyMocks();
     }
 
@@ -1565,7 +1646,10 @@ public class ModuleDefinitionTest {
         mModule.getModuleInvocationContext().addAllocatedDevice(DEFAULT_DEVICE_NAME, mMockDevice);
         mModule.getModuleInvocationContext()
                 .addDeviceBuildInfo(DEFAULT_DEVICE_NAME, mMockBuildInfo);
-
+        mModuleInfo =
+                TestInformation.newBuilder()
+                        .setInvocationContext(mModule.getModuleInvocationContext())
+                        .build();
         mModule.setBuild(mMockBuildInfo);
         mModule.setDevice(mMockDevice);
         EasyMock.expect(mMockPrep.isDisabled()).andReturn(false);
@@ -1646,7 +1730,7 @@ public class ModuleDefinitionTest {
                     EasyMock.anyLong(), EasyMock.<HashMap<String, Metric>>anyObject());
         }
         replayMocks();
-        mModule.run(mMockListener, null, null, 3);
+        mModule.run(mModuleInfo, mMockListener, null, null, 3);
         verifyMocks();
     }
 }
