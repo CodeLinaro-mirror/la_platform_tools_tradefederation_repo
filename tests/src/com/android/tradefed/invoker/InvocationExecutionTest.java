@@ -328,36 +328,37 @@ public class InvocationExecutionTest {
         holder.addSpecificConfig(cleaner);
         mConfig.setDeviceConfig(holder);
         mContext.addAllocatedDevice("default", mock(ITestDevice.class));
-
-        mExec.doSetup(mContext, mConfig, mMockListener);
-        mExec.doTeardown(mContext, mConfig, mMockLogger, null);
+        TestInformation testInfo =
+                TestInformation.newBuilder().setInvocationContext(mContext).build();
+        mExec.doSetup(testInfo, mConfig, mMockListener);
+        mExec.doTeardown(testInfo, mConfig, mMockLogger, null);
 
         // Pre multi preparers are always called before.
         InOrder inOrder = Mockito.inOrder(stub1, stub2, stub3, stub4, cleaner);
         inOrder.verify(stub1).isDisabled();
-        inOrder.verify(stub1).setUp(mContext);
+        inOrder.verify(stub1).setUp(testInfo);
         inOrder.verify(stub2).isDisabled();
-        inOrder.verify(stub2).setUp(mContext);
+        inOrder.verify(stub2).setUp(testInfo);
 
-        inOrder.verify(cleaner).setUp(Mockito.any(), Mockito.any());
+        inOrder.verify(cleaner).setUp(Mockito.any());
 
         inOrder.verify(stub3).isDisabled();
-        inOrder.verify(stub3).setUp(mContext);
+        inOrder.verify(stub3).setUp(testInfo);
         inOrder.verify(stub4).isDisabled();
-        inOrder.verify(stub4).setUp(mContext);
+        inOrder.verify(stub4).setUp(testInfo);
 
         // tear down
         inOrder.verify(stub4).isDisabled();
-        inOrder.verify(stub4).tearDown(mContext, null);
+        inOrder.verify(stub4).tearDown(testInfo, null);
         inOrder.verify(stub3).isDisabled();
-        inOrder.verify(stub3).tearDown(mContext, null);
+        inOrder.verify(stub3).tearDown(testInfo, null);
 
-        inOrder.verify(cleaner).tearDown(Mockito.any(), Mockito.any(), Mockito.any());
+        inOrder.verify(cleaner).tearDown(Mockito.any(), Mockito.any());
 
         inOrder.verify(stub2).isDisabled();
-        inOrder.verify(stub2).tearDown(mContext, null);
+        inOrder.verify(stub2).tearDown(testInfo, null);
         inOrder.verify(stub1).isDisabled();
-        inOrder.verify(stub1).tearDown(mContext, null);
+        inOrder.verify(stub1).tearDown(testInfo, null);
     }
 
     /** Ensure that during tear down the original exception is kept. */
@@ -375,34 +376,36 @@ public class InvocationExecutionTest {
         holder.addSpecificConfig(cleaner);
         mConfig.setDeviceConfig(holder);
         mContext.addAllocatedDevice("default", mock(ITestDevice.class));
-        mExec.doSetup(mContext, mConfig, mMockLogger);
+        TestInformation testInfo =
+                TestInformation.newBuilder().setInvocationContext(mContext).build();
+        mExec.doSetup(testInfo, mConfig, mMockLogger);
         // Ensure that the original error is the one passed around.
         Throwable exception = new Throwable("Original error");
-        mExec.doTeardown(mContext, mConfig, mMockLogger, exception);
+        mExec.doTeardown(testInfo, mConfig, mMockLogger, exception);
 
         InOrder inOrder = Mockito.inOrder(stub1, stub2, stub3, stub4, cleaner);
         inOrder.verify(stub1).isDisabled();
-        inOrder.verify(stub1).setUp(mContext);
+        inOrder.verify(stub1).setUp(testInfo);
         inOrder.verify(stub2).isDisabled();
-        inOrder.verify(stub2).setUp(mContext);
+        inOrder.verify(stub2).setUp(testInfo);
         inOrder.verify(cleaner).isDisabled();
-        inOrder.verify(cleaner).setUp(Mockito.any(), Mockito.any());
+        inOrder.verify(cleaner).setUp(Mockito.any());
         inOrder.verify(stub3).isDisabled();
-        inOrder.verify(stub3).setUp(mContext);
+        inOrder.verify(stub3).setUp(testInfo);
         inOrder.verify(stub4).isDisabled();
-        inOrder.verify(stub4).setUp(mContext);
+        inOrder.verify(stub4).setUp(testInfo);
         // tear down
         inOrder.verify(stub4).isDisabled();
-        inOrder.verify(stub4).tearDown(mContext, exception);
+        inOrder.verify(stub4).tearDown(testInfo, exception);
         inOrder.verify(stub3).isDisabled();
-        inOrder.verify(stub3).tearDown(mContext, exception);
+        inOrder.verify(stub3).tearDown(testInfo, exception);
 
-        inOrder.verify(cleaner).tearDown(Mockito.any(), Mockito.any(), Mockito.any());
+        inOrder.verify(cleaner).tearDown(Mockito.any(), Mockito.any());
 
         inOrder.verify(stub2).isDisabled();
-        inOrder.verify(stub2).tearDown(mContext, exception);
+        inOrder.verify(stub2).tearDown(testInfo, exception);
         inOrder.verify(stub1).isDisabled();
-        inOrder.verify(stub1).tearDown(mContext, exception);
+        inOrder.verify(stub1).tearDown(testInfo, exception);
     }
 
     /** Interface to test a preparer receiving the logger. */
@@ -427,33 +430,35 @@ public class InvocationExecutionTest {
         // Ensure that the original error is the one passed around.
         Throwable exception = new Throwable("Original error");
         ITestLogger logger = new CollectingTestListener();
-        mExec.doSetup(mContext, mConfig, logger);
-        mExec.doTeardown(mContext, mConfig, logger, exception);
+        TestInformation testInfo =
+                TestInformation.newBuilder().setInvocationContext(mContext).build();
+        mExec.doSetup(testInfo, mConfig, logger);
+        mExec.doTeardown(testInfo, mConfig, logger, exception);
 
         InOrder inOrder = Mockito.inOrder(stub1, stub2, stub3, stub4, cleaner);
         inOrder.verify(stub1).isDisabled();
-        inOrder.verify(stub1).setUp(mContext);
+        inOrder.verify(stub1).setUp(testInfo);
         inOrder.verify(stub2).isDisabled();
-        inOrder.verify(stub2).setUp(mContext);
+        inOrder.verify(stub2).setUp(testInfo);
         inOrder.verify(cleaner).isDisabled();
-        inOrder.verify(cleaner).setUp(Mockito.any(), Mockito.any());
+        inOrder.verify(cleaner).setUp(Mockito.any());
         inOrder.verify(stub3).isDisabled();
-        inOrder.verify(stub3).setUp(mContext);
+        inOrder.verify(stub3).setUp(testInfo);
         inOrder.verify(stub4).isDisabled();
-        inOrder.verify(stub4).setUp(mContext);
+        inOrder.verify(stub4).setUp(testInfo);
         // tear down
         inOrder.verify(stub4).isDisabled();
-        inOrder.verify(stub4).tearDown(mContext, exception);
+        inOrder.verify(stub4).tearDown(testInfo, exception);
         inOrder.verify(stub3).isDisabled();
-        inOrder.verify(stub3).tearDown(mContext, exception);
+        inOrder.verify(stub3).tearDown(testInfo, exception);
 
-        inOrder.verify(cleaner).tearDown(Mockito.any(), Mockito.any(), Mockito.any());
+        inOrder.verify(cleaner).tearDown(Mockito.any(), Mockito.any());
 
         inOrder.verify(stub2).isDisabled();
-        inOrder.verify(stub2).tearDown(mContext, exception);
+        inOrder.verify(stub2).tearDown(testInfo, exception);
         inOrder.verify(stub1).isDisabled();
         inOrder.verify(stub1).setTestLogger(logger);
-        inOrder.verify(stub1).tearDown(mContext, exception);
+        inOrder.verify(stub1).tearDown(testInfo, exception);
     }
 
     /** Ensure that the full tear down is attempted before throwning an exception. */
@@ -471,14 +476,15 @@ public class InvocationExecutionTest {
         holder.addSpecificConfig(cleaner);
         mConfig.setDeviceConfig(holder);
         mContext.addAllocatedDevice("default", mock(ITestDevice.class));
-
+        TestInformation testInfo =
+                TestInformation.newBuilder().setInvocationContext(mContext).build();
         // Ensure that the original error is the one passed around.
         Throwable exception = new Throwable("Original error");
-        doThrow(new RuntimeException("Oups I failed")).when(stub3).tearDown(mContext, exception);
+        doThrow(new RuntimeException("Oups I failed")).when(stub3).tearDown(testInfo, exception);
 
         try {
-            mExec.doSetup(mContext, mConfig, mMockLogger);
-            mExec.doTeardown(mContext, mConfig, null, exception);
+            mExec.doSetup(testInfo, mConfig, mMockLogger);
+            mExec.doTeardown(testInfo, mConfig, null, exception);
             fail("Should have thrown an exception");
         } catch (RuntimeException expected) {
             // Expected
@@ -486,27 +492,27 @@ public class InvocationExecutionTest {
         // Ensure that even in case of exception, the full tear down goes through before throwing.
         InOrder inOrder = Mockito.inOrder(stub1, stub2, stub3, stub4, cleaner);
         inOrder.verify(stub1).isDisabled();
-        inOrder.verify(stub1).setUp(mContext);
+        inOrder.verify(stub1).setUp(testInfo);
         inOrder.verify(stub2).isDisabled();
-        inOrder.verify(stub2).setUp(mContext);
+        inOrder.verify(stub2).setUp(testInfo);
         inOrder.verify(cleaner).isDisabled();
-        inOrder.verify(cleaner).setUp(Mockito.any(), Mockito.any());
+        inOrder.verify(cleaner).setUp(Mockito.any());
         inOrder.verify(stub3).isDisabled();
-        inOrder.verify(stub3).setUp(mContext);
+        inOrder.verify(stub3).setUp(testInfo);
         inOrder.verify(stub4).isDisabled();
-        inOrder.verify(stub4).setUp(mContext);
+        inOrder.verify(stub4).setUp(testInfo);
         // tear down
         inOrder.verify(stub4).isDisabled();
-        inOrder.verify(stub4).tearDown(mContext, exception);
+        inOrder.verify(stub4).tearDown(testInfo, exception);
         inOrder.verify(stub3).isDisabled();
-        inOrder.verify(stub3).tearDown(mContext, exception);
+        inOrder.verify(stub3).tearDown(testInfo, exception);
 
-        inOrder.verify(cleaner).tearDown(Mockito.any(), Mockito.any(), Mockito.any());
+        inOrder.verify(cleaner).tearDown(Mockito.any(), Mockito.any());
 
         inOrder.verify(stub2).isDisabled();
-        inOrder.verify(stub2).tearDown(mContext, exception);
+        inOrder.verify(stub2).tearDown(testInfo, exception);
         inOrder.verify(stub1).isDisabled();
-        inOrder.verify(stub1).tearDown(mContext, exception);
+        inOrder.verify(stub1).tearDown(testInfo, exception);
     }
 
     /** Ensure we create the shared folder from the resource build. */
@@ -530,9 +536,11 @@ public class InvocationExecutionTest {
         listDeviceConfig.add(holder2);
 
         mConfig.setDeviceConfigList(listDeviceConfig);
+        TestInformation testInfo =
+                TestInformation.newBuilder().setInvocationContext(mContext).build();
         // Download
         EasyMock.replay(mMockDevice);
-        assertTrue(mExec.fetchBuild(mContext, mConfig, null, mMockListener));
+        assertTrue(mExec.fetchBuild(testInfo, mConfig, null, mMockListener));
         EasyMock.verify(mMockDevice);
 
         List<IBuildInfo> builds = mContext.getBuildInfos();
