@@ -16,11 +16,16 @@
 
 package com.android.tradefed.build;
 
+import com.android.annotations.VisibleForTesting;
 import com.android.tradefed.config.Option;
 import com.android.tradefed.config.OptionClass;
 import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.device.StubDevice;
+import com.android.tradefed.invoker.ExecutionFiles;
+import com.android.tradefed.invoker.ExecutionFiles.FilesKey;
+import com.android.tradefed.invoker.logger.CurrentInvocation;
+import com.android.tradefed.invoker.logger.CurrentInvocation.InvocationInfo;
 import com.android.tradefed.util.BuildInfoUtil;
 import com.android.tradefed.util.FileUtil;
 
@@ -74,16 +79,10 @@ public class BootstrapBuildProvider implements IDeviceBuildProvider {
     private File mTestsDir = null;
 
     private boolean mCreatedTestDir = false;
-    private File mWorkDir;
 
     @Override
     public IBuildInfo getBuild() throws BuildRetrievalError {
         throw new UnsupportedOperationException("Call getBuild(ITestDevice)");
-    }
-
-    @Override
-    public void setWorkingDirectory(File workDir) {
-        mWorkDir = workDir;
     }
 
     @Override
@@ -124,12 +123,27 @@ public class BootstrapBuildProvider implements IDeviceBuildProvider {
         if (mTestsDir == null) {
             mCreatedTestDir = true;
             try {
-                mTestsDir = FileUtil.createTempDir("bootstrap-test-dir", mWorkDir);
+                mTestsDir =
+                        FileUtil.createTempDir(
+                                "bootstrap-test-dir",
+                                CurrentInvocation.getInfo(InvocationInfo.WORK_FOLDER));
             } catch (IOException e) {
                 throw new BuildRetrievalError(e.getMessage(), e);
             }
             ((IDeviceBuildInfo) info).setTestsDir(mTestsDir, "1");
         }
+        if (getInvocationFiles() != null) {
+            getInvocationFiles()
+                    .put(
+                            FilesKey.TESTS_DIRECTORY,
+                            mTestsDir,
+                            !mCreatedTestDir /* shouldNotDelete */);
+        }
         return info;
+    }
+
+    @VisibleForTesting
+    ExecutionFiles getInvocationFiles() {
+        return CurrentInvocation.getInvocationFiles();
     }
 }

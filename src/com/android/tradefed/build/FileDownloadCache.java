@@ -17,8 +17,11 @@ package com.android.tradefed.build;
 
 import com.android.ddmlib.Log;
 import com.android.tradefed.command.FatalHostError;
+import com.android.tradefed.invoker.logger.CurrentInvocation;
+import com.android.tradefed.invoker.logger.CurrentInvocation.InvocationInfo;
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.util.FileUtil;
+import com.android.tradefed.util.StreamUtil;
 
 import com.google.common.annotations.VisibleForTesting;
 
@@ -186,13 +189,16 @@ public class FileDownloadCache {
             FileLock fLock = mJvmLocks.get(remoteFilePath);
             if (fLock == null) {
                 File f = new File(mCacheRoot, convertPath(remoteFilePath));
-                try {
-                    f.getParentFile().mkdirs();
-                    f.createNewFile();
-                    fLock = FileChannel.open(f.toPath(), StandardOpenOption.WRITE).lock();
-                    mJvmLocks.put(remoteFilePath, fLock);
-                } catch (IOException e) {
-                    CLog.e(e);
+                // We can't lock a directory
+                if (!f.isDirectory()) {
+                    try {
+                        f.getParentFile().mkdirs();
+                        f.createNewFile();
+                        fLock = FileChannel.open(f.toPath(), StandardOpenOption.WRITE).lock();
+                        mJvmLocks.put(remoteFilePath, fLock);
+                    } catch (IOException e) {
+                        CLog.e(e);
+                    }
                 }
             }
         }
@@ -265,6 +271,8 @@ public class FileDownloadCache {
                     fLock.release();
                 } catch (IOException e) {
                     CLog.e(e);
+                } finally {
+                    StreamUtil.close(fLock.channel());
                 }
             }
         }
@@ -391,7 +399,9 @@ public class FileDownloadCache {
         File hardlinkFile = destFile;
         try {
             if (hardlinkFile == null) {
-                hardlinkFile = FileUtil.createTempFileForRemote(remotePath, null);
+                hardlinkFile =
+                        FileUtil.createTempFileForRemote(
+                                remotePath, CurrentInvocation.getInfo(InvocationInfo.WORK_FOLDER));
             }
             hardlinkFile.delete();
             CLog.d(

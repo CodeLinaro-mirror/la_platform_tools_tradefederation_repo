@@ -22,7 +22,6 @@ import static org.junit.Assert.fail;
 
 import com.android.ddmlib.testrunner.IRemoteAndroidTestRunner;
 import com.android.ddmlib.testrunner.RemoteAndroidTestRunner;
-import com.android.tradefed.build.BuildInfoKey.BuildInfoFileKey;
 import com.android.tradefed.build.IBuildInfo;
 import com.android.tradefed.command.remote.DeviceDescriptor;
 import com.android.tradefed.config.ConfigurationDef;
@@ -174,9 +173,7 @@ public class BaseHostJUnit4TestTest {
     @Test
     public void testRunDeviceTests() throws Exception {
         TestableHostJUnit4Test test = new TestableHostJUnit4Test();
-        test.setDevice(mMockDevice);
-        test.setBuild(mMockBuild);
-        test.setInvocationContext(mMockContext);
+        test.setTestInformation(mTestInfo);
         mMockDevice.executeShellCommand(
                 EasyMock.eq("pm list instrumentation"), EasyMock.anyObject());
         EasyMock.expect(mMockDevice.getIDevice()).andReturn(new StubDevice("serial"));
@@ -199,9 +196,7 @@ public class BaseHostJUnit4TestTest {
     @Test
     public void testRunDeviceTests_assumptionFailure() throws Exception {
         TestableHostJUnit4Test test = new TestableHostJUnit4Test();
-        test.setDevice(mMockDevice);
-        test.setBuild(mMockBuild);
-        test.setInvocationContext(mMockContext);
+        test.setTestInformation(mTestInfo);
         mMockDevice.executeShellCommand(
                 EasyMock.eq("pm list instrumentation"), EasyMock.anyObject());
         EasyMock.expect(mMockDevice.getIDevice()).andReturn(new StubDevice("serial"));
@@ -258,9 +253,7 @@ public class BaseHostJUnit4TestTest {
                         return runner;
                     }
                 };
-        test.setDevice(mMockDevice);
-        test.setBuild(mMockBuild);
-        test.setInvocationContext(mMockContext);
+        test.setTestInformation(mTestInfo);
         test.setAbi(new Abi("arm", "32"));
         EasyMock.expect(
                         mMockDevice.runInstrumentationTests(
@@ -286,9 +279,7 @@ public class BaseHostJUnit4TestTest {
     @Test
     public void testRunDeviceTests_asUser() throws Exception {
         TestableHostJUnit4Test test = new TestableHostJUnit4Test();
-        test.setDevice(mMockDevice);
-        test.setBuild(mMockBuild);
-        test.setInvocationContext(mMockContext);
+        test.setTestInformation(mTestInfo);
         mMockDevice.executeShellCommand(
                 EasyMock.eq("pm list instrumentation"), EasyMock.anyObject());
         EasyMock.expect(mMockDevice.getIDevice()).andReturn(new StubDevice("serial"));
@@ -324,9 +315,7 @@ public class BaseHostJUnit4TestTest {
                         return mockRunner;
                     }
                 };
-        test.setDevice(mMockDevice);
-        test.setBuild(mMockBuild);
-        test.setInvocationContext(mMockContext);
+        test.setTestInformation(mTestInfo);
         EasyMock.expect(
                         mMockDevice.runInstrumentationTests(
                                 (IRemoteAndroidTestRunner) EasyMock.anyObject(),
@@ -356,9 +345,7 @@ public class BaseHostJUnit4TestTest {
     @Test
     public void testRunDeviceTests_crashedInstrumentation() throws Exception {
         FailureHostJUnit4Test test = new FailureHostJUnit4Test();
-        test.setDevice(mMockDevice);
-        test.setBuild(mMockBuild);
-        test.setInvocationContext(mMockContext);
+        test.setTestInformation(mTestInfo);
         mMockDevice.executeShellCommand(
                 EasyMock.eq("pm list instrumentation"), EasyMock.anyObject());
         EasyMock.expect(mMockDevice.getIDevice()).andReturn(new StubDevice("serial"));
@@ -424,8 +411,6 @@ public class BaseHostJUnit4TestTest {
             Map<String, String> properties = new HashMap<>();
             properties.put("ROOT_DIR", fakeTestsDir.getAbsolutePath());
             EasyMock.expect(mMockBuild.getFile("apkFileName")).andReturn(null);
-            EasyMock.expect(mMockBuild.getFile(BuildInfoFileKey.SHARED_RESOURCE_DIR))
-                    .andReturn(null);
             EasyMock.expect(mMockBuild.getBuildAttributes()).andReturn(properties).times(2);
             EasyMock.expect(mMockDevice.getDeviceDescriptor()).andReturn(null);
 
