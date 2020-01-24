@@ -664,6 +664,8 @@ public class ClusterCommandSchedulerTest {
         assertEquals(
                 "0", capturedEvent.getData().get(ClusterCommandEvent.DATA_KEY_FAILED_TEST_COUNT));
         assertEquals(
+                "1", capturedEvent.getData().get(ClusterCommandEvent.DATA_KEY_PASSED_TEST_COUNT));
+        assertEquals(
                 "100",
                 capturedEvent.getData().get(ClusterCommandEvent.DATA_KEY_FETCH_BUILD_TIME_MILLIS));
         assertEquals(
@@ -732,6 +734,8 @@ public class ClusterCommandSchedulerTest {
         // We only count test failure and not assumption failures.
         assertEquals(
                 "2", capturedEvent.getData().get(ClusterCommandEvent.DATA_KEY_FAILED_TEST_COUNT));
+        assertEquals(
+                "0", capturedEvent.getData().get(ClusterCommandEvent.DATA_KEY_PASSED_TEST_COUNT));
         assertEquals(
                 "1",
                 capturedEvent.getData().get(ClusterCommandEvent.DATA_KEY_FAILED_TEST_RUN_COUNT));
@@ -1015,6 +1019,7 @@ public class ClusterCommandSchedulerTest {
         testEnvironment.addEnvVar("ENV2", "env2");
         testEnvironment.addSetupScripts("script1");
         testEnvironment.addSetupScripts("script2");
+        testEnvironment.addJvmOption("option1");
         testEnvironment.addJavaProperty("JAVA1", "java1");
         testEnvironment.addJavaProperty("JAVA2", "java2");
         testEnvironment.setOutputFileUploadUrl("output_file_upload_url");
@@ -1058,6 +1063,7 @@ public class ClusterCommandSchedulerTest {
         envVars.put("TF_WORK_DIR", workDir.getAbsolutePath());
         envVars.putAll(testEnvironment.getEnvVars());
         assertEquals(envVars, test.getEnvVars());
+        assertEquals(testEnvironment.getJvmOptions(), test.getJvmOptions());
         assertEquals(testEnvironment.getSetupScripts(), test.getSetupScripts());
         assertEquals(testEnvironment.getJavaProperties(), test.getJavaProperties());
         assertEquals(testEnvironment.useSubprocessReporting(), test.useSubprocessReporting());

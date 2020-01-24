@@ -77,6 +77,18 @@ public class FileDownloadCacheTest {
     }
 
     /**
+     * Test basic case for {@link FileDownloadCache#fetchRemoteFile(IFileDownloader, String, File)}.
+     */
+    @Test
+    public void testFetchRemoteFile_destFile() throws Exception {
+        setDownloadExpections();
+        EasyMock.replay(mMockDownloader);
+        File destFile = FileUtil.createTempFile("test-download-cache", "txt");
+        assertFetchRemoteFile(REMOTE_PATH, null, destFile);
+        EasyMock.verify(mMockDownloader);
+    }
+
+    /**
      * Test {@link FileDownloadCache#fetchRemoteFile(IFileDownloader, String)} when file can be
      * retrieved from cache.
      */
@@ -189,7 +201,8 @@ public class FileDownloadCacheTest {
         // now be sneaky and delete the cachedFile, so copy will fail
         File cachedFile = mCache.getCachedFile(REMOTE_PATH);
         assertNotNull(cachedFile);
-        cachedFile.delete();
+        boolean res = cachedFile.delete();
+        assertTrue(res);
         File file = null;
         try {
             EasyMock.reset(mMockDownloader);
@@ -214,11 +227,12 @@ public class FileDownloadCacheTest {
         mCache =
                 new FileDownloadCache(mCacheDir) {
                     @Override
-                    File copyFile(String remotePath, File cachedFile) throws BuildRetrievalError {
+                    File copyFile(String remotePath, File cachedFile, File desFile)
+                            throws BuildRetrievalError {
                         if (mFailCopy) {
                             FileUtil.deleteFile(cachedFile);
                         }
-                        return super.copyFile(remotePath, cachedFile);
+                        return super.copyFile(remotePath, cachedFile, desFile);
                     }
                 };
         // perform successful download
@@ -264,6 +278,7 @@ public class FileDownloadCacheTest {
         File cacheDir = FileUtil.createTempDir("cache-unittest");
         File subDir = FileUtil.createTempDir("subdir", cacheDir);
         File file = FileUtil.createTempFile("test-cache-file", ".txt", subDir);
+        FileUtil.writeToFile("test", file);
         File cacheFile = null;
         try {
             mCache = new FileDownloadCache(cacheDir);
@@ -311,11 +326,21 @@ public class FileDownloadCacheTest {
         assertFetchRemoteFile(REMOTE_PATH, null);
     }
 
-    /** Perform one fetchRemoteFile call and verify contents */
     private void assertFetchRemoteFile(String remotePath, List<String> relativePaths)
             throws BuildRetrievalError, IOException {
+        assertFetchRemoteFile(remotePath, relativePaths, null);
+    }
+
+    /** Perform one fetchRemoteFile call and verify contents */
+    private void assertFetchRemoteFile(String remotePath, List<String> relativePaths, File dest)
+            throws BuildRetrievalError, IOException {
         // test downloading file not in cache
-        File fileCopy = mCache.fetchRemoteFile(mMockDownloader, remotePath);
+        File fileCopy = dest;
+        if (dest != null) {
+            mCache.fetchRemoteFile(mMockDownloader, remotePath, dest);
+        } else {
+            fileCopy = mCache.fetchRemoteFile(mMockDownloader, remotePath);
+        }
         try {
             assertNotNull(mCache.getCachedFile(remotePath));
             if (relativePaths == null || relativePaths.size() == 0) {

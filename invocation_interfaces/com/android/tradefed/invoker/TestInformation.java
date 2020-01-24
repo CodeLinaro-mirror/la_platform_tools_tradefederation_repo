@@ -18,6 +18,7 @@ package com.android.tradefed.invoker;
 import com.android.tradefed.build.IBuildInfo;
 import com.android.tradefed.device.ITestDevice;
 
+import java.io.File;
 import java.util.List;
 
 /**
@@ -29,15 +30,27 @@ public class TestInformation {
     private final IInvocationContext mContext;
     /** Properties generated during execution. */
     private final ExecutionProperties mProperties;
+    /**
+     * Files generated during execution that needs to be carried, they will be deleted at the end of
+     * the invocation.
+     */
+    private final ExecutionFiles mExecutionFiles;
+
+    /** Main folder for all dependencies of tests */
+    private final File mDependenciesFolder;
 
     private TestInformation(Builder builder) {
         mContext = builder.mContext;
         mProperties = builder.mProperties;
+        mDependenciesFolder = builder.mDependenciesFolder;
+        mExecutionFiles = builder.mExecutionFiles;
     }
 
     private TestInformation(TestInformation invocationInfo, IInvocationContext moduleContext) {
         mContext = moduleContext;
         mProperties = invocationInfo.mProperties;
+        mDependenciesFolder = invocationInfo.mDependenciesFolder;
+        mExecutionFiles = invocationInfo.mExecutionFiles;
     }
 
     /** Create a builder for creating {@link TestInformation} instances. */
@@ -80,13 +93,30 @@ public class TestInformation {
         return mProperties;
     }
 
+    /**
+     * Returns the files generated during the invocation execution. Passing files through the {@link
+     * ExecutionFiles} is the recommended way to make a file available between target_preparers and
+     * tests.
+     */
+    public ExecutionFiles executionFiles() {
+        return mExecutionFiles;
+    }
+
+    /** Returns the folder where all the dependencies are stored for an invocation. */
+    public File dependenciesFolder() {
+        return mDependenciesFolder;
+    }
+
     /** Builder to create a {@link TestInformation} instance. */
     public static class Builder {
         private IInvocationContext mContext;
         private ExecutionProperties mProperties;
+        private File mDependenciesFolder;
+        private ExecutionFiles mExecutionFiles;
 
         private Builder() {
             mProperties = new ExecutionProperties();
+            mExecutionFiles = new ExecutionFiles();
         }
 
         public TestInformation build() {
@@ -95,6 +125,11 @@ public class TestInformation {
 
         public Builder setInvocationContext(IInvocationContext context) {
             this.mContext = context;
+            return this;
+        }
+
+        public Builder setDependenciesFolder(File dependenciesFolder) {
+            this.mDependenciesFolder = dependenciesFolder;
             return this;
         }
     }
