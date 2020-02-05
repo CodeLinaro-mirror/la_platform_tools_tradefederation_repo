@@ -714,15 +714,9 @@ public class InvocationExecution implements IInvocationExecution {
     }
 
     private void addRetryTime(long retryTimeMs) {
-        long totalRetryMs = retryTimeMs;
-        String retryTime =
-                InvocationMetricLogger.getInvocationMetrics()
-                        .get(InvocationMetricKey.AUTO_RETRY_TIME.toString());
-        if (retryTime != null) {
-            totalRetryMs += Long.parseLong(retryTime) + retryTimeMs;
-        }
+        // InvocationMetricLogger automatically adds the auto retry time.
         InvocationMetricLogger.addInvocationMetrics(
-                InvocationMetricKey.AUTO_RETRY_TIME, Long.toString(totalRetryMs));
+                InvocationMetricKey.AUTO_RETRY_TIME, retryTimeMs);
     }
 
     private void linkExternalDirs(IBuildInfo info, TestInformation testInfo) {
@@ -732,27 +726,32 @@ public class InvocationExecution implements IInvocationExecution {
         }
         // Load environment tests dir.
         if (info instanceof IDeviceBuildInfo) {
+            // TODO: Use tests directory from TestInformation instead.
             File testsDir = ((IDeviceBuildInfo) info).getTestsDir();
             if (testsDir != null && testsDir.exists()) {
-                File targetTestCases =
-                        handleLinkingExternalDirs(
-                                (IDeviceBuildInfo) info,
-                                testsDir,
-                                EnvVariable.ANDROID_TARGET_OUT_TESTCASES,
-                                BuildInfoFileKey.TARGET_LINKED_DIR.getFileKey());
-                if (targetTestCases != null) {
-                    testInfo.executionFiles()
-                            .put(FilesKey.TARGET_TESTS_DIRECTORY, targetTestCases, true);
+                if (testInfo.executionFiles().get(FilesKey.TARGET_TESTS_DIRECTORY) == null) {
+                    File targetTestCases =
+                            handleLinkingExternalDirs(
+                                    (IDeviceBuildInfo) info,
+                                    testsDir,
+                                    EnvVariable.ANDROID_TARGET_OUT_TESTCASES,
+                                    BuildInfoFileKey.TARGET_LINKED_DIR.getFileKey());
+                    if (targetTestCases != null) {
+                        testInfo.executionFiles()
+                                .put(FilesKey.TARGET_TESTS_DIRECTORY, targetTestCases, true);
+                    }
                 }
-                File hostTestCases =
-                        handleLinkingExternalDirs(
-                                (IDeviceBuildInfo) info,
-                                testsDir,
-                                EnvVariable.ANDROID_HOST_OUT_TESTCASES,
-                                BuildInfoFileKey.HOST_LINKED_DIR.getFileKey());
-                if (hostTestCases != null) {
-                    testInfo.executionFiles()
-                            .put(FilesKey.HOST_TESTS_DIRECTORY, hostTestCases, true);
+                if (testInfo.executionFiles().get(FilesKey.HOST_TESTS_DIRECTORY) == null) {
+                    File hostTestCases =
+                            handleLinkingExternalDirs(
+                                    (IDeviceBuildInfo) info,
+                                    testsDir,
+                                    EnvVariable.ANDROID_HOST_OUT_TESTCASES,
+                                    BuildInfoFileKey.HOST_LINKED_DIR.getFileKey());
+                    if (hostTestCases != null) {
+                        testInfo.executionFiles()
+                                .put(FilesKey.HOST_TESTS_DIRECTORY, hostTestCases, true);
+                    }
                 }
             }
         }
