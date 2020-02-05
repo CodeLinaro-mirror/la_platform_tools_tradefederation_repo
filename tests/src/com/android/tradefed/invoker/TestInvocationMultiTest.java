@@ -80,6 +80,10 @@ public class TestInvocationMultiTest {
         mMockConfig = EasyMock.createMock(IConfiguration.class);
         EasyMock.expect(mMockConfig.getPostProcessors()).andReturn(mPostProcessors);
         EasyMock.expect(mMockConfig.getRetryDecision()).andReturn(new BaseRetryDecision());
+        EasyMock.expect(mMockConfig.getConfigurationObject(ShardHelper.SHARED_TEST_INFORMATION))
+                .andReturn(null);
+        EasyMock.expect(mMockConfig.getConfigurationObject(ShardHelper.LAST_SHARD_DETECTOR))
+                .andReturn(null);
         mMockRescheduler = EasyMock.createMock(IRescheduler.class);
         mMockTestListener = EasyMock.createMock(ITestInvocationListener.class);
         mMockLogSaver = EasyMock.createMock(ILogSaver.class);
@@ -176,10 +180,8 @@ public class TestInvocationMultiTest {
         mMockConfig.resolveDynamicOptions();
         mMockConfig.cleanConfigurationData();
         IBuildInfo build1 = new BuildInfo();
-        mProvider1.setWorkingDirectory(EasyMock.anyObject());
         EasyMock.expect(mProvider1.getBuild()).andReturn(build1);
         // Second build is not found
-        mProvider2.setWorkingDirectory(EasyMock.anyObject());
         EasyMock.expect(mProvider2.getBuild()).andReturn(null);
         // The downloaded build is cleaned
         mProvider1.cleanUp(build1);
@@ -373,10 +375,8 @@ public class TestInvocationMultiTest {
         mMockLogSaver.invocationEnded(EasyMock.anyLong());
 
         IBuildInfo build1 = new BuildInfo();
-        mProvider1.setWorkingDirectory(EasyMock.anyObject());
         EasyMock.expect(mProvider1.getBuild()).andReturn(build1);
         // Second build is not found
-        mProvider2.setWorkingDirectory(EasyMock.anyObject());
         EasyMock.expect(mProvider2.getBuild()).andThrow(new BuildRetrievalError("fail"));
         // The downloaded build is cleaned
         mProvider1.cleanUp(build1);
@@ -462,10 +462,8 @@ public class TestInvocationMultiTest {
         mMockLogSaver.invocationEnded(EasyMock.anyLong());
 
         IBuildInfo build1 = new BuildInfo();
-        mProvider1.setWorkingDirectory(EasyMock.anyObject());
         EasyMock.expect(mProvider1.getBuild()).andReturn(build1);
         // Second build is not found
-        mProvider2.setWorkingDirectory(EasyMock.anyObject());
         EasyMock.expect(mProvider2.getBuild()).andThrow(new BuildRetrievalError("fail"));
         // The downloaded build is cleaned
         mProvider1.cleanUp(build1);

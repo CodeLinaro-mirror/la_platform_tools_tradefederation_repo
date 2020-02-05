@@ -2896,8 +2896,9 @@ public class NativeDevice implements IManagedTestDevice {
         }
         // If we go to bootloader, it's probably for flashing so ensure we re-check the provider
         mShouldSkipContentProviderSetup = false;
-        CLog.i("Rebooting device %s in state %s into bootloader", getSerialNumber(),
-                getDeviceState());
+        CLog.i(
+                "Rebooting device %s in state %s into bootloader",
+                getSerialNumber(), getDeviceState());
         if (TestDeviceState.FASTBOOT.equals(getDeviceState())) {
             CLog.i("device %s already in fastboot. Rebooting anyway", getSerialNumber());
             executeFastbootCommand("reboot-bootloader");
@@ -4341,6 +4342,8 @@ public class NativeDevice implements IManagedTestDevice {
             if (idevice instanceof NullDevice) {
                 isTemporary = ((NullDevice) idevice).isTemporary();
             }
+            // All the operations to create the descriptor need to be safe (should not trigger any
+            // device side effects like recovery)
             return new DeviceDescriptor(
                     idevice.getSerialNumber(),
                     null,
@@ -4557,10 +4560,12 @@ public class NativeDevice implements IManagedTestDevice {
             return true;
         }
 
-
+        // Compare the start time with a 1 seconds accuracy due to how the date is computed
         if (currSystemServerProcess.getPid() == prevSystemServerProcess.getPid()
-                && currSystemServerProcess.getStartTime()
-                        == prevSystemServerProcess.getStartTime()) {
+                && Math.abs(
+                                currSystemServerProcess.getStartTime()
+                                        - prevSystemServerProcess.getStartTime())
+                        <= 1) {
             CLog.e(
                     "current system_server: %s different from prev system_server: %s",
                     currSystemServerProcess, prevSystemServerProcess);
@@ -4624,25 +4629,15 @@ public class NativeDevice implements IManagedTestDevice {
     /** {@inheritDoc} */
     @Override
     public String getSimState() {
-        try {
-            return getProperty(SIM_STATE_PROP);
-        } catch (DeviceNotAvailableException e) {
-            CLog.w("Failed to query SIM state for %s", mIDevice.getSerialNumber());
-            CLog.w(e);
-            return null;
-        }
+        // Use ddmlib getProperty directly to avoid possible recovery path
+        return getIDevice().getProperty(SIM_STATE_PROP);
     }
 
     /** {@inheritDoc} */
     @Override
     public String getSimOperator() {
-        try {
-            return getProperty(SIM_OPERATOR_PROP);
-        } catch (DeviceNotAvailableException e) {
-            CLog.w("Failed to query SIM operator for %s", mIDevice.getSerialNumber());
-            CLog.w(e);
-            return null;
-        }
+        // Use ddmlib getProperty directly to avoid possible recovery path
+        return getIDevice().getProperty(SIM_OPERATOR_PROP);
     }
 
     /** {@inheritDoc} */

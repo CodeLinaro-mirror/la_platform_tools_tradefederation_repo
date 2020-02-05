@@ -302,6 +302,11 @@ public class TestInvocationTest {
                         // Avoid re-entry in the current TF invocation scope for unit tests.
                         return new InvocationScope();
                     }
+
+                    @Override
+                    public void registerExecutionFiles(ExecutionFiles executionFiles) {
+                        // Empty of purpose
+                    }
                 };
     }
 
@@ -645,7 +650,6 @@ public class TestInvocationTest {
         mStubConfiguration.setTestInvocationListener(resumeListener);
 
         EasyMock.expect(mMockBuildProvider.getBuild()).andReturn(mMockBuildInfo);
-        mMockBuildProvider.setWorkingDirectory(EasyMock.anyObject());
         EasyMock.expectLastCall().anyTimes();
         resumeListener.invocationStarted(mStubInvocationMetadata);
         EasyMock.expect(resumeListener.getSummary()).andReturn(null);
@@ -1099,7 +1103,6 @@ public class TestInvocationTest {
         mMockBuildInfo.setTestTag(EasyMock.eq(testTag));
         mockProvider.setInvocationContext((IInvocationContext)EasyMock.anyObject());
         EasyMock.expect(mockProvider.getBuild(mMockDevice)).andReturn(mMockBuildInfo);
-        mockProvider.setWorkingDirectory(EasyMock.anyObject());
         EasyMock.expectLastCall().anyTimes();
         mockProvider.cleanUp(mMockBuildInfo);
         EasyMock.expectLastCall().times(2);
@@ -1136,7 +1139,6 @@ public class TestInvocationTest {
         mMockDevice.startLogcat();
         mMockDevice.clearLastConnectedWifiNetwork();
         mMockDevice.stopLogcat();
-        mMockBuildProvider.setWorkingDirectory(EasyMock.anyObject());
         EasyMock.expectLastCall().anyTimes();
     }
 
@@ -1331,6 +1333,9 @@ public class TestInvocationTest {
      */
     @Test
     public void testInvoke_shardableTest_legacy() throws Throwable {
+        TestInformation info =
+                TestInformation.newBuilder().setInvocationContext(mStubInvocationMetadata).build();
+        mStubConfiguration.setConfigurationObject(ShardHelper.SHARED_TEST_INFORMATION, info);
         String command = "empty --test-tag t";
         String[] commandLine = {"empty", "--test-tag", "t"};
         int shardCount = 2;
@@ -1384,6 +1389,9 @@ public class TestInvocationTest {
     /** Test that the before sharding log is properly carried even with auto-retry. */
     @Test
     public void testInvoke_shardableTest_autoRetry() throws Throwable {
+        TestInformation info =
+                TestInformation.newBuilder().setInvocationContext(mStubInvocationMetadata).build();
+        mStubConfiguration.setConfigurationObject(ShardHelper.SHARED_TEST_INFORMATION, info);
         List<ITestInvocationListener> listenerList =
                 mStubConfiguration.getTestInvocationListeners();
         ILogSaverListener logSaverListener = EasyMock.createMock(ILogSaverListener.class);
