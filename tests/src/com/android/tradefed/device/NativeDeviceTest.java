@@ -1666,6 +1666,106 @@ public class NativeDeviceTest {
         EasyMock.verify(mMockIDevice, mMockStateMonitor, mMockDvcMonitor);
     }
 
+    /** Unit test for {@link NativeDevice#rebootIntoBootloader()}}. */
+    @Test
+    public void testRebootIntoBootloader() throws Exception {
+        NativeDevice testDevice =
+                new NativeDevice(mMockIDevice, mMockStateMonitor, mMockDvcMonitor) {
+                    @Override
+                    public TestDeviceState getDeviceState() {
+                        return TestDeviceState.ONLINE;
+                    }
+                };
+        String into = "bootloader";
+        mMockIDevice.reboot(into);
+        EasyMock.expectLastCall();
+        EasyMock.expect(mMockStateMonitor.waitForDeviceBootloader(EasyMock.anyLong()))
+                .andReturn(true);
+        EasyMock.replay(mMockIDevice, mMockStateMonitor, mMockDvcMonitor);
+        testDevice.rebootIntoBootloader();
+        EasyMock.verify(mMockIDevice, mMockStateMonitor, mMockDvcMonitor);
+    }
+
+    /**
+     * Unit test for {@link NativeDevice#rebootIntoBootloader()}} when device is already in fastboot
+     * mode.
+     */
+    @Test
+    public void testRebootIntoBootloader_forceFastboot() throws Exception {
+        TestableAndroidNativeDevice testDevice =
+                new TestableAndroidNativeDevice() {
+                    @Override
+                    public TestDeviceState getDeviceState() {
+                        return TestDeviceState.FASTBOOT;
+                    }
+
+                    @Override
+                    public CommandResult executeFastbootCommand(String... cmdArgs)
+                            throws DeviceNotAvailableException, UnsupportedOperationException {
+                        if (cmdArgs[0].equals("reboot-bootloader")) {
+                            wasCalled = true;
+                        }
+                        return new CommandResult();
+                    }
+                };
+        EasyMock.expect(mMockStateMonitor.waitForDeviceBootloader(EasyMock.anyLong()))
+                .andReturn(true);
+        EasyMock.replay(mMockIDevice, mMockStateMonitor, mMockDvcMonitor);
+        testDevice.rebootIntoBootloader();
+        assertTrue(testDevice.wasCalled);
+        EasyMock.verify(mMockIDevice, mMockStateMonitor, mMockDvcMonitor);
+    }
+
+    /** Unit test for {@link NativeDevice#rebootIntoFastbootd()}}. */
+    @Test
+    public void testRebootIntoFastbootd() throws Exception {
+        NativeDevice testDevice =
+                new NativeDevice(mMockIDevice, mMockStateMonitor, mMockDvcMonitor) {
+                    @Override
+                    public TestDeviceState getDeviceState() {
+                        return TestDeviceState.ONLINE;
+                    }
+                };
+        String into = "fastboot";
+        mMockIDevice.reboot(into);
+        EasyMock.expectLastCall();
+        EasyMock.expect(mMockStateMonitor.waitForDeviceBootloader(EasyMock.anyLong()))
+                .andReturn(true);
+        EasyMock.replay(mMockIDevice, mMockStateMonitor, mMockDvcMonitor);
+        testDevice.rebootIntoFastbootd();
+        EasyMock.verify(mMockIDevice, mMockStateMonitor, mMockDvcMonitor);
+    }
+
+    /**
+     * Unit test for {@link NativeDevice#rebootIntoFastbootd()}} when device is already in fastboot
+     * mode.
+     */
+    @Test
+    public void testRebootIntoFastbootd_forceFastboot() throws Exception {
+        TestableAndroidNativeDevice testDevice =
+                new TestableAndroidNativeDevice() {
+                    @Override
+                    public TestDeviceState getDeviceState() {
+                        return TestDeviceState.FASTBOOT;
+                    }
+
+                    @Override
+                    public CommandResult executeFastbootCommand(String... cmdArgs)
+                            throws DeviceNotAvailableException, UnsupportedOperationException {
+                        if (cmdArgs[0].equals("reboot-fastboot")) {
+                            wasCalled = true;
+                        }
+                        return new CommandResult();
+                    }
+                };
+        EasyMock.expect(mMockStateMonitor.waitForDeviceBootloader(EasyMock.anyLong()))
+                .andReturn(true);
+        EasyMock.replay(mMockIDevice, mMockStateMonitor, mMockDvcMonitor);
+        testDevice.rebootIntoFastbootd();
+        assertTrue(testDevice.wasCalled);
+        EasyMock.verify(mMockIDevice, mMockStateMonitor, mMockDvcMonitor);
+    }
+
     /** Unit test for {@link NativeDevice#unlockDevice()} already decrypted. */
     @Test
     public void testUnlockDevice_skipping() throws Exception {
@@ -3052,4 +3152,50 @@ public class NativeDeviceTest {
         EasyMock.verify(mMockIDevice);
     }
 
+    /** Test {@link NativeDevice#getLaunchApiLevel()} with ro.product.first_api_level being set. */
+    @Test
+    public void testGetLaunchApiLevel_w_first_api() throws DeviceNotAvailableException {
+        EasyMock.expect(mMockIDevice.getProperty(DeviceProperties.FIRST_API_LEVEL)).andReturn("23");
+        mTestDevice =
+                new TestableAndroidNativeDevice() {
+                    @Override
+                    public int getApiLevel() throws DeviceNotAvailableException {
+                        return 29;
+                    }
+                };
+        EasyMock.replay(mMockIDevice);
+        assertEquals(23, mTestDevice.getLaunchApiLevel());
+        EasyMock.verify(mMockIDevice);
+    }
+
+    /**
+     * Test {@link NativeDevice#getLaunchApiLevel()} without ro.product.first_api_level being set.
+     */
+    @Test
+    public void testGetLaunchApiLevel_wo_first_api() throws DeviceNotAvailableException {
+        mTestDevice =
+                new TestableAndroidNativeDevice() {
+                    @Override
+                    public int getApiLevel() throws DeviceNotAvailableException {
+                        return 29;
+                    }
+                };
+        assertEquals(29, mTestDevice.getLaunchApiLevel());
+    }
+
+    /** Test {@link NativeDevice#getLaunchApiLevel()} with NumberFormatException be asserted. */
+    @Test
+    public void testGetLaunchApiLevel_w_exception() throws DeviceNotAvailableException {
+        EasyMock.expect(mMockIDevice.getProperty(DeviceProperties.FIRST_API_LEVEL)).andReturn("R");
+        mTestDevice =
+                new TestableAndroidNativeDevice() {
+                    @Override
+                    public int getApiLevel() throws DeviceNotAvailableException {
+                        return 29;
+                    }
+                };
+        EasyMock.replay(mMockIDevice);
+        assertEquals(29, mTestDevice.getLaunchApiLevel());
+        EasyMock.verify(mMockIDevice);
+    }
 }

@@ -125,6 +125,16 @@ public interface INativeDevice {
     public boolean setProperty(String propKey, String propValue) throws DeviceNotAvailableException;
 
     /**
+     * Retrieve the given fastboot variable value from the device.
+     *
+     * @param variableName the variable name
+     * @return the property value or <code>null</code> if it does not exist
+     * @throws DeviceNotAvailableException, UnsupportedOperationException
+     */
+    public String getFastbootVariable(String variableName)
+            throws DeviceNotAvailableException, UnsupportedOperationException;
+
+    /**
      * Convenience method to get the bootloader version of this device.
      * <p/>
      * Will attempt to retrieve bootloader version from the device's current state. (ie if device
@@ -569,6 +579,13 @@ public interface INativeDevice {
     public boolean isRuntimePermissionSupported() throws DeviceNotAvailableException;
 
     /**
+     * Check whether platform on device supports app enumeration
+     * @return True if app enumeration is supported, false otherwise
+     * @throws DeviceNotAvailableException
+     */
+    public boolean isAppEnumerationSupported() throws DeviceNotAvailableException;
+
+    /**
      * Retrieves a file off device.
      *
      * @param remoteFilePath the absolute path to file on device.
@@ -925,6 +942,16 @@ public interface INativeDevice {
     public void reboot(@Nullable String reason) throws DeviceNotAvailableException;
 
     /**
+     * Reboots the device into fastbootd mode.
+     *
+     * <p>Blocks until device is in fastbootd mode.
+     *
+     * @throws DeviceNotAvailableException if connection with device is lost and cannot be
+     *     recovered.
+     */
+    public void rebootIntoFastbootd() throws DeviceNotAvailableException;
+
+    /**
      * Reboots only userspace part of device.
      *
      * <p>Blocks until device becomes available.
@@ -1249,6 +1276,14 @@ public interface INativeDevice {
      * @throws DeviceNotAvailableException
      */
     public int getApiLevel() throws DeviceNotAvailableException;
+
+    /**
+     * Get the device's first launched API Level. Defaults to {@link #UNKNOWN_API_LEVEL}.
+     *
+     * @return an integer indicating the first launched API Level of device
+     * @throws DeviceNotAvailableException
+     */
+    public int getLaunchApiLevel() throws DeviceNotAvailableException;
 
     /**
      * Check whether or not a feature is currently supported given a minimally supported level. This
