@@ -27,7 +27,8 @@ public class FailureDescription {
     // The error message generated from the failure
     private String mErrorMessage;
     // Optional: The category of the failure
-    private @Nullable TestRecordProto.FailureStatus mFailureStatus;
+    private @Nullable TestRecordProto.FailureStatus mFailureStatus =
+            TestRecordProto.FailureStatus.UNSET;
 
     FailureDescription() {}
 
@@ -42,6 +43,9 @@ public class FailureDescription {
 
     /** Returns the FailureStatus associated with the failure. Can be null. */
     public @Nullable TestRecordProto.FailureStatus getFailureStatus() {
+        if (TestRecordProto.FailureStatus.UNSET.equals(mFailureStatus)) {
+            return null;
+        }
         return mFailureStatus;
     }
 
@@ -79,5 +83,27 @@ public class FailureDescription {
         info.mErrorMessage = errorMessage;
         info.mFailureStatus = status;
         return info;
+    }
+
+    @Override
+    public int hashCode() {
+        final int prime = 31;
+        int result = 1;
+        result = prime * result + ((mErrorMessage == null) ? 0 : mErrorMessage.hashCode());
+        result = prime * result + ((mFailureStatus == null) ? 0 : mFailureStatus.hashCode());
+        return result;
+    }
+
+    @Override
+    public boolean equals(Object obj) {
+        if (this == obj) return true;
+        if (obj == null) return false;
+        if (getClass() != obj.getClass()) return false;
+        FailureDescription other = (FailureDescription) obj;
+        if (mErrorMessage == null) {
+            if (other.mErrorMessage != null) return false;
+        } else if (!mErrorMessage.equals(other.mErrorMessage)) return false;
+        if (mFailureStatus != other.mFailureStatus) return false;
+        return true;
     }
 }
