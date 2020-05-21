@@ -33,6 +33,7 @@ import com.android.tradefed.result.LogDataType;
 import com.android.tradefed.result.ResultForwarder;
 import com.android.tradefed.result.proto.TestRecordProto.FailureStatus;
 import com.android.tradefed.testtype.IRemoteTest;
+import com.android.tradefed.testtype.ITestFilterReceiver;
 import com.android.tradefed.testtype.PythonUnitTestResultParser;
 import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
@@ -41,23 +42,43 @@ import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.SubprocessTestResultsParser;
 
+import com.google.common.base.Joiner;
+
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Formatter;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
-/** Host test meant to run a python binary file from the Android Build system (Soong) */
+/**
+ * Host test meant to run a python binary file from the Android Build system (Soong)
+ *
+ * <p>The test runner supports include-filter and exclude-filter. Note that exclude-filter works by
+ * ignoring the test result, instead of skipping the actual test. The tests specified in the
+ * exclude-filter will still be executed.
+ */
 @OptionClass(alias = "python-host")
-public class PythonBinaryHostTest implements IRemoteTest {
+public class PythonBinaryHostTest implements IRemoteTest, ITestFilterReceiver {
 
     protected static final String ANDROID_SERIAL_VAR = "ANDROID_SERIAL";
+    protected static final String LD_LIBRARY_PATH = "LD_LIBRARY_PATH";
     protected static final String PATH_VAR = "PATH";
     protected static final long PATH_TIMEOUT_MS = 60000L;
 
+    @VisibleForTesting static final String USE_TEST_OUTPUT_FILE_OPTION = "use-test-output-file";
+    static final String TEST_OUTPUT_FILE_FLAG = "test-output-file";
+
     private static final String PYTHON_LOG_STDERR_FORMAT = "%s-stderr";
+    private static final String PYTHON_LOG_TEST_OUTPUT_FORMAT = "%s-test-output";
+
+    private Set<String> mIncludeFilters = new LinkedHashSet<>();
+    private Set<String> mExcludeFilters = new LinkedHashSet<>();
+    private String mLdLibraryPath = null;
 
     @Option(name = "par-file-name", description = "The binary names inside the build info to run.")
     private Set<String> mBinaryNames = new HashSet<>();
@@ -91,13 +112,91 @@ public class PythonBinaryHostTest implements IRemoteTest {
     )
     private List<String> mTestOptions = new ArrayList<>();
 
+    @Option(
+            name = USE_TEST_OUTPUT_FILE_OPTION,
+            description =
+                    "Whether the test should write results to the file specified via the --"
+                            + TEST_OUTPUT_FILE_FLAG
+                            + " flag instead of stderr which could contain spurious messages that "
+                            + "break result parsing. Using this option requires that the Python "
+                            + "test have the necessary logic to accept the flag and write results "
+                            + "in the expected format.")
+    private boolean mUseTestOutputFile = false;
+
     private TestInformation mTestInfo;
     private IRunUtil mRunUtil;
+
+    /** {@inheritDoc} */
+    @Override
+    public void addIncludeFilter(String filter) {
+        mIncludeFilters.add(filter);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void addExcludeFilter(String filter) {
+        mExcludeFilters.add(filter);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void addAllIncludeFilters(Set<String> filters) {
+        mIncludeFilters.addAll(filters);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void addAllExcludeFilters(Set<String> filters) {
+        mExcludeFilters.addAll(filters);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void clearIncludeFilters() {
+        mIncludeFilters.clear();
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void clearExcludeFilters() {
+        mExcludeFilters.clear();
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public Set<String> getIncludeFilters() {
+        return mIncludeFilters;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public Set<String> getExcludeFilters() {
+        return mExcludeFilters;
+    }
 
     @Override
     public final void run(TestInformation testInfo, ITestInvocationListener listener)
             throws DeviceNotAvailableException {
         mTestInfo = testInfo;
+        File testDir = mTestInfo.executionFiles().get(FilesKey.HOST_TESTS_DIRECTORY);
+        if (testDir == null || !testDir.exists()) {
+            testDir = mTestInfo.executionFiles().get(FilesKey.TESTS_DIRECTORY);
+        }
+        if (testDir != null && testDir.exists()) {
+            File libDir = new File(testDir, "lib");
+            List<String> ldLibraryPath = new ArrayList<>();
+            if (libDir.exists()) {
+                ldLibraryPath.add(libDir.getAbsolutePath());
+            }
+
+            File lib64Dir = new File(testDir, "lib64");
+            if (lib64Dir.exists()) {
+                ldLibraryPath.add(lib64Dir.getAbsolutePath());
+            }
+            if (!ldLibraryPath.isEmpty()) {
+                mLdLibraryPath = Joiner.on(":").join(ldLibraryPath);
+            }
+        }
         List<File> pythonFilesList = findParFiles();
         for (File pyFile : pythonFilesList) {
             if (!pyFile.exists()) {
@@ -146,9 +245,24 @@ public class PythonBinaryHostTest implements IRemoteTest {
             commandLine.add(mTestInfo.getDevice().getSerialNumber());
         }
 
+        if (mLdLibraryPath != null) {
+            getRunUtil().setEnvVariable(LD_LIBRARY_PATH, mLdLibraryPath);
+        }
         if (mInjectAndroidSerialVar) {
             getRunUtil()
                     .setEnvVariable(ANDROID_SERIAL_VAR, mTestInfo.getDevice().getSerialNumber());
+        }
+
+        File tempTestOutputFile = null;
+        if (mUseTestOutputFile) {
+            try {
+                tempTestOutputFile = FileUtil.createTempFile("python-test-output", ".txt");
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+
+            commandLine.add("--" + TEST_OUTPUT_FILE_FLAG);
+            commandLine.add(tempTestOutputFile.getAbsolutePath());
         }
 
         File updatedAdb = testInfo.executionFiles().get(FilesKey.ADB_BINARY);
@@ -203,39 +317,75 @@ public class PythonBinaryHostTest implements IRemoteTest {
                     result.getStdout(), result.getStderr());
         }
 
-        File resultFile = null;
+        File stderrFile = null;
         try {
-            resultFile = FileUtil.createTempFile("python-res", ".txt");
-            FileUtil.writeToFile(result.getStderr(), resultFile);
-            try (FileInputStreamSource data = new FileInputStreamSource(resultFile)) {
-                listener.testLog(
-                        String.format(PYTHON_LOG_STDERR_FORMAT, runName), LogDataType.TEXT, data);
+            // Note that we still log stderr when parsing results from a test-written output file
+            // since it most likely contains useful debugging information.
+            stderrFile = FileUtil.createTempFile("python-res", ".txt");
+            FileUtil.writeToFile(result.getStderr(), stderrFile);
+            testLogFile(listener, String.format(PYTHON_LOG_STDERR_FORMAT, runName), stderrFile);
+
+            File testOutputFile = stderrFile;
+            String testOutput = result.getStderr();
+
+            if (mUseTestOutputFile) {
+                testOutputFile = tempTestOutputFile;
+                // This assumes that the output file is encoded using the same charset as the
+                // currently configured default.
+                testOutput = FileUtil.readStringFromFile(testOutputFile);
+                testLogFile(
+                        listener,
+                        String.format(PYTHON_LOG_TEST_OUTPUT_FORMAT, runName),
+                        testOutputFile);
             }
+
             // If it doesn't have the std output TEST_RUN_STARTED, use regular parser.
-            if (!result.getStderr().contains("TEST_RUN_STARTED")) {
+            if (!testOutput.contains("TEST_RUN_STARTED")) {
                 // Attempt to parse the pure python output
                 PythonUnitTestResultParser pythonParser =
-                        new PythonUnitTestResultParser(forwarder, "python-run");
-                pythonParser.processNewLines(result.getStderr().split("\n"));
+                        new PythonUnitTestResultParser(
+                                Arrays.asList(forwarder),
+                                "python-run",
+                                mIncludeFilters,
+                                mExcludeFilters);
+                pythonParser.processNewLines(testOutput.split("\n"));
             } else {
+                if (!mIncludeFilters.isEmpty() || !mExcludeFilters.isEmpty()) {
+                    throw new RuntimeException(
+                            "Non-unittest python test does not support using filters in "
+                                    + "PythonBinaryHostTest. Please use test runner "
+                                    + "ExecutableHostTest instead.");
+                }
                 try (SubprocessTestResultsParser parser =
                         new SubprocessTestResultsParser(forwarder, mTestInfo.getContext())) {
-                    parser.parseFile(resultFile);
+                    parser.parseFile(testOutputFile);
                 }
             }
         } catch (RuntimeException e) {
-            reportFailure(
-                    listener,
-                    runName,
-                    String.format(
-                            "Failed to parse the python logs: %s. Please ensure that verbosity "
-                                    + "of output is high enough to be parsed.",
-                            e.getMessage()));
+            StringBuilder message = new StringBuilder();
+            Formatter formatter = new Formatter(message);
+
+            formatter.format(
+                    "Failed to parse the python logs: %s. Please ensure that verbosity of "
+                            + "output is high enough to be parsed.",
+                    e.getMessage());
+
+            if (mUseTestOutputFile) {
+                formatter.format(
+                        " Make sure that your test writes its output to the file specified "
+                                + "by the --%s flag and that its contents (%s) are in the format "
+                                + "expected by the test runner.",
+                        TEST_OUTPUT_FILE_FLAG,
+                        String.format(PYTHON_LOG_TEST_OUTPUT_FORMAT, runName));
+            }
+
+            reportFailure(listener, runName, message.toString());
             CLog.e(e);
         } catch (IOException e) {
             throw new RuntimeException(e);
         } finally {
-            FileUtil.deleteFile(resultFile);
+            FileUtil.deleteFile(stderrFile);
+            FileUtil.deleteFile(tempTestOutputFile);
         }
     }
 
@@ -261,8 +411,14 @@ public class PythonBinaryHostTest implements IRemoteTest {
         listener.testRunEnded(0L, new HashMap<String, Metric>());
     }
 
+    private static void testLogFile(ITestInvocationListener listener, String dataName, File f) {
+        try (FileInputStreamSource data = new FileInputStreamSource(f)) {
+            listener.testLog(dataName, LogDataType.TEXT, data);
+        }
+    }
+
     /** Result forwarder to replace the run name by the binary name. */
-    public class PythonForwarder extends ResultForwarder {
+    public static class PythonForwarder extends ResultForwarder {
 
         private String mRunName;
 

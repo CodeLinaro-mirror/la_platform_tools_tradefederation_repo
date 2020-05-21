@@ -24,10 +24,12 @@ import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.StubDevice;
 import com.android.tradefed.log.ITestLogger;
 import com.android.tradefed.log.LogUtil.CLog;
+import com.android.tradefed.result.FailureDescription;
 import com.android.tradefed.result.FileInputStreamSource;
 import com.android.tradefed.result.ITestInvocationListener;
 import com.android.tradefed.result.LogDataType;
 import com.android.tradefed.result.TestDescription;
+import com.android.tradefed.result.proto.TestRecordProto.FailureStatus;
 import com.android.tradefed.testtype.IDeviceTest;
 import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
@@ -52,13 +54,6 @@ public class ExecutableHostTest extends ExecutableBaseTest {
     private static final String ANDROID_SERIAL = "ANDROID_SERIAL";
     private static final String LOG_STDOUT_TAG = "-binary-stdout-";
     private static final String LOG_STDERR_TAG = "-binary-stderr-";
-
-    @Option(
-        name = "per-binary-timeout",
-        isTimeVal = true,
-        description = "Timeout applied to each binary for their execution."
-    )
-    private long mTimeoutPerBinaryMs = 5 * 60 * 1000L;
 
     @Option(
         name = "relative-path-execution",
@@ -133,20 +128,24 @@ public class ExecutableHostTest extends ExecutableBaseTest {
                 FileOutputStream stderrStream = new FileOutputStream(stderr); ) {
             CommandResult res =
                     runUtil.runTimedCmd(
-                            mTimeoutPerBinaryMs,
+                            getTimeoutPerBinaryMs(),
                             stdoutStream,
                             stderrStream,
                             command.toArray(new String[0]));
             if (!CommandStatus.SUCCESS.equals(res.getStatus())) {
+                FailureStatus status = FailureStatus.TEST_FAILURE;
                 // Everything should be outputted in stdout with our redirect above.
                 String errorMessage = FileUtil.readStringFromFile(stdout);
                 if (CommandStatus.TIMED_OUT.equals(res.getStatus())) {
                     errorMessage += "\nTimeout.";
+                    status = FailureStatus.TIMED_OUT;
                 }
                 if (res.getExitCode() != null) {
                     errorMessage += String.format("\nExit Code: %s", res.getExitCode());
                 }
-                listener.testFailed(description, errorMessage);
+                listener.testFailed(
+                        description,
+                        FailureDescription.create(errorMessage).setFailureStatus(status));
             }
         } finally {
             logFile(stdout, listener);
