@@ -710,7 +710,9 @@ if __name__ == '__main__':
     with atest_execution_info.AtestExecutionInfo(sys.argv[1:],
                                                  RESULTS_DIR,
                                                  ARGS) as result_file:
-        metrics_base.MetricsBase.tool_name = constants.TOOL_NAME
+        if not ARGS.no_metrics:
+            atest_utils.print_data_collection_notice()
+            metrics_base.MetricsBase.tool_name = constants.TOOL_NAME
         EXIT_CODE = main(sys.argv[1:], RESULTS_DIR, ARGS)
         DETECTOR = bug_detector.BugDetector(sys.argv[1:], EXIT_CODE)
         metrics.LocalDetectEvent(
