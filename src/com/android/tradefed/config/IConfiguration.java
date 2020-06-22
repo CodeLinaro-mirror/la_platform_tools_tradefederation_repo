@@ -41,6 +41,7 @@ import java.io.PrintStream;
 import java.io.PrintWriter;
 import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Configuration information for a TradeFederation invocation.
@@ -261,6 +262,17 @@ public interface IConfiguration {
      * @return a {link IConfiguration} copy
      */
     public IConfiguration clone();
+
+    /**
+     * Create a base clone from {@link #clone()} then deep clone the list of given config object.
+     *
+     * @param objectToDeepClone The list of configuration object to deep clone.
+     * @param client The keystore client.
+     * @return The partially deep cloned config.
+     * @throws ConfigurationException
+     */
+    public IConfiguration partialDeepClone(List<String> objectToDeepClone, IKeyStoreClient client)
+            throws ConfigurationException;
 
     /**
      * Replace the current {@link IBuildProvider} in the configuration.
@@ -502,13 +514,21 @@ public interface IConfiguration {
      * Resolve options of {@link File} pointing to a remote location. This requires {@link
      * #cleanConfigurationData()} to be called to clean up the files.
      *
+     * @param resolver the {@link DynamicRemoteFileResolver} to resolve the files
      * @throws BuildRetrievalError
      * @throws ConfigurationException
      */
-    public void resolveDynamicOptions() throws ConfigurationException, BuildRetrievalError;
+    public void resolveDynamicOptions(DynamicRemoteFileResolver resolver)
+            throws ConfigurationException, BuildRetrievalError;
 
     /** Delete any files that was downloaded to resolved Option fields of remote files. */
     public void cleanConfigurationData();
+
+    /** Add files that must be cleaned during {@link #cleanConfigurationData()} */
+    public void addFilesToClean(Set<File> toBeCleaned);
+
+    /** Get the list of files that will be cleaned during {@link #cleanConfigurationData()} */
+    public Set<File> getFilesToClean();
 
     /**
      * Sets the command line used to create this {@link IConfiguration}.

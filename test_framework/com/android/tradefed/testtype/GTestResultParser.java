@@ -19,8 +19,10 @@ import com.android.ddmlib.IShellOutputReceiver;
 import com.android.ddmlib.MultiLineReceiver;
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.metrics.proto.MetricMeasurement.Metric;
+import com.android.tradefed.result.FailureDescription;
 import com.android.tradefed.result.ITestInvocationListener;
 import com.android.tradefed.result.TestDescription;
+import com.android.tradefed.result.proto.TestRecordProto.FailureStatus;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -748,8 +750,10 @@ public class GTestResultParser extends MultiLineReceiver {
             clearCurrentTestResult();
         }
         // Report the test run failed
+        FailureDescription error = FailureDescription.create(errorMsg);
+        error.setFailureStatus(FailureStatus.TEST_FAILURE);
         for (ITestInvocationListener listener : mTestListeners) {
-            listener.testRunFailed(errorMsg);
+            listener.testRunFailed(error);
             listener.testRunEnded(mTotalRunTime, getRunMetrics());
         }
     }
@@ -760,20 +764,31 @@ public class GTestResultParser extends MultiLineReceiver {
     @Override
     public void done() {
         super.done();
-        if (mNumTestsExpected > mNumTestsRun) {
+        // To make sure the test fail run will only be reported for this run.
+        if (mTestRunStartReported && (mNumTestsExpected > mNumTestsRun)) {
             handleTestRunFailed(String.format("Test run incomplete. Expected %d tests, received %d",
                     mNumTestsExpected, mNumTestsRun));
+            // Reset TestRunStart flag to prevent report twice in the same run.
+            mTestRunStartReported = false;
+            mTestRunInProgress = false;
         } else if (mTestRunInProgress) {
             handleTestRunFailed("No test results");
+            mTestRunInProgress = false;
         } else if (!mSeenOneTestRunStart) {
             for (ITestInvocationListener listener : mTestListeners) {
                 listener.testRunStarted(mTestRunName, 0);
                 listener.testRunFailed(
-                        String.format(
-                                "%s did not report any run:\n%s",
-                                mTestRunName, String.join("\n", mTrackLogsBeforeRunStart)));
+                        createFailure(
+                                String.format(
+                                        "%s did not report any run:\n%s",
+                                        mTestRunName,
+                                        String.join("\n", mTrackLogsBeforeRunStart))));
                 listener.testRunEnded(0L, new HashMap<String, Metric>());
             }
         }
+    }
+
+    private FailureDescription createFailure(String message) {
+        return FailureDescription.create(message, FailureStatus.TEST_FAILURE);
     }
 }

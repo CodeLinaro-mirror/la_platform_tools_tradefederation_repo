@@ -18,6 +18,9 @@ package com.android.tradefed.testtype;
 import com.android.tradefed.build.BuildRetrievalError;
 import com.android.tradefed.build.IBuildInfo;
 import com.android.tradefed.config.ConfigurationException;
+import com.android.tradefed.config.DynamicRemoteFileResolver;
+import com.android.tradefed.config.IConfiguration;
+import com.android.tradefed.config.IConfigurationReceiver;
 import com.android.tradefed.config.Option;
 import com.android.tradefed.config.Option.Importance;
 import com.android.tradefed.config.OptionClass;
@@ -28,12 +31,15 @@ import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.invoker.TestInformation;
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.metrics.proto.MetricMeasurement.Metric;
+import com.android.tradefed.result.FailureDescription;
 import com.android.tradefed.result.ITestInvocationListener;
 import com.android.tradefed.result.ResultForwarder;
 import com.android.tradefed.result.TestDescription;
+import com.android.tradefed.result.proto.TestRecordProto.FailureStatus;
 import com.android.tradefed.testtype.host.PrettyTestEventLogger;
 import com.android.tradefed.testtype.junit4.CarryDnaeError;
 import com.android.tradefed.testtype.junit4.JUnit4ResultForwarder;
+import com.android.tradefed.testtype.suite.ModuleDefinition;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.JUnit4TestFilter;
 import com.android.tradefed.util.StreamUtil;
@@ -63,6 +69,7 @@ import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.net.MalformedURLException;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.util.ArrayDeque;
@@ -94,7 +101,8 @@ public class HostTest
                 IBuildReceiver,
                 IAbiReceiver,
                 IShardableTest,
-                IRuntimeHintProvider {
+                IRuntimeHintProvider,
+                IConfigurationReceiver {
 
     @Option(name = "class", description = "The JUnit test classes to run, in the format "
             + "<package>.<class>. eg. \"com.android.foo.Bar\". This field can be repeated.",
@@ -164,6 +172,7 @@ public class HostTest
     )
     private boolean mEnableHostDeviceLogs = true;
 
+    private IConfiguration mConfig;
     private ITestDevice mDevice;
     private IBuildInfo mBuildInfo;
     private IAbi mAbi;
@@ -172,10 +181,14 @@ public class HostTest
     private boolean mSkipTestClassCheck = false;
 
     private List<Object> mTestMethods;
+    private List<Class<?>> mLoadedClasses = new ArrayList<>();
+    private List<URLClassLoader> mOpenClassLoaders = new ArrayList<>();
 
     // Initialized as -1 to indicate that this value needs to be recalculated
     // when test count is requested.
     private int mNumTestCases = -1;
+
+    private List<File> mJUnit4JarFiles = new ArrayList<>();
 
     private static final String EXCLUDE_NO_TEST_FAILURE = "org.junit.runner.manipulation.Filter";
     private static final String TEST_FULL_NAME_FORMAT = "%s#%s";
@@ -190,6 +203,11 @@ public class HostTest
 
     public void setTestInformation(TestInformation testInfo) {
         mTestInfo = testInfo;
+    }
+
+    @Override
+    public void setConfiguration(IConfiguration configuration) {
+        mConfig = configuration;
     }
 
     /**
@@ -342,7 +360,7 @@ public class HostTest
                 }
             } else if (hasJUnit4Annotation(classObj)) {
                 Request req = Request.aClass(classObj);
-                req = req.filterWith(new JUnit4TestFilter(mFilterHelper));
+                req = req.filterWith(new JUnit4TestFilter(mFilterHelper, mJUnit4JarFiles));
                 Runner checkRunner = req.getRunner();
                 // If no tests are remaining after filtering, checkRunner is ErrorReportingRunner.
                 // testCount() for ErrorReportingRunner returns 1, skip this classObj in this case.
@@ -492,32 +510,46 @@ public class HostTest
         mFilterHelper.addAllExcludeAnnotation(mExcludeAnnotations);
 
         try {
-            List<Class<?>> classes = getClasses();
-            if (!mSkipTestClassCheck) {
-                if (classes.isEmpty()) {
-                    throw new IllegalArgumentException("Missing Test class name");
+            try {
+                List<Class<?>> classes = getClasses();
+                if (!mSkipTestClassCheck) {
+                    if (classes.isEmpty()) {
+                        throw new IllegalArgumentException("No '--class' option was specified.");
+                    }
                 }
+                if (mMethodName != null && classes.size() > 1) {
+                    throw new IllegalArgumentException(
+                            String.format(
+                                    "'--method' only supports one '--class' name. Multiple were "
+                                            + "given: '%s'",
+                                    classes));
+                }
+            } catch (IllegalArgumentException e) {
+                listener.testRunStarted(this.getClass().getCanonicalName(), 0);
+                FailureDescription failureDescription =
+                        FailureDescription.create(StreamUtil.getStackTrace(e));
+                failureDescription.setFailureStatus(FailureStatus.TEST_FAILURE);
+                listener.testRunFailed(failureDescription);
+                listener.testRunEnded(0L, new HashMap<String, Metric>());
+                throw e;
             }
-            if (mMethodName != null && classes.size() > 1) {
-                throw new IllegalArgumentException("Method name given with multiple test classes");
-            }
-        } catch (IllegalArgumentException e) {
-            // TODO: If possible in some cases, carry the name of the failed class in the run start
-            listener.testRunStarted(this.getClass().getCanonicalName(), 0);
-            listener.testRunFailed(e.getMessage());
-            listener.testRunEnded(0L, new HashMap<String, Metric>());
-            throw e;
-        }
 
-        // Add a pretty logger to the events to mark clearly start/end of test cases.
-        if (mEnableHostDeviceLogs) {
-            PrettyTestEventLogger logger = new PrettyTestEventLogger(mTestInfo.getDevices());
-            listener = new ResultForwarder(logger, listener);
-        }
-        if (mTestMethods != null) {
-            runTestCases(listener);
-        } else {
-            runTestClasses(listener);
+            // Add a pretty logger to the events to mark clearly start/end of test cases.
+            if (mEnableHostDeviceLogs) {
+                PrettyTestEventLogger logger = new PrettyTestEventLogger(mTestInfo.getDevices());
+                listener = new ResultForwarder(logger, listener);
+            }
+            if (mTestMethods != null) {
+                runTestCases(listener);
+            } else {
+                runTestClasses(listener);
+            }
+        } finally {
+            mLoadedClasses.clear();
+            for (URLClassLoader cl : mOpenClassLoaders) {
+                StreamUtil.close(cl);
+            }
+            mOpenClassLoaders.clear();
         }
     }
 
@@ -550,11 +582,21 @@ public class HostTest
                     includes.add(String.format(TEST_FULL_NAME_FORMAT, classObj.getName(),
                             mMethodName));
                 }
-
                 // Running in a full JUnit4 manner, no downgrade to JUnit3 {@link Test}
                 Request req = Request.aClass(classObj);
-                req = req.filterWith(new JUnit4TestFilter(mFilterHelper));
-                Runner checkRunner = req.getRunner();
+                Runner checkRunner = null;
+                try {
+                    req = req.filterWith(new JUnit4TestFilter(mFilterHelper, mJUnit4JarFiles));
+                    checkRunner = req.getRunner();
+                } catch (IllegalArgumentException e) {
+                    listener.testRunStarted(classObj.getName(), 0);
+                    FailureDescription failureDescription =
+                            FailureDescription.create(StreamUtil.getStackTrace(e));
+                    failureDescription.setFailureStatus(FailureStatus.TEST_FAILURE);
+                    listener.testRunFailed(failureDescription);
+                    listener.testRunEnded(0L, new HashMap<String, Metric>());
+                    throw e;
+                }
                 runJUnit4Tests(listener, checkRunner, classObj.getName());
             } else {
                 throw new IllegalArgumentException(
@@ -579,7 +621,17 @@ public class HostTest
                 Description desc = (Description) obj;
                 Request req = Request.aClass(desc.getTestClass());
                 Runner checkRunner = req.filterWith(desc).getRunner();
-                runJUnit4Tests(listener, checkRunner, desc.getClassName());
+                try {
+                    runJUnit4Tests(listener, checkRunner, desc.getClassName());
+                } catch (IllegalArgumentException e) {
+                    listener.testRunStarted(desc.getClassName(), 0);
+                    FailureDescription failureDescription =
+                            FailureDescription.create(StreamUtil.getStackTrace(e));
+                    failureDescription.setFailureStatus(FailureStatus.TEST_FAILURE);
+                    listener.testRunFailed(failureDescription);
+                    listener.testRunEnded(0L, new HashMap<String, Metric>());
+                    throw e;
+                }
             } else {
                 throw new IllegalArgumentException(
                         String.format("%s is not a supported test", obj));
@@ -819,7 +871,7 @@ public class HostTest
                             mMethodName));
                 }
 
-                req = req.filterWith(new JUnit4TestFilter(mFilterHelper));
+                req = req.filterWith(new JUnit4TestFilter(mFilterHelper, mJUnit4JarFiles));
                 Runner checkRunner = req.getRunner();
                 Deque<Description> descriptions = new ArrayDeque<>();
                 descriptions.push(checkRunner.getDescription());
@@ -843,21 +895,61 @@ public class HostTest
     }
 
     protected final List<Class<?>> getClasses() throws IllegalArgumentException {
+        if (!mLoadedClasses.isEmpty()) {
+            return mLoadedClasses;
+        }
         // Use a set to avoid repeat between filters and jar search
         Set<String> classNames = new HashSet<>();
-        List<Class<?>> classes = new ArrayList<>();
+        List<Class<?>> classes = mLoadedClasses;
         for (String className : mClasses) {
             if (classNames.contains(className)) {
                 continue;
             }
+            IllegalArgumentException initialError = null;
             try {
                 classes.add(Class.forName(className, true, getClassLoader()));
                 classNames.add(className);
             } catch (ClassNotFoundException e) {
-                throw new IllegalArgumentException(String.format("Could not load Test class %s",
-                        className), e);
+                initialError =
+                        new IllegalArgumentException(
+                                String.format("Could not load Test class %s", className), e);
+            }
+            if (initialError != null) {
+                // Fallback search a jar for the module under tests if any.
+                String moduleName =
+                        mTestInfo
+                                .getContext()
+                                .getAttributes()
+                                .getUniqueMap()
+                                .get(ModuleDefinition.MODULE_NAME);
+                if (moduleName != null) {
+                    URLClassLoader cl = null;
+                    try {
+                        File f = getJarFile(moduleName + ".jar", mTestInfo);
+                        URL[] urls = {f.toURI().toURL()};
+                        cl = URLClassLoader.newInstance(urls);
+                        mJUnit4JarFiles.add(f);
+                        Class<?> cls = cl.loadClass(className);
+                        classes.add(cls);
+                        classNames.add(className);
+                        initialError = null;
+                        mOpenClassLoaders.add(cl);
+                    } catch (FileNotFoundException
+                            | MalformedURLException
+                            | ClassNotFoundException fallbackSearch) {
+                        StreamUtil.close(cl);
+                        CLog.e(
+                                "Fallback search for a jar containing '%s' didn't work."
+                                        + "Consider using --jar option directly instead of using --class",
+                                className);
+                    }
+                }
+            }
+            if (initialError != null) {
+                throw initialError;
             }
         }
+        URLClassLoader cl = null;
         // Inspect for the jar files
         for (String jarName : mJars) {
             JarFile jarFile = null;
@@ -865,8 +957,10 @@ public class HostTest
                 File file = getJarFile(jarName, mTestInfo);
                 jarFile = new JarFile(file);
                 Enumeration<JarEntry> e = jarFile.entries();
-                URL[] urls = {new URL(String.format("jar:file:%s!/", file.getAbsolutePath()))};
-                URLClassLoader cl = URLClassLoader.newInstance(urls);
+                URL[] urls = {file.toURI().toURL()};
+                cl = URLClassLoader.newInstance(urls);
+                mJUnit4JarFiles.add(file);
+                mOpenClassLoaders.add(cl);
 
                 while (e.hasMoreElements()) {
                     JarEntry je = e.nextElement();
@@ -1115,56 +1209,63 @@ public class HostTest
         }
         mTestInfo = testInfo;
         List<IRemoteTest> listTests = new ArrayList<>();
-        List<Class<?>> classes = getClasses();
-        if (classes.isEmpty()) {
-            throw new IllegalArgumentException("Missing Test class name");
-        }
-        if (mMethodName != null && classes.size() > 1) {
-            throw new IllegalArgumentException("Method name given with multiple test classes");
-        }
-        List<? extends Object> testObjects;
-        if (shardUnitIsMethod()) {
-            testObjects = getTestMethods();
-        } else {
-            testObjects = classes;
-            // ignore shardCount when shard unit is class;
-            // simply shard by the number of classes
-            shardCount = testObjects.size();
-        }
-        if (testObjects.size() == 1) {
-            return null;
-        }
-        int i = 0;
-        int numTotalTestCases = countTestCases();
-        for (Object testObj : testObjects) {
-            Class<?> classObj = Class.class.isInstance(testObj) ? (Class<?>)testObj : null;
-            HostTest test;
-            if (i >= listTests.size()) {
-                test = createHostTest(classObj);
-                test.mRuntimeHint = 0;
-                // Carry over non-annotation filters to shards.
-                test.addAllExcludeFilters(mFilterHelper.getExcludeFilters());
-                test.addAllIncludeFilters(mFilterHelper.getIncludeFilters());
-                listTests.add(test);
+        try {
+            List<Class<?>> classes = getClasses();
+            if (classes.isEmpty()) {
+                throw new IllegalArgumentException("Missing Test class name");
             }
-            test = (HostTest) listTests.get(i);
-            Collection<? extends Object> subTests;
-            if (classObj != null) {
-                test.addClassName(classObj.getName());
-                subTests = test.mClasses;
+            if (mMethodName != null && classes.size() > 1) {
+                throw new IllegalArgumentException("Method name given with multiple test classes");
+            }
+            List<? extends Object> testObjects;
+            if (shardUnitIsMethod()) {
+                testObjects = getTestMethods();
             } else {
-                test.addTestMethod(testObj);
-                subTests = test.mTestMethods;
+                testObjects = classes;
+                // ignore shardCount when shard unit is class;
+                // simply shard by the number of classes
+                shardCount = testObjects.size();
             }
-            if (numTotalTestCases == 0) {
-                // In case there is no tests left
-                test.mRuntimeHint = 0L;
-            } else {
-                test.mRuntimeHint = mRuntimeHint * subTests.size() / numTotalTestCases;
+            if (testObjects.size() == 1) {
+                return null;
             }
-            i = (i + 1) % shardCount;
+            int i = 0;
+            int numTotalTestCases = countTestCases();
+            for (Object testObj : testObjects) {
+                Class<?> classObj = Class.class.isInstance(testObj) ? (Class<?>) testObj : null;
+                HostTest test;
+                if (i >= listTests.size()) {
+                    test = createHostTest(classObj);
+                    test.mRuntimeHint = 0;
+                    // Carry over non-annotation filters to shards.
+                    test.addAllExcludeFilters(mFilterHelper.getExcludeFilters());
+                    test.addAllIncludeFilters(mFilterHelper.getIncludeFilters());
+                    listTests.add(test);
+                }
+                test = (HostTest) listTests.get(i);
+                Collection<? extends Object> subTests;
+                if (classObj != null) {
+                    test.addClassName(classObj.getName());
+                    subTests = test.mClasses;
+                } else {
+                    test.addTestMethod(testObj);
+                    subTests = test.mTestMethods;
+                }
+                if (numTotalTestCases == 0) {
+                    // In case there is no tests left
+                    test.mRuntimeHint = 0L;
+                } else {
+                    test.mRuntimeHint = mRuntimeHint * subTests.size() / numTotalTestCases;
+                }
+                i = (i + 1) % shardCount;
+            }
+        } finally {
+            mLoadedClasses.clear();
+            for (URLClassLoader cl : mOpenClassLoaders) {
+                StreamUtil.close(cl);
+            }
+            mOpenClassLoaders.clear();
         }
-
         return listTests;
     }
 
@@ -1231,14 +1332,17 @@ public class HostTest
     }
 
     @VisibleForTesting
-    OptionSetter createOptionSetter(Object obj) throws ConfigurationException {
-        return new OptionSetter(obj);
+    DynamicRemoteFileResolver createResolver() {
+        DynamicRemoteFileResolver resolver = new DynamicRemoteFileResolver();
+        resolver.setDevice(mDevice);
+        resolver.addExtraArgs(mConfig.getCommandOptions().getDynamicDownloadArgs());
+        return resolver;
     }
 
     private Set<File> resolveRemoteFileForObject(Object obj) {
         try {
-            OptionSetter setter = createOptionSetter(obj);
-            return setter.validateRemoteFilePath();
+            OptionSetter setter = new OptionSetter(obj);
+            return setter.validateRemoteFilePath(createResolver());
         } catch (BuildRetrievalError | ConfigurationException e) {
             throw new RuntimeException(e);
         }

@@ -66,6 +66,8 @@ public class ResultAggregator extends CollectingTestListener {
     private TestRunResult mDetailedRunResults = null;
     private boolean mShouldReportFailure = true;
     private List<FailureDescription> mAllDetailedFailures = new ArrayList<>();
+    // Since we store some of the module level events, ensure the logs order is maintained.
+    private Map<String, LogFile> mDetailedModuleLogs = new LinkedHashMap<>();
 
     // In some configuration of non-module retry, all attempts of runs might not be adjacent. We
     // track that a special handling needs to be applied for this case.
@@ -119,6 +121,13 @@ public class ResultAggregator extends CollectingTestListener {
 
     /** {@inheritDoc} */
     @Override
+    public void invocationFailed(FailureDescription failure) {
+        super.invocationFailed(failure);
+        mAllForwarder.invocationFailed(failure);
+    }
+
+    /** {@inheritDoc} */
+    @Override
     public void invocationEnded(long elapsedTime) {
         if (!mPureRunResultForAgg.isEmpty()) {
             for (String name : mPureRunResultForAgg.keySet()) {
@@ -128,6 +137,10 @@ public class ResultAggregator extends CollectingTestListener {
         }
 
         forwardDetailedFailure();
+        for (Entry<String, LogFile> assos : mDetailedModuleLogs.entrySet()) {
+            mDetailedForwarder.logAssociation(assos.getKey(), assos.getValue());
+        }
+        mDetailedModuleLogs.clear();
         super.invocationEnded(elapsedTime);
         // Make sure to forward the logs for the invocation.
         forwardAggregatedInvocationLogs();
@@ -155,8 +168,9 @@ public class ResultAggregator extends CollectingTestListener {
             mPureRunResultForAgg.clear();
         }
 
+        // Reset the reporting since we start a new module
+        mShouldReportFailure = true;
         if (mDetailedRunResults != null) {
-            mShouldReportFailure = true;
             forwardDetailedFailure();
         }
 
@@ -249,6 +263,12 @@ public class ResultAggregator extends CollectingTestListener {
     }
 
     @Override
+    public void testFailed(TestDescription test, FailureDescription failure) {
+        super.testFailed(test, failure);
+        mDetailedForwarder.testFailed(test, failure);
+    }
+
+    @Override
     public void testEnded(TestDescription test, long endTime, HashMap<String, Metric> testMetrics) {
         super.testEnded(test, endTime, testMetrics);
         mDetailedForwarder.testEnded(test, endTime, testMetrics);
@@ -257,7 +277,11 @@ public class ResultAggregator extends CollectingTestListener {
     @Override
     public void logAssociation(String dataName, LogFile logFile) {
         super.logAssociation(dataName, logFile);
-        mDetailedForwarder.logAssociation(dataName, logFile);
+        if (mDetailedRunResults != null) {
+            mDetailedModuleLogs.put(dataName, logFile);
+        } else {
+            mDetailedForwarder.logAssociation(dataName, logFile);
+        }
     }
 
     @Override
@@ -296,7 +320,10 @@ public class ResultAggregator extends CollectingTestListener {
     @Override
     public void testModuleEnded() {
         forwardDetailedFailure();
-
+        for (Entry<String, LogFile> assos : mDetailedModuleLogs.entrySet()) {
+            mDetailedForwarder.logAssociation(assos.getKey(), assos.getValue());
+        }
+        mDetailedModuleLogs.clear();
         mModuleInProgress = false;
         super.testModuleEnded();
         // We still forward the testModuleEnd to the detailed reporters
@@ -309,7 +336,6 @@ public class ResultAggregator extends CollectingTestListener {
             expectedTestCount += result.getExpectedTestCount();
             resultNames.add(result.getName());
         }
-
         // Forward all the results aggregated
         mAggregatedForwarder.testRunStarted(
                 getCurrentRunResults().getName(),
@@ -321,12 +347,12 @@ public class ResultAggregator extends CollectingTestListener {
             if (runResult.isRunFailure()) {
                 mAggregatedForwarder.testRunFailed(runResult.getRunFailureDescription());
             }
+            // Provide a strong association of the run to its logs.
+            for (Entry<String, LogFile> logFile : runResult.getRunLoggedFiles().entrySet()) {
+                mAggregatedForwarder.logAssociation(logFile.getKey(), logFile.getValue());
+            }
         }
-        // Provide a strong association of the run to its logs.
-        for (Entry<String, LogFile> logFile :
-                getCurrentRunResults().getRunLoggedFiles().entrySet()) {
-            mAggregatedForwarder.logAssociation(logFile.getKey(), logFile.getValue());
-        }
+
         mAggregatedForwarder.testRunEnded(
                 getCurrentRunResults().getElapsedTime(),
                 getCurrentRunResults().getRunProtoMetrics());

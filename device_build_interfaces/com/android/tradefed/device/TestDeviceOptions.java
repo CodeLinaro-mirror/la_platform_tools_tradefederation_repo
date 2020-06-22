@@ -165,7 +165,7 @@ public class TestDeviceOptions {
             description =
                     "Acloud can take boot-timeout as an arg already, this flag allows to use "
                             + "the Acloud value as a basis instead of the gce-boot-timeout option.")
-    private boolean mAllowGceCmdTimeoutOverride = true;
+    private boolean mAllowGceCmdTimeoutOverride = false;
 
     @Option(name = "gce-driver-path", description = "path of the binary to launch GCE devices")
     private File mAvdDriverBinary = null;
@@ -174,11 +174,6 @@ public class TestDeviceOptions {
             name = "gce-driver-config-path",
             description = "path of the config to use to launch GCE devices.")
     private File mAvdConfigFile = null;
-
-    @Option(
-            name = "gce-driver-config-test-resource-name",
-            description = "Test resource name of the config to use to launch GCE devices.")
-    private String mAvdConfigTestResourceName;
 
     @Option(
             name = "gce-driver-service-account-json-key-path",
@@ -549,11 +544,6 @@ public class TestDeviceOptions {
         mAvdConfigFile = avdConfigFile;
     }
 
-    /** Return the Gce Avd config test resource name to start the instance. */
-    public String getAvdConfigTestResourceName() {
-        return mAvdConfigTestResourceName;
-    }
-
     /** @return the service account json key file. */
     public File getServiceAccountJsonKeyFile() {
         return mJsonKeyFile;
@@ -591,6 +581,11 @@ public class TestDeviceOptions {
     /** Return the additional GCE driver parameters provided via option */
     public List<String> getGceDriverParams() {
         return mGceDriverParams;
+    }
+
+    /** Add a param to the gce driver params. */
+    public void addGceDriverParams(String param) {
+        mGceDriverParams.add(param);
     }
 
     /** Set the GCE driver parameter that should be paired with the build id from build info */

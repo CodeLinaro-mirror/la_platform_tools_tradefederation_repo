@@ -39,6 +39,7 @@ import com.android.tradefed.config.IGlobalConfiguration;
 import com.android.tradefed.config.Option;
 import com.android.tradefed.config.RetryConfigurationFactory;
 import com.android.tradefed.config.SandboxConfigurationFactory;
+import com.android.tradefed.config.proxy.ProxyConfiguration;
 import com.android.tradefed.device.DeviceAllocationState;
 import com.android.tradefed.device.DeviceManager;
 import com.android.tradefed.device.DeviceNotAvailableException;
@@ -57,6 +58,7 @@ import com.android.tradefed.invoker.IRescheduler;
 import com.android.tradefed.invoker.ITestInvocation;
 import com.android.tradefed.invoker.InvocationContext;
 import com.android.tradefed.invoker.TestInvocation;
+import com.android.tradefed.invoker.shard.ParentShardReplicate;
 import com.android.tradefed.log.ILogRegistry.EventType;
 import com.android.tradefed.log.LogRegistry;
 import com.android.tradefed.log.LogUtil.CLog;
@@ -494,8 +496,13 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
         public void invocationComplete(
                 IInvocationContext context, Map<ITestDevice, FreeDeviceState> devicesStates) {
             for (ITestInvocationListener listener : getListeners()) {
-                ((IScheduledInvocationListener) listener)
-                        .invocationComplete(context, devicesStates);
+                try {
+                    ((IScheduledInvocationListener) listener)
+                            .invocationComplete(context, devicesStates);
+                } catch (Exception e) {
+                    CLog.e("Exception during invocationComplete:");
+                    CLog.e(e);
+                }
             }
             releaseDevices(context, devicesStates);
         }
@@ -561,6 +568,9 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
 
         @Override
         public void run() {
+            if (mClient != null) {
+                mClient.notifyTradefedInvocationStartEvent();
+            }
             mStartTime = System.currentTimeMillis();
             ITestInvocation instance = getInvocation();
             IConfiguration config = mCmd.getConfiguration();
@@ -783,25 +793,9 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
     /** Create a map of the devices state so they can be released appropriately. */
     public static Map<ITestDevice, FreeDeviceState> createReleaseMap(
             IInvocationContext context, Throwable e) {
-        Map<ITestDevice, FreeDeviceState> deviceStates = new HashMap<>();
+        Map<ITestDevice, FreeDeviceState> deviceStates = new LinkedHashMap<>();
         for (ITestDevice device : context.getDevices()) {
             deviceStates.put(device, FreeDeviceState.AVAILABLE);
-        }
-
-        if (e != null) {
-            if (e instanceof DeviceUnresponsiveException) {
-                ITestDevice badDevice =
-                        context.getDeviceBySerial(((DeviceUnresponsiveException) e).getSerial());
-                if (badDevice != null) {
-                    deviceStates.put(badDevice, FreeDeviceState.UNRESPONSIVE);
-                }
-            } else if (e instanceof DeviceNotAvailableException) {
-                ITestDevice badDevice =
-                        context.getDeviceBySerial(((DeviceNotAvailableException) e).getSerial());
-                if (badDevice != null) {
-                    deviceStates.put(badDevice, FreeDeviceState.UNAVAILABLE);
-                }
-            }
         }
 
         for (ITestDevice device : context.getDevices()) {
@@ -809,15 +803,35 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
                 // Never release stub and Tcp devices, otherwise they will disappear
                 // during deallocation since they are only placeholder.
                 deviceStates.put(device, FreeDeviceState.AVAILABLE);
-            } else if (!TestDeviceState.ONLINE.equals(device.getDeviceState())) {
-                // If the device is offline at the end of the test
-                deviceStates.put(device, FreeDeviceState.UNAVAILABLE);
-            } else if (!device.waitForDeviceShell(30000)) {
-                // If device cannot pass basic shell responsiveness test.
-                deviceStates.put(device, FreeDeviceState.UNAVAILABLE);
+            } else {
+                TestDeviceState deviceState = device.getDeviceState();
+                CLog.d(
+                        "TestDeviceState for releasing '%s' is '%s'",
+                        device.getSerialNumber(), deviceState);
+                if (!TestDeviceState.ONLINE.equals(deviceState)) {
+                    // If the device is offline at the end of the test
+                    deviceStates.put(device, FreeDeviceState.UNAVAILABLE);
+                } else if (!device.waitForDeviceShell(30000)) {
+                    // If device cannot pass basic shell responsiveness test.
+                    deviceStates.put(device, FreeDeviceState.UNAVAILABLE);
+                }
             }
             // Reset the recovery mode at the end of the invocation.
             device.setRecoveryMode(RecoveryMode.AVAILABLE);
+        }
+
+        if (e instanceof DeviceUnresponsiveException) {
+            ITestDevice badDevice =
+                    context.getDeviceBySerial(((DeviceUnresponsiveException) e).getSerial());
+            if (badDevice != null && !(badDevice.getIDevice() instanceof StubDevice)) {
+                deviceStates.put(badDevice, FreeDeviceState.UNRESPONSIVE);
+            }
+        } else if (e instanceof DeviceNotAvailableException) {
+            ITestDevice badDevice =
+                    context.getDeviceBySerial(((DeviceNotAvailableException) e).getSerial());
+            if (badDevice != null && !(badDevice.getIDevice() instanceof StubDevice)) {
+                deviceStates.put(badDevice, FreeDeviceState.UNAVAILABLE);
+            }
         }
         return deviceStates;
     }
@@ -1164,6 +1178,22 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
         return foundSandbox;
     }
 
+    private boolean isProxyCommand(IConfiguration config) {
+        return config.getConfigurationObject(ProxyConfiguration.PROXY_CONFIG_TYPE_KEY) != null;
+    }
+
+    private String[] handleProxyCommand(IConfiguration config, String[] originalArgs)
+            throws ConfigurationException {
+        ProxyConfiguration proxy =
+                (ProxyConfiguration)
+                        config.getConfigurationObject(ProxyConfiguration.PROXY_CONFIG_TYPE_KEY);
+        if (proxy.getProxyConfig() == null) {
+            throw new ConfigurationException("No proxy configuration found.");
+        }
+        originalArgs[0] = proxy.getProxyConfig().getAbsolutePath();
+        return originalArgs;
+    }
+
     /** Returns true if the configuration used is a retry one. */
     private boolean isRetryCommand(IConfiguration config) {
         // If a configuration is made of the RetryRunner only, it is meant to run as a retry.
@@ -1192,6 +1222,14 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
         }
         IConfiguration config =
                 getConfigFactory().createConfigurationFromArgs(args, null, getKeyStoreClient());
+        if (isProxyCommand(config)) {
+            String[] newArgs = handleProxyCommand(config, args);
+            IConfiguration proxyConfig =
+                    getConfigFactory()
+                            .createConfigurationFromArgs(newArgs, null, getKeyStoreClient());
+            proxyConfig.addFilesToClean(config.getFilesToClean());
+            return proxyConfig;
+        }
         if (isRetryCommand(config)) {
             return RetryConfigurationFactory.getInstance().createRetryConfiguration(config);
         }
@@ -1473,32 +1511,35 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
     Map<String, ITestDevice> allocateDevices(IConfiguration config, IDeviceManager manager) {
         Map<String, ITestDevice> devices = new LinkedHashMap<String, ITestDevice>();
         ITestDevice device = null;
+        if (config.getDeviceConfig().isEmpty()) {
+            return null;
+        }
+        // If we need to replicate the setup on all devices
+        ParentShardReplicate.replicatedSetup(config, getKeyStoreClient());
         synchronized(this) {
-            if (!config.getDeviceConfig().isEmpty()) {
-                for (IDeviceConfiguration deviceConfig : config.getDeviceConfig()) {
-                    device =
-                            manager.allocateDevice(
-                                    deviceConfig.getDeviceRequirements(), deviceConfig.isFake());
-                    if (device != null) {
-                        devices.put(deviceConfig.getDeviceName(), device);
-                    } else {
-                        // If one of the several device cannot be allocated, we de-allocate
-                        // all the previous one.
-                        for (ITestDevice allocatedDevice : devices.values()) {
-                            FreeDeviceState deviceState = FreeDeviceState.AVAILABLE;
-                            if (allocatedDevice.getIDevice() instanceof StubDevice) {
-                                deviceState = FreeDeviceState.AVAILABLE;
-                            } else if (!TestDeviceState.ONLINE.equals(
-                                    allocatedDevice.getDeviceState())) {
-                                // If the device is offline at the end of the test
-                                deviceState = FreeDeviceState.UNAVAILABLE;
-                            }
-                            manager.freeDevice(allocatedDevice, deviceState);
+            for (IDeviceConfiguration deviceConfig : config.getDeviceConfig()) {
+                device =
+                        manager.allocateDevice(
+                                deviceConfig.getDeviceRequirements(), deviceConfig.isFake());
+                if (device != null) {
+                    devices.put(deviceConfig.getDeviceName(), device);
+                } else {
+                    // If one of the several device cannot be allocated, we de-allocate
+                    // all the previous one.
+                    for (ITestDevice allocatedDevice : devices.values()) {
+                        FreeDeviceState deviceState = FreeDeviceState.AVAILABLE;
+                        if (allocatedDevice.getIDevice() instanceof StubDevice) {
+                            deviceState = FreeDeviceState.AVAILABLE;
+                        } else if (!TestDeviceState.ONLINE.equals(
+                                allocatedDevice.getDeviceState())) {
+                            // If the device is offline at the end of the test
+                            deviceState = FreeDeviceState.UNAVAILABLE;
                         }
-                        // Could not allocate all devices
-                        devices.clear();
-                        break;
+                        manager.freeDevice(allocatedDevice, deviceState);
                     }
+                    // Could not allocate all devices
+                    devices.clear();
+                    break;
                 }
             }
             return devices;
@@ -1840,15 +1881,16 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
         return false;
     }
 
-    /**
-     * {@inheritDoc}
-     */
+    /** {@inheritDoc} */
     @Override
-    public synchronized boolean stopInvocation(int invocationId) {
+    public synchronized boolean stopInvocation(int invocationId, String cause) {
         // TODO: make invocationID part of InvocationContext
         for (InvocationThread thread : mInvocationThreadMap.values()) {
             if (thread.mCmd.getCommandTracker().mId == invocationId) {
-                thread.stopInvocation("User requested stopping invocation " + invocationId);
+                if (cause == null) {
+                    cause = "User requested stopping invocation " + invocationId;
+                }
+                thread.stopInvocation(cause);
                 return true;
             }
         }

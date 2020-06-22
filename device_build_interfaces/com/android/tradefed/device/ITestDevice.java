@@ -629,6 +629,14 @@ public interface ITestDevice extends INativeDevice {
     public PackageInfo getAppPackageInfo(String packageName) throws DeviceNotAvailableException;
 
     /**
+     * Fetch information of packages installed on the device.
+     *
+     * @return {@link List} of {@link PackageInfo}s installed on the device.
+     * @throws DeviceNotAvailableException
+     */
+    public List<PackageInfo> getAppPackageInfos() throws DeviceNotAvailableException;
+
+    /**
      * Determines if multi user is supported.
      *
      * @return true if multi user is supported, false otherwise
@@ -765,11 +773,11 @@ public interface ITestDevice extends INativeDevice {
     public Integer getPrimaryUserId() throws DeviceNotAvailableException;
 
     /**
-     * Return the id of the current running user.
+     * Return the id of the current running user. In case of error, return -10000.
      *
      * @throws DeviceNotAvailableException
      */
-    public int getCurrentUser() throws DeviceNotAvailableException, DeviceRuntimeException;
+    public int getCurrentUser() throws DeviceNotAvailableException;
 
     /**
      * Find and return the flags of a given user.

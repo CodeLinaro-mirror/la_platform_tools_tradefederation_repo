@@ -27,6 +27,7 @@ import com.android.tradefed.command.CommandFileParser.CommandLine;
 import com.android.tradefed.command.CommandScheduler.CommandTracker;
 import com.android.tradefed.command.CommandScheduler.CommandTrackerIdComparator;
 import com.android.tradefed.command.ICommandScheduler.IScheduledInvocationListener;
+import com.android.tradefed.config.Configuration;
 import com.android.tradefed.config.ConfigurationDescriptor;
 import com.android.tradefed.config.ConfigurationException;
 import com.android.tradefed.config.ConfigurationFactory;
@@ -35,6 +36,7 @@ import com.android.tradefed.config.IConfiguration;
 import com.android.tradefed.config.IConfigurationFactory;
 import com.android.tradefed.config.IDeviceConfiguration;
 import com.android.tradefed.config.OptionSetter;
+import com.android.tradefed.config.proxy.ProxyConfiguration;
 import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.DeviceSelectionOptions;
 import com.android.tradefed.device.FreeDeviceState;
@@ -159,6 +161,10 @@ public class CommandSchedulerTest {
         mMockKeyStoreClient = EasyMock.createMock(IKeyStoreClient.class);
         mMockConfiguration = EasyMock.createMock(IConfiguration.class);
         EasyMock.expect(mMockConfiguration.getTests()).andStubReturn(new ArrayList<>());
+        EasyMock.expect(
+                        mMockConfiguration.getConfigurationObject(
+                                ProxyConfiguration.PROXY_CONFIG_TYPE_KEY))
+                .andStubReturn(null);
         mCommandOptions = new CommandOptions();
         // Avoid any issue related to env. variable.
         mDeviceOptions =
@@ -757,7 +763,7 @@ public class CommandSchedulerTest {
     public void testDeviceReleased_unavailable() throws Throwable {
         String[] args = new String[] {"test"};
         mMockManager.setNumDevicesCustom(1, TestDeviceState.NOT_AVAILABLE, IDevice.class);
-        assert(mMockManager.getQueueOfAvailableDeviceSize() == 1);
+        assertEquals(1, mMockManager.getQueueOfAvailableDeviceSize());
         setCreateConfigExpectations(args, 1);
         setExpectedInvokeCalls(1);
         mMockConfiguration.validateOptions();
@@ -850,7 +856,7 @@ public class CommandSchedulerTest {
     public void testDeviceRecoveryState() throws Throwable {
         String[] args = new String[] {"test"};
         mMockManager.setNumDevicesCustomRealNoRecovery(1, IDevice.class);
-        assert(mMockManager.getQueueOfAvailableDeviceSize() == 1);
+        assertEquals(1, mMockManager.getQueueOfAvailableDeviceSize());
         setCreateConfigExpectations(args, 1);
         setExpectedInvokeCalls(1);
         mMockConfiguration.validateOptions();
@@ -870,7 +876,7 @@ public class CommandSchedulerTest {
     public void testDevice_unresponsive() throws Throwable {
         String[] args = new String[] {"test"};
         mMockManager.setNumDevicesUnresponsive(1);
-        assert(mMockManager.getQueueOfAvailableDeviceSize() == 1);
+        assertEquals(1, mMockManager.getQueueOfAvailableDeviceSize());
         setCreateConfigExpectations(args, 1);
         setExpectedInvokeCalls(1);
         mMockConfiguration.validateOptions();
@@ -983,6 +989,33 @@ public class CommandSchedulerTest {
         Map<String, ITestDevice> devices = mScheduler.allocateDevices(
                 mMockConfiguration, mMockManager);
         assertEquals(1, devices.size());
+        mScheduler.shutdown();
+    }
+
+    @Test
+    public void testAllocateDevices_replicated() throws Exception {
+        String[] args = new String[] {"foo", "test"};
+        mMockManager.setNumDevices(3);
+        setCreateConfigExpectations(args, 1);
+        OptionSetter setter = new OptionSetter(mCommandOptions);
+        setter.setOptionValue("replicate-parent-setup", "true");
+        mCommandOptions.setShardCount(3);
+        mMockConfiguration.validateOptions();
+        for (int i = 0; i < 2; i++) {
+            IConfiguration configReplicat = new Configuration("test", "test");
+            configReplicat.setDeviceConfig(new DeviceConfigurationHolder("serial"));
+            EasyMock.expect(
+                            mMockConfiguration.partialDeepClone(
+                                    Arrays.asList(Configuration.DEVICE_NAME), mMockKeyStoreClient))
+                    .andReturn(configReplicat);
+        }
+        mMockConfiguration.setDeviceConfigList(EasyMock.anyObject());
+        replayMocks();
+        mScheduler.start();
+        Map<String, ITestDevice> devices =
+                mScheduler.allocateDevices(mMockConfiguration, mMockManager);
+        // With replicated setup, all devices get allocated.
+        assertEquals(3, devices.size());
         mScheduler.shutdown();
     }
 

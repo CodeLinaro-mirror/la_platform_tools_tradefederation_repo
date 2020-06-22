@@ -23,7 +23,6 @@ import com.android.tradefed.clearcut.ClearcutClient;
 import com.android.tradefed.command.CommandOptions;
 import com.android.tradefed.command.CommandRunner;
 import com.android.tradefed.config.ConfigurationException;
-import com.android.tradefed.config.DynamicRemoteFileResolver;
 import com.android.tradefed.config.GlobalConfiguration;
 import com.android.tradefed.config.IConfiguration;
 import com.android.tradefed.config.IDeviceConfiguration;
@@ -31,25 +30,27 @@ import com.android.tradefed.config.OptionCopier;
 import com.android.tradefed.config.OptionSetter;
 import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.DeviceSelectionOptions;
+import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.device.TestDeviceOptions;
 import com.android.tradefed.device.cloud.GceAvdInfo;
 import com.android.tradefed.device.cloud.GceManager;
-import com.android.tradefed.device.cloud.LaunchCvdHelper;
 import com.android.tradefed.device.cloud.ManagedRemoteDevice;
-import com.android.tradefed.device.cloud.MultiUserSetupUtil;
 import com.android.tradefed.device.cloud.RemoteFileUtil;
 import com.android.tradefed.invoker.logger.InvocationMetricLogger;
 import com.android.tradefed.invoker.logger.InvocationMetricLogger.InvocationMetricKey;
 import com.android.tradefed.log.ITestLogger;
 import com.android.tradefed.log.LogUtil.CLog;
+import com.android.tradefed.result.FailureDescription;
 import com.android.tradefed.result.FileInputStreamSource;
 import com.android.tradefed.result.ITestInvocationListener;
 import com.android.tradefed.result.InputStreamSource;
 import com.android.tradefed.result.LogDataType;
 import com.android.tradefed.result.proto.FileProtoResultReporter;
 import com.android.tradefed.result.proto.ProtoResultParser;
+import com.android.tradefed.result.proto.TestRecordProto.FailureStatus;
 import com.android.tradefed.targetprep.BuildError;
 import com.android.tradefed.targetprep.TargetSetupError;
+import com.android.tradefed.testtype.SubprocessTfLauncher;
 import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.FileUtil;
@@ -69,7 +70,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
-import java.util.concurrent.Semaphore;
 
 /** Implementation of {@link InvocationExecution} that drives a remote execution. */
 public class RemoteInvocationExecution extends InvocationExecution {
@@ -91,7 +91,6 @@ public class RemoteInvocationExecution extends InvocationExecution {
 
     private static final int MAX_CONNECTION_REFUSED_COUNT = 3;
     private static final int MAX_PUSH_TF_ATTEMPTS = 3;
-    private static final int MAX_WORKER_THREAD = 1;
     private static final String TRADEFED_EARLY_TERMINATION =
             "Remote Tradefed might have terminated early.\nRemote Stderr:\n%s";
 
@@ -99,9 +98,6 @@ public class RemoteInvocationExecution extends InvocationExecution {
     private String mRemoteAdbPath = null;
     private ProtoResultParser mProtoParser = null;
     private String mRemoteConsoleStdErr = null;
-
-    // Track the threads that are starting remote devices
-    private List<StartDeviceThread> mParallelSetupThreads = null;
 
     @Override
     public boolean fetchBuild(
@@ -127,6 +123,23 @@ public class RemoteInvocationExecution extends InvocationExecution {
     }
 
     @Override
+    protected void customizeDevicePreInvocation(IConfiguration config, IInvocationContext context) {
+        super.customizeDevicePreInvocation(config, context);
+
+        if (config.getCommandOptions().getShardCount() != null
+                && config.getCommandOptions().getShardIndex() == null) {
+            ITestDevice device = context.getDevices().get(0);
+            TestDeviceOptions options = device.getOptions();
+            // Trigger the multi-tenant start in the VM
+            options.addGceDriverParams("--num-avds-per-instance");
+            String count = config.getCommandOptions().getShardCount().toString();
+            options.addGceDriverParams(count);
+            InvocationMetricLogger.addInvocationMetrics(
+                    InvocationMetricKey.CF_INSTANCE_COUNT, count);
+        }
+    }
+
+    @Override
     public void runTests(
             TestInformation info, IConfiguration config, ITestInvocationListener listener)
             throws Throwable {
@@ -138,45 +151,6 @@ public class RemoteInvocationExecution extends InvocationExecution {
 
         TestDeviceOptions options = device.getOptions();
         String mainRemoteDir = getRemoteMainDir(options);
-        // Handle sharding
-        if (config.getCommandOptions().getShardCount() != null
-                && config.getCommandOptions().getShardIndex() == null) {
-            if (config.getCommandOptions().getShardCount() > 1) {
-                int instanceCount = config.getCommandOptions().getShardCount();
-                if (!info.getBuildInfo().getBuildId().startsWith("P")) {
-                    instanceCount += config.getCommandOptions().getExtraRemotePostsubmitInstance();
-                    config.getCommandOptions().setShardCount(instanceCount);
-                }
-                boolean parallel = config.getCommandOptions().shouldUseParallelRemoteSetup();
-                // For each device after the first one we need to start a new device.
-                if (!parallel) {
-                    long startTime = System.currentTimeMillis();
-                    for (int i = 2; i < instanceCount + 1; i++) {
-                        boolean res = startDevice(listener, i, gceInfo, options, runUtil, null);
-                        if (!res) {
-                            return;
-                        }
-                    }
-                    // Log the overhead to start the device
-                    long elapsedTime = System.currentTimeMillis() - startTime;
-                    InvocationMetricLogger.addInvocationMetrics(
-                            InvocationMetricKey.SHARDING_DEVICE_SETUP_TIME, elapsedTime);
-                } else {
-                    // Parallel setup of devices
-                    Semaphore token = new Semaphore(MAX_WORKER_THREAD);
-                    mParallelSetupThreads = new ArrayList<>();
-                    for (int i = 2; i < instanceCount + 1; i++) {
-                        StartDeviceThread sdt =
-                                new StartDeviceThread(
-                                        listener, i, gceInfo, options, runUtil, token);
-                        mParallelSetupThreads.add(sdt);
-                        sdt.start();
-                    }
-                }
-
-            }
-        }
-
         mRemoteAdbPath = String.format("/home/%s/bin/adb", options.getInstanceUser());
         // Select the TF version that should be pushed to the remote VM
         File tfToPush = getLocalTradefedPath(listener, options.getRemoteTf());
@@ -189,7 +163,9 @@ public class RemoteInvocationExecution extends InvocationExecution {
                 GceManager.remoteSshCommandExecution(
                         gceInfo, options, runUtil, 120000L, "mkdir", "-p", mRemoteTradefedDir);
         if (!CommandStatus.SUCCESS.equals(createRemoteDir.getStatus())) {
-            listener.invocationFailed(new RuntimeException("Failed to create remote dir."));
+            listener.invocationFailed(
+                    createInvocationFailure(
+                            "Failed to create remote dir.", FailureStatus.INFRA_FAILURE));
             return;
         }
 
@@ -210,7 +186,9 @@ public class RemoteInvocationExecution extends InvocationExecution {
         }
         if (!result) {
             CLog.e("Failed to push Tradefed.");
-            listener.invocationFailed(new RuntimeException("Failed to push Tradefed."));
+            listener.invocationFailed(
+                    createInvocationFailure(
+                            "Failed to push Tradefed.", FailureStatus.INFRA_FAILURE));
             return;
         }
 
@@ -237,7 +215,9 @@ public class RemoteInvocationExecution extends InvocationExecution {
             if (!resultPush) {
                 CLog.e("Failed to push Tradefed Configuration.");
                 listener.invocationFailed(
-                        new RuntimeException("Failed to push Tradefed Configuration."));
+                        createInvocationFailure(
+                                "Failed to push Tradefed Configuration.",
+                                FailureStatus.INFRA_FAILURE));
                 return;
             }
 
@@ -245,7 +225,6 @@ public class RemoteInvocationExecution extends InvocationExecution {
                     new String[] {
                         GlobalConfiguration.SANDBOX_FACTORY_TYPE_NAME,
                         GlobalConfiguration.HOST_OPTIONS_TYPE_NAME,
-                        DynamicRemoteFileResolver.DYNAMIC_RESOLVER,
                         "android-build"
                     };
             try {
@@ -253,7 +232,7 @@ public class RemoteInvocationExecution extends InvocationExecution {
                         GlobalConfiguration.getInstance()
                                 .cloneConfigWithFilter(new HashSet<>(), whitelistConfigs);
             } catch (IOException e) {
-                listener.invocationFailed(e);
+                listener.invocationFailed(createInvocationFailure(e, FailureStatus.INFRA_FAILURE));
                 return;
             }
             try (InputStreamSource source = new FileInputStreamSource(globalConfig)) {
@@ -272,7 +251,9 @@ public class RemoteInvocationExecution extends InvocationExecution {
             if (!resultPushGlobal) {
                 CLog.e("Failed to push Tradefed Global Configuration.");
                 listener.invocationFailed(
-                        new RuntimeException("Failed to push Tradefed Global Configuration."));
+                        createInvocationFailure(
+                                "Failed to push Tradefed Global Configuration.",
+                                FailureStatus.INFRA_FAILURE));
                 return;
             }
 
@@ -306,28 +287,7 @@ public class RemoteInvocationExecution extends InvocationExecution {
             ITestLogger logger,
             Throwable exception)
             throws Throwable {
-        try {
-            List<StartDeviceThread> interrupted = new ArrayList<>();
-            if (mParallelSetupThreads != null) {
-                for (StartDeviceThread t : mParallelSetupThreads) {
-                    if (t.isAlive()) {
-                        t.interrupt();
-                        interrupted.add(t);
-                    }
-                }
-
-                try {
-                    for (StartDeviceThread t : interrupted) {
-                        t.join(JOIN_CLEAN_TIMEOUT_MS);
-                    }
-                } catch (InterruptedException e) {
-                    CLog.e(e);
-                }
-            }
-        } finally {
-            // Only run device post invocation teardown
             super.runDevicePostInvocationTearDown(testInfo.getContext(), config, exception);
-        }
     }
 
     @Override
@@ -377,13 +337,16 @@ public class RemoteInvocationExecution extends InvocationExecution {
         if (!CommandStatus.SUCCESS.equals(resultRemoteExecution.getStatus())) {
             CLog.e("Error running the remote command: %s", resultRemoteExecution.getStdout());
             currentInvocationListener.invocationFailed(
-                    new RuntimeException(resultRemoteExecution.getStderr()));
+                    createInvocationFailure(
+                            resultRemoteExecution.getStderr(), FailureStatus.INFRA_FAILURE));
             return;
         }
         // Sleep a bit to let the process start
         RunUtil.getDefault().sleep(10000L);
 
         mProtoParser = new ProtoResultParser(currentInvocationListener, context, false, "remote-");
+        // Print when parsing
+        mProtoParser.setQuiet(false);
         // Monitor the remote invocation to ensure it's completing. Block until timeout or stops
         // running.
         boolean stillRunning = true;
@@ -393,31 +356,28 @@ public class RemoteInvocationExecution extends InvocationExecution {
                             currentInvocationListener, configFile, info, options, runUtil, config);
         } finally {
             // Fetch the logs for debugging
-            File stdoutFile =
-                    RemoteFileUtil.fetchRemoteFile(
+            File stdout =
+                    fetchRemoteAndLogFile(
+                            currentInvocationListener,
+                            STDOUT_FILE,
+                            STDOUT_FILE,
                             info,
                             options,
-                            runUtil,
-                            PULL_RESULT_TIMEOUT,
-                            mRemoteTradefedDir + STDOUT_FILE);
-            if (stdoutFile != null) {
-                try (InputStreamSource source = new FileInputStreamSource(stdoutFile, true)) {
-                    currentInvocationListener.testLog(STDOUT_FILE, LogDataType.TEXT, source);
-                }
-            }
-
-            File stderrFile =
-                    RemoteFileUtil.fetchRemoteFile(
+                            runUtil);
+            FileUtil.recursiveDelete(stdout);
+            File stderr =
+                    fetchRemoteAndLogFile(
+                            currentInvocationListener,
+                            STDERR_FILE,
+                            STDERR_FILE,
                             info,
                             options,
-                            runUtil,
-                            PULL_RESULT_TIMEOUT,
-                            mRemoteTradefedDir + STDERR_FILE);
-            if (stderrFile != null) {
-                mRemoteConsoleStdErr = FileUtil.readStringFromFile(stderrFile);
-                try (InputStreamSource source = new FileInputStreamSource(stderrFile, true)) {
-                    currentInvocationListener.testLog(STDERR_FILE, LogDataType.TEXT, source);
-                }
+                            runUtil);
+            if (stderr != null && stderr.exists()) {
+                mRemoteConsoleStdErr = FileUtil.readStringFromFile(stderr);
+                FileUtil.recursiveDelete(stderr);
+            } else {
+                mRemoteConsoleStdErr = "Failed to fetch stderr from remote.";
             }
         }
 
@@ -438,7 +398,8 @@ public class RemoteInvocationExecution extends InvocationExecution {
                                         + "of remote execution was not found. "
                                         + TRADEFED_EARLY_TERMINATION,
                                 mRemoteConsoleStdErr);
-                currentInvocationListener.invocationFailed(new RuntimeException(message));
+                currentInvocationListener.invocationFailed(
+                        createInvocationFailure(message, FailureStatus.INFRA_FAILURE));
             }
         }
     }
@@ -459,6 +420,7 @@ public class RemoteInvocationExecution extends InvocationExecution {
         boolean stillRunning = true;
         int errorConnectCount = 0;
         int currentIndex = 0;
+        long currentTimeOnProto = 0L;
         while (stillRunning) {
             if (config.getCommandOptions().shouldReportModuleProgression()) {
                 File resultFile =
@@ -470,6 +432,7 @@ public class RemoteInvocationExecution extends InvocationExecution {
                                 mRemoteTradefedDir + PROTO_RESULT_NAME + currentIndex);
                 if (resultFile != null) {
                     currentIndex++;
+                    currentTimeOnProto = System.currentTimeMillis();
                     try {
                         mProtoParser.processFileProto(resultFile);
                     } finally {
@@ -479,6 +442,19 @@ public class RemoteInvocationExecution extends InvocationExecution {
                     // sleep next time we don't find a file to process on the remote.
                     continue;
                 }
+            }
+            if (System.currentTimeMillis() - currentTimeOnProto > 7200000) { // 2 hours
+                // If we are stuck on waiting the same proto for over 2 hours, collect some logs
+                File stdout =
+                        fetchRemoteAndLogFile(
+                                currentInvocationListener,
+                                STDOUT_FILE,
+                                STDOUT_FILE + "-early",
+                                info,
+                                options,
+                                runUtil);
+                FileUtil.recursiveDelete(stdout);
+                currentTimeOnProto = System.currentTimeMillis();
             }
 
             CommandResult psRes =
@@ -506,10 +482,11 @@ public class RemoteInvocationExecution extends InvocationExecution {
                 CLog.d("still running: %s", stillRunning);
                 if (endTime != null && System.currentTimeMillis() > endTime) {
                     currentInvocationListener.invocationFailed(
-                            new RuntimeException(
+                            createInvocationFailure(
                                     String.format(
                                             "Remote invocation timeout after %s",
-                                            TimeUtil.formatElapsedTime(maxTimeout))));
+                                            TimeUtil.formatElapsedTime(maxTimeout)),
+                                    FailureStatus.TIMED_OUT));
                     break;
                 }
             }
@@ -531,7 +508,11 @@ public class RemoteInvocationExecution extends InvocationExecution {
                                 mRemoteTradefedDir + PROTO_RESULT_NAME + currentIndex);
                 if (resultFile != null) {
                     currentIndex++;
-                    mProtoParser.processFileProto(resultFile);
+                    try {
+                        mProtoParser.processFileProto(resultFile);
+                    } finally {
+                        FileUtil.deleteFile(resultFile);
+                    }
                 }
             } while (resultFile != null);
         }
@@ -632,6 +613,16 @@ public class RemoteInvocationExecution extends InvocationExecution {
             }
         }
 
+        if (config.getCommandOptions().getShardCount() != null
+                && config.getCommandOptions().getShardIndex() == null) {
+            config.getCommandOptions().setReplicateSetup(true);
+        }
+
+        // Mark the remote invocation as subprocess
+        config.getCommandOptions()
+                .getInvocationData()
+                .put(SubprocessTfLauncher.SUBPROCESS_TAG_NAME, "true");
+
         // Unset remote-tf-version to avoid re-downloading from remote VM.
         OptionSetter deviceOptions =
                 new OptionSetter(config.getDeviceConfig().get(0).getDeviceOptions());
@@ -658,7 +649,9 @@ public class RemoteInvocationExecution extends InvocationExecution {
 
         String tfPath = System.getProperty("TF_JAR_DIR");
         if (tfPath == null) {
-            listener.invocationFailed(new RuntimeException("Failed to find $TF_JAR_DIR."));
+            listener.invocationFailed(
+                    createInvocationFailure(
+                            "Failed to find $TF_JAR_DIR.", FailureStatus.INFRA_FAILURE));
             return null;
         }
         File currentTf = new File(tfPath).getAbsoluteFile();
@@ -690,12 +683,13 @@ public class RemoteInvocationExecution extends InvocationExecution {
                         resultDirPath + PROTO_RESULT_NAME);
         if (resultFile == null) {
             invocationListener.invocationFailed(
-                    new RuntimeException(
+                    createInvocationFailure(
                             String.format(
                                     "Could not find remote result file at %s. "
                                             + TRADEFED_EARLY_TERMINATION,
                                     resultDirPath + PROTO_RESULT_NAME,
-                                    mRemoteConsoleStdErr)));
+                                    mRemoteConsoleStdErr),
+                            FailureStatus.INFRA_FAILURE));
             return;
         }
         CLog.d("Fetched remote result file!");
@@ -707,135 +701,35 @@ public class RemoteInvocationExecution extends InvocationExecution {
         }
     }
 
-    /**
-     * Method that handles starting an extra Android Virtual Device inside a given remote VM.
-     *
-     * @param listener The invocation {@link ITestInvocationListener}.
-     * @param userId The username id to associate the device with.
-     * @param info The {@link GceAvdInfo} describing the remote VM.
-     * @param options The {@link TestDeviceOptions} of the virtual device.
-     * @param runUtil A {@link IRunUtil} to run host commands
-     * @return True if the device is started successfully, false otherwise.
-     */
-    private boolean startDevice(
-            ITestInvocationListener listener,
-            int userId,
+    private File fetchRemoteAndLogFile(
+            ITestLogger logger,
+            String fileName,
+            String logName,
             GceAvdInfo info,
             TestDeviceOptions options,
-            IRunUtil runUtil,
-            Semaphore token)
-            throws InterruptedException {
-        String useridString = MultiUserSetupUtil.getUserNumber(userId);
-        String username = String.format("vsoc-%s", useridString);
-        CommandResult userSetup =
-                MultiUserSetupUtil.prepareRemoteUser(
-                        username, info, options, runUtil, NEW_USER_TIMEOUT);
-        if (userSetup != null) {
-            String errorMsg = String.format("Failed to setup user: %s", userSetup.getStderr());
-            CLog.e(errorMsg);
-            listener.invocationFailed(new RuntimeException(errorMsg));
-            return false;
-        }
-
-        CommandResult homeDirSetup =
-                MultiUserSetupUtil.prepareRemoteHomeDir(
-                        options.getInstanceUser(),
-                        username,
-                        info,
-                        options,
-                        runUtil,
-                        SETUP_REMOTE_DIR_TIMEOUT);
-        if (homeDirSetup != null) {
-            String errorMsg =
-                    String.format("Failed to setup home dir: %s", homeDirSetup.getStderr());
-            CLog.e(errorMsg);
-            listener.invocationFailed(new RuntimeException(errorMsg));
-            return false;
-        }
-
-        // Create the cvd user if missing
-        CommandResult cvdSetup =
-                MultiUserSetupUtil.addExtraCvdUser(
-                        userId, info, options, runUtil, NEW_USER_TIMEOUT);
-        if (cvdSetup != null) {
-            String errorMsg = String.format("Failed to setup user: %s", cvdSetup.getStderr());
-            CLog.e(errorMsg);
-            listener.invocationFailed(new RuntimeException(errorMsg));
-            return false;
-        }
-
-        List<String> startCommand = LaunchCvdHelper.createSimpleDeviceCommand(username, true);
-        if (token != null) {
-            token.acquire();
-        }
-        CommandResult startDeviceRes = null;
-        try {
-            startDeviceRes =
-                    GceManager.remoteSshCommandExecution(
-                            info,
-                            options,
-                            runUtil,
-                            LAUNCH_EXTRA_DEVICE,
-                            String.join(" ", startCommand));
-        } finally {
-            if (token != null) {
-                token.release();
+            IRunUtil runUtil) {
+        File file =
+                RemoteFileUtil.fetchRemoteFile(
+                        info, options, runUtil, PULL_RESULT_TIMEOUT, mRemoteTradefedDir + fileName);
+        if (file != null) {
+            try (InputStreamSource source = new FileInputStreamSource(file, false)) {
+                logger.testLog(logName, LogDataType.TEXT, source);
             }
         }
-        if (!CommandStatus.SUCCESS.equals(startDeviceRes.getStatus())) {
-            String errorMsg =
-                    String.format("Failed to start %s: %s", username, startDeviceRes.getStderr());
-            CLog.e(errorMsg);
-            listener.invocationFailed(new RuntimeException(errorMsg));
-            return false;
-        }
-        return true;
+        return file;
     }
 
-    /** Thread class that allows to start a device asynchronously. */
-    private class StartDeviceThread extends Thread {
+    private FailureDescription createInvocationFailure(String errorMessage, FailureStatus status) {
+        FailureDescription failure = FailureDescription.create(errorMessage);
+        failure.setFailureStatus(status);
+        failure.setCause(new RuntimeException(errorMessage));
+        return failure;
+    }
 
-        private ITestInvocationListener mListener;
-        private int mUserId;
-        private GceAvdInfo mInfo;
-        private TestDeviceOptions mOptions;
-        private IRunUtil mRunUtil;
-        private Semaphore mToken;
-
-        public StartDeviceThread(
-                ITestInvocationListener listener,
-                int userId,
-                GceAvdInfo info,
-                TestDeviceOptions options,
-                IRunUtil runUtil,
-                Semaphore token) {
-            super();
-            setDaemon(true);
-            setName(String.format("start-device-thread-vsoc-%s", userId));
-            mListener = listener;
-            mUserId = userId;
-            mInfo = info;
-            mOptions = options;
-            mRunUtil = runUtil;
-            mToken = token;
-        }
-
-        @Override
-        public void run() {
-            long startTime = System.currentTimeMillis();
-            boolean success = false;
-            try {
-                success = startDevice(mListener, mUserId, mInfo, mOptions, mRunUtil, mToken);
-            } catch (InterruptedException e) {
-                CLog.e(e);
-            }
-            if (!success) {
-                CLog.e("Failed to start device for vsoc-%s.", mUserId);
-            }
-            // Log the overhead to start the device
-            long elapsedTime = System.currentTimeMillis() - startTime;
-            InvocationMetricLogger.addInvocationMetrics(
-                    InvocationMetricKey.SHARDING_DEVICE_SETUP_TIME, elapsedTime);
-        }
+    private FailureDescription createInvocationFailure(Exception e, FailureStatus status) {
+        FailureDescription failure = FailureDescription.create(e.getMessage());
+        failure.setFailureStatus(status);
+        failure.setCause(e);
+        return failure;
     }
 }

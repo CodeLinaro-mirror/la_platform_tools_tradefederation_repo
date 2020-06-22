@@ -46,7 +46,8 @@ public abstract class GTestBase
                 ITestFilterReceiver,
                 IRuntimeHintProvider,
                 ITestCollector,
-                IShardableTest {
+                IShardableTest,
+                IAbiReceiver {
 
     private static final List<String> DEFAULT_FILE_EXCLUDE_FILTERS = new ArrayList<>();
 
@@ -162,6 +163,11 @@ public abstract class GTestBase
                             + "the same name as the binary with the .json extension.")
     private String mTestFilterKey = null;
 
+    @Option(
+            name = "disable-duplicate-test-check",
+            description = "If set to true, it will not check that a method is only run once.")
+    private boolean mDisableDuplicateCheck = false;
+
     // GTest flags...
     protected static final String GTEST_FLAG_PRINT_TIME = "--gtest_print_time";
     protected static final String GTEST_FLAG_FILTER = "--gtest_filter";
@@ -177,6 +183,17 @@ public abstract class GTestBase
     private boolean mIsSharded = false;
 
     private IConfiguration mConfiguration = null;
+    private IAbi mAbi;
+
+    @Override
+    public void setAbi(IAbi abi) {
+        mAbi = abi;
+    }
+
+    @Override
+    public IAbi getAbi() {
+        return mAbi;
+    }
 
     /** {@inheritDoc} */
     @Override
@@ -628,6 +645,7 @@ public abstract class GTestBase
             shard.mIsSharded = true;
             // We approximate the runtime of each shard to be equal since we can't know.
             shard.mRuntimeHint = mRuntimeHint / shardCount;
+            shard.mAbi = mAbi;
         } catch (InstantiationException
                 | IllegalAccessException
                 | InvocationTargetException
@@ -642,6 +660,15 @@ public abstract class GTestBase
     }
 
     /**
+     * Returns the test configuration.
+     *
+     * @return an IConfiguration
+     */
+    protected IConfiguration getConfiguration() {
+        return mConfiguration;
+    }
+
+    /**
      * Returns the {@link CoverageOptions} for this test, if it exists. Otherwise returns a default
      * {@link CoverageOptions} object with all coverage disabled.
      */
@@ -650,5 +677,18 @@ public abstract class GTestBase
             return mConfiguration.getCoverageOptions();
         }
         return new CoverageOptions();
+    }
+
+    /**
+     * Returns the {@link GTestListener} that provides extra debugging info, like detects and
+     * reports duplicate tests if mDisabledDuplicateCheck is false. Otherwise, returns the passed-in
+     * listener.
+     */
+    protected ITestInvocationListener getGTestListener(ITestInvocationListener listener) {
+        if (mDisableDuplicateCheck) {
+            return listener;
+        }
+
+        return new GTestListener(listener);
     }
 }

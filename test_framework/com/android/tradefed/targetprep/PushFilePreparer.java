@@ -21,6 +21,7 @@ import com.android.ddmlib.Log;
 import com.android.tradefed.build.BuildInfoKey.BuildInfoFileKey;
 import com.android.tradefed.build.IBuildInfo;
 import com.android.tradefed.build.IDeviceBuildInfo;
+import com.android.tradefed.command.remote.DeviceDescriptor;
 import com.android.tradefed.config.Option;
 import com.android.tradefed.config.OptionClass;
 import com.android.tradefed.device.DeviceNotAvailableException;
@@ -34,13 +35,13 @@ import com.android.tradefed.testtype.IInvocationContextReceiver;
 import com.android.tradefed.testtype.suite.ModuleDefinition;
 import com.android.tradefed.util.AbiUtils;
 import com.android.tradefed.util.FileUtil;
+import com.android.tradefed.util.MultiMap;
 
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -78,13 +79,22 @@ public class PushFilePreparer extends BaseTargetPreparer
     private Collection<String> mPushSpecs = new ArrayList<>();
 
     @Option(
-        name = "push-file",
-        description =
-                "A push-spec, specifying the local file to the path where it should be pushed on "
-                        + "device. May be repeated. If multiple files are configured to be pushed "
-                        + "to the same remote path, the latest one will be pushed."
-    )
-    private Map<File, String> mPushFileSpecs = new LinkedHashMap<>();
+            name = "push-file",
+            description =
+                    "A push-spec, specifying the local file to the path where it should be pushed on "
+                            + "device. May be repeated. If multiple files are configured to be pushed "
+                            + "to the same remote path, the latest one will be pushed.")
+    private MultiMap<File, String> mPushFileSpecs = new MultiMap<>();
+
+    @Option(
+            name = "backup-file",
+            description =
+                    "A key/value pair, the with key specifying a device file path to be backed up, "
+                            + "and the value a device file path indicating where to save the file. "
+                            + "During tear-down, the values will be executed in reverse, "
+                            + "restoring the backup file location to the initial location. "
+                            + "May be repeated.")
+    private Map<String, String> mBackupFileSpecs = new LinkedHashMap<>();
 
     @Option(name="post-push", description=
             "A command to run on the device (with `adb shell (yourcommand)`) after all pushes " +
@@ -124,16 +134,42 @@ public class PushFilePreparer extends BaseTargetPreparer
     private String mModuleName = null;
 
     /**
-     * Helper method to only throw if mAbortOnFailure is enabled.  Callers should behave as if this
+     * Helper method to only throw if mAbortOnFailure is enabled. Callers should behave as if this
      * method may return.
      */
-    private void fail(String message, ITestDevice device) throws TargetSetupError {
-        if (mAbortOnFailure) {
-            throw new TargetSetupError(message, device.getDeviceDescriptor());
+    private void fail(String message, DeviceDescriptor descriptor) throws TargetSetupError {
+        if (shouldAbortOnFailure()) {
+            throw new TargetSetupError(message, descriptor);
         } else {
             // Log the error and return
             Log.w(LOG_TAG, message);
         }
+    }
+
+    /** Create the list of files to be pushed. */
+    public final Map<String, File> getPushSpecs(DeviceDescriptor descriptor)
+            throws TargetSetupError {
+        Map<String, File> remoteToLocalMapping = new LinkedHashMap<>();
+        for (String pushspec : mPushSpecs) {
+            String[] pair = pushspec.split("->");
+            if (pair.length != 2) {
+                fail(String.format("Invalid pushspec: '%s'", Arrays.asList(pair)), descriptor);
+                continue;
+            }
+            remoteToLocalMapping.put(pair[1], new File(pair[0]));
+        }
+        // Push the file structure
+        for (File local : mPushFileSpecs.keySet()) {
+            for (String remoteLocation : mPushFileSpecs.get(local)) {
+                remoteToLocalMapping.put(remoteLocation, local);
+            }
+        }
+        return remoteToLocalMapping;
+    }
+
+    /** Whether or not to abort on push failure. */
+    public boolean shouldAbortOnFailure() {
+        return mAbortOnFailure;
     }
 
     /** {@inheritDoc} */
@@ -271,20 +307,13 @@ public class PushFilePreparer extends BaseTargetPreparer
             device.remountVendorWritable();
         }
 
-        Map<String, File> remoteToLocalMapping = new HashMap<>();
-        for (String pushspec : mPushSpecs) {
-            String[] pair = pushspec.split("->");
-            if (pair.length != 2) {
-                fail(String.format("Invalid pushspec: '%s'", Arrays.asList(pair)), device);
-                continue;
-            }
-            remoteToLocalMapping.put(pair[1], new File(pair[0]));
-        }
-        // Push the file structure
-        for (File local : mPushFileSpecs.keySet()) {
-            remoteToLocalMapping.put(mPushFileSpecs.get(local), local);
+        // Backup files
+        for (Map.Entry<String, String> entry : mBackupFileSpecs.entrySet()) {
+            device.executeShellCommand(
+                    "mv \"" + entry.getKey() + "\" \"" + entry.getValue() + "\"");
         }
 
+        Map<String, File> remoteToLocalMapping = getPushSpecs(device.getDeviceDescriptor());
         for (String remotePath : remoteToLocalMapping.keySet()) {
             File local = remoteToLocalMapping.get(remotePath);
             Log.d(
@@ -319,6 +348,11 @@ public class PushFilePreparer extends BaseTargetPreparer
             for (String devicePath : mFilesPushed) {
                 device.deleteFile(devicePath);
             }
+            // Restore files
+            for (Map.Entry<String, String> entry : mBackupFileSpecs.entrySet()) {
+                device.executeShellCommand(
+                        "mv \"" + entry.getValue() + "\" \"" + entry.getKey() + "\"");
+            }
         }
     }
 
@@ -330,7 +364,9 @@ public class PushFilePreparer extends BaseTargetPreparer
             src = resolveRelativeFilePath(buildInfo, localPath);
         }
         if (src == null || !src.exists()) {
-            fail(String.format("Local source file '%s' does not exist", localPath), device);
+            fail(
+                    String.format("Local source file '%s' does not exist", localPath),
+                    device.getDeviceDescriptor());
             return;
         }
         if (src.isDirectory()) {
@@ -357,7 +393,7 @@ public class PushFilePreparer extends BaseTargetPreparer
                 fail(
                         String.format(
                                 "Failed to push local '%s' to remote '%s'", localPath, remotePath),
-                        device);
+                        device.getDeviceDescriptor());
                 return;
             } else {
                 if (deleteContentOnly) {
@@ -370,7 +406,7 @@ public class PushFilePreparer extends BaseTargetPreparer
                 fail(
                         String.format(
                                 "Failed to push local '%s' to remote '%s'", localPath, remotePath),
-                        device);
+                        device.getDeviceDescriptor());
                 return;
             } else {
                 mFilesPushed.add(remotePath);

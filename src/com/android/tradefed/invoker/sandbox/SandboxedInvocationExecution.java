@@ -19,12 +19,12 @@ import com.android.tradefed.build.BuildInfoKey.BuildInfoFileKey;
 import com.android.tradefed.build.BuildRetrievalError;
 import com.android.tradefed.build.IBuildInfo;
 import com.android.tradefed.build.IBuildProvider;
+import com.android.tradefed.build.VersionedFile;
 import com.android.tradefed.config.IConfiguration;
 import com.android.tradefed.config.IDeviceConfiguration;
 import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.invoker.ExecutionFiles;
 import com.android.tradefed.invoker.ExecutionFiles.FilesKey;
-import com.android.tradefed.invoker.IInvocationContext;
 import com.android.tradefed.invoker.IRescheduler;
 import com.android.tradefed.invoker.InvocationExecution;
 import com.android.tradefed.invoker.TestInformation;
@@ -73,22 +73,6 @@ public class SandboxedInvocationExecution extends InvocationExecution {
         return true;
     }
 
-    /** {@inheritDoc} */
-    @Override
-    public boolean resetBuildAndReschedule(
-            Throwable exception,
-            ITestInvocationListener listener,
-            IConfiguration config,
-            IInvocationContext context) {
-        if (!config.getConfigurationDescription().shouldUseSandbox()) {
-            throw new RuntimeException(
-                    "We should only skip resetAndReschedule if we are a sandbox. "
-                            + "Something went very wrong.");
-        }
-        // If we are sandboxed, build reset and reschedule should happen on the parents.
-        return false;
-    }
-
     /**
      * In order for sandbox to work without currently receiving the parent TestInformation back-fill
      * some information to find artifacts properly.
@@ -97,20 +81,29 @@ public class SandboxedInvocationExecution extends InvocationExecution {
         ExecutionFiles execFiles = testInfo.executionFiles();
         if (execFiles.get(FilesKey.TESTS_DIRECTORY) == null) {
             File testsDir = primaryBuild.getFile(BuildInfoFileKey.TESTDIR_IMAGE);
-            if (testsDir != null) {
+            if (testsDir != null && testsDir.exists()) {
                 execFiles.put(FilesKey.TESTS_DIRECTORY, testsDir);
             }
         }
         if (execFiles.get(FilesKey.TARGET_TESTS_DIRECTORY) == null) {
             File targetDir = primaryBuild.getFile(BuildInfoFileKey.TARGET_LINKED_DIR);
-            if (targetDir != null) {
+            if (targetDir != null && targetDir.exists()) {
                 execFiles.put(FilesKey.TARGET_TESTS_DIRECTORY, targetDir, true);
             }
         }
         if (execFiles.get(FilesKey.HOST_TESTS_DIRECTORY) == null) {
             File hostDir = primaryBuild.getFile(BuildInfoFileKey.HOST_LINKED_DIR);
-            if (hostDir != null) {
+            if (hostDir != null && hostDir.exists()) {
                 execFiles.put(FilesKey.HOST_TESTS_DIRECTORY, hostDir, true);
+            }
+        }
+        // Link the remaining buildInfo files.
+        for (String key : primaryBuild.getVersionedFileKeys()) {
+            VersionedFile versionedFile = primaryBuild.getVersionedFile(key);
+            if (versionedFile != null
+                    && versionedFile.getFile().exists()
+                    && !execFiles.containsKey(key)) {
+                execFiles.put(key, versionedFile.getFile());
             }
         }
     }

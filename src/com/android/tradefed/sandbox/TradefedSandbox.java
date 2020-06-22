@@ -58,6 +58,7 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map.Entry;
 import java.util.Set;
 
 /**
@@ -100,6 +101,7 @@ public class TradefedSandbox implements ISandbox {
         } catch (IOException e) {
             CLog.e(e);
         }
+        mCmdArgs.addAll(getSandboxOptions(config).getJavaOptions());
         mCmdArgs.add("-cp");
         mCmdArgs.add(createClasspath(mRootFolder));
         mCmdArgs.add(TradefedSandboxRunner.class.getCanonicalName());
@@ -118,7 +120,8 @@ public class TradefedSandbox implements ISandbox {
         }
 
         long timeout = config.getCommandOptions().getInvocationTimeout();
-        mRunUtil.allowInterrupt(false);
+        // Allow interruption, subprocess should handle signals itself
+        mRunUtil.allowInterrupt(true);
         CommandResult result =
                 mRunUtil.runTimedCmd(timeout, mStdout, mStderr, mCmdArgs.toArray(new String[0]));
         // Log stdout and stderr
@@ -148,6 +151,9 @@ public class TradefedSandbox implements ISandbox {
         try (InputStreamSource configFile = new FileInputStreamSource(mSerializedConfiguration)) {
             logger.testLog("sandbox-config", LogDataType.XML, configFile);
         }
+        try (InputStreamSource contextFile = new FileInputStreamSource(mSerializedContext)) {
+            logger.testLog("sandbox-context", LogDataType.PB, contextFile);
+        }
 
         boolean joinResult = false;
         long waitTime = getSandboxOptions(config).getWaitForEventsTimeout();
@@ -163,6 +169,9 @@ public class TradefedSandbox implements ISandbox {
             }
             result.setStderr(
                     String.format("Event receiver thread did not complete.:\n%s", stderrText));
+        }
+        if (mProtoReceiver != null) {
+            mProtoReceiver.completeModuleEvents();
         }
         PrettyPrintDelimiter.printStageDelimiter(
                 String.format(
@@ -209,6 +218,13 @@ public class TradefedSandbox implements ISandbox {
         mRunUtil.unsetEnvVariable(GlobalConfiguration.GLOBAL_CONFIG_VARIABLE);
         mRunUtil.unsetEnvVariable(GlobalConfiguration.GLOBAL_CONFIG_SERVER_CONFIG_VARIABLE);
         // TODO: add handling of setting and creating the subprocess global configuration
+        if (getSandboxOptions(config).shouldEnableDebugThread()) {
+            mRunUtil.setEnvVariable(TradefedSandboxRunner.DEBUG_THREAD_KEY, "true");
+        }
+        for (Entry<String, String> envEntry :
+                getSandboxOptions(config).getEnvVariables().entrySet()) {
+            mRunUtil.setEnvVariable(envEntry.getKey(), envEntry.getValue());
+        }
 
         try {
             mRootFolder =
@@ -366,6 +382,10 @@ public class TradefedSandbox implements ISandbox {
                 }
                 throw e;
             }
+            // Turn off some of the invocation level options that would be duplicated in the
+            // child sandbox subprocess.
+            config.getCommandOptions().setBugreportOnInvocationEnded(false);
+            config.getCommandOptions().setBugreportzOnInvocationEnded(false);
         } catch (IOException | ConfigurationException e) {
             StreamUtil.close(mEventParser);
             StreamUtil.close(mProtoReceiver);

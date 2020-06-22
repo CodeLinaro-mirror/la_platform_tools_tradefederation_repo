@@ -31,6 +31,7 @@ import com.android.tradefed.invoker.InvocationContext;
 import com.android.tradefed.invoker.TestInformation;
 import com.android.tradefed.metrics.proto.MetricMeasurement.Metric;
 import com.android.tradefed.result.ByteArrayInputStreamSource;
+import com.android.tradefed.result.FailureDescription;
 import com.android.tradefed.result.ITestInvocationListener;
 import com.android.tradefed.result.InputStreamSource;
 import com.android.tradefed.result.LogDataType;
@@ -564,29 +565,24 @@ public class HostTestTest extends TestCase {
         }
 
         @Override
-        OptionSetter createOptionSetter(Object obj) throws ConfigurationException {
-            return new OptionSetter(obj) {
-                @Override
-                protected DynamicRemoteFileResolver createResolver() {
-                    DynamicRemoteFileResolver mResolver =
-                            new DynamicRemoteFileResolver() {
-                                @Override
-                                protected IRemoteFileResolver getResolver(String protocol) {
-                                    if (GcsRemoteFileResolver.PROTOCOL.equals(protocol)) {
-                                        return mRemoteFileResolver;
-                                    }
-                                    return null;
-                                }
+        protected DynamicRemoteFileResolver createResolver() {
+            DynamicRemoteFileResolver mResolver =
+                    new DynamicRemoteFileResolver() {
+                        @Override
+                        protected IRemoteFileResolver getResolver(String protocol) {
+                            if (GcsRemoteFileResolver.PROTOCOL.equals(protocol)) {
+                                return mRemoteFileResolver;
+                            }
+                            return null;
+                        }
 
-                                @Override
-                                protected boolean updateProtocols() {
-                                    // Do not set the static variable
-                                    return false;
-                                }
-                            };
-                    return mResolver;
-                }
-            };
+                        @Override
+                        protected boolean updateProtocols() {
+                            // Do not set the static variable
+                            return false;
+                        }
+                    };
+            return mResolver;
         }
     }
 
@@ -1331,16 +1327,21 @@ public class HostTestTest extends TestCase {
                 EasyMock.eq(test1),
                 EasyMock.contains("MultipleFailureException, There were 2 errors:"));
         mListener.testEnded(EasyMock.eq(test1), (HashMap<String, Metric>) EasyMock.anyObject());
-        mListener.testRunFailed((String) EasyMock.anyObject());
+        Capture<String> captureRunFailure = new Capture<>();
+        mListener.testRunFailed(EasyMock.capture(captureRunFailure));
         mListener.testRunEnded(EasyMock.anyLong(), (HashMap<String, Metric>) EasyMock.anyObject());
         EasyMock.replay(mListener);
         try {
             mHostTest.run(mTestInfo, mListener);
             fail("Should have thrown an exception.");
         } catch (DeviceNotAvailableException expected) {
-
+            // Expected
         }
         EasyMock.verify(mListener);
+        String failure = captureRunFailure.getValue();
+        assertTrue(
+                failure.startsWith(
+                        "Failed with trace: com.android.tradefed.device.DeviceNotAvailableException: dnae"));
     }
 
     /**
@@ -2270,7 +2271,8 @@ public class HostTestTest extends TestCase {
         setter.setOptionValue("class", "i.cannot.be.resolved");
 
         mListener.testRunStarted(HostTestTest.class.getName() + ".TestableHostTest", 0);
-        mListener.testRunFailed("Could not load Test class i.cannot.be.resolved");
+        Capture<FailureDescription> captured = new Capture<>();
+        mListener.testRunFailed(EasyMock.capture(captured));
         mListener.testRunEnded(0L, new HashMap<String, Metric>());
 
         EasyMock.replay(mListener);
@@ -2281,6 +2283,10 @@ public class HostTestTest extends TestCase {
             // expected
         }
         EasyMock.verify(mListener);
+        assertTrue(
+                captured.getValue()
+                        .getErrorMessage()
+                        .contains("Could not load Test class i.cannot.be.resolved"));
     }
 
     /**

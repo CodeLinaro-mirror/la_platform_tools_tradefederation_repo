@@ -15,10 +15,14 @@
  */
 package com.android.tradefed.testtype;
 
+import static org.junit.Assert.assertTrue;
+
 import com.android.tradefed.metrics.proto.MetricMeasurement.Metric;
+import com.android.tradefed.result.FailureDescription;
 import com.android.tradefed.result.ITestInvocationListener;
 import com.android.tradefed.result.TestDescription;
 
+import org.easymock.Capture;
 import org.easymock.EasyMock;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -318,10 +322,8 @@ public class GTestResultParserTest extends GTestParserTestBase {
         ITestInvocationListener mockRunListener =
                 EasyMock.createMock(ITestInvocationListener.class);
         mockRunListener.testRunStarted(TEST_MODULE_NAME, 0);
-        mockRunListener.testRunFailed(
-                "module did not report any run:\nCANNOT LINK EXECUTABLE "
-                        + "\"/data/installd_cache_test\": "
-                        + "library \"liblogwrap.so\" not found");
+        Capture<FailureDescription> captured = new Capture<>();
+        mockRunListener.testRunFailed(EasyMock.capture(captured));
         mockRunListener.testRunEnded(
                 EasyMock.anyLong(), EasyMock.<HashMap<String, Metric>>anyObject());
         EasyMock.replay(mockRunListener);
@@ -329,6 +331,13 @@ public class GTestResultParserTest extends GTestParserTestBase {
         resultParser.processNewLines(contents);
         resultParser.flush();
         EasyMock.verify(mockRunListener);
+        assertTrue(
+                captured.getValue()
+                        .getErrorMessage()
+                        .contains(
+                                "module did not report any run:\nCANNOT LINK EXECUTABLE "
+                                        + "\"/data/installd_cache_test\": "
+                                        + "library \"liblogwrap.so\" not found"));
     }
 
     /**
@@ -341,9 +350,8 @@ public class GTestResultParserTest extends GTestParserTestBase {
         ITestInvocationListener mockRunListener =
                 EasyMock.createMock(ITestInvocationListener.class);
         mockRunListener.testRunStarted(TEST_MODULE_NAME, 0);
-        mockRunListener.testRunFailed(
-                EasyMock.contains(
-                        "module did not report any run:\nfailed to read section .testzipdata"));
+        Capture<FailureDescription> captured = new Capture<>();
+        mockRunListener.testRunFailed(EasyMock.capture(captured));
         mockRunListener.testRunEnded(
                 EasyMock.anyLong(), EasyMock.<HashMap<String, Metric>>anyObject());
         EasyMock.replay(mockRunListener);
@@ -351,6 +359,11 @@ public class GTestResultParserTest extends GTestParserTestBase {
         resultParser.processNewLines(contents);
         resultParser.flush();
         EasyMock.verify(mockRunListener);
+        assertTrue(
+                captured.getValue()
+                        .getErrorMessage()
+                        .contains(
+                                "module did not report any run:\nfailed to read section .testzipdata"));
     }
 
     /** Tests the parser for a simple test run output with 11 tests where some are skipped. */
@@ -371,6 +384,30 @@ public class GTestResultParserTest extends GTestParserTestBase {
                     EasyMock.<HashMap<String, Metric>>anyObject());
         }
         // TODO: validate param values
+        mockRunListener.testRunEnded(
+                EasyMock.anyLong(), EasyMock.<HashMap<String, Metric>>anyObject());
+        EasyMock.replay(mockRunListener);
+        GTestResultParser resultParser = new GTestResultParser(TEST_MODULE_NAME, mockRunListener);
+        resultParser.processNewLines(contents);
+        resultParser.flush();
+        EasyMock.verify(mockRunListener);
+    }
+
+    /** Tests the parser for a test runs but doesn't finish run completely. */
+    @Test
+    public void testParseSimpleFileWithoutRunComplete() throws Exception {
+        String[] contents = readInFile(GTEST_OUTPUT_FILE_12);
+        ITestInvocationListener mockRunListener =
+                EasyMock.createMock(ITestInvocationListener.class);
+        mockRunListener.testRunStarted(TEST_MODULE_NAME, 11);
+        mockRunListener.testStarted((TestDescription) EasyMock.anyObject());
+        mockRunListener.testFailed(
+                (TestDescription) EasyMock.anyObject(), (String) EasyMock.anyObject());
+        mockRunListener.testEnded(
+                (TestDescription) EasyMock.anyObject(),
+                EasyMock.<HashMap<String, Metric>>anyObject());
+        Capture<FailureDescription> captured = new Capture<>();
+        mockRunListener.testRunFailed(EasyMock.capture(captured));
         mockRunListener.testRunEnded(
                 EasyMock.anyLong(), EasyMock.<HashMap<String, Metric>>anyObject());
         EasyMock.replay(mockRunListener);

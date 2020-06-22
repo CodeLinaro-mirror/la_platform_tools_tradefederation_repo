@@ -51,10 +51,12 @@ import com.android.tradefed.device.ITestDevice.RecoveryMode;
 import com.android.tradefed.device.StubDevice;
 import com.android.tradefed.device.TcpDevice;
 import com.android.tradefed.device.TestDeviceOptions;
+import com.android.tradefed.device.TestDeviceState;
 import com.android.tradefed.device.metric.BaseDeviceMetricCollector;
 import com.android.tradefed.device.metric.DeviceMetricData;
 import com.android.tradefed.device.metric.IMetricCollector;
 import com.android.tradefed.guice.InvocationScope;
+import com.android.tradefed.invoker.logger.InvocationMetricLogger.InvocationMetricKey;
 import com.android.tradefed.invoker.shard.IShardHelper;
 import com.android.tradefed.invoker.shard.ShardHelper;
 import com.android.tradefed.log.ILeveledLogOutput;
@@ -66,6 +68,7 @@ import com.android.tradefed.metrics.proto.MetricMeasurement.Metric.Builder;
 import com.android.tradefed.postprocessor.BasePostProcessor;
 import com.android.tradefed.postprocessor.IPostProcessor;
 import com.android.tradefed.result.ByteArrayInputStreamSource;
+import com.android.tradefed.result.FailureDescription;
 import com.android.tradefed.result.ILogSaver;
 import com.android.tradefed.result.ILogSaverListener;
 import com.android.tradefed.result.ITestInvocationListener;
@@ -76,6 +79,7 @@ import com.android.tradefed.result.LogDataType;
 import com.android.tradefed.result.LogFile;
 import com.android.tradefed.result.TestDescription;
 import com.android.tradefed.result.TestSummary;
+import com.android.tradefed.result.proto.TestRecordProto.FailureStatus;
 import com.android.tradefed.retry.IRetryDecision;
 import com.android.tradefed.targetprep.BuildError;
 import com.android.tradefed.targetprep.ITargetCleaner;
@@ -84,7 +88,6 @@ import com.android.tradefed.targetprep.TargetSetupError;
 import com.android.tradefed.testtype.IDeviceTest;
 import com.android.tradefed.testtype.IInvocationContextReceiver;
 import com.android.tradefed.testtype.IRemoteTest;
-import com.android.tradefed.testtype.IResumableTest;
 import com.android.tradefed.testtype.IShardableTest;
 import com.android.tradefed.testtype.StubTest;
 import com.android.tradefed.util.FileUtil;
@@ -217,9 +220,10 @@ public class TestInvocationTest {
         EasyMock.expect(mMockDevice.getSerialNumber()).andStubReturn(SERIAL);
         EasyMock.expect(mMockDevice.getIDevice()).andStubReturn(null);
         EasyMock.expect(mMockDevice.getBattery()).andStubReturn(null);
+        EasyMock.expect(mMockDevice.getDeviceState()).andStubReturn(TestDeviceState.NOT_AVAILABLE);
+        mMockDevice.setRecoveryMode(RecoveryMode.AVAILABLE);
         mMockDevice.setRecovery(mMockRecovery);
-        mMockDevice.preInvocationSetup(
-                (IBuildInfo) EasyMock.anyObject(), EasyMock.<List<IBuildInfo>>anyObject());
+        mMockDevice.preInvocationSetup((IBuildInfo) EasyMock.anyObject());
         EasyMock.expectLastCall().anyTimes();
         mFakeDescriptor =
                 new DeviceDescriptor(
@@ -238,9 +242,6 @@ public class TestInvocationTest {
         EasyMock.expect(mMockBuildInfo.getBuildBranch()).andStubReturn("branch");
         EasyMock.expect(mMockBuildInfo.getBuildFlavor()).andStubReturn("flavor");
         EasyMock.expect(mMockBuildInfo.getProperties()).andStubReturn(new HashSet<>());
-        EasyMock.expect(mMockBuildInfo.isTestResourceBuild()).andStubReturn(false);
-        mMockBuildInfo.setTestResourceBuild(EasyMock.anyBoolean());
-        EasyMock.expectLastCall().anyTimes();
 
         // always expect logger initialization and cleanup calls
         mMockLogRegistry.registerLogger(mMockLogger);
@@ -307,6 +308,12 @@ public class TestInvocationTest {
                     public void registerExecutionFiles(ExecutionFiles executionFiles) {
                         // Empty of purpose
                     }
+
+                    @Override
+                    protected void addInvocationMetric(InvocationMetricKey key, long value) {}
+
+                    @Override
+                    protected void addInvocationMetric(InvocationMetricKey key, String value) {}
                 };
     }
 
@@ -322,6 +329,7 @@ public class TestInvocationTest {
 
         test.run(EasyMock.anyObject(), EasyMock.anyObject());
         mMockPreparer.tearDown(EasyMock.anyObject(), EasyMock.isNull());
+        setEarlyDeviceReleaseExpectation();
         setupNormalInvoke(test);
         EasyMock.replay(mockRescheduler);
         mTestInvocation.invoke(mStubInvocationMetadata, mStubConfiguration, mockRescheduler);
@@ -341,6 +349,7 @@ public class TestInvocationTest {
 
         test.run(EasyMock.anyObject(), EasyMock.anyObject());
         mMockPreparer.tearDown(EasyMock.anyObject(), EasyMock.isNull());
+        setEarlyDeviceReleaseExpectation();
         setupNormalInvoke(test);
         EasyMock.replay(mockRescheduler);
         mTestInvocation.invoke(mStubInvocationMetadata, mStubMultiConfiguration, mockRescheduler);
@@ -362,6 +371,7 @@ public class TestInvocationTest {
 
         test.run(EasyMock.anyObject(), EasyMock.anyObject());
         mMockPreparer.tearDown(EasyMock.anyObject(), EasyMock.isNull());
+        setEarlyDeviceReleaseExpectation();
         setupNormalInvoke(test);
         EasyMock.replay(mockRescheduler);
         mTestInvocation.invoke(mStubInvocationMetadata, mStubConfiguration, mockRescheduler);
@@ -410,6 +420,39 @@ public class TestInvocationTest {
         assertEquals(expectedTestTag, mStubInvocationMetadata.getTestTag());
     }
 
+    /** Ensure we get a build info when we get a runtime exception in fetch build. */
+    @Test
+    public void testInvoke_buildFailed_runtimeException() throws Throwable {
+        RuntimeException runtimeException = new RuntimeException("failed to get build.");
+        EasyMock.expect(mMockBuildProvider.getBuild()).andThrow(runtimeException);
+        setupInvoke();
+        // For the mocks to be properly done, stub a BuildRetrievalError.
+        setupMockFailureListenersAny(new BuildRetrievalError("fake"), true);
+
+        EasyMock.reset(mMockLogger, mMockLogRegistry);
+        mMockLogRegistry.registerLogger(mMockLogger);
+        mMockLogger.init();
+        mMockLogger.closeLog();
+        mMockLogRegistry.unregisterLogger();
+
+        EasyMock.expect(mMockLogger.getLog()).andReturn(EMPTY_STREAM_SOURCE);
+        EasyMock.expect(mMockDevice.getLogcat()).andReturn(EMPTY_STREAM_SOURCE).times(2);
+        mMockDevice.clearLogcat();
+        EasyMock.expectLastCall().times(2);
+        Capture<IBuildInfo> captured = new Capture<>();
+        mMockBuildProvider.cleanUp(EasyMock.capture(captured));
+        mMockLogRegistry.unregisterLogger();
+        mMockLogRegistry.dumpToGlobalLog(mMockLogger);
+        mMockLogger.closeLog();
+        replayMocks(mockRescheduler);
+        mTestInvocation.invoke(mStubInvocationMetadata, mStubConfiguration, mockRescheduler);
+        verifyMocks();
+
+        IBuildInfo stubBuild = captured.getValue();
+        assertEquals(BuildInfo.UNKNOWN_BUILD_ID, stubBuild.getBuildId());
+        stubBuild.cleanUp();
+    }
+
     /** Test the invoke scenario where there is no build to test. */
     @Test
     public void testInvoke_noBuild() throws Throwable {
@@ -423,8 +466,6 @@ public class TestInvocationTest {
         mMockLogger.closeLog();
         mMockLogRegistry.unregisterLogger();
 
-        IRemoteTest test = EasyMock.createMock(IRemoteTest.class);
-        mStubConfiguration.setTest(test);
         EasyMock.expect(mMockLogger.getLog()).andReturn(EMPTY_STREAM_SOURCE);
         EasyMock.expect(mMockDevice.getLogcat()).andReturn(EMPTY_STREAM_SOURCE).times(2);
         mMockDevice.clearLogcat();
@@ -434,9 +475,9 @@ public class TestInvocationTest {
         mMockLogRegistry.unregisterLogger();
         mMockLogRegistry.dumpToGlobalLog(mMockLogger);
         mMockLogger.closeLog();
-        replayMocks(test, mockRescheduler);
+        replayMocks(mockRescheduler);
         mTestInvocation.invoke(mStubInvocationMetadata, mStubConfiguration, mockRescheduler);
-        verifyMocks(test);
+        verifyMocks();
 
         IBuildInfo stubBuild = captured.getValue();
         assertEquals(BuildInfo.UNKNOWN_BUILD_ID, stubBuild.getBuildId());
@@ -494,6 +535,7 @@ public class TestInvocationTest {
         mockDeviceTest.run(EasyMock.anyObject(), EasyMock.anyObject());
         setupMockSuccessListeners();
         mMockPreparer.tearDown(EasyMock.anyObject(), EasyMock.isNull());
+        setEarlyDeviceReleaseExpectation();
         setupNormalInvoke(mockDeviceTest);
         EasyMock.replay(mockRescheduler);
         mTestInvocation.invoke(mStubInvocationMetadata, mStubConfiguration, mockRescheduler);
@@ -513,7 +555,7 @@ public class TestInvocationTest {
         test.run(EasyMock.anyObject(), EasyMock.anyObject());
         EasyMock.expectLastCall().andThrow(exception);
         setupMockFailureListeners(exception);
-        mMockBuildProvider.buildNotTested(mMockBuildInfo);
+        setEarlyDeviceReleaseExpectation();
         setupNormalInvoke(test);
         EasyMock.replay(mockRescheduler);
         try {
@@ -522,6 +564,28 @@ public class TestInvocationTest {
         } catch (IllegalArgumentException e) {
             // expected
         }
+        verifyMocks(test, mockRescheduler);
+        verifySummaryListener();
+    }
+
+    /**
+     * Test metrics SHUTDOWN_HARD_LATENCY is collected when the invocation is stopped/interrupted.
+     */
+    @Test
+    public void testInvoke_metricsCollectedWhenStopped() throws Throwable {
+        IRemoteTest test = EasyMock.createMock(IRemoteTest.class);
+        test.run(EasyMock.anyObject(), EasyMock.anyObject());
+        mMockPreparer.tearDown(EasyMock.anyObject(), EasyMock.isNull());
+        setupMockStoppedListeners();
+        setEarlyDeviceReleaseExpectation();
+        setupNormalInvoke(test);
+        EasyMock.replay(mockRescheduler);
+        mTestInvocation.notifyInvocationStopped("Stopped");
+        mTestInvocation.invoke(mStubInvocationMetadata, mStubConfiguration, mockRescheduler);
+        assertTrue(
+                mStubInvocationMetadata
+                        .getAttributes()
+                        .containsKey(InvocationMetricKey.SHUTDOWN_HARD_LATENCY.toString()));
         verifyMocks(test, mockRescheduler);
         verifySummaryListener();
     }
@@ -538,7 +602,7 @@ public class TestInvocationTest {
         test.run(EasyMock.anyObject(), EasyMock.anyObject());
         EasyMock.expectLastCall().andThrow(exception);
         setupMockFailureListeners(exception);
-        mMockBuildProvider.buildNotTested(mMockBuildInfo);
+        setEarlyDeviceReleaseExpectation();
         setupNormalInvoke(test);
         EasyMock.replay(mockRescheduler);
         try {
@@ -565,7 +629,7 @@ public class TestInvocationTest {
         mMockDevice.setRecoveryMode(RecoveryMode.NONE);
         EasyMock.expectLastCall();
         setupMockFailureListeners(exception);
-        mMockBuildProvider.buildNotTested(mMockBuildInfo);
+        setEarlyDeviceReleaseExpectation();
         setupNormalInvoke(test);
         EasyMock.replay(mockRescheduler);
         try {
@@ -592,7 +656,7 @@ public class TestInvocationTest {
                 .andReturn(true);
         mMockDevice.postInvocationTearDown(tse);
         setupMockFailureListeners(tse);
-        mMockBuildProvider.buildNotTested(mMockBuildInfo);
+        setEarlyDeviceReleaseExpectation();
         setupInvokeWithBuild();
         mStubConfiguration.setTest(test);
         mStubMultiConfiguration.setTest(test);
@@ -622,6 +686,7 @@ public class TestInvocationTest {
         EasyMock.expectLastCall().andThrow(exception);
         setupMockFailureListeners(exception);
         EasyMock.expect(mMockDevice.getBugreport()).andReturn(EMPTY_STREAM_SOURCE);
+        setEarlyDeviceReleaseExpectation();
         setupInvokeWithBuild();
 
         mMockDevice.postInvocationTearDown(exception);
@@ -631,185 +696,6 @@ public class TestInvocationTest {
         mTestInvocation.invoke(mStubInvocationMetadata, mStubConfiguration, mockRescheduler);
         verifyMocks(test, mockRescheduler);
         verifySummaryListener();
-    }
-
-    /**
-     * Test the invoke scenario for a {@link IResumableTest}.
-     *
-     * @throws Exception if unexpected error occurs
-     */
-    @Test
-    public void testInvoke_resume() throws Throwable {
-        IInvocationContext invocationContext2 = new InvocationContext();
-        invocationContext2.addAllocatedDevice(ConfigurationDef.DEFAULT_DEVICE_NAME, mMockDevice);
-        invocationContext2.addDeviceBuildInfo(ConfigurationDef.DEFAULT_DEVICE_NAME, mMockBuildInfo);
-        IResumableTest resumableTest = EasyMock.createMock(IResumableTest.class);
-        mStubConfiguration.setTest(resumableTest);
-        ITestInvocationListener resumeListener = EasyMock.createStrictMock(
-                ITestInvocationListener.class);
-        mStubConfiguration.setTestInvocationListener(resumeListener);
-
-        EasyMock.expect(mMockBuildProvider.getBuild()).andReturn(mMockBuildInfo);
-        EasyMock.expectLastCall().anyTimes();
-        resumeListener.invocationStarted(mStubInvocationMetadata);
-        EasyMock.expect(resumeListener.getSummary()).andReturn(null);
-        mMockDevice.clearLastConnectedWifiNetwork();
-        mMockDevice.setOptions((TestDeviceOptions)EasyMock.anyObject());
-        mMockBuildInfo.setDeviceSerial(SERIAL);
-        EasyMock.expect(mMockBuildInfo.getTestTag()).andStubReturn("");
-        mMockDevice.startLogcat();
-        mMockPreparer.setUp(EasyMock.anyObject());
-
-        resumableTest.run(EasyMock.anyObject(), EasyMock.anyObject());
-        EasyMock.expectLastCall().andThrow(new DeviceNotAvailableException("ERROR", SERIAL));
-        EasyMock.expect(resumableTest.isResumable()).andReturn(Boolean.TRUE);
-        mMockDevice.setRecoveryMode(RecoveryMode.NONE);
-        EasyMock.expectLastCall();
-        EasyMock.expect(mMockDevice.getLogcat()).andReturn(EMPTY_STREAM_SOURCE).times(3);
-        mMockDevice.clearLogcat();
-        EasyMock.expectLastCall().times(3);
-        EasyMock.expect(mMockLogger.getLog()).andReturn(EMPTY_STREAM_SOURCE);
-        EasyMock.expect(
-                        mMockLogSaver.saveLogData(
-                                EasyMock.startsWith(LOGCAT_NAME_SETUP),
-                                EasyMock.eq(LogDataType.LOGCAT),
-                                (InputStream) EasyMock.anyObject()))
-                .andReturn(new LogFile(PATH, URL, LogDataType.TEXT));
-        EasyMock.expect(
-                        mMockLogSaver.saveLogData(
-                                EasyMock.startsWith(LOGCAT_NAME_TEST),
-                                EasyMock.eq(LogDataType.LOGCAT),
-                                (InputStream) EasyMock.anyObject()))
-                .andReturn(new LogFile(PATH, URL, LogDataType.TEXT));
-        EasyMock.expect(
-                        mMockLogSaver.saveLogData(
-                                EasyMock.startsWith(LOGCAT_NAME_TEARDOWN),
-                                EasyMock.eq(LogDataType.LOGCAT),
-                                (InputStream) EasyMock.anyObject()))
-                .andReturn(new LogFile(PATH, URL, LogDataType.TEXT));
-        EasyMock.expect(
-                        mMockLogSaver.saveLogData(
-                                EasyMock.eq(TestInvocation.TRADEFED_LOG_NAME),
-                                EasyMock.eq(LogDataType.HOST_LOG),
-                                (InputStream) EasyMock.anyObject()))
-                .andReturn(new LogFile(PATH, URL, LogDataType.HOST_LOG));
-        EasyMock.expect(
-                        mMockLogSaver.saveLogData(
-                                EasyMock.eq(TestInvocation.TRADEFED_END_HOST_LOG),
-                                EasyMock.eq(LogDataType.HOST_LOG),
-                                (InputStream) EasyMock.anyObject()))
-                .andReturn(new LogFile(PATH, URL, LogDataType.HOST_LOG));
-        resumeListener.testLog(
-                EasyMock.startsWith(LOGCAT_NAME_SETUP),
-                EasyMock.eq(LogDataType.LOGCAT),
-                (InputStreamSource) EasyMock.anyObject());
-        resumeListener.testLog(
-                EasyMock.startsWith(LOGCAT_NAME_TEST),
-                EasyMock.eq(LogDataType.LOGCAT),
-                (InputStreamSource) EasyMock.anyObject());
-        resumeListener.testLog(
-                EasyMock.startsWith(LOGCAT_NAME_TEARDOWN),
-                EasyMock.eq(LogDataType.LOGCAT),
-                (InputStreamSource) EasyMock.anyObject());
-        resumeListener.testLog(
-                EasyMock.eq(TestInvocation.TRADEFED_LOG_NAME),
-                EasyMock.eq(LogDataType.HOST_LOG),
-                (InputStreamSource) EasyMock.anyObject());
-
-        // just return same build and logger for simplicity
-        EasyMock.expect(mMockBuildInfo.clone()).andReturn(mMockBuildInfo);
-        EasyMock.expect(mMockLogger.clone()).andReturn(mMockLogger);
-        IRescheduler mockRescheduler = EasyMock.createMock(IRescheduler.class);
-        Capture<IConfiguration> capturedConfig = new Capture<IConfiguration>();
-        EasyMock.expect(mockRescheduler.scheduleConfig(EasyMock.capture(capturedConfig)))
-                .andReturn(Boolean.TRUE);
-        // When resuming the original build provider is still going to handle the clean up.
-        mMockBuildProvider.cleanUp(mMockBuildInfo);
-        EasyMock.expectLastCall().times(4);
-        mMockDevice.clearLastConnectedWifiNetwork();
-        mMockDevice.stopLogcat();
-
-        mMockLogger.init();
-
-        mMockLogSaver.invocationStarted(mStubInvocationMetadata);
-        // now set resumed invocation expectations
-        mMockDevice.clearLastConnectedWifiNetwork();
-        mMockDevice.setOptions((TestDeviceOptions)EasyMock.anyObject());
-        mMockBuildInfo.setDeviceSerial(SERIAL);
-        mMockBuildInfo.setTestTag(EasyMock.eq("stub"));
-        EasyMock.expectLastCall().times(2);
-        mMockDevice.startLogcat();
-        mMockPreparer.setUp(EasyMock.anyObject());
-        mMockPreparer.tearDown(EasyMock.anyObject(), EasyMock.isNull());
-        mMockLogSaver.invocationStarted(invocationContext2);
-        mMockDevice.setRecovery(mMockRecovery);
-        resumableTest.run(EasyMock.anyObject(), EasyMock.anyObject());
-        EasyMock.expect(mMockDevice.getLogcat()).andReturn(EMPTY_STREAM_SOURCE).times(3);
-        mMockDevice.clearLogcat();
-        EasyMock.expectLastCall().times(3);
-        EasyMock.expect(mMockLogger.getLog()).andReturn(EMPTY_STREAM_SOURCE);
-        EasyMock.expect(
-                        mMockLogSaver.saveLogData(
-                                EasyMock.startsWith(LOGCAT_NAME_SETUP),
-                                EasyMock.eq(LogDataType.LOGCAT),
-                                (InputStream) EasyMock.anyObject()))
-                .andReturn(new LogFile(PATH, URL, LogDataType.TEXT));
-        EasyMock.expect(
-                        mMockLogSaver.saveLogData(
-                                EasyMock.startsWith(LOGCAT_NAME_TEST),
-                                EasyMock.eq(LogDataType.LOGCAT),
-                                (InputStream) EasyMock.anyObject()))
-                .andReturn(new LogFile(PATH, URL, LogDataType.TEXT));
-        EasyMock.expect(
-                        mMockLogSaver.saveLogData(
-                                EasyMock.startsWith(LOGCAT_NAME_TEARDOWN),
-                                EasyMock.eq(LogDataType.LOGCAT),
-                                (InputStream) EasyMock.anyObject()))
-                .andReturn(new LogFile(PATH, URL, LogDataType.TEXT));
-        EasyMock.expect(
-                        mMockLogSaver.saveLogData(
-                                EasyMock.eq(TestInvocation.TRADEFED_LOG_NAME),
-                                EasyMock.eq(LogDataType.HOST_LOG),
-                                (InputStream) EasyMock.anyObject()))
-                .andReturn(new LogFile(PATH, URL, LogDataType.HOST_LOG));
-        resumeListener.testLog(
-                EasyMock.startsWith(LOGCAT_NAME_SETUP),
-                EasyMock.eq(LogDataType.LOGCAT),
-                (InputStreamSource) EasyMock.anyObject());
-        resumeListener.testLog(
-                EasyMock.startsWith(LOGCAT_NAME_TEST),
-                EasyMock.eq(LogDataType.LOGCAT),
-                (InputStreamSource) EasyMock.anyObject());
-        resumeListener.testLog(
-                EasyMock.startsWith(LOGCAT_NAME_TEARDOWN),
-                EasyMock.eq(LogDataType.LOGCAT),
-                (InputStreamSource) EasyMock.anyObject());
-        resumeListener.testLog(
-                EasyMock.eq(TestInvocation.TRADEFED_LOG_NAME),
-                EasyMock.eq(LogDataType.HOST_LOG),
-                (InputStreamSource) EasyMock.anyObject());
-        resumeListener.invocationEnded(EasyMock.anyLong());
-        mMockLogSaver.invocationEnded(EasyMock.anyLong());
-        EasyMock.expect(resumeListener.getSummary()).andReturn(null);
-        mMockLogger.closeLog();
-        EasyMock.expectLastCall().times(3);
-        mMockDevice.clearLastConnectedWifiNetwork();
-        mMockDevice.stopLogcat();
-        mMockDevice.postInvocationTearDown(null);
-        EasyMock.replay(mockRescheduler, resumeListener, resumableTest, mMockPreparer,
-                mMockBuildProvider, mMockLogger, mMockLogSaver, mMockDevice, mMockBuildInfo);
-
-        try {
-            mTestInvocation.invoke(mStubInvocationMetadata, mStubConfiguration, mockRescheduler);
-            fail("DeviceNotAvailableException not thrown");
-        } catch (DeviceNotAvailableException e) {
-            // expect
-        }
-        // now call again, and expect invocation to be resumed properly
-        mTestInvocation.invoke(invocationContext2, capturedConfig.getValue(), mockRescheduler);
-
-        EasyMock.verify(mockRescheduler, resumeListener, resumableTest, mMockPreparer,
-                mMockBuildProvider, mMockLogger, mMockLogSaver, mMockDevice, mMockBuildInfo);
     }
 
     /**
@@ -827,6 +713,7 @@ public class TestInvocationTest {
         mMockPreparer.tearDown(EasyMock.anyObject(), EasyMock.isNull());
         mStubConfiguration.getTargetPreparers().add(mockCleaner);
         setupMockSuccessListeners();
+        setEarlyDeviceReleaseExpectation();
         setupNormalInvoke(test);
         EasyMock.replay(mockCleaner, mockRescheduler);
         mTestInvocation.invoke(mStubInvocationMetadata, mStubConfiguration, mockRescheduler);
@@ -857,7 +744,7 @@ public class TestInvocationTest {
         EasyMock.replay(mockCleaner, mockRescheduler);
         mStubConfiguration.getTargetPreparers().add(mockCleaner);
         setupMockFailureListeners(exception);
-        mMockBuildProvider.buildNotTested(mMockBuildInfo);
+        setEarlyDeviceReleaseExpectation();
         setupNormalInvoke(test);
         try {
             mTestInvocation.invoke(mStubInvocationMetadata, mStubConfiguration, mockRescheduler);
@@ -888,7 +775,7 @@ public class TestInvocationTest {
         mockCleaner.tearDown(EasyMock.anyObject(), EasyMock.eq(exception));
         mStubConfiguration.getTargetPreparers().add(mockCleaner);
         setupMockFailureListeners(exception);
-        mMockBuildProvider.buildNotTested(mMockBuildInfo);
+        setEarlyDeviceReleaseExpectation();
         setupNormalInvoke(test);
         EasyMock.replay(mockCleaner, mockRescheduler);
         try {
@@ -967,6 +854,7 @@ public class TestInvocationTest {
         setupMockSuccessListeners();
         test.run(EasyMock.anyObject(), EasyMock.anyObject());
         mMockPreparer.tearDown(EasyMock.anyObject(), EasyMock.isNull());
+        setEarlyDeviceReleaseExpectation();
         setupNormalInvoke(test);
         EasyMock.replay(logSaverListener, mockRescheduler);
         mTestInvocation.invoke(mStubInvocationMetadata, mStubConfiguration, mockRescheduler);
@@ -980,7 +868,7 @@ public class TestInvocationTest {
         String[] commandLine = {"run", "empty"};
         mStubConfiguration.setCommandLine(commandLine);
         mStubConfiguration.getCommandOptions().setTestTag("not-default");
-
+        setEarlyDeviceReleaseExpectation();
         setupInvoke();
         EasyMock.expect(mMockDevice.getLogcat()).andReturn(EMPTY_STREAM_SOURCE).times(3);
         mMockDevice.clearLogcat();
@@ -988,7 +876,6 @@ public class TestInvocationTest {
         EasyMock.expect(mMockLogger.getLog()).andReturn(EMPTY_STREAM_SOURCE);
         mMockBuildInfo.setDeviceSerial(SERIAL);
         mMockBuildProvider.cleanUp(mMockBuildInfo);
-        EasyMock.expectLastCall().times(2);
         setupMockSuccessListeners();
         EasyMock.expect(mMockBuildProvider.getBuild()).andReturn(mMockBuildInfo);
         mMockBuildInfo.addBuildAttribute("command_line_args", "run empty");
@@ -1014,6 +901,7 @@ public class TestInvocationTest {
     public void testInvoke_testtag_notset() throws Throwable {
         String[] commandLine = {"run", "empty"};
         mStubConfiguration.setCommandLine(commandLine);
+        setEarlyDeviceReleaseExpectation();
         setupInvoke();
         EasyMock.expect(mMockDevice.getLogcat()).andReturn(EMPTY_STREAM_SOURCE).times(3);
         mMockDevice.clearLogcat();
@@ -1021,7 +909,6 @@ public class TestInvocationTest {
         EasyMock.expect(mMockLogger.getLog()).andReturn(EMPTY_STREAM_SOURCE);
         mMockBuildInfo.setDeviceSerial(SERIAL);
         mMockBuildProvider.cleanUp(mMockBuildInfo);
-        EasyMock.expectLastCall().times(2);
         setupMockSuccessListeners();
         EasyMock.expect(mMockBuildProvider.getBuild()).andReturn(mMockBuildInfo);
         mMockBuildInfo.addBuildAttribute("command_line_args", "run empty");
@@ -1044,6 +931,7 @@ public class TestInvocationTest {
     public void testInvoke_notesttag() throws Throwable {
         String[] commandLine = {"run", "empty"};
         mStubConfiguration.setCommandLine(commandLine);
+        setEarlyDeviceReleaseExpectation();
         setupInvoke();
         EasyMock.expect(mMockDevice.getLogcat()).andReturn(EMPTY_STREAM_SOURCE).times(3);
         mMockDevice.clearLogcat();
@@ -1051,7 +939,6 @@ public class TestInvocationTest {
         EasyMock.expect(mMockLogger.getLog()).andReturn(EMPTY_STREAM_SOURCE);
         mMockBuildInfo.setDeviceSerial(SERIAL);
         mMockBuildProvider.cleanUp(mMockBuildInfo);
-        EasyMock.expectLastCall().times(2);
         setupMockSuccessListeners();
         EasyMock.expect(mMockBuildProvider.getBuild()).andReturn(mMockBuildInfo);
         mMockBuildInfo.addBuildAttribute("command_line_args", "run empty");
@@ -1088,6 +975,7 @@ public class TestInvocationTest {
         IFakeBuildProvider mockProvider = EasyMock.createMock(IFakeBuildProvider.class);
         mStubConfiguration.setBuildProvider(mockProvider);
         mStubConfiguration.setCommandOptions(commandOption);
+        setEarlyDeviceReleaseExpectation();
         setupInvoke();
         EasyMock.expect(mMockDevice.getLogcat()).andReturn(EMPTY_STREAM_SOURCE).times(3);
         mMockDevice.clearLogcat();
@@ -1105,7 +993,6 @@ public class TestInvocationTest {
         EasyMock.expect(mockProvider.getBuild(mMockDevice)).andReturn(mMockBuildInfo);
         EasyMock.expectLastCall().anyTimes();
         mockProvider.cleanUp(mMockBuildInfo);
-        EasyMock.expectLastCall().times(2);
         mMockLogRegistry.dumpToGlobalLog(mMockLogger);
         mMockLogRegistry.unregisterLogger();
         mMockLogger.closeLog();
@@ -1190,7 +1077,8 @@ public class TestInvocationTest {
             InvocationStatus status,
             Throwable throwable,
             boolean stubFailures,
-            boolean reportHostLog)
+            boolean reportHostLog,
+            boolean stopped)
             throws IOException {
         // invocationStarted
         mMockLogSaver.invocationStarted(mStubInvocationMetadata);
@@ -1225,11 +1113,25 @@ public class TestInvocationTest {
         // invocationFailed
         if (!status.equals(InvocationStatus.SUCCESS)) {
             if (stubFailures) {
-                mMockTestListener.invocationFailed(EasyMock.anyObject());
-                mMockSummaryListener.invocationFailed(EasyMock.anyObject());
+                if (throwable instanceof BuildRetrievalError) {
+                    mMockTestListener.invocationFailed(EasyMock.<FailureDescription>anyObject());
+                    mMockSummaryListener.invocationFailed(EasyMock.<FailureDescription>anyObject());
+                } else {
+                    mMockTestListener.invocationFailed(EasyMock.<Throwable>anyObject());
+                    mMockSummaryListener.invocationFailed(EasyMock.<Throwable>anyObject());
+                }
             } else {
-                mMockTestListener.invocationFailed(EasyMock.eq(throwable));
-                mMockSummaryListener.invocationFailed(EasyMock.eq(throwable));
+                if (throwable instanceof BuildRetrievalError) {
+                    FailureDescription failure =
+                            FailureDescription.create(
+                                    throwable.getMessage(), FailureStatus.INFRA_FAILURE);
+                    failure.setCause(throwable);
+                    mMockTestListener.invocationFailed(EasyMock.eq(failure));
+                    mMockSummaryListener.invocationFailed(EasyMock.eq(failure));
+                } else {
+                    mMockTestListener.invocationFailed(EasyMock.eq(throwable));
+                    mMockSummaryListener.invocationFailed(EasyMock.eq(throwable));
+                }
             }
         }
 
@@ -1292,6 +1194,11 @@ public class TestInvocationTest {
                     EasyMock.startsWith(LOGCAT_NAME_TEARDOWN),
                     EasyMock.eq(LogDataType.LOGCAT),
                     (InputStreamSource) EasyMock.anyObject());
+
+            if (stopped) {
+                mMockTestListener.invocationFailed(EasyMock.<FailureDescription>anyObject());
+                mMockSummaryListener.invocationFailed(EasyMock.<FailureDescription>anyObject());
+            }
         }
 
         EasyMock.expect(
@@ -1599,6 +1506,9 @@ public class TestInvocationTest {
         mMockSummaryListener.invocationStarted((IInvocationContext)EasyMock.anyObject());
         EasyMock.expectLastCall();
         EasyMock.expect(mMockBuildInfo.clone()).andReturn(mMockBuildInfo).times(numShard);
+        EasyMock.expect(mMockBuildInfo.getVersionedFileKeys())
+                .andReturn(new HashSet<>())
+                .times(numShard);
         EasyMock.expect(mockRescheduler.scheduleConfig(EasyMock.anyObject()))
                 .andReturn(true).times(numShard);
         mMockBuildInfo.setDeviceSerial(SERIAL);
@@ -1608,21 +1518,25 @@ public class TestInvocationTest {
     }
 
     private void setupMockSuccessListeners() throws IOException {
-        setupMockListeners(InvocationStatus.SUCCESS, null, false, true);
+        setupMockListeners(InvocationStatus.SUCCESS, null, false, true, false);
     }
 
     private void setupMockFailureListeners(Throwable throwable) throws IOException {
-        setupMockListeners(InvocationStatus.FAILED, throwable, false, true);
+        setupMockListeners(InvocationStatus.FAILED, throwable, false, true, false);
     }
 
     private void setupMockFailureListenersAny(Throwable throwable, boolean stubFailures)
             throws IOException {
-        setupMockListeners(InvocationStatus.FAILED, throwable, stubFailures, true);
+        setupMockListeners(InvocationStatus.FAILED, throwable, stubFailures, true, false);
     }
 
     private void setupMockFailureListeners(
             Throwable throwable, boolean stubFailures, boolean reportHostLog) throws IOException {
-        setupMockListeners(InvocationStatus.FAILED, throwable, stubFailures, reportHostLog);
+        setupMockListeners(InvocationStatus.FAILED, throwable, stubFailures, reportHostLog, false);
+    }
+
+    private void setupMockStoppedListeners() throws IOException {
+        setupMockListeners(InvocationStatus.SUCCESS, null, false, true, true);
     }
 
     private void verifySummaryListener() {
@@ -1714,12 +1628,15 @@ public class TestInvocationTest {
                         // Avoid re-entry in the current TF invocation scope for unit tests.
                         return new InvocationScope();
                     }
+
+                    @Override
+                    protected void addInvocationMetric(InvocationMetricKey key, long value) {}
+
+                    @Override
+                    protected void addInvocationMetric(InvocationMetricKey key, String value) {}
                 };
         mMockBuildInfo = EasyMock.createMock(IDeviceBuildInfo.class);
         EasyMock.expect(mMockBuildInfo.getProperties()).andStubReturn(new HashSet<>());
-        EasyMock.expect(mMockBuildInfo.isTestResourceBuild()).andStubReturn(false);
-        mMockBuildInfo.setTestResourceBuild(EasyMock.anyBoolean());
-        EasyMock.expectLastCall().anyTimes();
 
         IRemoteTest test = EasyMock.createNiceMock(IRemoteTest.class);
         mMockPreparer.tearDown(EasyMock.anyObject(), EasyMock.isNull());
@@ -1729,6 +1646,7 @@ public class TestInvocationTest {
             EasyMock.expect(((IDeviceBuildInfo) mMockBuildInfo).getTestsDir())
                     .andReturn(tmpTestsDir);
             setupMockSuccessListeners();
+            setEarlyDeviceReleaseExpectation();
             setupNormalInvoke(test);
             EasyMock.replay(mockRescheduler);
             mTestInvocation.invoke(mStubInvocationMetadata, mStubConfiguration, mockRescheduler);
@@ -1794,6 +1712,12 @@ public class TestInvocationTest {
                             // Avoid re-entry in the current TF invocation scope for unit tests.
                             return new InvocationScope();
                         }
+
+                        @Override
+                        protected void addInvocationMetric(InvocationMetricKey key, long value) {}
+
+                        @Override
+                        protected void addInvocationMetric(InvocationMetricKey key, String value) {}
                     };
             mMockBuildInfo = EasyMock.createMock(IDeviceBuildInfo.class);
             IRemoteTest test = EasyMock.createNiceMock(IRemoteTest.class);
@@ -1812,11 +1736,9 @@ public class TestInvocationTest {
             EasyMock.expect(((IDeviceBuildInfo) mMockBuildInfo).getTestsDir())
                     .andReturn(tmpTestsDir);
             EasyMock.expect(mMockBuildInfo.getProperties()).andStubReturn(new HashSet<>());
-            EasyMock.expect(mMockBuildInfo.isTestResourceBuild()).andStubReturn(false);
-            mMockBuildInfo.setTestResourceBuild(EasyMock.anyBoolean());
-            EasyMock.expectLastCall().anyTimes();
 
             setupMockSuccessListeners();
+            setEarlyDeviceReleaseExpectation();
             setupNormalInvoke(test);
             EasyMock.replay(mockCleaner, mockRescheduler);
             mTestInvocation.invoke(mStubInvocationMetadata, mStubConfiguration, mockRescheduler);
@@ -1892,6 +1814,12 @@ public class TestInvocationTest {
                             // Avoid re-entry in the current TF invocation scope for unit tests.
                             return new InvocationScope();
                         }
+
+                        @Override
+                        protected void addInvocationMetric(InvocationMetricKey key, long value) {}
+
+                        @Override
+                        protected void addInvocationMetric(InvocationMetricKey key, String value) {}
                     };
             mMockBuildInfo = EasyMock.createMock(IDeviceBuildInfo.class);
             IRemoteTest test = EasyMock.createNiceMock(IRemoteTest.class);
@@ -1900,10 +1828,7 @@ public class TestInvocationTest {
             Set<BuildInfoProperties> prop = new HashSet<>();
             prop.add(BuildInfoProperties.DO_NOT_LINK_TESTS_DIR);
             EasyMock.expect(mMockBuildInfo.getProperties()).andStubReturn(prop);
-            EasyMock.expect(mMockBuildInfo.isTestResourceBuild()).andStubReturn(false);
-            mMockBuildInfo.setTestResourceBuild(EasyMock.anyBoolean());
-            EasyMock.expectLastCall().anyTimes();
-
+            setEarlyDeviceReleaseExpectation();
             setupMockSuccessListeners();
             setupNormalInvoke(test);
             EasyMock.replay(mockRescheduler);
@@ -2074,6 +1999,7 @@ public class TestInvocationTest {
         mMockTestListener.testRunEnded(EasyMock.anyLong(), EasyMock.capture(captured));
 
         setupMockSuccessListeners();
+        setEarlyDeviceReleaseExpectation();
         setupInvokeWithBuild();
         StubTest test = new StubTest();
         OptionSetter setter = new OptionSetter(test);
@@ -2127,6 +2053,7 @@ public class TestInvocationTest {
         mMockTestListener.testRunEnded(EasyMock.anyLong(), EasyMock.capture(captured));
 
         setupMockSuccessListeners();
+        setEarlyDeviceReleaseExpectation();
         setupInvokeWithBuild();
         StubTest test = new StubTest();
         OptionSetter setter = new OptionSetter(test);
@@ -2162,5 +2089,11 @@ public class TestInvocationTest {
         public void setLogSaver(ILogSaver logSaver) {
             mWasLoggerSet = true;
         }
+    }
+
+    private void setEarlyDeviceReleaseExpectation() {
+        EasyMock.expect(mMockDevice.getDeviceState()).andReturn(TestDeviceState.ONLINE);
+        EasyMock.expect(mMockDevice.waitForDeviceShell(30000L)).andReturn(true);
+        mMockDevice.setRecoveryMode(RecoveryMode.AVAILABLE);
     }
 }

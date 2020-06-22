@@ -24,6 +24,7 @@ import com.android.tradefed.invoker.logger.TfObjectTracker;
 import com.android.tradefed.invoker.proto.InvocationContext.Context;
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.metrics.proto.MetricMeasurement.Metric;
+import com.android.tradefed.result.ActionInProgress;
 import com.android.tradefed.result.FailureDescription;
 import com.android.tradefed.result.FileInputStreamSource;
 import com.android.tradefed.result.ILogSaverListener;
@@ -34,9 +35,13 @@ import com.android.tradefed.result.LogFile;
 import com.android.tradefed.result.TestDescription;
 import com.android.tradefed.result.proto.LogFileProto.LogFileInfo;
 import com.android.tradefed.result.proto.TestRecordProto.ChildReference;
+import com.android.tradefed.result.proto.TestRecordProto.DebugInfo;
+import com.android.tradefed.result.proto.TestRecordProto.DebugInfoContext;
+import com.android.tradefed.result.proto.TestRecordProto.FailureStatus;
 import com.android.tradefed.result.proto.TestRecordProto.TestRecord;
 import com.android.tradefed.testtype.suite.ModuleDefinition;
 import com.android.tradefed.util.MultiMap;
+import com.android.tradefed.util.SerializationUtil;
 import com.android.tradefed.util.proto.TestRecordProtoUtil;
 
 import com.google.common.base.Splitter;
@@ -72,6 +77,9 @@ public class ProtoResultParser {
 
     private boolean mInvocationStarted = false;
     private boolean mInvocationEnded = false;
+    private boolean mFirstModule = true;
+    /** Track the name of the module in progress. */
+    private String mModuleInProgress = null;
 
     /** Ctor. */
     public ProtoResultParser(
@@ -184,6 +192,26 @@ public class ProtoResultParser {
         return mInvocationEnded;
     }
 
+    /** Returns the id of the module in progress. Returns null if none in progress. */
+    public String getModuleInProgress() {
+        return mModuleInProgress;
+    }
+
+    /** If needed to ensure consistent reporting, complete the events of the module. */
+    public void completeModuleEvents() {
+        if (getModuleInProgress() == null) {
+            return;
+        }
+        mListener.testRunStarted(getModuleInProgress(), 0);
+        FailureDescription failure =
+                FailureDescription.create(
+                        "Module was interrupted after starting, results are incomplete.",
+                        FailureStatus.INFRA_FAILURE);
+        mListener.testRunFailed(failure);
+        mListener.testRunEnded(0L, new HashMap<String, Metric>());
+        mListener.testModuleEnded();
+    }
+
     private void evalChildrenProto(List<ChildReference> children, boolean isInRun) {
         for (ChildReference child : children) {
             TestRecord childProto = child.getInlineTestRecord();
@@ -234,9 +262,10 @@ public class ProtoResultParser {
         if (!anyDescription.is(Context.class)) {
             throw new RuntimeException("Expected Any description of type Context");
         }
-        IInvocationContext receivedProto;
+        IInvocationContext receivedContext;
         try {
-            receivedProto = InvocationContext.fromProto(anyDescription.unpack(Context.class));
+            receivedContext = InvocationContext.fromProto(anyDescription.unpack(Context.class));
+            mergeInvocationContext(mMainContext, receivedContext);
         } catch (InvalidProtocolBufferException e) {
             throw new RuntimeException(e);
         }
@@ -247,7 +276,7 @@ public class ProtoResultParser {
             return;
         }
         // Only report invocation start if enabled
-        mListener.invocationStarted(receivedProto);
+        mListener.invocationStarted(receivedContext);
     }
 
     private void handleInvocationEnded(TestRecord endInvocationProto) {
@@ -270,9 +299,24 @@ public class ProtoResultParser {
         }
 
         if (endInvocationProto.hasDebugInfo()) {
-            // TODO: Re-interpret the exception with proper type.
             String trace = endInvocationProto.getDebugInfo().getTrace();
-            mListener.invocationFailed(new Throwable(trace));
+            Throwable invocationError = new Throwable(trace);
+            if (endInvocationProto.getDebugInfo().hasDebugInfoContext()) {
+                DebugInfoContext failureContext =
+                        endInvocationProto.getDebugInfo().getDebugInfoContext();
+                if (!Strings.isNullOrEmpty(failureContext.getErrorType())) {
+                    try {
+                        invocationError =
+                                (Throwable)
+                                        SerializationUtil.deserialize(
+                                                failureContext.getErrorType());
+                    } catch (IOException e) {
+                        CLog.e("Failed to deserialize the invocation exception:");
+                        CLog.e(e);
+                    }
+                }
+            }
+            mListener.invocationFailed(invocationError);
         }
 
         log("Invocation ended proto");
@@ -307,15 +351,21 @@ public class ProtoResultParser {
                     InvocationContext.fromProto(anyDescription.unpack(Context.class));
             String message = "Test module started proto";
             if (moduleContext.getAttributes().containsKey(ModuleDefinition.MODULE_ID)) {
-                message +=
-                        (": "
-                                + moduleContext
-                                        .getAttributes()
-                                        .getUniqueMap()
-                                        .get(ModuleDefinition.MODULE_ID));
+                String moduleId =
+                        moduleContext
+                                .getAttributes()
+                                .getUniqueMap()
+                                .get(ModuleDefinition.MODULE_ID);
+                message += (": " + moduleId);
+                mModuleInProgress = moduleId;
             }
             log(message);
             mListener.testModuleStarted(moduleContext);
+            if (mFirstModule) {
+                mFirstModule = false;
+                // Parse the build attributes once after invocation start to update the BuildInfo
+                mergeBuildInfo(mMainContext, moduleContext);
+            }
         } catch (InvalidProtocolBufferException e) {
             throw new RuntimeException(e);
         }
@@ -325,6 +375,7 @@ public class ProtoResultParser {
         handleLogs(moduleProto);
         log("Test module ended proto");
         mListener.testModuleEnded();
+        mModuleInProgress = null;
     }
 
     /** Handles the test run level of the invocation. */
@@ -355,14 +406,17 @@ public class ProtoResultParser {
     private void handleTestRunEnd(TestRecord runProto) {
         // If we find debugging information, the test run failed and we reflect it.
         if (runProto.hasDebugInfo()) {
-            FailureDescription description =
-                    FailureDescription.create(runProto.getDebugInfo().getErrorMessage());
+            DebugInfo debugInfo = runProto.getDebugInfo();
+            FailureDescription failure = FailureDescription.create(debugInfo.getErrorMessage());
             if (!TestRecordProto.FailureStatus.UNSET.equals(
                     runProto.getDebugInfo().getFailureStatus())) {
-                description.setFailureStatus(runProto.getDebugInfo().getFailureStatus());
+                failure.setFailureStatus(debugInfo.getFailureStatus());
             }
-            mListener.testRunFailed(description);
-            log("Test run failure proto: %s", description.toString());
+
+            parseDebugInfoContext(debugInfo, failure);
+
+            mListener.testRunFailed(failure);
+            log("Test run failure proto: %s", failure.toString());
         }
         handleLogs(runProto);
         log("Test run ended proto: %s", runProto.getTestRecordId());
@@ -386,6 +440,7 @@ public class ProtoResultParser {
     }
 
     private void handleTestCaseEnd(TestDescription description, TestRecord testcaseProto) {
+        DebugInfo debugInfo = testcaseProto.getDebugInfo();
         switch (testcaseProto.getStatus()) {
             case FAIL:
                 FailureDescription failure =
@@ -394,6 +449,9 @@ public class ProtoResultParser {
                         testcaseProto.getDebugInfo().getFailureStatus())) {
                     failure.setFailureStatus(testcaseProto.getDebugInfo().getFailureStatus());
                 }
+
+                parseDebugInfoContext(debugInfo, failure);
+
                 mListener.testFailed(description, failure);
                 log("Test case failed proto: %s - %s", description.toString(), failure.toString());
                 break;
@@ -404,6 +462,9 @@ public class ProtoResultParser {
                         testcaseProto.getDebugInfo().getFailureStatus())) {
                     assumption.setFailureStatus(testcaseProto.getDebugInfo().getFailureStatus());
                 }
+
+                parseDebugInfoContext(debugInfo, assumption);
+
                 mListener.testAssumptionFailure(description, assumption);
                 log(
                         "Test case assumption failure proto: %s - %s",
@@ -473,14 +534,7 @@ public class ProtoResultParser {
         }
     }
 
-    /**
-     * Copy the build info and invocation attributes from the proto context to the current
-     * invocation context
-     *
-     * @param receiverContext The context receiving the attributes
-     * @param endInvocationContext The context providing the attributes
-     */
-    private void mergeInvocationContext(
+    private void mergeBuildInfo(
             IInvocationContext receiverContext, IInvocationContext endInvocationContext) {
         if (receiverContext == null) {
             return;
@@ -495,6 +549,21 @@ public class ProtoResultParser {
             }
             info.addBuildAttributes(endInvocationInfo.getBuildAttributes());
         }
+    }
+
+    /**
+     * Copy the build info and invocation attributes from the proto context to the current
+     * invocation context
+     *
+     * @param receiverContext The context receiving the attributes
+     * @param endInvocationContext The context providing the attributes
+     */
+    private void mergeInvocationContext(
+            IInvocationContext receiverContext, IInvocationContext endInvocationContext) {
+        if (receiverContext == null) {
+            return;
+        }
+        mergeBuildInfo(receiverContext, endInvocationContext);
 
         try {
             Method unlock = InvocationContext.class.getDeclaredMethod("unlock");
@@ -547,6 +616,7 @@ public class ProtoResultParser {
                     }
                 }
             }
+            attributes.remove(TfObjectTracker.TF_OBJECTS_TRACKING_KEY);
         }
         receiverContext.addInvocationAttributes(attributes);
     }
@@ -554,6 +624,25 @@ public class ProtoResultParser {
     private void log(String format, Object... obj) {
         if (!mQuietParsing) {
             CLog.d(format, obj);
+        }
+    }
+
+    private void parseDebugInfoContext(DebugInfo debugInfo, FailureDescription failure) {
+        if (!debugInfo.hasDebugInfoContext()) {
+            return;
+        }
+        if (!Strings.isNullOrEmpty(debugInfo.getDebugInfoContext().getActionInProgress())) {
+            try {
+                ActionInProgress value =
+                        ActionInProgress.valueOf(
+                                debugInfo.getDebugInfoContext().getActionInProgress());
+                failure.setActionInProgress(value);
+            } catch (IllegalArgumentException parseError) {
+                CLog.e(parseError);
+            }
+        }
+        if (!Strings.isNullOrEmpty(debugInfo.getDebugInfoContext().getDebugHelpMessage())) {
+            failure.setDebugHelpMessage(debugInfo.getDebugInfoContext().getDebugHelpMessage());
         }
     }
 }

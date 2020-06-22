@@ -703,6 +703,58 @@ public class Configuration implements IConfiguration {
         return clone;
     }
 
+    /** {@inheritDoc} */
+    @Override
+    public IConfiguration partialDeepClone(List<String> objectToDeepClone, IKeyStoreClient client)
+            throws ConfigurationException {
+        Configuration clonedConfig = this.clone();
+        IConfiguration deepCopy =
+                ConfigurationFactory.getInstance()
+                        .createConfigurationFromArgs(
+                                QuotationAwareTokenizer.tokenizeLine(this.getCommandLine()),
+                                null,
+                                client);
+        // Handle the "device" object holder since it contains more objects.
+        if (objectToDeepClone.contains(Configuration.DEVICE_NAME)) {
+            clonedConfig.setConfigurationObjectList(
+                    Configuration.DEVICE_NAME,
+                    deepCopy.getConfigurationObjectList(Configuration.DEVICE_NAME));
+        } else {
+            boolean shouldCopyDevice = false;
+            for (String objType : objectToDeepClone) {
+                if (doesBuiltInObjSupportMultiDevice(objType)) {
+                    shouldCopyDevice = true;
+                }
+            }
+            // Shallow clone the device object if we only need to deep copy one of its objects.
+            if (shouldCopyDevice) {
+                List<IDeviceConfiguration> deviceConfigs = new ArrayList<>();
+                for (IDeviceConfiguration holder : deepCopy.getDeviceConfig()) {
+                    deviceConfigs.add(holder.clone());
+                }
+                clonedConfig.setDeviceConfigList(deviceConfigs);
+            }
+        }
+        for (String objType : objectToDeepClone) {
+            if (objType.equals(Configuration.DEVICE_NAME)) {
+                continue;
+            }
+            if (doesBuiltInObjSupportMultiDevice(objType)) {
+                for (int i = 0; i < deepCopy.getDeviceConfig().size(); i++) {
+                    IDeviceConfiguration deepCopyConfig = deepCopy.getDeviceConfig().get(i);
+                    clonedConfig.getDeviceConfig().get(i).removeObjectType(objType);
+                    for (Object o : deepCopyConfig.getAllObjectOfType(objType)) {
+                        clonedConfig.getDeviceConfig().get(i).addSpecificConfig(o);
+                    }
+                }
+            } else {
+                clonedConfig.setConfigurationObjectList(
+                        objType, deepCopy.getConfigurationObjectList(objType));
+            }
+        }
+        return clonedConfig;
+    }
+
     private void addToDefaultDeviceConfig(Object obj) {
         try {
             getDeviceConfigByName(ConfigurationDef.DEFAULT_DEVICE_NAME).addSpecificConfig(obj);
@@ -1158,7 +1210,8 @@ public class Configuration implements IConfiguration {
 
     /** {@inheritDoc} */
     @Override
-    public void resolveDynamicOptions() throws ConfigurationException, BuildRetrievalError {
+    public void resolveDynamicOptions(DynamicRemoteFileResolver resolver)
+            throws ConfigurationException, BuildRetrievalError {
         // Resolve regardless of sharding if we are in remote environment because we know that's
         // where the execution will occur.
         if (!isRemoteEnvironment()) {
@@ -1172,7 +1225,7 @@ public class Configuration implements IConfiguration {
         ArgsOptionParser argsParser = new ArgsOptionParser(getAllConfigurationObjects());
         CLog.d("Resolve and download remote files from @Option");
         // Setup and validate the GCS File paths
-        mRemoteFiles.addAll(argsParser.validateRemoteFilePath());
+        mRemoteFiles.addAll(argsParser.validateRemoteFilePath(resolver));
     }
 
     /** Returns whether or not the environment of TF is a remote invocation. */
@@ -1187,6 +1240,19 @@ public class Configuration implements IConfiguration {
         for (File file : mRemoteFiles) {
             FileUtil.recursiveDelete(file);
         }
+        mRemoteFiles.clear();
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void addFilesToClean(Set<File> toBeCleaned) {
+        mRemoteFiles.addAll(toBeCleaned);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public Set<File> getFilesToClean() {
+        return mRemoteFiles;
     }
 
     /**

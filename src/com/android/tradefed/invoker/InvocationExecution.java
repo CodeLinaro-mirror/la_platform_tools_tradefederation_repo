@@ -18,7 +18,6 @@ package com.android.tradefed.invoker;
 import com.android.ddmlib.IDevice;
 import com.android.ddmlib.Log.LogLevel;
 import com.android.tradefed.build.BuildInfo;
-import com.android.tradefed.build.BuildInfoKey;
 import com.android.tradefed.build.BuildInfoKey.BuildInfoFileKey;
 import com.android.tradefed.build.BuildRetrievalError;
 import com.android.tradefed.build.IBuildInfo;
@@ -39,9 +38,10 @@ import com.android.tradefed.device.metric.IMetricCollectorReceiver;
 import com.android.tradefed.invoker.ExecutionFiles.FilesKey;
 import com.android.tradefed.invoker.TestInvocation.Stage;
 import com.android.tradefed.invoker.logger.InvocationMetricLogger;
-import com.android.tradefed.invoker.logger.TfObjectTracker;
 import com.android.tradefed.invoker.logger.InvocationMetricLogger.InvocationMetricKey;
+import com.android.tradefed.invoker.logger.TfObjectTracker;
 import com.android.tradefed.invoker.shard.IShardHelper;
+import com.android.tradefed.invoker.shard.TestsPoolPoller;
 import com.android.tradefed.log.ITestLogger;
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.result.ByteArrayInputStreamSource;
@@ -63,6 +63,8 @@ import com.android.tradefed.testtype.IBuildReceiver;
 import com.android.tradefed.testtype.IDeviceTest;
 import com.android.tradefed.testtype.IInvocationContextReceiver;
 import com.android.tradefed.testtype.IRemoteTest;
+import com.android.tradefed.testtype.ITestFilterReceiver;
+import com.android.tradefed.testtype.retry.IAutoRetriableTest;
 import com.android.tradefed.testtype.suite.ITestSuite;
 import com.android.tradefed.testtype.suite.ModuleListener;
 import com.android.tradefed.util.CommandResult;
@@ -73,6 +75,7 @@ import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.SystemUtil;
 import com.android.tradefed.util.SystemUtil.EnvVariable;
 import com.android.tradefed.util.TimeUtil;
+import com.android.tradefed.util.executor.ParallelDeviceExecutor;
 
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Strings;
@@ -80,13 +83,14 @@ import com.google.common.base.Strings;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.ListIterator;
 import java.util.Map;
 import java.util.Set;
-import java.util.stream.Collectors;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Class that describes all the invocation steps: build download, target_prep, run tests, clean up.
@@ -110,13 +114,19 @@ public class InvocationExecution implements IInvocationExecution {
             ITestInvocationListener listener)
             throws DeviceNotAvailableException, BuildRetrievalError {
         String currentDeviceName = null;
+        IBuildInfo buildReplicat = null;
         try {
             // TODO: evaluate fetching build in parallel
-            for (String deviceName : testInfo.getContext().getDeviceConfigNames()) {
-                currentDeviceName = deviceName;
+            for (int i = 0; i < testInfo.getContext().getDeviceConfigNames().size(); i++) {
+                currentDeviceName = testInfo.getContext().getDeviceConfigNames().get(i);
+                if (buildReplicat != null) {
+                    // TODO: evaluate if cloning the build is needed
+                    testInfo.getContext().addDeviceBuildInfo(currentDeviceName, buildReplicat);
+                    continue;
+                }
                 IBuildInfo info = null;
-                ITestDevice device = testInfo.getContext().getDevice(deviceName);
-                IDeviceConfiguration deviceConfig = config.getDeviceConfigByName(deviceName);
+                ITestDevice device = testInfo.getContext().getDevice(currentDeviceName);
+                IDeviceConfiguration deviceConfig = config.getDeviceConfigByName(currentDeviceName);
                 IBuildProvider provider = deviceConfig.getBuildProvider();
                 TfObjectTracker.countWithParents(provider.getClass());
                 // Inject the context to the provider if it can receive it
@@ -133,7 +143,7 @@ public class InvocationExecution implements IInvocationExecution {
                 }
                 if (info != null) {
                     info.setDeviceSerial(device.getSerialNumber());
-                    testInfo.getContext().addDeviceBuildInfo(deviceName, info);
+                    testInfo.getContext().addDeviceBuildInfo(currentDeviceName, info);
                     device.setRecovery(deviceConfig.getDeviceRecovery());
                 } else {
                     CLog.logAndDisplay(
@@ -148,7 +158,10 @@ public class InvocationExecution implements IInvocationExecution {
                 // TODO: remove build update when reporting is done on context
                 updateBuild(info, config);
                 linkExternalDirs(info, testInfo);
-                info.setTestResourceBuild(config.isDeviceConfiguredFake(currentDeviceName));
+
+                if (config.getCommandOptions().shouldUseReplicateSetup()) {
+                    buildReplicat = info;
+                }
             }
         } catch (BuildRetrievalError e) {
             CLog.e(e);
@@ -158,8 +171,14 @@ public class InvocationExecution implements IInvocationExecution {
                 testInfo.getContext().addDeviceBuildInfo(currentDeviceName, errorBuild);
             }
             throw e;
+        } catch (RuntimeException re) {
+            if (currentDeviceName != null) {
+                IBuildInfo errorBuild = new BuildInfo();
+                updateBuild(errorBuild, config);
+                testInfo.getContext().addDeviceBuildInfo(currentDeviceName, errorBuild);
+            }
+            throw re;
         }
-        createSharedResources(testInfo);
         setBinariesVersion(testInfo.getContext());
         return true;
     }
@@ -209,44 +228,53 @@ public class InvocationExecution implements IInvocationExecution {
                     testInfo,
                     "multi pre target preparer setup");
 
-            // TODO: evaluate doing device setup in parallel
-            mTrackTargetPreparers = new HashMap<>();
+            mTrackTargetPreparers = new ConcurrentHashMap<>();
             int index = 0;
-            for (String deviceName : testInfo.getContext().getDeviceConfigNames()) {
-                mTrackTargetPreparers.put(deviceName, new HashSet<>());
-                ITestDevice device = testInfo.getContext().getDevice(deviceName);
-                CLog.d("Starting setup for device: '%s'", device.getSerialNumber());
-                if (device instanceof ITestLoggerReceiver) {
-                    ((ITestLoggerReceiver) testInfo.getContext().getDevice(deviceName))
-                            .setTestLogger(listener);
+            if (config.getCommandOptions().shouldUseReplicateSetup()
+                    && config.getDeviceConfig().size() > 1) {
+                CLog.d("Using parallel setup due to replicated setup enabled.");
+                ParallelDeviceExecutor<Boolean> executor =
+                        new ParallelDeviceExecutor<>(testInfo.getContext().getDevices());
+                List<Callable<Boolean>> callableTasks = new ArrayList<>();
+                for (String deviceName : testInfo.getContext().getDeviceConfigNames()) {
+                    mTrackTargetPreparers.put(deviceName, new HashSet<>());
+                    final int deviceIndex = index;
+                    // Replicate TestInfo
+                    TestInformation replicated =
+                            TestInformation.createModuleTestInfo(testInfo, testInfo.getContext());
+                    Callable<Boolean> callableTask =
+                            () -> {
+                                runPreparationOnDevice(
+                                        replicated, deviceName, deviceIndex, config, listener);
+                                return true;
+                            };
+                    callableTasks.add(callableTask);
+                    index++;
                 }
-                for (ITargetPreparer preparer :
-                        config.getDeviceConfigByName(deviceName).getTargetPreparers()) {
-                    // do not call the preparer if it was disabled
-                    if (preparer.isDisabled()) {
-                        CLog.d("%s has been disabled. skipping.", preparer);
-                        continue;
+                // Run setup with 30 minutes right now.
+                executor.invokeAll(callableTasks, 30, TimeUnit.MINUTES);
+                if (executor.hasErrors()) {
+                    List<Throwable> errors = executor.getErrors();
+                    // TODO: Handle throwing multi-exceptions, right now throw the first one.
+                    for (Throwable error : errors) {
+                        if (error instanceof TargetSetupError) {
+                            throw (TargetSetupError) error;
+                        }
+                        if (error instanceof BuildError) {
+                            throw (BuildError) error;
+                        }
+                        if (error instanceof DeviceNotAvailableException) {
+                            throw (DeviceNotAvailableException) error;
+                        }
+                        throw new RuntimeException(error);
                     }
-                    TfObjectTracker.countWithParents(preparer.getClass());
-                    if (preparer instanceof ITestLoggerReceiver) {
-                        ((ITestLoggerReceiver) preparer).setTestLogger(listener);
-                    }
-                    CLog.d(
-                            "starting preparer '%s' on device: '%s'",
-                            preparer, device.getSerialNumber());
-                    try {
-                        testInfo.setActiveDeviceIndex(index);
-                        preparer.setUp(testInfo);
-                    } finally {
-                        testInfo.setActiveDeviceIndex(0);
-                    }
-                    mTrackTargetPreparers.get(deviceName).add(preparer);
-                    CLog.d(
-                            "done with preparer '%s' on device: '%s'",
-                            preparer, device.getSerialNumber());
                 }
-                CLog.d("Done with setup of device: '%s'", device.getSerialNumber());
-                index++;
+            } else {
+                for (String deviceName : testInfo.getContext().getDeviceConfigNames()) {
+                    mTrackTargetPreparers.put(deviceName, new HashSet<>());
+                    runPreparationOnDevice(testInfo, deviceName, index, config, listener);
+                    index++;
+                }
             }
             // After all the individual setup, make the multi-devices setup
             runMultiTargetPreparers(
@@ -267,11 +295,49 @@ public class InvocationExecution implements IInvocationExecution {
         }
     }
 
+    private void runPreparationOnDevice(
+            TestInformation testInfo,
+            String deviceName,
+            int index,
+            IConfiguration config,
+            ITestLogger logger)
+            throws TargetSetupError, BuildError, DeviceNotAvailableException {
+        ITestDevice device = testInfo.getContext().getDevice(deviceName);
+        CLog.d("Starting setup for device: '%s'", device.getSerialNumber());
+        if (device instanceof ITestLoggerReceiver) {
+            ((ITestLoggerReceiver) testInfo.getContext().getDevice(deviceName))
+                    .setTestLogger(logger);
+        }
+        for (ITargetPreparer preparer :
+                config.getDeviceConfigByName(deviceName).getTargetPreparers()) {
+            // do not call the preparer if it was disabled
+            if (preparer.isDisabled()) {
+                CLog.d("%s has been disabled. skipping.", preparer);
+                continue;
+            }
+            TfObjectTracker.countWithParents(preparer.getClass());
+            if (preparer instanceof ITestLoggerReceiver) {
+                ((ITestLoggerReceiver) preparer).setTestLogger(logger);
+            }
+            CLog.d("starting preparer '%s' on device: '%s'", preparer, device.getSerialNumber());
+            try {
+                testInfo.setActiveDeviceIndex(index);
+                preparer.setUp(testInfo);
+            } finally {
+                testInfo.setActiveDeviceIndex(0);
+            }
+            mTrackTargetPreparers.get(deviceName).add(preparer);
+            CLog.d("done with preparer '%s' on device: '%s'", preparer, device.getSerialNumber());
+        }
+        CLog.d("Done with setup of device: '%s'", device.getSerialNumber());
+    }
+
     /** {@inheritDoc} */
     @Override
     public final void runDevicePreInvocationSetup(
             IInvocationContext context, IConfiguration config, ITestLogger logger)
             throws DeviceNotAvailableException, TargetSetupError {
+        customizeDevicePreInvocation(config, context);
         for (String deviceName : context.getDeviceConfigNames()) {
             ITestDevice device = context.getDevice(deviceName);
 
@@ -279,13 +345,18 @@ public class InvocationExecution implements IInvocationExecution {
             if (device instanceof ITestLoggerReceiver) {
                 ((ITestLoggerReceiver) context.getDevice(deviceName)).setTestLogger(logger);
             }
-            device.preInvocationSetup(
-                    context.getBuildInfo(deviceName),
-                    context.getBuildInfos()
-                            .stream()
-                            .filter(buildInfo -> buildInfo.isTestResourceBuild())
-                            .collect(Collectors.toList()));
+            device.preInvocationSetup(context.getBuildInfo(deviceName));
         }
+    }
+
+    /**
+     * Give a chance to customize some of the device before preInvocationSetup.
+     *
+     * @param config The config of the invocation.
+     * @param context The current invocation context.
+     */
+    protected void customizeDevicePreInvocation(IConfiguration config, IInvocationContext context) {
+        // Empty by default
     }
 
     /** {@inheritDoc} */
@@ -515,12 +586,17 @@ public class InvocationExecution implements IInvocationExecution {
                 // Handle the no-retry use case
                 if (!decision.isAutoRetryEnabled()
                         || RetryStrategy.NO_RETRY.equals(decision.getRetryStrategy())
-                        || test instanceof ITestSuite) {
+                        || test instanceof ITestSuite
+                        // TODO: Handle auto-retry in local-sharding for non-suite
+                        || test instanceof TestsPoolPoller
+                        // If test doesn't support auto-retry
+                        || (!(test instanceof ITestFilterReceiver)
+                                && !(test instanceof IAutoRetriableTest))) {
                     runTest(config, info, listener, test);
                     remainingTests.remove(test);
                     continue;
                 }
-
+                CLog.d("Using RetryLogSaverResultForwarder to forward results.");
                 ModuleListener mainGranularRunListener = new ModuleListener(null);
                 RetryLogSaverResultForwarder runListener =
                         initializeListeners(config, listener, mainGranularRunListener);
@@ -574,23 +650,6 @@ public class InvocationExecution implements IInvocationExecution {
     }
 
     @Override
-    public boolean resetBuildAndReschedule(
-            Throwable exception,
-            ITestInvocationListener listener,
-            IConfiguration config,
-            IInvocationContext context) {
-        if (!(exception instanceof BuildError) && !(exception.getCause() instanceof BuildError)) {
-            for (String deviceName : context.getDeviceConfigNames()) {
-                config.getDeviceConfigByName(deviceName)
-                        .getBuildProvider()
-                        .buildNotTested(context.getBuildInfo(deviceName));
-            }
-            return true;
-        }
-        return false;
-    }
-
-    @Override
     public void reportLogs(ITestDevice device, ITestLogger listener, Stage stage) {
         if (device == null) {
             return;
@@ -635,10 +694,6 @@ public class InvocationExecution implements IInvocationExecution {
         } else if (Strings.isNullOrEmpty(info.getTestTag())) {
             // We ensure that that a default test-tag is always available.
             info.setTestTag("stub");
-        } else {
-            CLog.w(
-                    "Using the test-tag from the build_provider. Consider updating your config to"
-                            + " have no alias/namespace in front of test-tag.");
         }
     }
 
@@ -797,39 +852,6 @@ public class InvocationExecution implements IInvocationExecution {
             CLog.e(e);
         }
         return null;
-    }
-
-    /** Populate the shared resources directory for all non-resource build */
-    private void createSharedResources(TestInformation testInfo) {
-        List<IBuildInfo> infos = testInfo.getContext().getBuildInfos();
-        if (infos.size() <= 1) {
-            return;
-        }
-        try {
-            for (IBuildInfo info : infos) {
-                if (info.isTestResourceBuild()) {
-                    // Create a reception sub-folder for each build info resource to avoid mixing
-                    String name =
-                            String.format(
-                                    "%s_%s_%s",
-                                    info.getBuildBranch(),
-                                    info.getBuildId(),
-                                    info.getBuildFlavor());
-                    File buildDir = FileUtil.createTempDir(name, testInfo.dependenciesFolder());
-                    for (BuildInfoFileKey key : BuildInfoKey.SHARED_KEY) {
-                        File f = info.getFile(key);
-                        if (f == null) {
-                            continue;
-                        }
-                        File subDir = new File(buildDir, f.getName());
-                        FileUtil.symlinkFile(f, subDir);
-                    }
-                }
-            }
-        } catch (IOException e) {
-            CLog.e("Failed to create the shared resources dir.");
-            CLog.e(e);
-        }
     }
 
     private void setBinariesVersion(IInvocationContext context) {
