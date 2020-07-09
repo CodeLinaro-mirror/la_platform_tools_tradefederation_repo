@@ -155,6 +155,14 @@ public class BaseTestSuite extends ITestSuite {
     private boolean mEnableParameter = false;
 
     @Option(
+        name = "enable-mainline-parameterized-modules",
+        description =
+                "Whether or not to enable mainline parameterized modules. This is a feature flag "
+                        + "for work in development."
+    )
+    private boolean mEnableMainlineParameter = false;
+
+    @Option(
         name = "enable-optional-parameterization",
         description =
                 "Whether or not to enable optional parameters. Optional parameters are "
@@ -179,6 +187,13 @@ public class BaseTestSuite extends ITestSuite {
                         + "modules."
     )
     private Set<ModuleParameters> mExcludedModuleParameters = new HashSet<>();
+
+    @Option(
+            name = "fail-on-everything-filtered",
+            description =
+                    "Whether or not to fail the invocation in case test filter returns"
+                            + " an empty result.")
+    private boolean mFailOnEverythingFiltered = false;
 
     private SuiteModuleLoader mModuleRepo;
     private Map<String, List<SuiteTestFilter>> mIncludeFiltersParsed = new HashMap<>();
@@ -261,6 +276,12 @@ public class BaseTestSuite extends ITestSuite {
                         "'enable-optional-parameterization' option was specified without "
                                 + "'enable-parameterized-modules'");
             }
+
+            if (mEnableMainlineParameter) {
+                mModuleRepo.setMainlineParameterizedModules(mEnableMainlineParameter);
+                mModuleRepo.setInvocationContext(getInvocationContext());
+            }
+
             mModuleRepo.setParameterizedModules(mEnableParameter);
             mModuleRepo.setOptionalParameterizedModules(mEnableOptionalParameter);
             mModuleRepo.setModuleParameter(mForceParameter);
@@ -285,7 +306,19 @@ public class BaseTestSuite extends ITestSuite {
             // Finally add the full test cases directory in case there is no special sub-dir.
             testsDirectories.add(testsDir);
             // Actual loading of the configurations.
-            return loadingStrategy(abis, testsDirectories, mSuitePrefix, mSuiteTag);
+            LinkedHashMap<String, IConfiguration> loadedTests =
+                    loadingStrategy(abis, testsDirectories, mSuitePrefix, mSuiteTag);
+
+            if (mFailOnEverythingFiltered
+                    && loadedTests.isEmpty()
+                    && !mIncludeFiltersParsed.isEmpty()) {
+                throw new IllegalStateException(
+                        String.format(
+                                "Include filter '%s' was specified"
+                                        + " but resulted in an empty test set.",
+                                includeFilter));
+            }
+            return loadedTests;
         } catch (DeviceNotAvailableException | FileNotFoundException e) {
             throw new RuntimeException(e);
         }
