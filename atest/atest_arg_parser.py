@@ -23,7 +23,6 @@ Atest Argument Parser class for atest.
 import argparse
 import pydoc
 
-import atest_utils
 import constants
 
 # Constants used for AtestArgParser and EPILOG_TEMPLATE
@@ -104,7 +103,6 @@ class AtestArgParser(argparse.ArgumentParser):
 
     def __init__(self):
         """Initialise an ArgumentParser instance."""
-        atest_utils.print_data_collection_notice()
         super(AtestArgParser, self).__init__(
             description=HELP_DESC, add_help=False)
 
@@ -214,6 +212,10 @@ class AtestArgParser(argparse.ArgumentParser):
                                    help=LATEST_RESULT)
         history_group.add_argument('--history', nargs='?', const='99999',
                                    help=HISTORY)
+
+        # Options for disabling collecting data for metrics.
+        self.add_argument('--no-metrics', action='store_true',
+                          help='Do not send metrics.')
 
         # This arg actually doesn't consume anything, it's primarily used for
         # the help description and creating custom_args in the NameSpace object.
