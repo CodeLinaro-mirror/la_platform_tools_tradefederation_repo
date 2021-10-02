@@ -41,6 +41,7 @@ import com.android.tradefed.util.VersionParser;
 import com.android.tradefed.util.ZipUtil;
 import com.android.tradefed.util.keystore.IKeyStoreFactory;
 import com.android.tradefed.util.keystore.KeyStoreException;
+import com.android.tradefed.testtype.suite.TestSuiteInfo;
 
 import com.google.common.annotations.VisibleForTesting;
 
@@ -1143,9 +1144,13 @@ public class Console extends Thread {
      * @param console the {@link Console} to start
      * @param args the command line arguments
      */
-    public static void startConsole(Console console, String[] args) throws InterruptedException,
-            ConfigurationException {
-        ClearcutClient client = new ClearcutClient();
+    public static void startConsole(Console console, String[] args)
+            throws InterruptedException, ConfigurationException {
+        ClearcutClient client =
+                new ClearcutClient(
+                        TestSuiteInfo.getInstance().didLoadFromProperties()
+                                ? TestSuiteInfo.getInstance().getName()
+                                : "");
         Runtime.getRuntime().addShutdownHook(new TerminateClearcutClient(client));
         client.notifyTradefedStartEvent();
 
