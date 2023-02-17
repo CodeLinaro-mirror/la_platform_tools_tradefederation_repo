@@ -431,6 +431,7 @@ import com.android.tradefed.util.SubprocessTestResultsParserTest;
 import com.android.tradefed.util.TableBuilderTest;
 import com.android.tradefed.util.TableFormatterTest;
 import com.android.tradefed.util.TarUtilTest;
+import com.android.tradefed.util.TestRunnerUtilTest;
 import com.android.tradefed.util.TimeUtilTest;
 import com.android.tradefed.util.TimeValTest;
 import com.android.tradefed.util.VersionParserTest;
@@ -451,6 +452,7 @@ import com.android.tradefed.util.statsd.ConfigUtilTest;
 import com.android.tradefed.util.statsd.MetricUtilTest;
 import com.android.tradefed.util.testmapping.TestInfoTest;
 import com.android.tradefed.util.testmapping.TestMappingTest;
+import com.android.tradefed.util.zip.CentralDirectoryInfoTest;
 import com.android.tradefed.util.zip.MergedZipEntryCollectionTest;
 
 import org.junit.runner.RunWith;
@@ -943,6 +945,7 @@ import org.junit.runners.Suite.SuiteClasses;
     BuildTestsZipUtilsTest.class,
     BundletoolUtilTest.class,
     ByteArrayListTest.class,
+    CentralDirectoryInfoTest.class,
     ClassPathScannerTest.class,
     ConditionPriorityBlockingQueueTest.class,
     DirectedGraphTest.class,
@@ -990,6 +993,7 @@ import org.junit.runners.Suite.SuiteClasses;
     TableBuilderTest.class,
     TableFormatterTest.class,
     TarUtilTest.class,
+    TestRunnerUtilTest.class,
     TimeUtilTest.class,
     TimeValTest.class,
     VersionParserTest.class,
