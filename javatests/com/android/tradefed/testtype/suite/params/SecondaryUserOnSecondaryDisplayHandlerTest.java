@@ -33,12 +33,12 @@ import org.junit.runners.JUnit4;
 @RunWith(JUnit4.class)
 public final class SecondaryUserOnSecondaryDisplayHandlerTest {
 
-    private SecondaryUserOnSecondaryDisplayHandler mHandler;
+    private SecondaryUserOnDefaultDisplayHandler mHandler;
     private IConfiguration mModuleConfig;
 
     @Before
     public void setUp() {
-        mHandler = new SecondaryUserOnSecondaryDisplayHandler();
+        mHandler = new SecondaryUserOnDefaultDisplayHandler();
         mModuleConfig = new Configuration("test", "test");
     }
 
@@ -54,6 +54,12 @@ public final class SecondaryUserOnSecondaryDisplayHandlerTest {
         assertThat(test.getExcludeAnnotations()).hasSize(1);
         assertThat(test.getExcludeAnnotations().iterator().next())
                 .isEqualTo("android.platform.test.annotations.SystemUserOnly");
+    }
+
+    @Test
+    public void testGetParameterIdentifier() {
+        assertThat(mHandler.getParameterIdentifier())
+                .isEqualTo("secondary_user_on_default_display");
     }
 
     /**
