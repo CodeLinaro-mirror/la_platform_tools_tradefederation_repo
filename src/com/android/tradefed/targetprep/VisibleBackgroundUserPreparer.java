@@ -58,7 +58,7 @@ public class VisibleBackgroundUserPreparer extends BaseTargetPreparer {
         }
         CLog.i("setUp(): mReuseTestUser=%b, mDisplayId=%d", mReuseTestUser, mDisplayId);
 
-        mUserId = UserHelper.createUser(device, mReuseTestUser);
+        mUserId = UserHelper.createUser(device, mReuseTestUser, /* provisionUser= */ true);
 
         startUserVisibleOnBackground(testInfo, device, mUserId);
 
