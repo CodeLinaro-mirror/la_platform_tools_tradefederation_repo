@@ -643,7 +643,10 @@ public class InvocationExecution implements IInvocationExecution {
             }
         }
         if (multiDeviceCount != null && multiDeviceCount != 1 && allVirtualDevices) {
-            runMultiVirtualDevicesPreInvocationSetup(context, config, logger);
+            try (CloseableTraceScope ignore =
+                    new CloseableTraceScope("runMultiVirtualDevicesPreInvocationSetup")) {
+                runMultiVirtualDevicesPreInvocationSetup(context, config, logger);
+            }
         } else {
             try (CloseableTraceScope ignore =
                     new CloseableTraceScope("device_pre_invocation_setup")) {
@@ -690,6 +693,12 @@ public class InvocationExecution implements IInvocationExecution {
 
         List<ITestDevice> devices = context.getDevices();
         List<IBuildInfo> buildInfos = context.getBuildInfos();
+        // Set logger on all devices first
+        for (ITestDevice device : devices) {
+            if (device instanceof ITestLoggerReceiver) {
+                ((ITestLoggerReceiver) device).setTestLogger(logger);
+            }
+        }
 
         // Start multiple devices in a group
         List<GceAvdInfo> gceAvdInfoList =
@@ -713,9 +722,6 @@ public class InvocationExecution implements IInvocationExecution {
                         device.getSerialNumber());
                 device.getOptions().setSkipTearDown(true);
             }
-
-            // Every RemoteAndroidVirtualDevice is a ITestLoggerReceiver
-            ((ITestLoggerReceiver) device).setTestLogger(logger);
         }
     }
 
