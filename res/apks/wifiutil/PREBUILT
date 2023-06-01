@@ -1,0 +1,4 @@
+This apk can be rebuilt from
+        platform/tools/tradefederation/core
+
+By running `m WifiUtil` on revision fccd91f4991c26b6e7af4b00bfbe2fe224faad0f
