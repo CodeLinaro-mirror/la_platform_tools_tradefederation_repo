@@ -140,7 +140,7 @@ public class TestMapping {
                 if (group.equals(IMPORTS)) {
                     continue;
                 }
-                Set<TestInfo> testsForGroup = new HashSet<>();
+                Set<TestInfo> testsForGroup = new LinkedHashSet<>();
                 testCollection.put(group, testsForGroup);
                 JSONArray arr = root.getJSONArray(group);
                 for (int i = 0; i < arr.length(); i++) {
@@ -391,8 +391,9 @@ public class TestMapping {
             Set<String> disabledTests,
             boolean hostOnly,
             Set<String> keywords) {
-        Set<TestInfo> tests = new HashSet<TestInfo>();
+        Set<TestInfo> tests = new LinkedHashSet<TestInfo>();
         for (TestInfo test : testCollection.getOrDefault(testGroup, new HashSet<>())) {
+            CLog.d("Considering: %s", test);
             if (disabledTests != null && disabledTests.contains(test.getName())) {
                 continue;
             }
@@ -417,6 +418,7 @@ public class TestMapping {
                     continue;
                 }
             }
+            CLog.d("#getTests adding: %s", test);
             tests.add(test);
         }
 
@@ -472,6 +474,7 @@ public class TestMapping {
         }
         File testMappingsDir = extractTestMappingsZip(zipFile);
         Path testMappingsRootPath = Paths.get(testMappingsDir.getAbsolutePath());
+        CLog.d("Relative test mapping paths: %s", mTestMappingRelativePaths);
         try (Stream<Path> stream =
                 mTestMappingRelativePaths.isEmpty()
                         ? Files.walk(testMappingsRootPath, FileVisitOption.FOLLOW_LINKS)
@@ -500,7 +503,7 @@ public class TestMapping {
         } finally {
             FileUtil.recursiveDelete(testMappingsDir);
         }
-
+        CLog.d("TestInfo found: %s", tests);
         return tests;
     }
 
@@ -512,7 +515,7 @@ public class TestMapping {
      */
     @VisibleForTesting
     Set<Path> getAllTestMappingPaths(Path testMappingsRootPath) {
-        Set<Path> allTestMappingPaths = new HashSet<>();
+        Set<Path> allTestMappingPaths = new LinkedHashSet<>();
         for (String path : mTestMappingRelativePaths) {
             boolean hasAdded = false;
             Path testMappingPath = testMappingsRootPath.resolve(path);
@@ -534,6 +537,7 @@ public class TestMapping {
                     String.format(
                             "Couldn't find TEST_MAPPING files from %s", mTestMappingRelativePaths));
         }
+        CLog.d("All resolved TEST_MAPPING paths: %s", allTestMappingPaths);
         return allTestMappingPaths;
     }
 
