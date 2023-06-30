@@ -74,7 +74,7 @@ public class TestMapping {
     private static final String KEY_NAME = "name";
     private static final String KEY_OPTIONS = "options";
     private static final String TEST_MAPPING = "TEST_MAPPING";
-    private static final String TEST_MAPPINGS_ZIP = "test_mappings.zip";
+    public static final String TEST_MAPPINGS_ZIP = "test_mappings.zip";
     // A file containing module names that are disabled in presubmit test runs.
     private static final String DISABLED_PRESUBMIT_TESTS_FILE = "disabled-presubmit-tests";
     // Pattern used to identify comments start with "//" or "#" in TEST_MAPPING.
@@ -393,7 +393,6 @@ public class TestMapping {
             Set<String> keywords) {
         Set<TestInfo> tests = new LinkedHashSet<TestInfo>();
         for (TestInfo test : testCollection.getOrDefault(testGroup, new HashSet<>())) {
-            CLog.d("Considering: %s", test);
             if (disabledTests != null && disabledTests.contains(test.getName())) {
                 continue;
             }
@@ -481,8 +480,6 @@ public class TestMapping {
                         : getAllTestMappingPaths(testMappingsRootPath).stream()) {
             mergeTestMappingZips(buildInfo, extraZipNames, zipFile, testMappingsDir);
             Set<String> disabledTests = getDisabledTests(testMappingsRootPath, testGroup);
-            CLog.d("Paths: %s", stream);
-            CLog.d("Debug paths: %s", FileUtil.findFilesObject(testMappingsDir, "TEST_MAPPING"));
             stream.filter(path -> path.getFileName().toString().equals(TEST_MAPPING))
                     .forEach(
                             path ->
