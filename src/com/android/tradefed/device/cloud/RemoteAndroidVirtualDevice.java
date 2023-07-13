@@ -26,22 +26,16 @@ import com.android.tradefed.device.RemoteAndroidDevice;
 import com.android.tradefed.device.TestDeviceOptions;
 import com.android.tradefed.device.TestDeviceOptions.InstanceType;
 import com.android.tradefed.device.cloud.GceAvdInfo.GceStatus;
+import com.android.tradefed.device.connection.AdbSshConnection;
 import com.android.tradefed.log.LogUtil.CLog;
-import com.android.tradefed.result.error.DeviceErrorIdentifier;
-import com.android.tradefed.result.error.ErrorIdentifier;
 import com.android.tradefed.result.error.InfraErrorIdentifier;
 import com.android.tradefed.targetprep.TargetSetupError;
 import com.android.tradefed.util.CommandResult;
-import com.android.tradefed.util.FileUtil;
-import com.android.tradefed.util.MultiMap;
 
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.net.HostAndPort;
 
 import java.io.File;
-import java.io.IOException;
-import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 
 import javax.annotation.Nullable;
@@ -59,8 +53,6 @@ public class RemoteAndroidVirtualDevice extends RemoteAndroidDevice {
     private GceSshTunnelMonitor mGceSshMonitor;
     private DeviceNotAvailableException mTunnelInitFailed = null;
 
-    private static final long FETCH_TOMBSTONES_TIMEOUT_MS = 5 * 60 * 1000;
-
     /**
      * Creates a {@link RemoteAndroidVirtualDevice}.
      *
@@ -73,64 +65,6 @@ public class RemoteAndroidVirtualDevice extends RemoteAndroidDevice {
         super(device, stateMonitor, allocationMonitor);
     }
 
-    /** Launch the actual gce device based on the build info. */
-    protected void launchGce(IBuildInfo buildInfo, MultiMap<String, String> attributes)
-            throws TargetSetupError {
-        TargetSetupError exception = null;
-        for (int attempt = 0; attempt < getOptions().getGceMaxAttempt(); attempt++) {
-            try {
-                // Clear exception before each attempt.
-                exception = null;
-                mGceAvd =
-                        getGceHandler()
-                                .startGce(
-                                        getInitialIp(),
-                                        getInitialUser(),
-                                        getInitialDeviceNumOffset(),
-                                        attributes,
-                                        getLogger());
-                if (mGceAvd != null) {
-                    if (GceStatus.SUCCESS.equals(mGceAvd.getStatus())) {
-                        break;
-                    }
-                    CLog.w(
-                            "Failed to start AVD with attempt: %s out of %s, error: %s",
-                            attempt + 1, getOptions().getGceMaxAttempt(), mGceAvd.getErrors());
-                }
-            } catch (TargetSetupError tse) {
-                CLog.w(
-                        "Failed to start Gce with attempt: %s out of %s. With Exception: %s",
-                        attempt + 1, getOptions().getGceMaxAttempt(), tse);
-                exception = tse;
-
-                if (getOptions().useOxygen()) {
-                    OxygenUtil util = new OxygenUtil();
-                    util.downloadLaunchFailureLogs(tse, getLogger());
-                }
-            }
-        }
-        if (exception != null) {
-            throw exception;
-        } else {
-            CLog.i("GCE AVD has been started: %s", mGceAvd);
-            ErrorIdentifier errorIdentifier =
-                    (mGceAvd.getErrorType() != null)
-                            ? mGceAvd.getErrorType()
-                            : DeviceErrorIdentifier.FAILED_TO_LAUNCH_GCE;
-            if (GceAvdInfo.GceStatus.BOOT_FAIL.equals(mGceAvd.getStatus())) {
-                String errorMsg =
-                        String.format(
-                                "Device failed to boot. Error from Acloud: %s",
-                                mGceAvd.getErrors());
-                throw new TargetSetupError(errorMsg, getDeviceDescriptor(), errorIdentifier);
-            } else if (GceAvdInfo.GceStatus.FAIL.equals(mGceAvd.getStatus())) {
-                throw new TargetSetupError(
-                        mGceAvd.getErrors(), getDeviceDescriptor(), errorIdentifier);
-            }
-        }
-        createGceSshMonitor(this, buildInfo, mGceAvd.hostAndPort(), this.getOptions());
-    }
-
     /** Create an ssh tunnel, connect to it, and keep the connection alive. */
     void createGceSshMonitor(
             ITestDevice device,
@@ -141,29 +75,6 @@ public class RemoteAndroidVirtualDevice extends RemoteAndroidDevice {
         mGceSshMonitor.start();
     }
 
-    /** Check if the tunnel monitor is running. */
-    protected void waitForTunnelOnline(final long waitTime) throws DeviceNotAvailableException {
-        CLog.i("Waiting %d ms for tunnel to be restarted", waitTime);
-        long startTime = getCurrentTime();
-        while (getCurrentTime() - startTime < waitTime) {
-            if (getGceSshMonitor() == null) {
-                CLog.e("Tunnel Thread terminated, something went wrong with the device.");
-                break;
-            }
-            if (getGceSshMonitor().isTunnelAlive()) {
-                CLog.d("Tunnel online again, resuming.");
-                return;
-            }
-            getRunUtil().sleep(RETRY_INTERVAL_MS);
-        }
-        mTunnelInitFailed =
-                new DeviceNotAvailableException(
-                        String.format("Tunnel did not come back online after %sms", waitTime),
-                        getSerialNumber(),
-                        DeviceErrorIdentifier.FAILED_TO_CONNECT_TO_GCE);
-        throw mTunnelInitFailed;
-    }
-
     /**
      * Cuttlefish has a special feature that brings the tombstones to the remote host where we can
      * get them directly.
@@ -172,27 +83,9 @@ public class RemoteAndroidVirtualDevice extends RemoteAndroidDevice {
     public List<File> getTombstones() throws DeviceNotAvailableException {
         InstanceType type = getOptions().getInstanceType();
         if (InstanceType.CUTTLEFISH.equals(type) || InstanceType.REMOTE_NESTED_AVD.equals(type)) {
-            List<File> tombs = new ArrayList<>();
-            String remoteRuntimePath =
-                    String.format(
-                                    CommonLogRemoteFileUtil.NESTED_REMOTE_LOG_DIR,
-                                    getOptions().getInstanceUser())
-                            + "tombstones/*";
-            File localDir = null;
-            try {
-                localDir = FileUtil.createTempDir("tombstones");
-            } catch (IOException e) {
-                CLog.e(e);
-                return tombs;
+            if (getConnection() instanceof AdbSshConnection) {
+                return ((AdbSshConnection) getConnection()).getTombstones();
             }
-            if (!fetchRemoteDir(localDir, remoteRuntimePath)) {
-                CLog.e("Failed to pull %s", remoteRuntimePath);
-                FileUtil.recursiveDelete(localDir);
-            } else {
-                tombs.addAll(Arrays.asList(localDir.listFiles()));
-                localDir.deleteOnExit();
-            }
-            return tombs;
         }
         // If it's not Cuttlefish, use the standard call.
         return super.getTombstones();
@@ -241,17 +134,6 @@ public class RemoteAndroidVirtualDevice extends RemoteAndroidDevice {
         return mGceAvd;
     }
 
-    @VisibleForTesting
-    boolean fetchRemoteDir(File localDir, String remotePath) {
-        return RemoteFileUtil.fetchRemoteDir(
-                mGceAvd,
-                getOptions(),
-                getRunUtil(),
-                FETCH_TOMBSTONES_TIMEOUT_MS,
-                remotePath,
-                localDir);
-    }
-
     /**
      * Returns the {@link com.android.tradefed.device.cloud.GceSshTunnelMonitor} of the device.
      */
@@ -268,11 +150,6 @@ public class RemoteAndroidVirtualDevice extends RemoteAndroidDevice {
     public void setGceSshMonitor(GceSshTunnelMonitor gceSshMonitor) {
         CLog.i("Overriding internal GCE SSH monitor.");
         mGceSshMonitor = gceSshMonitor;
-    }
-
-    /** Returns the current system time. Exposed for testing. */
-    protected long getCurrentTime() {
-        return System.currentTimeMillis();
     }
 
     /** Returns the instance of the {@link com.android.tradefed.device.cloud.GceManager}. */
