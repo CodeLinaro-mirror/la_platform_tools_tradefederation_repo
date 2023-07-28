@@ -685,7 +685,7 @@ public class StrictShardHelperTest {
     public void testShardList() {
         for (int shardCount = 1; shardCount < 50; shardCount++) {
             for (int testCount = 0; testCount < 200; testCount++) {
-                var fullList = IntStream.range(0, testCount).boxed().toList();
+                var fullList = IntStream.range(0, testCount).boxed().collect(Collectors.toList());
                 var shards = StrictShardHelper.shardList(fullList, shardCount);
                 var testCase =
                         "shardCount="
@@ -696,7 +696,10 @@ public class StrictShardHelperTest {
                                 + shards;
 
                 assertEquals(testCase, shardCount, shards.size());
-                assertEquals(testCase, fullList, shards.stream().flatMap(List::stream).toList());
+                assertEquals(
+                        testCase,
+                        fullList,
+                        shards.stream().flatMap(List::stream).collect(Collectors.toList()));
 
                 var maxShardSize = shards.stream().map(List::size).max(Integer::compareTo).get();
                 var minShardSize = shards.stream().map(List::size).min(Integer::compareTo).get();
