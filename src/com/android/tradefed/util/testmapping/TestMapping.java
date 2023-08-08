@@ -393,7 +393,6 @@ public class TestMapping {
             Set<String> keywords) {
         Set<TestInfo> tests = new LinkedHashSet<TestInfo>();
         for (TestInfo test : testCollection.getOrDefault(testGroup, new HashSet<>())) {
-            CLog.d("Considering: %s", test);
             if (disabledTests != null && disabledTests.contains(test.getName())) {
                 continue;
             }
@@ -481,8 +480,6 @@ public class TestMapping {
                         : getAllTestMappingPaths(testMappingsRootPath).stream()) {
             mergeTestMappingZips(buildInfo, extraZipNames, zipFile, testMappingsDir);
             Set<String> disabledTests = getDisabledTests(testMappingsRootPath, testGroup);
-            CLog.d("Paths: %s", stream);
-            CLog.d("Debug paths: %s", FileUtil.findFilesObject(testMappingsDir, "TEST_MAPPING"));
             stream.filter(path -> path.getFileName().toString().equals(TEST_MAPPING))
                     .forEach(
                             path ->

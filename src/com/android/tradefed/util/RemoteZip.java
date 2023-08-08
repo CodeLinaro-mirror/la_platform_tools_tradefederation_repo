@@ -170,6 +170,7 @@ public class RemoteZip {
 
         // Remove from download anything that is in our cache
         if (mUseCache) {
+            CLog.d("RemoteZip caching is enabled, evaluating.");
             for (CentralDirectoryInfo info : new ArrayList<>(files)) {
                 File targetFile = new File(destDir, info.getFileName());
                 boolean cacheHit =
@@ -259,5 +260,18 @@ public class RemoteZip {
                 files.size(),
                 TimeUtil.formatElapsedTime(System.currentTimeMillis() - startTime),
                 downloadSizes.stream().mapToLong(Long::longValue).sum());
+        if (executor.hasErrors()) {
+            List<Throwable> errors = executor.getErrors();
+            CLog.e(
+                    "%d exceptions raised when downloading partially from remote zip.",
+                    errors.size());
+            for (Throwable e : errors) {
+                CLog.e(e);
+            }
+            if (errors.get(0) instanceof IOException) {
+                throw (IOException) errors.get(0);
+            }
+            throw new RuntimeException(errors.get(0));
+        }
     }
 }
