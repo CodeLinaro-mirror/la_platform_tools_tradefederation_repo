@@ -15,6 +15,7 @@
  */
 package com.android.tradefed.build.cache;
 
+import com.android.annotations.VisibleForTesting;
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.util.FileUtil;
 
@@ -46,7 +47,8 @@ public class PartialZipDownloadCache {
         return sDefaultInstance;
     }
 
-    private PartialZipDownloadCache() {
+    @VisibleForTesting
+    protected PartialZipDownloadCache() {
         try {
             mCacheDir = FileUtil.createTempDir("partial_download_cache_dir");
             Runtime.getRuntime()
@@ -107,7 +109,7 @@ public class PartialZipDownloadCache {
                 File cachedFile = mFileCache.getIfPresent(key);
                 if (cachedFile != null) {
                     targetFile.getParentFile().mkdirs();
-                    FileUtil.hardlinkFile(cachedFile, targetFile);
+                    FileUtil.hardlinkFile(cachedFile, targetFile, true);
                     return true;
                 }
                 mFileCache.invalidate(key);
@@ -138,5 +140,11 @@ public class PartialZipDownloadCache {
                 CLog.e(e);
             }
         }
+    }
+
+    @VisibleForTesting
+    protected void cleanUpCache() {
+        mFileCache.invalidateAll();
+        FileUtil.recursiveDelete(mCacheDir);
     }
 }
