@@ -911,8 +911,11 @@ public class TestInvocation implements ITestInvocation {
         try {
             res = invocationPath.fetchBuild(testInfo, config, rescheduler, listener);
             if (res) {
-                for (ExtendedFile file : mParallelDynamicDownloads) {
-                    file.waitForDownload();
+                try (CloseableTraceScope ignored =
+                        new CloseableTraceScope("wait_for_dynamic_download")) {
+                    for (ExtendedFile file : mParallelDynamicDownloads) {
+                        file.waitForDownload();
+                    }
                 }
                 // Successful fetch of build.
                 CurrentInvocation.setActionInProgress(ActionInProgress.UNSET);
@@ -1181,6 +1184,7 @@ public class TestInvocation implements ITestInvocation {
         }
         IInvocationExecution invocationPath = createInvocationExec(mode);
         updateInvocationContext(context, config);
+        CurrentInvocation.setInvocationContext(context);
 
         boolean sharding = false;
         try {
@@ -1198,10 +1202,14 @@ public class TestInvocation implements ITestInvocation {
                 resolverSuccess =
                         invokeRemoteDynamic(context, config, listener, invocationPath, mode);
             } finally {
-                InvocationMetricLogger.addInvocationPairMetrics(
-                        InvocationMetricKey.DYNAMIC_FILE_RESOLVER_PAIR,
-                        startDynamic,
-                        System.currentTimeMillis());
+                // Do not report the pair for subprocess as it would be part
+                // of a test specific setup instead.
+                if (!isSubprocess(config)) {
+                    InvocationMetricLogger.addInvocationPairMetrics(
+                            InvocationMetricKey.DYNAMIC_FILE_RESOLVER_PAIR,
+                            startDynamic,
+                            System.currentTimeMillis());
+                }
             }
             if (!resolverSuccess) {
                 return;
