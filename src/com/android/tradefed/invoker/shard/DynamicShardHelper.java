@@ -110,7 +110,7 @@ public class DynamicShardHelper extends ShardHelper {
                 throw e;
             }
             // will only reach this point if the error code is ALREADY_EXISTS
-            CLog.v("Another shard has already seeded the pool '%'.", poolId);
+            CLog.v("Another shard has already seeded the pool '%s'.", poolId);
         }
 
         // if we're any shard, create a test pool poller that polls the sharding server
@@ -149,6 +149,9 @@ public class DynamicShardHelper extends ShardHelper {
         List<ITestSuite> allTests = new ArrayList<>();
         for (IRemoteTest test : config.getTests()) {
             if (test instanceof ITestSuite) {
+                // Disable intra-module-sharding when requesting dynamic sharding
+                // as it's currently not supported together.
+                ((ITestSuite) test).setIntraModuleSharding(false);
                 allTests.addAll(
                         ((ITestSuite) test)
                                 .split(1000000, testInfo).stream()
