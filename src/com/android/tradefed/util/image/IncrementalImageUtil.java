@@ -16,12 +16,16 @@
 package com.android.tradefed.util.image;
 
 import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
 
 import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.ITestDevice;
+import com.android.tradefed.invoker.logger.InvocationMetricLogger;
+import com.android.tradefed.invoker.logger.InvocationMetricLogger.InvocationGroupMetricKey;
+import com.android.tradefed.invoker.logger.InvocationMetricLogger.InvocationMetricKey;
 import com.android.tradefed.invoker.tracing.CloseableTraceScope;
 import com.android.tradefed.log.LogUtil.CLog;
+import com.android.tradefed.result.error.InfraErrorIdentifier;
+import com.android.tradefed.targetprep.TargetSetupError;
 import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.FileUtil;
@@ -58,21 +62,35 @@ public class IncrementalImageUtil {
     private final File mSrcImage;
     private final File mTargetImage;
     private final ITestDevice mDevice;
-    private final File mBlockCompare;
+    private final File mCreateSnapshotBinary;
 
     private File mSourceDirectory;
 
     public IncrementalImageUtil(
-            ITestDevice device, File srcImage, File targetImage, File blockCompare) {
+            ITestDevice device, File srcImage, File targetImage, File createSnapshot) {
         mDevice = device;
         mSrcImage = srcImage;
         mTargetImage = targetImage;
-        mBlockCompare = blockCompare;
+        if (createSnapshot != null) {
+            File snapshot = null;
+            try {
+                File destDir = ZipUtil2.extractZipToTemp(createSnapshot, "create_snapshot");
+                snapshot = FileUtil.findFile(destDir, "create_snapshot");
+                FileUtil.chmodGroupRWX(snapshot);
+            } catch (IOException e) {
+                CLog.e(e);
+            }
+            mCreateSnapshotBinary = snapshot;
+        } else {
+            mCreateSnapshotBinary = null;
+        }
     }
 
-    public boolean isSnapshotSupported() throws DeviceNotAvailableException {
+    /** Returns whether or not we can use the snapshot logic to update the device */
+    public static boolean isSnapshotSupported(ITestDevice device)
+            throws DeviceNotAvailableException {
         // Ensure snapshotctl exists
-        CommandResult whichOutput = mDevice.executeShellV2Command("which snapshotctl");
+        CommandResult whichOutput = device.executeShellV2Command("which snapshotctl");
         CLog.d("stdout: %s, stderr: %s", whichOutput.getStdout(), whichOutput.getStderr());
         if (whichOutput.getStdout().contains("/system/bin/snapshotctl")) {
             return true;
@@ -80,21 +98,64 @@ public class IncrementalImageUtil {
         return false;
     }
 
-    public void updateDevice() throws IOException, DeviceNotAvailableException {
-        File srcDirectory = ZipUtil2.extractZipToTemp(mSrcImage, "incremental_src");
-        File targetDirectory = ZipUtil2.extractZipToTemp(mTargetImage, "incremental_target");
+    /** Returns whether device is currently using snapshots or not. */
+    public static boolean isSnapshotInUse(ITestDevice device) throws DeviceNotAvailableException {
+        CommandResult dumpOutput = device.executeShellV2Command("snapshotctl dump");
+        CLog.d("stdout: %s, stderr: %s", dumpOutput.getStdout(), dumpOutput.getStderr());
+        if (dumpOutput.getStdout().contains("Using snapuserd: 0")) {
+            return false;
+        }
+        return true;
+    }
 
-        File workDir = FileUtil.createTempDir("block_compare_workdir");
+    /** Updates the device using the snapshot logic. */
+    public void updateDevice() throws DeviceNotAvailableException, TargetSetupError {
+        try {
+            internalUpdateDevice();
+        } catch (DeviceNotAvailableException | TargetSetupError | RuntimeException e) {
+            InvocationMetricLogger.addInvocationMetrics(
+                    InvocationMetricKey.INCREMENTAL_FLASHING_UPDATE_FAILURE, 1);
+            throw e;
+        }
+    }
+
+    private void internalUpdateDevice() throws DeviceNotAvailableException, TargetSetupError {
+        InvocationMetricLogger.addInvocationMetrics(
+                InvocationMetricKey.INCREMENTAL_FLASHING_ATTEMPT_COUNT, 1);
+        if (mDevice.isStateBootloaderOrFastbootd()) {
+            mDevice.rebootUntilOnline();
+        }
+        if (!mDevice.enableAdbRoot()) {
+            throw new TargetSetupError(
+                    "Failed to obtain root, this is required for incremental update.",
+                    InfraErrorIdentifier.INCREMENTAL_FLASHING_ERROR);
+        }
+        File srcDirectory = null;
+        File targetDirectory = null;
+        File workDir = null;
+
+        try (CloseableTraceScope ignored = new CloseableTraceScope("unzip_device_images")) {
+            srcDirectory = ZipUtil2.extractZipToTemp(mSrcImage, "incremental_src");
+            targetDirectory = ZipUtil2.extractZipToTemp(mTargetImage, "incremental_target");
+            workDir = FileUtil.createTempDir("block_compare_workdir");
+        } catch (IOException e) {
+            FileUtil.recursiveDelete(srcDirectory);
+            FileUtil.recursiveDelete(targetDirectory);
+            FileUtil.recursiveDelete(workDir);
+            throw new TargetSetupError(e.getMessage(), e, InfraErrorIdentifier.FAIL_TO_CREATE_FILE);
+        }
+
         try (CloseableTraceScope ignored = new CloseableTraceScope("update_device")) {
             List<Callable<Boolean>> callableTasks = new ArrayList<>();
             for (String partition : srcDirectory.list()) {
                 File possibleSrc = new File(srcDirectory, partition);
                 File possibleTarget = new File(targetDirectory, partition);
+                File workDirectory = workDir;
                 if (possibleSrc.exists() && possibleTarget.exists()) {
                     if (DYNAMIC_PARTITIONS_TO_DIFF.contains(partition)) {
                         callableTasks.add(
                                 () -> {
-                                    blockCompare(possibleSrc, possibleTarget, workDir);
+                                    blockCompare(possibleSrc, possibleTarget, workDirectory);
                                     return true;
                                 });
                     }
@@ -108,6 +169,8 @@ public class IncrementalImageUtil {
             if (executor.hasErrors()) {
                 throw new RuntimeException(executor.getErrors().get(0));
             }
+            // Once block comparison is successful, log the information
+            logPatchesInformation(workDir);
 
             mDevice.executeShellV2Command("mkdir -p /data/ndb");
             mDevice.executeShellV2Command("rm -rf /data/ndb/*.patch");
@@ -145,7 +208,11 @@ public class IncrementalImageUtil {
                     mDevice.executeShellV2Command("snapshotctl map-snapshots /data/ndb/");
             CLog.d("stdout: %s, stderr: %s", mapOutput.getStdout(), mapOutput.getStderr());
             if (!CommandStatus.SUCCESS.equals(mapOutput.getStatus())) {
-                fail("Failed to map the snapshots.");
+                throw new TargetSetupError(
+                        String.format(
+                                "Failed to map the snapshots.\nstdout:%s\nstderr:%s",
+                                mapOutput.getStdout(), mapOutput.getStderr()),
+                        InfraErrorIdentifier.INCREMENTAL_FLASHING_ERROR);
             }
             flashStaticPartition(targetDirectory);
             mSourceDirectory = srcDirectory;
@@ -153,15 +220,29 @@ public class IncrementalImageUtil {
             mDevice.enableAdbRoot();
             CommandResult psOutput = mDevice.executeShellV2Command("ps -ef | grep snapuserd");
             CLog.d("stdout: %s, stderr: %s", psOutput.getStdout(), psOutput.getStderr());
+        } catch (DeviceNotAvailableException | RuntimeException e) {
+            if (mSourceDirectory == null) {
+                FileUtil.recursiveDelete(srcDirectory);
+            }
+            throw e;
         } finally {
             FileUtil.recursiveDelete(workDir);
+            FileUtil.recursiveDelete(targetDirectory);
         }
     }
 
+    /*
+     * Returns the device to its original state.
+     */
     public void teardownDevice() throws DeviceNotAvailableException {
-        mDevice.executeShellV2Command("rm -f /metadata/ota/snapshot-boot");
-        if (mSourceDirectory != null) {
-            flashStaticPartition(mSourceDirectory);
+        try (CloseableTraceScope ignored = new CloseableTraceScope("teardownDevice")) {
+            CommandResult revertOutput =
+                    mDevice.executeShellV2Command("snapshotctl revert-snapshots");
+            CLog.d("stdout: %s, stderr: %s", revertOutput.getStdout(), revertOutput.getStderr());
+            if (mSourceDirectory != null) {
+                flashStaticPartition(mSourceDirectory);
+            }
+            FileUtil.recursiveDelete(mSourceDirectory);
         }
     }
 
@@ -171,18 +252,22 @@ public class IncrementalImageUtil {
             IRunUtil runUtil = new RunUtil();
             runUtil.setWorkingDir(workDir);
 
+            String createSnapshot = "create_snapshot"; // Expected to be on PATH
+            if (mCreateSnapshotBinary != null && mCreateSnapshotBinary.exists()) {
+                createSnapshot = mCreateSnapshotBinary.getAbsolutePath();
+            }
             CommandResult result =
                     runUtil.runTimedCmd(
                             0L,
-                            mBlockCompare.getAbsolutePath(),
-                            srcImage.getAbsolutePath(),
-                            targetImage.getAbsolutePath());
+                            createSnapshot,
+                            "--source=" + srcImage.getAbsolutePath(),
+                            "--target=" + targetImage.getAbsolutePath());
             if (!CommandStatus.SUCCESS.equals(result.getStatus())) {
                 throw new RuntimeException(
                         String.format("%s\n%s", result.getStdout(), result.getStderr()));
             }
             File[] listFiles = workDir.listFiles();
-            CLog.e("%s", Arrays.asList(listFiles));
+            CLog.d("%s", Arrays.asList(listFiles));
         }
     }
 
@@ -197,13 +282,22 @@ public class IncrementalImageUtil {
                         "flashall",
                         "--exclude-dynamic-partitions",
                         "--disable-super-optimization");
+        CLog.d("Status: %s", fastbootResult.getStatus());
+        CLog.d("stdout: %s", fastbootResult.getStdout());
+        CLog.d("stderr: %s", fastbootResult.getStderr());
         if (!CommandStatus.SUCCESS.equals(fastbootResult.getStatus())) {
-            CLog.d("Status: %s", fastbootResult.getStatus());
-            CLog.d("stdout: %s", fastbootResult.getStdout());
-            CLog.d("stderr: %s", fastbootResult.getStderr());
             return false;
         }
         mDevice.waitForDeviceAvailable(5 * 60 * 1000L);
         return true;
+    }
+
+    private void logPatchesInformation(File patchesDirectory) {
+        for (File patch : patchesDirectory.listFiles()) {
+            InvocationMetricLogger.addInvocationMetrics(
+                    InvocationGroupMetricKey.INCREMENTAL_FLASHING_PATCHES_SIZE,
+                    patch.getName(),
+                    patch.length());
+        }
     }
 }

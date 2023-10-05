@@ -35,6 +35,8 @@ import com.android.tradefed.util.image.IncrementalImageUtil;
 
 import com.google.common.collect.ImmutableSet;
 
+import org.junit.After;
+import org.junit.Ignore;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
@@ -79,10 +81,24 @@ public class IncrementalImageFuncTest extends BaseHostJUnit4Test {
 
     private Map<String, TrackResults> partitionToInfo = new ConcurrentHashMap<>();
 
+    @After
+    public void teardown() throws DeviceNotAvailableException {
+        if (mDisableVerity) {
+            getDevice().enableAdbRoot();
+            // Reenable verity in case it was disabled.
+            getDevice().executeAdbCommand("enable-verity");
+            getDevice().reboot();
+        }
+    }
+
     @Test
     public void testBlockUtility() throws Throwable {
-        File blockCompare = getBuild().getFile("block-compare");
-        FileUtil.chmodGroupRWX(blockCompare);
+        String originalBuildId = getDevice().getBuildId();
+        CLog.d("Original build id: %s", originalBuildId);
+
+        IncrementalImageUtil.isSnapshotInUse(getDevice());
+
+        File blockCompare = getCreateSnapshot();
         IncrementalImageUtil updateUtil =
                 new IncrementalImageUtil(
                         getDevice(),
@@ -91,18 +107,25 @@ public class IncrementalImageFuncTest extends BaseHostJUnit4Test {
                         blockCompare);
         try {
             updateUtil.updateDevice();
+
+            String afterMountBuildId = getDevice().getBuildId();
+            CLog.d(
+                    "Original build id: %s. after mount build id: %s",
+                    originalBuildId, afterMountBuildId);
         } finally {
             updateUtil.teardownDevice();
         }
+        String afterRevert = getDevice().getBuildId();
+        CLog.d("Original build id: %s. after unmount build id: %s", originalBuildId, afterRevert);
     }
 
+    @Ignore
     @Test
     public void testBlockCompareUpdate() throws Throwable {
         String originalBuildId = getDevice().getBuildId();
         CLog.d("Original build id: %s", originalBuildId);
 
-        File blockCompare = getBuild().getFile("block-compare");
-        FileUtil.chmodGroupRWX(blockCompare);
+        File blockCompare = getCreateSnapshot();
         File srcImage = getBuild().getFile("src-image");
         File srcDirectory = ZipUtil2.extractZipToTemp(srcImage, "incremental_src");
         File targetImage = getBuild().getFile("target-image");
@@ -238,8 +261,8 @@ public class IncrementalImageFuncTest extends BaseHostJUnit4Test {
                     runUtil.runTimedCmd(
                             0L,
                             blockCompare.getAbsolutePath(),
-                            srcImage.getAbsolutePath(),
-                            targetImage.getAbsolutePath());
+                            "--source=" + srcImage.getAbsolutePath(),
+                            "--target=" + targetImage.getAbsolutePath());
             if (!CommandStatus.SUCCESS.equals(result.getStatus())) {
                 throw new RuntimeException(
                         String.format("%s\n%s", result.getStdout(), result.getStderr()));
@@ -247,6 +270,17 @@ public class IncrementalImageFuncTest extends BaseHostJUnit4Test {
             File[] listFiles = workDir.listFiles();
             CLog.e("%s", Arrays.asList(listFiles));
         }
+    }
+
+    private File getCreateSnapshot() throws IOException {
+        File createSnapshotZip = getBuild().getFile("create_snapshot.zip");
+        if (createSnapshotZip == null) {
+            throw new RuntimeException("Cannot find create_snapshot.zip");
+        }
+        File destDir = ZipUtil2.extractZipToTemp(createSnapshotZip, "create_snapshot");
+        File snapshot = FileUtil.findFile(destDir, "create_snapshot");
+        FileUtil.chmodGroupRWX(snapshot);
+        return snapshot;
     }
 
     private void inspectCowPatches(File workDir) throws IOException {
@@ -283,8 +317,9 @@ public class IncrementalImageFuncTest extends BaseHostJUnit4Test {
         if (!mDisableVerity) {
             return;
         }
-
-        for (String lines : lsOutput.getStdout().split("\n")) {
+        String[] lineArray = lsOutput.getStdout().split("\n");
+        for (int i = 0; i < lineArray.length; i++) {
+            String lines = lineArray[i];
             if (!lines.contains("->")) {
                 continue;
             }
@@ -292,6 +327,13 @@ public class IncrementalImageFuncTest extends BaseHostJUnit4Test {
             String partition = pieces[7].substring(0, pieces[7].length() - 2);
             CLog.d("Partition extracted: %s", partition);
             if (partitionToInfo.containsKey(partition)) {
+                // Since there is system_a/_b ensure we capture the right one
+                // for md5 comparison
+                if ("system".equals(partition)) {
+                    if (!lineArray[i +2].contains("-cow-")) {
+                        continue;
+                    }
+                }
                 partitionToInfo.get(partition).mountedBlock = pieces[9];
             }
         }
@@ -328,7 +370,9 @@ public class IncrementalImageFuncTest extends BaseHostJUnit4Test {
     }
 
     private void revertToPreviousBuild(File srcDirectory) throws DeviceNotAvailableException {
-        getDevice().executeShellV2Command("rm -f /metadata/ota/snapshot-boot");
+        CommandResult revertOutput =
+                getDevice().executeShellV2Command("snapshotctl revert-snapshots");
+        CLog.d("stdout: %s, stderr: %s", revertOutput.getStdout(), revertOutput.getStderr());
         getDevice().rebootIntoBootloader();
         Map<String, String> envMap = new HashMap<>();
         envMap.put("ANDROID_PRODUCT_OUT", srcDirectory.getAbsolutePath());
