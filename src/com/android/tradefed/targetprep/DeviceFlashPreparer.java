@@ -225,6 +225,10 @@ public abstract class DeviceFlashPreparer extends BaseTargetPreparer {
         long queueTime = -1;
         long flashingTime = -1;
         long start = -1;
+        // HostOptions can force the incremental flashing to true.
+        if (getHostOptions().isIncrementalFlashingEnabled()) {
+            mUseIncrementalFlashing = true;
+        }
         boolean useIncrementalFlashing = mUseIncrementalFlashing;
         if (useIncrementalFlashing) {
             if (!IncrementalImageUtil.isSnapshotSupported(device)) {
@@ -238,7 +242,11 @@ public abstract class DeviceFlashPreparer extends BaseTargetPreparer {
                 CLog.d("Not tracking current baseline image.");
                 useIncrementalFlashing = false;
             }
-            if (!tracker.buildId.equals(device.getBuildId())) {
+            if (useIncrementalFlashing
+                    && !tracker.buildId.equals(device.getBuildId())
+                    &&
+                    // TODO: Support cross-branch by handling bootloader
+                    !tracker.branch.equals(deviceBuild.getBuildBranch())) {
                 CLog.d("On-device build isn't matching the cache.");
                 useIncrementalFlashing = false;
                 InvocationMetricLogger.addInvocationMetrics(
@@ -246,6 +254,9 @@ public abstract class DeviceFlashPreparer extends BaseTargetPreparer {
             }
 
             if (useIncrementalFlashing) {
+                InvocationMetricLogger.addInvocationMetrics(
+                        InvocationMetricKey.DEVICE_IMAGE_CACHE_ORIGIN,
+                        String.format("%s:%s:%s", tracker.branch, tracker.buildId, tracker.flavor));
                 mIncrementalImageUtil =
                         new IncrementalImageUtil(
                                 device,
@@ -377,7 +388,9 @@ public abstract class DeviceFlashPreparer extends BaseTargetPreparer {
                         .trackUpdatedDeviceImage(
                                 device.getSerialNumber(),
                                 deviceBuild.getDeviceImageFile(),
-                                deviceBuild.getBuildId());
+                                deviceBuild.getBuildId(),
+                                deviceBuild.getBuildBranch(),
+                                deviceBuild.getBuildFlavor());
             }
         } finally {
             device.setRecoveryMode(RecoveryMode.AVAILABLE);
