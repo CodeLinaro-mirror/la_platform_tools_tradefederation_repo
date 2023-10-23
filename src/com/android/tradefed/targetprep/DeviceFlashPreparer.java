@@ -20,6 +20,8 @@ import com.android.annotations.VisibleForTesting;
 import com.android.tradefed.build.IBuildInfo;
 import com.android.tradefed.build.IDeviceBuildInfo;
 import com.android.tradefed.config.GlobalConfiguration;
+import com.android.tradefed.config.IConfiguration;
+import com.android.tradefed.config.IConfigurationReceiver;
 import com.android.tradefed.config.Option;
 import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.ITestDevice;
@@ -31,18 +33,19 @@ import com.android.tradefed.host.IHostOptions;
 import com.android.tradefed.host.IHostOptions.PermitLimitType;
 import com.android.tradefed.invoker.TestInformation;
 import com.android.tradefed.invoker.logger.InvocationMetricLogger;
+import com.android.tradefed.invoker.logger.CurrentInvocation.IsolationGrade;
 import com.android.tradefed.invoker.logger.InvocationMetricLogger.InvocationMetricKey;
 import com.android.tradefed.invoker.tracing.CloseableTraceScope;
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.result.error.DeviceErrorIdentifier;
 import com.android.tradefed.result.error.InfraErrorIdentifier;
+import com.android.tradefed.retry.BaseRetryDecision;
 import com.android.tradefed.targetprep.IDeviceFlasher.UserDataFlashOption;
 import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.image.DeviceImageTracker;
-import com.android.tradefed.util.image.DeviceImageTracker.FileCacheTracker;
 import com.android.tradefed.util.image.IncrementalImageUtil;
 
 import java.io.File;
@@ -53,7 +56,8 @@ import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 /** A {@link ITargetPreparer} that flashes an image on physical Android hardware. */
-public abstract class DeviceFlashPreparer extends BaseTargetPreparer {
+public abstract class DeviceFlashPreparer extends BaseTargetPreparer
+        implements IConfigurationReceiver {
 
     private static final int BOOT_POLL_TIME_MS = 5 * 1000;
     private static final long SNAPSHOT_CANCEL_TIMEOUT = 20000L;
@@ -139,11 +143,22 @@ public abstract class DeviceFlashPreparer extends BaseTargetPreparer {
     private boolean mUseIncrementalFlashing = false;
 
     @Option(
+            name = "force-disable-incremental-flashing",
+            description = "Ignore HostOptions and disable the feature if true.")
+    private boolean mForceDisableIncrementalFlashing = false;
+
+    @Option(
             name = "create-snapshot-binary",
             description = "Override the create_snapshot binary for incremental flashing.")
     private File mCreateSnapshotBinary = null;
 
     private IncrementalImageUtil mIncrementalImageUtil;
+    private IConfiguration mConfig;
+
+    @Override
+    public void setConfiguration(IConfiguration configuration) {
+        mConfig = configuration;
+    }
 
     /**
      * Sets the device boot time
@@ -229,40 +244,30 @@ public abstract class DeviceFlashPreparer extends BaseTargetPreparer {
         if (getHostOptions().isIncrementalFlashingEnabled()) {
             mUseIncrementalFlashing = true;
         }
+        if (mForceDisableIncrementalFlashing) {
+            mUseIncrementalFlashing = false;
+        }
+        if (getHostOptions().isOptOutOfIncrementalFlashing()) {
+            mUseIncrementalFlashing = false;
+        }
         boolean useIncrementalFlashing = mUseIncrementalFlashing;
         if (useIncrementalFlashing) {
-            if (!IncrementalImageUtil.isSnapshotSupported(device)) {
-                CLog.d("Incremental flashing not supported.");
-                useIncrementalFlashing = false;
+            boolean isIsolated = false;
+            if (mConfig.getRetryDecision() instanceof BaseRetryDecision) {
+                isIsolated =
+                        IsolationGrade.FULLY_ISOLATED.equals(
+                                ((BaseRetryDecision) mConfig.getRetryDecision())
+                                        .getIsolationGrade());
             }
-            FileCacheTracker tracker =
-                    DeviceImageTracker.getDefaultCache()
-                            .getBaselineDeviceImage(device.getSerialNumber());
-            if (tracker == null) {
-                CLog.d("Not tracking current baseline image.");
+            mIncrementalImageUtil =
+                    IncrementalImageUtil.initialize(
+                            device, deviceBuild, mCreateSnapshotBinary, isIsolated);
+            if (mIncrementalImageUtil == null) {
                 useIncrementalFlashing = false;
-            }
-            if (useIncrementalFlashing
-                    && !tracker.buildId.equals(device.getBuildId())
-                    &&
-                    // TODO: Support cross-branch by handling bootloader
-                    !tracker.branch.equals(deviceBuild.getBuildBranch())) {
-                CLog.d("On-device build isn't matching the cache.");
-                useIncrementalFlashing = false;
-                InvocationMetricLogger.addInvocationMetrics(
-                        InvocationMetricKey.DEVICE_IMAGE_CACHE_MISMATCH, 1);
-            }
-
-            if (useIncrementalFlashing) {
-                InvocationMetricLogger.addInvocationMetrics(
-                        InvocationMetricKey.DEVICE_IMAGE_CACHE_ORIGIN,
-                        String.format("%s:%s:%s", tracker.branch, tracker.buildId, tracker.flavor));
-                mIncrementalImageUtil =
-                        new IncrementalImageUtil(
-                                device,
-                                tracker.zippedDeviceImage,
-                                deviceBuild.getDeviceImageFile(),
-                                mCreateSnapshotBinary);
+            } else if (TestDeviceState.ONLINE.equals(device.getDeviceState())) {
+                // No need to reboot yet, it will happen later in the sequence
+                String verityOutput = device.executeAdbCommand("enable-verity");
+                CLog.d("%s", verityOutput);
             }
         }
         try {
@@ -383,14 +388,16 @@ public abstract class DeviceFlashPreparer extends BaseTargetPreparer {
             }
             device.postBootSetup();
             // In case success with full flashing
-            if (mUseIncrementalFlashing && !useIncrementalFlashing) {
-                DeviceImageTracker.getDefaultCache()
-                        .trackUpdatedDeviceImage(
-                                device.getSerialNumber(),
-                                deviceBuild.getDeviceImageFile(),
-                                deviceBuild.getBuildId(),
-                                deviceBuild.getBuildBranch(),
-                                deviceBuild.getBuildFlavor());
+            if (!getHostOptions().isOptOutOfIncrementalFlashing()) {
+                if (mUseIncrementalFlashing && !useIncrementalFlashing) {
+                    DeviceImageTracker.getDefaultCache()
+                            .trackUpdatedDeviceImage(
+                                    device.getSerialNumber(),
+                                    deviceBuild.getDeviceImageFile(),
+                                    deviceBuild.getBuildId(),
+                                    deviceBuild.getBuildBranch(),
+                                    deviceBuild.getBuildFlavor());
+                }
             }
         } finally {
             device.setRecoveryMode(RecoveryMode.AVAILABLE);
