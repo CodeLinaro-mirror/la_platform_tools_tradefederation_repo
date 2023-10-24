@@ -253,6 +253,7 @@ import com.android.tradefed.targetprep.BaseTargetPreparerTest;
 import com.android.tradefed.targetprep.CompileBootImageWithSpeedTargetPreparerTest;
 import com.android.tradefed.targetprep.CreateUserPreparerTest;
 import com.android.tradefed.targetprep.DefaultTestsZipInstallerTest;
+import com.android.tradefed.targetprep.DeviceActionTargetPreparerTest;
 import com.android.tradefed.targetprep.DeviceFlashPreparerTest;
 import com.android.tradefed.targetprep.DeviceOwnerTargetPreparerTest;
 import com.android.tradefed.targetprep.DeviceSetupTest;
@@ -402,6 +403,7 @@ import com.android.tradefed.util.BundletoolUtilTest;
 import com.android.tradefed.util.ByteArrayListTest;
 import com.android.tradefed.util.ClassPathScannerTest;
 import com.android.tradefed.util.ConditionPriorityBlockingQueueTest;
+import com.android.tradefed.util.DeviceActionUtilTest;
 import com.android.tradefed.util.DirectedGraphTest;
 import com.android.tradefed.util.EmailTest;
 import com.android.tradefed.util.FakeTestsZipFolderTest;
@@ -458,6 +460,7 @@ import com.android.tradefed.util.ZipUtilTest;
 import com.android.tradefed.util.executor.ParallelDeviceExecutorTest;
 import com.android.tradefed.util.hostmetric.AbstractHostMonitorTest;
 import com.android.tradefed.util.hostmetric.HeapHostMonitorTest;
+import com.android.tradefed.util.image.DeviceImageTrackerTest;
 import com.android.tradefed.util.keystore.JSONFileKeyStoreClientTest;
 import com.android.tradefed.util.keystore.JSONFileKeyStoreFactoryTest;
 import com.android.tradefed.util.net.HttpHelperTest;
@@ -781,6 +784,7 @@ import org.junit.runners.Suite.SuiteClasses;
     CompileBootImageWithSpeedTargetPreparerTest.class,
     CreateUserPreparerTest.class,
     DefaultTestsZipInstallerTest.class,
+    DeviceActionTargetPreparerTest.class,
     DeviceFlashPreparerTest.class,
     DeviceOwnerTargetPreparerTest.class,
     DeviceSetupTest.class,
@@ -991,6 +995,7 @@ import org.junit.runners.Suite.SuiteClasses;
     CentralDirectoryInfoTest.class,
     ClassPathScannerTest.class,
     ConditionPriorityBlockingQueueTest.class,
+    DeviceActionUtilTest.class,
     DirectedGraphTest.class,
     EmailTest.class,
     FakeTestsZipFolderTest.class,
@@ -1051,13 +1056,16 @@ import org.junit.runners.Suite.SuiteClasses;
     AbstractHostMonitorTest.class,
     HeapHostMonitorTest.class,
 
-    // util/net
-    HttpHelperTest.class,
-    HttpMultipartPostTest.class,
+    // util/image
+    DeviceImageTrackerTest.class,
 
     // util/keystore
     JSONFileKeyStoreClientTest.class,
     JSONFileKeyStoreFactoryTest.class,
+
+    // util/net
+    HttpHelperTest.class,
+    HttpMultipartPostTest.class,
 
     // util/proto
     TestRecordProtoUtilTest.class,

@@ -130,7 +130,8 @@ public class TradefedSandbox implements ISandbox {
         SandboxOptions sandboxOptions = getSandboxOptions(config);
         mCmdArgs.addAll(sandboxOptions.getJavaOptions());
         if (System.getenv(SANDBOX_JVM_OPTIONS_ENV_VAR_KEY) != null) {
-            mCmdArgs.add(System.getenv(SANDBOX_JVM_OPTIONS_ENV_VAR_KEY));
+            mCmdArgs.addAll(
+                    Arrays.asList(System.getenv(SANDBOX_JVM_OPTIONS_ENV_VAR_KEY).split(",")));
         }
         mCmdArgs.add("-cp");
         mCmdArgs.add(createClasspath(mRootFolder));
@@ -353,7 +354,7 @@ public class TradefedSandbox implements ISandbox {
                 return res;
             }
             // Prepare the context
-            try {
+            try (CloseableTraceScope ignored = new CloseableTraceScope("prepareContext")) {
                 mSerializedContext = prepareContext(context, config);
             } catch (IOException e) {
                 return e;
@@ -457,7 +458,7 @@ public class TradefedSandbox implements ISandbox {
             if (config.getCommandOptions().shouldUseSandboxTestMode()) {
                 mode = DumpCmd.TEST_MODE;
             }
-            try {
+            try (CloseableTraceScope ignored = new CloseableTraceScope("serialize_test_config")) {
                 mSerializedConfiguration =
                         SandboxConfigUtil.dumpConfigForVersion(
                                 createClasspath(mRootFolder),
