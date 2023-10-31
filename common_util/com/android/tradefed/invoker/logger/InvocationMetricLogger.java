@@ -277,6 +277,7 @@ public class InvocationMetricLogger {
         // Ab downloader metrics
         AB_DOWNLOAD_SIZE_ELAPSED_TIME("ab_download_size_elapsed_time", true),
         ZIP_PARTIAL_DOWNLOAD_CACHE_HIT("zip_partial_download_cache_hit", true),
+        DOWNLOAD_BOTH_ZIPS_AND_TS("download_both_zips_and_ts", true),
 
         DUPLICATE_MAPPING_DIFFERENT_OPTIONS("duplicate_mapping_different_options", true),
 
@@ -297,6 +298,7 @@ public class InvocationMetricLogger {
 
         TRACE_INTERNAL_ERROR("trace_internal_error", true),
 
+        INCREMENTAL_FLASHING_TIME("incremental_flashing_time", true),
         INCREMENTAL_FLASHING_ATTEMPT_COUNT("incremental_flashing_attempt_count", true),
         INCREMENTAL_FLASHING_TEARDOWN_FAILURE("incremental_flashing_teardown_failure", true),
         INCREMENTAL_FLASHING_UPDATE_FAILURE("incremental_flashing_update_failure", true),
@@ -357,7 +359,8 @@ public class InvocationMetricLogger {
         LAB_PREPARER_TEARDOWN_LATENCY("lab-preparer-teardown-latency", true),
         MULTI_TARGET_PREPARER_TEARDOWN_LATENCY("multi-target-preparer-teardown-latency", true),
 
-        INCREMENTAL_FLASHING_PATCHES_SIZE("incremental-flashing-patches-size", true);
+        INCREMENTAL_FLASHING_PATCHES_SIZE("incremental-flashing-patches-size", true),
+        INCREMENTAL_FLASHING_TARGET_SIZE("incremental-flashing-target-size", true);
 
         private final String mGroupName;
         // Whether or not to add the value when the key is added again.
