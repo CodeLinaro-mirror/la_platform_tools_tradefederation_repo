@@ -19,10 +19,12 @@ import com.android.tradefed.config.IConfiguration;
 import com.android.tradefed.config.Option;
 import com.android.tradefed.config.OptionClass;
 import com.android.tradefed.invoker.IInvocationContext;
+import com.android.tradefed.invoker.TestInformation;
 import com.android.tradefed.invoker.TestInvocation;
 import com.android.tradefed.invoker.logger.InvocationMetricLogger;
 import com.android.tradefed.invoker.logger.InvocationMetricLogger.InvocationMetricKey;
 import com.android.tradefed.log.LogUtil.CLog;
+import com.android.tradefed.result.skipped.SkipReason.DemotionTrigger;
 import com.android.tradefed.service.TradefedFeatureClient;
 import com.android.tradefed.util.IDisableable;
 
@@ -70,7 +72,9 @@ public class SkipManager implements IDisableable {
             return;
         }
         for (Entry<String, String> filterReason : mDemotionFilterOption.entrySet()) {
-            mDemotionFilters.put(filterReason.getKey(), new SkipReason(filterReason.getValue()));
+            mDemotionFilters.put(
+                    filterReason.getKey(),
+                    new SkipReason(filterReason.getValue(), DemotionTrigger.UNKNOWN_TRIGGER));
         }
         fetchDemotionInformation(context);
     }
@@ -90,8 +94,12 @@ public class SkipManager implements IDisableable {
     }
 
     /** Reports whether we should skip the current invocation. */
-    public boolean shouldSkipInvocation() {
+    public boolean shouldSkipInvocation(TestInformation information) {
         boolean shouldskip = mNoTestsDiscovered;
+        if (!shouldskip) {
+            ArtifactsAnalyzer analyzer = new ArtifactsAnalyzer(information);
+            shouldskip = buildAnalysisDecision(information, analyzer.analyzeArtifacts());
+        }
         // Build heuristic for skipping invocation
         if (mSilentInvocationSkip && shouldskip) {
             InvocationMetricLogger.addInvocationMetrics(
@@ -116,11 +124,13 @@ public class SkipManager implements IDisableable {
         try (TradefedFeatureClient client = new TradefedFeatureClient()) {
             Map<String, String> args = new HashMap<>();
             FeatureResponse response = client.triggerFeature("FetchDemotionInformation", args);
-            if (!response.hasErrorInfo()) {
+            if (response.hasErrorInfo()) {
+                InvocationMetricLogger.addInvocationMetrics(
+                        InvocationMetricKey.DEMOTION_ERROR_RESPONSE, 1);
+            } else {
                 for (PartResponse part : response.getMultiPartResponse().getResponsePartList()) {
                     String filter = part.getKey();
-                    // TODO: Eventually parse the skip reason
-                    mDemotionFilters.put(filter, null);
+                    mDemotionFilters.put(filter, SkipReason.fromString(part.getValue()));
                 }
             }
         }
@@ -131,6 +141,31 @@ public class SkipManager implements IDisableable {
         }
     }
 
+    /** Based on environment of the run and the build analysis, decide to skip or not. */
+    private boolean buildAnalysisDecision(TestInformation information, BuildAnalysis results) {
+        if (results == null) {
+            return false;
+        }
+        if (!"WORK_NODE".equals(information.getContext().getAttribute("trigger"))) {
+            // Eventually support postsubmit analysis.
+            return false;
+        }
+        // Presubmit analysis
+        if (results.hasTestsArtifacts()) {
+            // TODO: Eventually make the analysis granular to tests artifacts
+            return false;
+        }
+        if (results.deviceImageChanged()) {
+            return false;
+        }
+        return true;
+    }
+
+    public void clearManager() {
+        mDemotionFilters.clear();
+        mDemotionFilterOption.clear();
+    }
+
     @Override
     public boolean isDisabled() {
         return mIsDisabled;
@@ -139,5 +174,9 @@ public class SkipManager implements IDisableable {
     @Override
     public void setDisable(boolean isDisabled) {
         mIsDisabled = isDisabled;
+    }
+
+    public void setSilentInvocationSkip(boolean silentSkip) {
+        mSilentInvocationSkip = silentSkip;
     }
 }

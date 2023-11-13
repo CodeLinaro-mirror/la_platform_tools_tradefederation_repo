@@ -645,9 +645,9 @@ public class AndroidJUnitTest extends InstrumentationTest
     /** Return if a string is a parameterized test. */
     @VisibleForTesting
     public boolean isParameterizedTest(String filter) {
-        // If filter contains '#', '[' and ']' and ends with ']' and no other regex special
-        // character between [] except ',', '()', '[]' which is allowed to be a parameterized test.
-        if (Pattern.matches(".*#.*\\[[^\\?\\*\\^\\$\\{\\}\\|\\\\]*\\]$", filter)) {
+        // If filter contains '#', '[', ']' and must ends with ']'. Only numbers, a-Z, -, _,
+        // [, ], (, ), and . are allowed between [].
+        if (Pattern.matches(".*#.*\\[[0-9a-zA-Z,\\-_.\\[\\]\\(\\)]*\\]$", filter)) {
             CLog.i("Filter %s is a parameterized string.", filter);
             return true;
         }
