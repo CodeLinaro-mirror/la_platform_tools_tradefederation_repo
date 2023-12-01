@@ -27,9 +27,15 @@ import com.android.tradefed.util.FileUtil;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.FileVisitOption;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** The analyzer takes context for the analysis and determine what is interesting. */
 public class TestContentAnalyzer {
@@ -42,43 +48,43 @@ public class TestContentAnalyzer {
         this.context = context;
     }
 
-    public void evaluate() {
+    public ContentAnalysisResults evaluate() {
         if (information.getContext().getBuildInfos().size() > 1) {
             CLog.d("Analysis doesn't currently support multi-builds.");
-            return;
+            return null;
         }
         InvocationMetricLogger.addInvocationMetrics(
                 InvocationMetricKey.CONTENT_BASED_ANALYSIS_ATTEMPT, 1);
         AnalysisMethod method = context.analysisMethod();
         switch (method) {
             case MODULE_XTS:
-                xtsAnalysis(information.getBuildInfo(), context);
-                break;
+                return xtsAnalysis(information.getBuildInfo(), context);
             case FILE:
-                fileAnalysis(information.getBuildInfo(), context);
-                break;
+                return fileAnalysis(information.getBuildInfo(), context);
             default:
                 // do nothing for the rest for now.
+                return null;
         }
     }
 
-    private void xtsAnalysis(IBuildInfo build, ContentAnalysisContext context) {
+    private ContentAnalysisResults xtsAnalysis(IBuildInfo build, ContentAnalysisContext context) {
         if (build.getFile(BuildInfoFileKey.ROOT_DIRECTORY) == null) {
             CLog.d("Mismatch: we would expect a root directory for MODULE_XTS analysis");
-            return;
+            return null;
         }
         List<ArtifactFileDescriptor> diffs =
                 analyzeContentDiff(context.contentInformation(), context.contentEntry());
         if (diffs == null) {
             CLog.d("Analysis failed.");
-            return;
+            return null;
         }
-        mapDiffsToModule(
+        return mapDiffsToModule(
                 context.contentEntry(), diffs, build.getFile(BuildInfoFileKey.ROOT_DIRECTORY));
     }
 
-    private void mapDiffsToModule(
+    private ContentAnalysisResults mapDiffsToModule(
             String contentEntry, List<ArtifactFileDescriptor> diffs, File rootDir) {
+        ContentAnalysisResults results = new ContentAnalysisResults();
         String rootPackage = contentEntry.replaceAll(".zip", "");
         Set<String> diffPaths = diffs.parallelStream().map(d -> d.path).collect(Collectors.toSet());
         // First check common packages
@@ -86,48 +92,105 @@ public class TestContentAnalyzer {
                 diffPaths.parallelStream()
                         .filter(p -> p.startsWith(rootPackage + "/tools/"))
                         .collect(Collectors.toSet());
+        // Exclude version.txt has it always change
+        commonDiff.remove(rootPackage + "tools/version.txt");
         InvocationMetricLogger.addInvocationMetrics(
                 InvocationMetricKey.XTS_DIFFS_IN_COMMON, commonDiff.size());
+        results.addModifiedSharedFolder(commonDiff.size());
         if (!commonDiff.isEmpty()) {
             CLog.d("Tools folder has diffs: %s", commonDiff);
         }
         File testcasesRoot = FileUtil.findFile(rootDir, "testcases");
         if (testcasesRoot == null) {
             CLog.e("Could find a testcases directory, something went wrong.");
-            return;
+            return null;
         }
         // Then check changes in modules
-        for (File moduleDir : testcasesRoot.listFiles()) {
-            String relativeModulePath =
-                    String.format("%s/testcases/%s/", rootPackage, moduleDir.getName());
-            Set<String> moduleDiff =
-                    diffPaths.parallelStream()
-                            .filter(p -> p.startsWith(relativeModulePath))
-                            .collect(Collectors.toSet());
-            if (moduleDiff.isEmpty()) {
-                CLog.d("Module %s directory is unchanged.", moduleDir.getName());
-                InvocationMetricLogger.addInvocationMetrics(
-                        InvocationMetricKey.XTS_UNCHANGED_MODULES, 1);
+        for (File rootFile : testcasesRoot.listFiles()) {
+            if (rootFile.isDirectory()) {
+                File moduleDir = rootFile;
+                String relativeModulePath =
+                        String.format("%s/testcases/%s/", rootPackage, moduleDir.getName());
+                Set<String> moduleDiff =
+                        diffPaths.parallelStream()
+                                .filter(p -> p.startsWith(relativeModulePath))
+                                .collect(Collectors.toSet());
+                if (moduleDiff.isEmpty()) {
+                    CLog.d("Module %s directory is unchanged.", moduleDir.getName());
+                    InvocationMetricLogger.addInvocationMetrics(
+                            InvocationMetricKey.XTS_UNCHANGED_MODULES, 1);
+                    results.addUnchangedModule(moduleDir.getName());
+                } else {
+                    CLog.d("Module %s directory has changed: %s", moduleDir.getName(), moduleDiff);
+                    InvocationMetricLogger.addInvocationMetrics(
+                            InvocationMetricKey.XTS_MODULE_WITH_DIFFS, 1);
+                    results.addModifiedModule();
+                }
             } else {
-                CLog.d("Module %s directory has changed: %s", moduleDiff);
-                InvocationMetricLogger.addInvocationMetrics(
-                        InvocationMetricKey.XTS_MODULE_WITH_DIFFS, 1);
+                String relativeRootFilePath =
+                        String.format("%s/testcases/%s", rootPackage, rootFile.getName());
+                Set<String> rootFileDiff =
+                        diffPaths.parallelStream()
+                                .filter(p -> p.equals(relativeRootFilePath))
+                                .collect(Collectors.toSet());
+                if (rootFileDiff.isEmpty()) {
+                    CLog.d("File %s is unchanged.", rootFile.getName());
+                    InvocationMetricLogger.addInvocationMetrics(
+                            InvocationMetricKey.UNCHANGED_FILE, 1);
+                    results.addUnchangedFile();
+                } else {
+                    CLog.d("File %s has changed: %s", rootFile.getName(), rootFileDiff);
+                    InvocationMetricLogger.addInvocationMetrics(
+                            InvocationMetricKey.FILE_WITH_DIFFS, 1);
+                    results.addModifiedFile();
+                }
             }
         }
+        return results;
     }
 
-    private void fileAnalysis(IBuildInfo build, ContentAnalysisContext context) {
+    private ContentAnalysisResults fileAnalysis(IBuildInfo build, ContentAnalysisContext context) {
         if (build.getFile(BuildInfoFileKey.TESTDIR_IMAGE) == null) {
-            CLog.d("Mismatch: we would expect a testsdir directory for FILE analysis");
-            return;
+            CLog.w("Mismatch: we would expect a testsdir directory for FILE analysis");
+            return null;
         }
         List<ArtifactFileDescriptor> diffs =
                 analyzeContentDiff(context.contentInformation(), context.contentEntry());
         if (diffs == null) {
-            CLog.d("Analysis failed.");
-            return;
+            CLog.w("Analysis failed.");
+            return null;
         }
-        // TODO: Continue analysis
+        Set<String> diffPaths = diffs.parallelStream().map(d -> d.path).collect(Collectors.toSet());
+        File rootDir = build.getFile(BuildInfoFileKey.TESTDIR_IMAGE);
+        Set<Path> files = new HashSet<>();
+        try (Stream<Path> stream =
+                Files.walk(Paths.get(rootDir.getAbsolutePath()), FileVisitOption.FOLLOW_LINKS)) {
+            stream.filter(path -> !path.toFile().isDirectory()).forEach(path -> files.add(path));
+        } catch (IOException e) {
+            CLog.e("Analysis failed.");
+            CLog.e(e);
+            return null;
+        }
+        // Match the actual downloaded files with possible differences in content to under
+        // how much of the downloaded artifacts actually changed.
+        ContentAnalysisResults results = new ContentAnalysisResults();
+        for (Path p : files) {
+            Path relativeRootFilePath = rootDir.toPath().relativize(p);
+            Set<String> fileDiff =
+                    diffPaths.parallelStream()
+                            .filter(diffPath -> diffPath.equals(relativeRootFilePath.toString()))
+                            .collect(Collectors.toSet());
+            if (fileDiff.isEmpty()) {
+                CLog.d("File %s is unchanged.", p);
+                InvocationMetricLogger.addInvocationMetrics(InvocationMetricKey.UNCHANGED_FILE, 1);
+                results.addUnchangedFile();
+            } else {
+                CLog.d("File %s has changed: %s", p, fileDiff);
+                InvocationMetricLogger.addInvocationMetrics(InvocationMetricKey.FILE_WITH_DIFFS, 1);
+                results.addModifiedFile();
+            }
+        }
+        return results;
     }
 
     private List<ArtifactFileDescriptor> analyzeContentDiff(
