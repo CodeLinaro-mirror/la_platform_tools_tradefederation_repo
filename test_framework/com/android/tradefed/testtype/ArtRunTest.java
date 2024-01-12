@@ -20,7 +20,6 @@ import com.android.tradefed.config.Option;
 import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.invoker.TestInformation;
-import com.android.tradefed.invoker.logger.CurrentInvocation;
 import com.android.tradefed.invoker.logger.InvocationMetricLogger;
 import com.android.tradefed.invoker.logger.InvocationMetricLogger.InvocationMetricKey;
 import com.android.tradefed.invoker.tracing.CloseableTraceScope;
@@ -360,7 +359,8 @@ public class ArtRunTest implements IRemoteTest, IAbiReceiver, ITestFilterReceive
      * @throws IOException If the creation of the temporary directory failed.
      */
     protected File createTestLocalTempDirectory(TestInformation testInfo) throws IOException {
-        return FileUtil.createTempDir(mRunTestName, CurrentInvocation.getWorkFolder());
+        return Files.createTempDirectory(testInfo.dependenciesFolder().toPath(), mRunTestName)
+                .toFile();
     }
 
     /**
@@ -485,7 +485,8 @@ public class ArtRunTest implements IRemoteTest, IAbiReceiver, ITestFilterReceive
             }
 
             tmpCheckerLocalDir =
-                    FileUtil.createTempDir(mRunTestName, CurrentInvocation.getWorkFolder());
+                    Files.createTempDirectory(testInfo.dependenciesFolder().toPath(), mRunTestName)
+                            .toFile();
             CLog.d("Created temporary local directory `%s` for Checker test", tmpCheckerLocalDir);
 
             File localCfgPath = new File(tmpCheckerLocalDir, "graph.cfg");
