@@ -25,6 +25,7 @@ import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.service.internal.IRemoteScheduledListenersFeature;
 import com.android.tradefed.testtype.ITestInformationReceiver;
 import com.android.tradefed.util.StreamUtil;
+import com.android.tradefed.util.SystemUtil;
 
 import com.proto.tradefed.feature.ErrorInfo;
 import com.proto.tradefed.feature.FeatureRequest;
@@ -32,11 +33,11 @@ import com.proto.tradefed.feature.FeatureResponse;
 import com.proto.tradefed.feature.TradefedInformationGrpc.TradefedInformationImplBase;
 
 import java.io.IOException;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.ServiceLoader;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 import io.grpc.Server;
 import io.grpc.ServerBuilder;
@@ -53,10 +54,11 @@ public class TradefedFeatureServer extends TradefedInformationImplBase {
 
     private Server mServer;
 
-    private Map<String, IConfiguration> mRegisteredInvocation = new HashMap<>();
-    private Map<String, ThreadGroup> mRegisteredGroup = new HashMap<String, ThreadGroup>();
+    private Map<String, IConfiguration> mRegisteredInvocation = new ConcurrentHashMap<>();
+    private Map<String, ThreadGroup> mRegisteredGroup =
+            new ConcurrentHashMap<String, ThreadGroup>();
     private Map<String, List<IScheduledInvocationListener>>
-            mRegisteredScheduledInvocationListeners = new HashMap<>();
+            mRegisteredScheduledInvocationListeners = new ConcurrentHashMap<>();
 
     /** Returns the port used by the server. */
     public static int getPort() {
@@ -80,7 +82,11 @@ public class TradefedFeatureServer extends TradefedInformationImplBase {
             CLog.d("Starting feature server.");
             mServer.start();
         } catch (IOException e) {
-            CLog.w("TradefedFeatureServer already started: %s", e.getMessage());
+            if (SystemUtil.isLocalMode()) {
+                CLog.w("TradefedFeatureServer already started: %s", e.getMessage());
+            } else {
+                throw new RuntimeException(e);
+            }
         }
     }
 
@@ -130,9 +136,11 @@ public class TradefedFeatureServer extends TradefedInformationImplBase {
                         .getAllMetaData()
                         .getUniqueMap()
                         .get(SERVER_REFERENCE);
-        mRegisteredInvocation.remove(referenceId);
-        mRegisteredGroup.remove(referenceId);
-        mRegisteredScheduledInvocationListeners.remove(referenceId);
+        if (referenceId != null) {
+            mRegisteredInvocation.remove(referenceId);
+            mRegisteredGroup.remove(referenceId);
+            mRegisteredScheduledInvocationListeners.remove(referenceId);
+        }
     }
 
     private FeatureResponse createResponse(FeatureRequest request) {

@@ -135,7 +135,7 @@ public class DeviceSnapshotFeature
             FeatureResponse.Builder responseBuilder,
             AbstractConnection connection,
             String user,
-            int offset,
+            Integer offset,
             String snapshotId)
             throws DeviceNotAvailableException, TargetSetupError {
         String response =
@@ -145,8 +145,7 @@ public class DeviceSnapshotFeature
                         mTestInformation.getDevice().getClass().getSimpleName());
         try {
             long startTime = System.currentTimeMillis();
-            CommandResult result =
-                    ((AdbSshConnection) connection).snapshotGce(user, offset, snapshotId);
+            CommandResult result = snapshotGce(connection, user, offset, snapshotId);
             if (!CommandStatus.SUCCESS.equals(result.getStatus())) {
                 throw new DeviceNotAvailableException(
                         String.format(
@@ -172,7 +171,7 @@ public class DeviceSnapshotFeature
             FeatureResponse.Builder responseBuilder,
             AbstractConnection connection,
             String user,
-            int offset,
+            Integer offset,
             String snapshotId)
             throws DeviceNotAvailableException, TargetSetupError {
         String response =
@@ -183,8 +182,7 @@ public class DeviceSnapshotFeature
                         snapshotId);
         try {
             long startTime = System.currentTimeMillis();
-            CommandResult result =
-                    ((AdbSshConnection) connection).restoreSnapshotGce(user, offset, snapshotId);
+            CommandResult result = restoreSnapshotGce(connection, user, offset, snapshotId);
             if (!CommandStatus.SUCCESS.equals(result.getStatus())) {
                 throw new DeviceNotAvailableException(
                         String.format(
@@ -196,7 +194,7 @@ public class DeviceSnapshotFeature
                                 result.getStdout(),
                                 result.getStderr()),
                         mTestInformation.getDevice().getSerialNumber(),
-                        DeviceErrorIdentifier.DEVICE_FAILED_TO_SNAPSHOT);
+                        DeviceErrorIdentifier.DEVICE_FAILED_TO_RESTORE_SNAPSHOT);
             }
             response +=
                     String.format(
@@ -223,6 +221,19 @@ public class DeviceSnapshotFeature
         if (connection instanceof AdbSshConnection) {
             return ((AdbSshConnection) connection).snapshotGce(user, offset, snapshotId);
         }
-        return new CommandResult(CommandStatus.EXCEPTION);
+        CommandResult res = new CommandResult(CommandStatus.EXCEPTION);
+        res.setStderr("Incorrect connection type while attempting device snapshot");
+        return res;
+    }
+
+    private CommandResult restoreSnapshotGce(
+            AbstractConnection connection, String user, Integer offset, String snapshotId)
+            throws TargetSetupError {
+        if (connection instanceof AdbSshConnection) {
+            return ((AdbSshConnection) connection).restoreSnapshotGce(user, offset, snapshotId);
+        }
+        CommandResult res = new CommandResult(CommandStatus.EXCEPTION);
+        res.setStderr("Incorrect connection type while attempting device restore");
+        return res;
     }
 }

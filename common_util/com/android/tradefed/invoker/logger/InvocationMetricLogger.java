@@ -30,6 +30,7 @@ public class InvocationMetricLogger {
         WIFI_CONNECT_TIME("wifi_connect_time", true),
         WIFI_CONNECT_COUNT("wifi_connect_count", true),
         WIFI_CONNECT_RETRY_COUNT("wifi_connect_retry_count", true),
+        WIFI_HELPER_V2("wifi_helper_v2", false),
         // Bugreport time and count
         BUGREPORT_TIME("bugreport_time", true),
         BUGREPORT_COUNT("bugreport_count", true),
@@ -143,6 +144,11 @@ public class InvocationMetricLogger {
         RETRY_TEST_SKIPPED_COUNT("retry_test_skipped_count", true),
         RETRY_SKIPPED_ALL_FILTERED_COUNT("retry_skipped_all_filtered_count", true),
 
+        // Track dynamic sharding total request latency
+        DYNAMIC_SHARDING_REQUEST_LATENCY("dynamic-sharding-request-latency", true),
+        // Track dynamic sharding total request count
+        DYNAMIC_SHARDING_REQUEST_COUNT("dynamic-sharding-request-count", true),
+
         // The time spent inside metric collectors
         COLLECTOR_TIME("collector_time_ms", true),
         // Track if soft restart is occurring after test module
@@ -208,6 +214,10 @@ public class InvocationMetricLogger {
         OXYGEN_DEVICE_DIRECT_RELEASE_COUNT("oxygen_device_direct_release_count", true),
         OXYGEN_DEVICE_RELEASE_FAILURE_COUNT("oxygen_device_release_failure_count", true),
         OXYGEN_DEVICE_RELEASE_FAILURE_MESSAGE("oxygen_device_release_failure_message", true),
+        // Represents the time we spent deleting file on host
+        DELETE_SNAPSHOT_FILES("delete_host_file_time_ms", true),
+        // Represents how many times we call the delete host file method
+        DELETE_SNAPSHOT_FILES_COUNT("delete_host_file_count", true),
 
         DYNAMIC_FILE_RESOLVER_PAIR("tf_dynamic_resolver_pair_timestamp", true),
         ARTIFACTS_DOWNLOAD_SIZE("tf_artifacts_download_size_bytes", true),
@@ -293,6 +303,16 @@ public class InvocationMetricLogger {
         TEST_ARTIFACT_NOT_CHANGED("test_artifact_not_changed", true),
         PURE_DEVICE_IMAGE_UNCHANGED("pure_device_image_unchanged", true),
         TEST_ARTIFACT_CHANGE_ONLY("test_artifact_change_only", true),
+        WORKDIR_DIFFS_IN_COMMON("workdir_diffs_in_common", true),
+        WOKRDIR_MODULE_WITH_DIFFS("workdir_module_with_diffs", true),
+        WORKDIR_UNCHANGED_MODULES("workdir_unchanged_modules", true),
+        ABORT_CONTENT_ANALYSIS("abort_content_analysis", true),
+        XTS_DIFFS_IN_COMMON("xts_diffs_in_common", true),
+        XTS_MODULE_WITH_DIFFS("xts_module_with_diffs", true),
+        XTS_UNCHANGED_MODULES("xts_unchanged_modules", true),
+        BUILD_KEY_WITH_DIFFS("build_key_with_diffs", true),
+        FILE_WITH_DIFFS("file_with_diffs", true),
+        UNCHANGED_FILE("unchanged_file", true),
 
         POWERWASH_TIME("powerwash_time_ms", true),
         POWERWASH_SUCCESS_COUNT("powerwash_success_count", true),
@@ -309,6 +329,10 @@ public class InvocationMetricLogger {
         DEVICE_IMAGE_CACHE_MISMATCH("device_image_cache_mismatch", true),
         DEVICE_IMAGE_CACHE_ORIGIN("device_image_cache_origin", true),
 
+        CONTENT_BASED_ANALYSIS_ATTEMPT("content_based_analysis_attempt", true),
+        SKIP_NO_TESTS_DISCOVERED("skip_no_tests_discovered", true),
+        SKIP_NO_CHANGES("skip_no_changes", true),
+        NO_CHANGES_POSTSUBMIT("no_changes_postsubmit", true),
         SILENT_INVOCATION_SKIP_COUNT("silent_invocation_skip_count", true),
         DEMOTION_FILTERS_RECEIVED_COUNT("demotion_filters_received_count", true),
         DEMOTION_ERROR_RESPONSE("demotion_error_response", true),
@@ -334,6 +358,7 @@ public class InvocationMetricLogger {
         stage_suite_test_artifacts("stage_suite_test_artifacts", true),
         wait_for_results_update("wait_for_results_update", true),
         instru_collect_tests("instru_collect_tests", true),
+        TestContentAnalyzer("TestContentAnalyzer", true),
 
         // Test caching metrics
         CACHED_MODULE_RESULTS_COUNT("cached_module_results_count", true),
@@ -369,6 +394,7 @@ public class InvocationMetricLogger {
 
         INCREMENTAL_FLASHING_PATCHES_SIZE("incremental-flashing-patches-size", true),
         INCREMENTAL_FLASHING_TARGET_SIZE("incremental-flashing-target-size", true);
+
 
         private final String mGroupName;
         // Whether or not to add the value when the key is added again.
