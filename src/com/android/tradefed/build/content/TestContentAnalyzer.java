@@ -26,8 +26,6 @@ import com.android.tradefed.invoker.tracing.CloseableTraceScope;
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.util.FileUtil;
 
-import com.google.common.collect.ImmutableMap;
-
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.FileVisitOption;
@@ -35,31 +33,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /** The analyzer takes context for the analysis and determine what is interesting. */
 public class TestContentAnalyzer {
-
-    private static final Map<String, List<String>> WORKDIR_COMMON_DIR =
-            ImmutableMap.of(
-                    "tradefed.zip",
-                    new ArrayList<>(),
-                    "google-tradefed.zip",
-                    new ArrayList<>(),
-                    "host-unit-tests.zip",
-                    Arrays.asList("host/testcases/lib/", "host/testcases/lib64/"),
-                    "robolectric-tests.zip",
-                    Arrays.asList("host/testcases/android-all/"),
-                    "device-tests.zip",
-                    Arrays.asList("host/testcases/lib/", "host/testcases/lib64/"),
-                    "general-tests.zip",
-                    Arrays.asList("host/testcases/lib/", "host/testcases/lib64/"));
 
     private final TestInformation information;
     private final boolean presubmitMode;
@@ -131,26 +112,39 @@ public class TestContentAnalyzer {
                 }
             }
             activeContexts.removeAll(buildKeyAnalysis);
-            ContentAnalysisResults results;
-            AnalysisMethod method = activeContexts.get(0).analysisMethod();
-            switch (method) {
-                case MODULE_XTS:
-                    results = xtsAnalysis(information.getBuildInfo(), activeContexts.get(0));
-                    break;
-                case FILE:
-                    results = fileAnalysis(information.getBuildInfo(), activeContexts.get(0));
-                    break;
-                case SANDBOX_WORKDIR:
-                    results = workdirAnalysis(information.getBuildInfo(), activeContexts);
-                    break;
-                default:
-                    // do nothing for the rest for now.
+            if (activeContexts.isEmpty()) {
+                CLog.d("No context to analyze.");
+                return new ContentAnalysisResults();
+            }
+            List<ContentAnalysisResults> allResults = new ArrayList<>();
+            for (ContentAnalysisContext ac : activeContexts) {
+                ContentAnalysisResults results;
+                AnalysisMethod method = ac.analysisMethod();
+                switch (method) {
+                    case MODULE_XTS:
+                        results = xtsAnalysis(information.getBuildInfo(), ac);
+                        break;
+                    case FILE:
+                        results = fileAnalysis(information.getBuildInfo(), ac);
+                        break;
+                    case SANDBOX_WORKDIR:
+                        results = workdirAnalysis(information.getBuildInfo(), ac);
+                        break;
+                    default:
+                        // do nothing for the rest for now.
+                        return null;
+                }
+                if (results == null) {
+                    InvocationMetricLogger.addInvocationMetrics(
+                            InvocationMetricKey.ABORT_CONTENT_ANALYSIS, 1);
                     return null;
+                }
+                CLog.d("content analysis results for %s: %s", ac.contentEntry(), results);
+                allResults.add(results);
             }
-            if (results != null) {
-                results.addChangedBuildKey(countBuildKeyDiff);
-            }
-            return results;
+            ContentAnalysisResults finalResults = ContentAnalysisResults.mergeResults(allResults);
+            finalResults.addChangedBuildKey(countBuildKeyDiff);
+            return finalResults;
         }
     }
 
@@ -304,7 +298,7 @@ public class TestContentAnalyzer {
     }
 
     private ContentAnalysisResults workdirAnalysis(
-            IBuildInfo build, List<ContentAnalysisContext> contexts) {
+            IBuildInfo build, ContentAnalysisContext context) {
         if (build.getFile(BuildInfoFileKey.TESTDIR_IMAGE) == null) {
             CLog.w("Mismatch: we would expect a testsdir directory for workdir analysis");
             return null;
@@ -312,31 +306,17 @@ public class TestContentAnalyzer {
         File testsDirRoot = build.getFile(BuildInfoFileKey.TESTDIR_IMAGE);
         ContentAnalysisResults results = new ContentAnalysisResults();
         List<ArtifactFileDescriptor> diffs = new ArrayList<>();
-        List<String> entryNames = new ArrayList<>();
         Set<String> AllCommonDirs = new HashSet<>();
-        for (ContentAnalysisContext context : contexts) {
-            List<ArtifactFileDescriptor> diff =
-                    analyzeContentDiff(context.contentInformation(), context.contentEntry());
-            if (diff == null) {
-                CLog.w("Analysis failed.");
-                return null;
-            }
-            entryNames.add(context.contentEntry());
-            diffs.addAll(diff);
-            diffs.removeIf(d -> context.ignoredChanges().contains(d.path));
-            AllCommonDirs.addAll(context.commonLocations());
+        List<ArtifactFileDescriptor> diff =
+                analyzeContentDiff(context.contentInformation(), context.contentEntry());
+        if (diff == null) {
+            CLog.w("Analysis failed.");
+            return null;
         }
-        // Obtain common dirs for situation
-        for (String entry : entryNames) {
-            List<String> commonDirs = WORKDIR_COMMON_DIR.get(entry);
-            if (commonDirs == null) {
-                CLog.w(
-                        "Did not find a common dir for %s, we might not support this analysis yet.",
-                        entry);
-                return null;
-            }
-            AllCommonDirs.addAll(commonDirs);
-        }
+        diffs.addAll(diff);
+        diffs.removeIf(d -> context.ignoredChanges().contains(d.path));
+        AllCommonDirs.addAll(context.commonLocations());
+
         Set<String> diffPaths = diffs.parallelStream().map(d -> d.path).collect(Collectors.toSet());
         // Check common dirs
         Set<String> commonDiff =
@@ -408,7 +388,7 @@ public class TestContentAnalyzer {
         return results;
     }
 
-    private List<ArtifactFileDescriptor> analyzeContentDiff(
+    public static List<ArtifactFileDescriptor> analyzeContentDiff(
             ContentInformation information, String entry) {
         try (CloseableTraceScope ignored = new CloseableTraceScope("analyze_content_diff")) {
             ArtifactDetails base =
