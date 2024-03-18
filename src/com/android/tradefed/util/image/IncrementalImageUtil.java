@@ -73,6 +73,7 @@ public class IncrementalImageUtil {
     private final File mTargetImage;
     private final ITestDevice mDevice;
     private final File mCreateSnapshotBinary;
+    private final boolean mApplySnapshot;
 
     private boolean mAllowSameBuildFlashing = false;
     private boolean mBootloaderNeedsRevert = false;
@@ -85,7 +86,9 @@ public class IncrementalImageUtil {
             ITestDevice device,
             IDeviceBuildInfo build,
             File createSnapshot,
-            boolean isIsolatedSetup)
+            boolean isIsolatedSetup,
+            boolean allowCrossRelease,
+            boolean applySnapshot)
             throws DeviceNotAvailableException {
         if (isIsolatedSetup) {
             CLog.d("test is configured with isolation grade, doesn't support incremental yet.");
@@ -111,9 +114,17 @@ public class IncrementalImageUtil {
             CLog.d("Newer build is not on the same branch.");
             return null;
         }
+        boolean crossRelease = false;
         if (!tracker.flavor.equals(build.getBuildFlavor())) {
-            CLog.d("Newer build is not on the build flavor.");
-            return null;
+            if (allowCrossRelease) {
+                CLog.d(
+                        "Allowing cross-flavor update from '%s' to '%s'",
+                        tracker.flavor, build.getBuildFlavor());
+                crossRelease = true;
+            } else {
+                CLog.d("Newer build is not on the build flavor.");
+                return null;
+            }
         }
 
         if (!isSnapshotSupported(device)) {
@@ -126,6 +137,10 @@ public class IncrementalImageUtil {
         if (splTarget != null && !splBaseline.equals(splTarget)) {
             CLog.d("Target SPL is '%s', while baseline is '%s", splTarget, splBaseline);
             return null;
+        }
+        if (crossRelease) {
+            InvocationMetricLogger.addInvocationMetrics(
+                    InvocationMetricKey.INCREMENTAL_ACROSS_RELEASE_COUNT, 1);
         }
 
         File deviceImage = null;
@@ -155,7 +170,8 @@ public class IncrementalImageUtil {
                 bootloader,
                 baseband,
                 build.getDeviceImageFile(),
-                createSnapshot);
+                createSnapshot,
+                applySnapshot);
     }
 
     public IncrementalImageUtil(
@@ -164,11 +180,13 @@ public class IncrementalImageUtil {
             File bootloader,
             File baseband,
             File targetImage,
-            File createSnapshot) {
+            File createSnapshot,
+            boolean applySnapshot) {
         mDevice = device;
         mSrcImage = deviceImage;
         mSrcBootloader = bootloader;
         mSrcBaseband = baseband;
+        mApplySnapshot = applySnapshot;
 
         mTargetImage = targetImage;
         if (createSnapshot != null) {
@@ -270,6 +288,7 @@ public class IncrementalImageUtil {
         try {
             mParallelSetup.join();
         } catch (InterruptedException e) {
+            mParallelSetup.cleanUpFiles();
             throw new RuntimeException(e);
         } finally {
             InvocationMetricLogger.addInvocationMetrics(
@@ -277,10 +296,12 @@ public class IncrementalImageUtil {
                     System.currentTimeMillis() - startWait);
         }
         if (mParallelSetup.getError() != null) {
+            mParallelSetup.cleanUpFiles();
             throw mParallelSetup.getError();
         }
         boolean bootComplete = mDevice.waitForBootComplete(mDevice.getOptions().getOnlineTimeout());
         if (!bootComplete) {
+            mParallelSetup.cleanUpFiles();
             throw new TargetSetupError(
                     "Failed to boot within timeout.",
                     InfraErrorIdentifier.INCREMENTAL_FLASHING_ERROR);
@@ -346,15 +367,28 @@ public class IncrementalImageUtil {
             CommandResult listSnapshots = mDevice.executeShellV2Command("ls -l /data/ndb/");
             CLog.d("stdout: %s, stderr: %s", listSnapshots.getStdout(), listSnapshots.getStderr());
 
-            CommandResult mapOutput =
-                    mDevice.executeShellV2Command("snapshotctl map-snapshots /data/ndb/");
-            CLog.d("stdout: %s, stderr: %s", mapOutput.getStdout(), mapOutput.getStderr());
-            if (!CommandStatus.SUCCESS.equals(mapOutput.getStatus())) {
-                throw new TargetSetupError(
-                        String.format(
-                                "Failed to map the snapshots.\nstdout:%s\nstderr:%s",
-                                mapOutput.getStdout(), mapOutput.getStderr()),
-                        InfraErrorIdentifier.INCREMENTAL_FLASHING_ERROR);
+            if (mApplySnapshot) {
+                CommandResult mapOutput =
+                        mDevice.executeShellV2Command("snapshotctl apply-update /data/ndb/");
+                CLog.d("stdout: %s, stderr: %s", mapOutput.getStdout(), mapOutput.getStderr());
+                if (!CommandStatus.SUCCESS.equals(mapOutput.getStatus())) {
+                    throw new TargetSetupError(
+                            String.format(
+                                    "Failed to apply-update.\nstdout:%s\nstderr:%s",
+                                    mapOutput.getStdout(), mapOutput.getStderr()),
+                            InfraErrorIdentifier.INCREMENTAL_FLASHING_ERROR);
+                }
+            } else {
+                CommandResult mapOutput =
+                        mDevice.executeShellV2Command("snapshotctl map-snapshots /data/ndb/");
+                CLog.d("stdout: %s, stderr: %s", mapOutput.getStdout(), mapOutput.getStderr());
+                if (!CommandStatus.SUCCESS.equals(mapOutput.getStatus())) {
+                    throw new TargetSetupError(
+                            String.format(
+                                    "Failed to map the snapshots.\nstdout:%s\nstderr:%s",
+                                    mapOutput.getStdout(), mapOutput.getStderr()),
+                            InfraErrorIdentifier.INCREMENTAL_FLASHING_ERROR);
+                }
             }
             flashStaticPartition(targetDirectory);
             mSourceDirectory = srcDirectory;
@@ -377,53 +411,67 @@ public class IncrementalImageUtil {
      * Returns the device to its original state.
      */
     public void teardownDevice() throws DeviceNotAvailableException {
-        try (CloseableTraceScope ignored = new CloseableTraceScope("teardownDevice")) {
-            if (mBootloaderNeedsRevert) {
-                mDevice.rebootIntoBootloader();
+        try {
+            if (mApplySnapshot) {
+                return;
+            }
+            try (CloseableTraceScope ignored = new CloseableTraceScope("teardownDevice")) {
+                if (mBootloaderNeedsRevert) {
+                    mDevice.rebootIntoBootloader();
 
-                CommandResult bootloaderFlashTarget =
-                        mDevice.executeFastbootCommand(
-                                "flash", "bootloader", mSrcBootloader.getAbsolutePath());
-                CLog.d("Status: %s", bootloaderFlashTarget.getStatus());
-                CLog.d("stdout: %s", bootloaderFlashTarget.getStdout());
-                CLog.d("stderr: %s", bootloaderFlashTarget.getStderr());
-            }
-            if (mBasebandNeedsRevert) {
-                mDevice.rebootIntoBootloader();
+                    CommandResult bootloaderFlashTarget =
+                            mDevice.executeFastbootCommand(
+                                    "flash", "bootloader", mSrcBootloader.getAbsolutePath());
+                    CLog.d("Status: %s", bootloaderFlashTarget.getStatus());
+                    CLog.d("stdout: %s", bootloaderFlashTarget.getStdout());
+                    CLog.d("stderr: %s", bootloaderFlashTarget.getStderr());
+                }
+                if (mBasebandNeedsRevert) {
+                    mDevice.rebootIntoBootloader();
 
-                CommandResult radioFlashTarget =
-                        mDevice.executeFastbootCommand(
-                                "flash", "radio", mSrcBaseband.getAbsolutePath());
-                CLog.d("Status: %s", radioFlashTarget.getStatus());
-                CLog.d("stdout: %s", radioFlashTarget.getStdout());
-                CLog.d("stderr: %s", radioFlashTarget.getStderr());
-            }
-            if (mDevice.isStateBootloaderOrFastbootd()) {
-                mDevice.reboot();
-            }
-            mDevice.enableAdbRoot();
-            CommandResult revertOutput =
-                    mDevice.executeShellV2Command("snapshotctl revert-snapshots");
-            if (!CommandStatus.SUCCESS.equals(revertOutput.getStatus())) {
-                CLog.d(
-                        "Failed revert-snapshots. stdout: %s, stderr: %s",
-                        revertOutput.getStdout(), revertOutput.getStderr());
+                    CommandResult radioFlashTarget =
+                            mDevice.executeFastbootCommand(
+                                    "flash", "radio", mSrcBaseband.getAbsolutePath());
+                    CLog.d("Status: %s", radioFlashTarget.getStatus());
+                    CLog.d("stdout: %s", radioFlashTarget.getStdout());
+                    CLog.d("stderr: %s", radioFlashTarget.getStderr());
+                }
+                if (mDevice.isStateBootloaderOrFastbootd()) {
+                    mDevice.reboot();
+                }
+                mDevice.enableAdbRoot();
+                CommandResult revertOutput =
+                        mDevice.executeShellV2Command("snapshotctl revert-snapshots");
+                if (!CommandStatus.SUCCESS.equals(revertOutput.getStatus())) {
+                    CLog.d(
+                            "Failed revert-snapshots. stdout: %s, stderr: %s",
+                            revertOutput.getStdout(), revertOutput.getStderr());
+                    InvocationMetricLogger.addInvocationMetrics(
+                            InvocationMetricKey.INCREMENTAL_FLASHING_TEARDOWN_FAILURE, 1);
+                }
+                if (mSourceDirectory != null) {
+                    flashStaticPartition(mSourceDirectory);
+                }
+            } catch (DeviceNotAvailableException e) {
                 InvocationMetricLogger.addInvocationMetrics(
                         InvocationMetricKey.INCREMENTAL_FLASHING_TEARDOWN_FAILURE, 1);
+                throw e;
             }
-            if (mSourceDirectory != null) {
-                flashStaticPartition(mSourceDirectory);
-            }
-        } catch (DeviceNotAvailableException e) {
-            InvocationMetricLogger.addInvocationMetrics(
-                    InvocationMetricKey.INCREMENTAL_FLASHING_TEARDOWN_FAILURE, 1);
-            throw e;
         } finally {
             // Delete the copy we made to use the incremental update
             FileUtil.recursiveDelete(mSourceDirectory);
             FileUtil.deleteFile(mSrcImage);
             FileUtil.deleteFile(mSrcBootloader);
             FileUtil.deleteFile(mSrcBaseband);
+        }
+        // In case of same build flashing, we should clean the setup operation
+        if (mParallelSetup != null) {
+            try {
+                mParallelSetup.join();
+            } catch (InterruptedException e) {
+                CLog.e(e);
+            }
+            mParallelSetup.cleanUpFiles();
         }
     }
 
@@ -532,30 +580,32 @@ public class IncrementalImageUtil {
         @Override
         public void run() {
             try (CloseableTraceScope ignored = new CloseableTraceScope("unzip_device_images")) {
-                Future<File> futureSrcDir =
+                mSrcDirectory = FileUtil.createTempDir("incremental_src");
+                mTargetDirectory = FileUtil.createTempDir("incremental_target");
+                Future<Boolean> futureSrcDir =
                         CompletableFuture.supplyAsync(
                                 () -> {
                                     try {
-                                        return ZipUtil2.extractZipToTemp(
-                                                mSetupSrcImage, "incremental_src");
+                                        ZipUtil2.extractZip(mSetupSrcImage, mSrcDirectory);
+                                        return true;
                                     } catch (IOException ioe) {
                                         throw new RuntimeException(ioe);
                                     }
                                 });
-                Future<File> futureTargetDir =
+                Future<Boolean> futureTargetDir =
                         CompletableFuture.supplyAsync(
                                 () -> {
                                     try {
-                                        return ZipUtil2.extractZipToTemp(
-                                                mSetupTargetImage, "incremental_target");
+                                        ZipUtil2.extractZip(mSetupTargetImage, mTargetDirectory);
+                                        return true;
                                     } catch (IOException ioe) {
                                         throw new RuntimeException(ioe);
                                     }
                                 });
-
-                mSrcDirectory = futureSrcDir.get();
-                mTargetDirectory = futureTargetDir.get();
-            } catch (InterruptedException | ExecutionException e) {
+                // Join the unzipping
+                futureSrcDir.get();
+                futureTargetDir.get();
+            } catch (InterruptedException | IOException | ExecutionException e) {
                 FileUtil.recursiveDelete(mSrcDirectory);
                 FileUtil.recursiveDelete(mTargetDirectory);
                 mSrcDirectory = null;
@@ -623,6 +673,12 @@ public class IncrementalImageUtil {
 
         public TargetSetupError getError() {
             return mError;
+        }
+
+        public void cleanUpFiles() {
+            FileUtil.recursiveDelete(mSrcDirectory);
+            FileUtil.recursiveDelete(mTargetDirectory);
+            FileUtil.recursiveDelete(mWorkDir);
         }
     }
 }

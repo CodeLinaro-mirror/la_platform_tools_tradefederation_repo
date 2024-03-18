@@ -21,6 +21,7 @@ import com.android.tradefed.build.content.ContentAnalysisContext;
 import com.android.tradefed.build.content.ContentAnalysisResults;
 import com.android.tradefed.build.content.ImageContentAnalyzer;
 import com.android.tradefed.build.content.TestContentAnalyzer;
+import com.android.tradefed.build.content.ContentAnalysisContext.AnalysisMethod;
 import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.device.NullDevice;
 import com.android.tradefed.invoker.TestInformation;
@@ -71,6 +72,10 @@ public class ArtifactsAnalyzer {
                     analyzeArtifact(deviceBuild, mImageAnalysis.get(deviceBuild.getKey()));
             reports.add(report);
         }
+        if (reports.size() > 1) {
+            InvocationMetricLogger.addInvocationMetrics(
+                    InvocationMetricKey.MULTI_DEVICES_CONTENT_ANALYSIS, reports.size());
+        }
         BuildAnalysis finalReport = BuildAnalysis.mergeReports(reports);
         CLog.d("Build analysis report: %s", finalReport.toString());
         boolean presubmit = "WORK_NODE".equals(information.getContext().getAttribute("trigger"));
@@ -115,19 +120,44 @@ public class ArtifactsAnalyzer {
         if (device.getIDevice() != null
                 && device.getIDevice().getClass().isAssignableFrom(NullDevice.class)) {
             deviceImageChanged = false; // No device image
+            InvocationMetricLogger.addInvocationMetrics(
+                    InvocationMetricKey.DEVICELESS_CONTENT_ANALYSIS, 1);
         } else {
             deviceImageChanged =
                     !"true".equals(build.getBuildAttributes().get(DEVICE_IMAGE_NOT_CHANGED));
-            if (!deviceImageChanged && context != null) {
+            if (context != null) {
                 boolean presubmit =
                         "WORK_NODE".equals(information.getContext().getAttribute("trigger"));
+                boolean hasOneDeviceAnalysis =
+                        context.stream()
+                                .anyMatch(
+                                        c ->
+                                                c.analysisMethod()
+                                                        .equals(AnalysisMethod.DEVICE_IMAGE));
                 ImageContentAnalyzer analyze = new ImageContentAnalyzer(presubmit, context);
                 ContentAnalysisResults res = analyze.evaluate();
-                if (res == null || res.hasAnyBuildKeyChanges()) {
-                    InvocationMetricLogger.addInvocationMetrics(
-                            InvocationMetricKey.IMAGE_CHANGES_IN_KEY_FILE, 1);
-                    CLog.d("Changes in build key for device image.");
+                if (res == null) {
                     deviceImageChanged = true;
+                } else {
+                    if (hasOneDeviceAnalysis) {
+                        if (res.hasDeviceImageChanges()) {
+                            CLog.d("Changes in device image.");
+                            deviceImageChanged = true;
+                        } else {
+                            deviceImageChanged = false;
+                            InvocationMetricLogger.addInvocationMetrics(
+                                    InvocationMetricKey.DEVICE_IMAGE_NOT_CHANGED, 1);
+                        }
+                    } else if (!deviceImageChanged) {
+                        InvocationMetricLogger.addInvocationMetrics(
+                                InvocationMetricKey.DEVICE_IMAGE_NOT_CHANGED, 1);
+                    }
+                    if (res.hasAnyBuildKeyChanges()) {
+                        InvocationMetricLogger.addInvocationMetrics(
+                                InvocationMetricKey.IMAGE_CHANGES_IN_KEY_FILE, 1);
+                        CLog.d("Changes in build key for device image.");
+                        deviceImageChanged = true;
+                    }
                 }
             }
         }

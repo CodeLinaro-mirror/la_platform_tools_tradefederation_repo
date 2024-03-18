@@ -43,6 +43,7 @@ import com.android.tradefed.result.proto.TestRecordProto.ChildReference;
 import com.android.tradefed.result.proto.TestRecordProto.DebugInfo;
 import com.android.tradefed.result.proto.TestRecordProto.DebugInfoContext;
 import com.android.tradefed.result.proto.TestRecordProto.FailureStatus;
+import com.android.tradefed.result.proto.TestRecordProto.SkipReason;
 import com.android.tradefed.result.proto.TestRecordProto.TestRecord;
 import com.android.tradefed.testtype.suite.ModuleDefinition;
 import com.android.tradefed.util.FileUtil;
@@ -400,6 +401,13 @@ public class ProtoResultParser {
             mListener.invocationFailed(failure);
             mInvocationFailed = true;
         }
+        if (endInvocationProto.hasSkipReason()) {
+            SkipReason reason = endInvocationProto.getSkipReason();
+            CLog.d("Invocation skipped with: %s", reason);
+            mListener.invocationSkipped(
+                    new com.android.tradefed.result.skipped.SkipReason(
+                            reason.getReason(), reason.getTrigger()));
+        }
 
         log("Invocation ended proto");
         mInvocationEnded = true;
@@ -577,6 +585,16 @@ public class ProtoResultParser {
                 log("Test case ignored proto: %s", description.toString());
                 break;
             case PASS:
+                if (testcaseProto.hasSkipReason()) {
+                    log(
+                            "Test case skipped proto: %s",
+                            description.toString(), testcaseProto.getSkipReason());
+                    mListener.testSkipped(
+                            description,
+                            new com.android.tradefed.result.skipped.SkipReason(
+                                    testcaseProto.getSkipReason().getReason(),
+                                    testcaseProto.getSkipReason().getTrigger()));
+                }
                 break;
             default:
                 throw new RuntimeException(

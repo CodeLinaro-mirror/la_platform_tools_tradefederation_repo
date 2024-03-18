@@ -77,6 +77,7 @@ public class AdbSshConnection extends AdbTcpConnection {
 
     private static final long CHECK_WAIT_DEVICE_AVAIL_MS = 30 * 1000;
     private static final int WAIT_TIME_DIVISION = 4;
+    private static final long WAIT_FOR_DEVICE_ONLINE = 1 * 60 * 1000;
     private static final long WAIT_FOR_TUNNEL_OFFLINE = 5 * 1000;
     private static final long WAIT_FOR_TUNNEL_ONLINE = 2 * 60 * 1000;
     private static final long FETCH_TOMBSTONES_TIMEOUT_MS = 5 * 60 * 1000;
@@ -188,6 +189,7 @@ public class AdbSshConnection extends AdbTcpConnection {
                     getDevice().getSerialNumber(),
                     DeviceErrorIdentifier.FAILED_TO_LAUNCH_GCE);
         }
+        verifyKernel();
         getDevice().enableAdbRoot();
         // For virtual device we only start logcat collection after we are sure it's online.
         if (getDevice().getOptions().isLogcatCaptureEnabled()) {
@@ -845,6 +847,18 @@ public class AdbSshConnection extends AdbTcpConnection {
                         restoreCommand.split(" "));
 
         if (CommandStatus.SUCCESS.equals(restoreRes.getStatus())) {
+            try {
+                waitForAdbConnect(getDevice().getSerialNumber(), WAIT_FOR_ADB_CONNECT);
+                getDevice().waitForDeviceOnline(WAIT_FOR_DEVICE_ONLINE);
+            } catch (DeviceNotAvailableException e) {
+                InvocationMetricLogger.addInvocationMetrics(
+                        InvocationMetricKey.DEVICE_SNAPSHOT_RESTORE_FAILURE_COUNT, 1);
+                CLog.e("%s", e.toString());
+                throw new TargetSetupError(
+                        String.format("failed to restore device: %s", e.toString()),
+                        getDevice().getDeviceDescriptor(),
+                        DeviceErrorIdentifier.DEVICE_FAILED_TO_RESTORE_SNAPSHOT);
+            }
             // Time taken for restore this invocation
             InvocationMetricLogger.addInvocationMetrics(
                     InvocationMetricKey.DEVICE_RESUME_DURATIONS,
@@ -1004,5 +1018,39 @@ public class AdbSshConnection extends AdbTcpConnection {
      */
     public GceAvdInfo getAvdInfo() {
         return mGceAvd;
+    }
+
+    /**
+     * Verify device kernel build ID
+     *
+     * <p>Throw TargetSetupError if kernel build ID doesn't match
+     *
+     * @throws DeviceNotAvailableException, TargetSetupError
+     */
+    @VisibleForTesting
+    void verifyKernel() throws DeviceNotAvailableException, TargetSetupError {
+        List<String> gceDriverParams = getDevice().getOptions().getGceDriverParams();
+        if (gceDriverParams.contains("--kernel-build-id")) {
+            String kernelBuildId =
+                    gceDriverParams.get(gceDriverParams.indexOf("--kernel-build-id") + 1);
+            String output = getDevice().executeShellCommand("uname -r");
+            if (!Strings.isNullOrEmpty(output)) {
+                if (output.contains(kernelBuildId)) {
+                    CLog.i(
+                            "Device has the expected kernel build ID %s in %s",
+                            kernelBuildId, output);
+                } else {
+                    throw new TargetSetupError(
+                            String.format(
+                                    "Device booted up with wrong kernel %s, expecting kernel build"
+                                            + " ID %s",
+                                    output, kernelBuildId),
+                            getDevice().getDeviceDescriptor(),
+                            DeviceErrorIdentifier.DEVICE_UNEXPECTED_RESPONSE);
+                }
+            } else {
+                CLog.w("Failed to get kernel information by `uname -r` from device");
+            }
+        }
     }
 }

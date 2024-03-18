@@ -157,6 +157,18 @@ public abstract class DeviceFlashPreparer extends BaseTargetPreparer
             description = "Allow doing incremental update on same build.")
     private boolean mAllowIncrementalOnSameBuild = false;
 
+    @Option(
+            name = "allow-incremental-cross-release",
+            description = "Allow doing incremental update across release build configs.")
+    private boolean mAllowIncrementalCrossRelease = false;
+
+    @Option(
+            name = "apply-snapshot",
+            description =
+                    "Whether to apply the snapshot after mounting it. "
+                            + "This changes the baseline and does require reverting.")
+    private boolean mApplySnapshot = false;
+
     private IncrementalImageUtil mIncrementalImageUtil;
     private IConfiguration mConfig;
 
@@ -275,7 +287,12 @@ public abstract class DeviceFlashPreparer extends BaseTargetPreparer
             }
             mIncrementalImageUtil =
                     IncrementalImageUtil.initialize(
-                            device, deviceBuild, mCreateSnapshotBinary, isIsolated);
+                            device,
+                            deviceBuild,
+                            mCreateSnapshotBinary,
+                            isIsolated,
+                            mAllowIncrementalCrossRelease,
+                            mApplySnapshot);
             if (mIncrementalImageUtil == null) {
                 useIncrementalFlashing = false;
             } else {
@@ -414,7 +431,16 @@ public abstract class DeviceFlashPreparer extends BaseTargetPreparer
             device.postBootSetup();
             // In case success with full flashing
             if (!getHostOptions().isOptOutOfIncrementalFlashing()) {
-                if (mUseIncrementalFlashing && !useIncrementalFlashing) {
+                boolean moveBaseLine = true;
+                if (!mUseIncrementalFlashing || useIncrementalFlashing) {
+                    // Do not move baseline if using incremental flashing
+                    moveBaseLine = false;
+                }
+                if (mApplySnapshot) {
+                    // Move baseline when going with incremental + apply update
+                    moveBaseLine = true;
+                }
+                if (moveBaseLine) {
                     DeviceImageTracker.getDefaultCache()
                             .trackUpdatedDeviceImage(
                                     device.getSerialNumber(),
@@ -535,5 +561,9 @@ public abstract class DeviceFlashPreparer extends BaseTargetPreparer
 
     public boolean isIncrementalFlashingForceDisabled() {
         return mForceDisableIncrementalFlashing;
+    }
+
+    public void setAllowCrossReleaseFlashing(boolean allowCrossReleaseFlashing) {
+        mAllowIncrementalCrossRelease = allowCrossReleaseFlashing;
     }
 }

@@ -35,6 +35,7 @@ import com.android.tradefed.result.TestDescription;
 import com.android.tradefed.result.TestResult;
 import com.android.tradefed.result.TestRunResult;
 import com.android.tradefed.result.retry.ISupportGranularResults;
+import com.android.tradefed.result.skipped.SkipReason;
 import com.android.tradefed.util.FileUtil;
 
 import com.google.common.annotations.VisibleForTesting;
@@ -150,6 +151,12 @@ public class ResultAggregator extends CollectingTestListener {
     public void invocationFailed(FailureDescription failure) {
         super.invocationFailed(failure);
         mAllForwarder.invocationFailed(failure);
+    }
+
+    @Override
+    public void invocationSkipped(SkipReason reason) {
+        super.invocationSkipped(reason);
+        mAllForwarder.invocationSkipped(reason);
     }
 
     /** {@inheritDoc} */
@@ -459,7 +466,7 @@ public class ResultAggregator extends CollectingTestListener {
             Map<TestDescription, TestResult> testResults, ITestInvocationListener listener) {
         for (Map.Entry<TestDescription, TestResult> testEntry : testResults.entrySet()) {
             listener.testStarted(testEntry.getKey(), testEntry.getValue().getStartTime());
-            switch (testEntry.getValue().getStatus()) {
+            switch (testEntry.getValue().getResultStatus()) {
                 case FAILURE:
                     listener.testFailed(testEntry.getKey(), testEntry.getValue().getFailure());
                     break;
@@ -474,6 +481,9 @@ public class ResultAggregator extends CollectingTestListener {
                     listener.testFailed(
                             testEntry.getKey(),
                             FailureDescription.create("Test did not complete due to exception."));
+                    break;
+                case SKIPPED:
+                    listener.testSkipped(testEntry.getKey(), testEntry.getValue().getSkipReason());
                     break;
                 default:
                     break;
