@@ -20,9 +20,10 @@ import static org.junit.Assert.assertTrue;
 import com.android.tradefed.build.IBuildInfo;
 import com.android.tradefed.build.IDeviceBuildInfo;
 import com.android.tradefed.device.DeviceNotAvailableException;
-import com.android.tradefed.device.DeviceRuntimeException;
 import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.device.ITestDevice.RecoveryMode;
+import com.android.tradefed.device.SnapuserdWaitPhase;
+import com.android.tradefed.invoker.logger.CurrentInvocation;
 import com.android.tradefed.invoker.logger.InvocationMetricLogger;
 import com.android.tradefed.invoker.logger.InvocationMetricLogger.InvocationGroupMetricKey;
 import com.android.tradefed.invoker.logger.InvocationMetricLogger.InvocationMetricKey;
@@ -75,12 +76,14 @@ public class IncrementalImageUtil {
     private final ITestDevice mDevice;
     private final File mCreateSnapshotBinary;
     private final boolean mApplySnapshot;
+    private final SnapuserdWaitPhase mWaitPhase;
 
     private boolean mAllowSameBuildFlashing = false;
     private boolean mBootloaderNeedsFlashing = false;
     private boolean mBasebandNeedsFlashing = false;
     private boolean mUpdateWasCompleted = false;
     private File mSourceDirectory;
+    private File mTargetDirectory;
 
     private ParallelPreparation mParallelSetup;
     private final IRunUtil mRunUtil;
@@ -91,7 +94,8 @@ public class IncrementalImageUtil {
             File createSnapshot,
             boolean isIsolatedSetup,
             boolean allowCrossRelease,
-            boolean applySnapshot)
+            boolean applySnapshot,
+            SnapuserdWaitPhase waitPhase)
             throws DeviceNotAvailableException {
         // With apply snapshot, device reset is supported
         if (isIsolatedSetup && !applySnapshot) {
@@ -160,7 +164,7 @@ public class IncrementalImageUtil {
             InvocationMetricLogger.addInvocationMetrics(
                     InvocationMetricKey.DEVICE_IMAGE_CACHE_MISMATCH, 1);
             CLog.e(e);
-            FileUtil.deleteFile(deviceImage);
+            FileUtil.recursiveDelete(deviceImage);
             FileUtil.deleteFile(bootloader);
             FileUtil.deleteFile(baseband);
             return null;
@@ -175,7 +179,8 @@ public class IncrementalImageUtil {
                 baseband,
                 build.getDeviceImageFile(),
                 createSnapshot,
-                applySnapshot);
+                applySnapshot,
+                waitPhase);
     }
 
     public IncrementalImageUtil(
@@ -185,12 +190,14 @@ public class IncrementalImageUtil {
             File baseband,
             File targetImage,
             File createSnapshot,
-            boolean applySnapshot) {
+            boolean applySnapshot,
+            SnapuserdWaitPhase waitPhase) {
         mDevice = device;
         mSrcImage = deviceImage;
         mSrcBootloader = bootloader;
         mSrcBaseband = baseband;
         mApplySnapshot = applySnapshot;
+        mWaitPhase = waitPhase;
 
         mTargetImage = targetImage;
         mRunUtil = new RunUtil();
@@ -219,10 +226,24 @@ public class IncrementalImageUtil {
     }
 
     private static File copyImage(File originalImage) throws IOException {
-        File copy = FileUtil.createTempFile(FileUtil.getBaseName(originalImage.getName()), ".img");
-        copy.delete();
-        FileUtil.hardlinkFile(originalImage, copy);
-        return copy;
+        if (originalImage.isDirectory()) {
+            CLog.d("Baseline was already unzipped for %s", originalImage);
+            File copy =
+                    FileUtil.createTempDir(
+                            FileUtil.getBaseName(originalImage.getName()),
+                            CurrentInvocation.getWorkFolder());
+            FileUtil.recursiveHardlink(originalImage, copy);
+            return copy;
+        } else {
+            File copy =
+                    FileUtil.createTempFile(
+                            FileUtil.getBaseName(originalImage.getName()),
+                            ".img",
+                            CurrentInvocation.getWorkFolder());
+            copy.delete();
+            FileUtil.hardlinkFile(originalImage, copy);
+            return copy;
+        }
     }
 
     /** Returns whether or not we can use the snapshot logic to update the device */
@@ -316,7 +337,8 @@ public class IncrementalImageUtil {
             mParallelSetup.cleanUpFiles();
             throw mParallelSetup.getError();
         }
-        boolean bootComplete = mDevice.waitForBootComplete(mDevice.getOptions().getOnlineTimeout());
+        boolean bootComplete =
+                mDevice.waitForBootComplete(mDevice.getOptions().getAvailableTimeout());
         if (!bootComplete) {
             mParallelSetup.cleanUpFiles();
             throw new TargetSetupError(
@@ -416,12 +438,14 @@ public class IncrementalImageUtil {
             mDevice.enableAdbRoot();
 
             if (mApplySnapshot) {
-                waitForSnapuserd(mDevice);
+                mDevice.notifySnapuserd(mWaitPhase);
+                mDevice.waitForSnapuserd(SnapuserdWaitPhase.BLOCK_AFTER_UPDATE);
             } else {
                 // If patches are mounted, just print snapuserd once
                 CommandResult psOutput = mDevice.executeShellV2Command("ps -ef | grep snapuserd");
                 CLog.d("stdout: %s, stderr: %s", psOutput.getStdout(), psOutput.getStderr());
             }
+            mTargetDirectory = targetDirectory;
             mUpdateWasCompleted = true;
         } catch (DeviceNotAvailableException | RuntimeException e) {
             if (mSourceDirectory == null) {
@@ -430,13 +454,16 @@ public class IncrementalImageUtil {
             throw e;
         } finally {
             FileUtil.recursiveDelete(workDir);
-            FileUtil.recursiveDelete(targetDirectory);
         }
     }
 
     /** Returns whether update was completed or not. */
     public boolean updateCompleted() {
         return mUpdateWasCompleted;
+    }
+
+    public File getExtractedTargetDirectory() {
+        return mTargetDirectory;
     }
 
     /*
@@ -473,6 +500,7 @@ public class IncrementalImageUtil {
         } finally {
             // Delete the copy we made to use the incremental update
             FileUtil.recursiveDelete(mSourceDirectory);
+            FileUtil.recursiveDelete(mTargetDirectory);
             FileUtil.deleteFile(mSrcImage);
             FileUtil.deleteFile(mSrcBootloader);
             FileUtil.deleteFile(mSrcBaseband);
@@ -485,30 +513,6 @@ public class IncrementalImageUtil {
                 }
                 mParallelSetup.cleanUpFiles();
             }
-        }
-    }
-
-    private static void waitForSnapuserd(ITestDevice device) throws DeviceNotAvailableException {
-        long startTime = System.currentTimeMillis();
-        try (CloseableTraceScope ignored = new CloseableTraceScope("wait_for_snapuserd")) {
-            long maxTimeout = 300000; // 5 minutes
-            while (System.currentTimeMillis() - startTime < maxTimeout) {
-                CommandResult psOutput = device.executeShellV2Command("ps -ef | grep snapuserd");
-                CLog.d("stdout: %s, stderr: %s", psOutput.getStdout(), psOutput.getStderr());
-                if (psOutput.getStdout().contains("snapuserd -")) {
-                    RunUtil.getDefault().sleep(2500);
-                    CLog.d("waiting for snapuserd to complete.");
-                } else {
-                    return;
-                }
-            }
-            throw new DeviceRuntimeException(
-                    "snapuserd didn't complete in the 5 minutes",
-                    InfraErrorIdentifier.INCREMENTAL_FLASHING_ERROR);
-        } finally {
-            InvocationMetricLogger.addInvocationMetrics(
-                    InvocationMetricKey.INCREMENTAL_SNAPUSERD_WRITE_TIME,
-                    System.currentTimeMillis() - startTime);
         }
     }
 
@@ -654,6 +658,9 @@ public class IncrementalImageUtil {
                 Future<Boolean> futureSrcDir =
                         CompletableFuture.supplyAsync(
                                 () -> {
+                                    if (mSetupSrcImage.isDirectory()) {
+                                        return true;
+                                    }
                                     try {
                                         ZipUtil2.extractZip(mSetupSrcImage, mSrcDirectory);
                                         return true;
