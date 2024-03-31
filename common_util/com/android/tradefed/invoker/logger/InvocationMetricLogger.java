@@ -277,6 +277,12 @@ public class InvocationMetricLogger {
         CAS_DOWNLOAD_COLD_BYTES("cas_download_cold_bytes", true),
         CAS_DOWNLOAD_HOT_FILES_COUNT("cas_download_hot_files_count", true),
         CAS_DOWNLOAD_COLD_FILES_COUNT("cas_download_cold_files_count", true),
+        // Records  chunking metrics
+        CHUNKING_FILE_COUNT("chunking_file_count", true),
+        CHUNKING_HOT_BYTES("chunking_hot_bytes", true),
+        CHUNKING_COLD_BYTES("chunking_cold_bytes", true),
+        CHUNKING_HOT_CHUNK_COUNT("chunking_hot_chunk_count", true),
+        CHUNKING_COLD_CHUNK_COUNT("chunking_cold_chunk_count", true),
 
         // Download Cache
         CACHE_HIT_COUNT("cache_hit_count", true),
@@ -287,12 +293,18 @@ public class InvocationMetricLogger {
         CF_ARTIFACTS_FETCH_SOURCE("cf_artifacts_fetch_source", false),
 
         // Ab downloader metrics
+        AB_BUILD_GET_API_TIME("ab_build_get_api_time", true),
         AB_DOWNLOAD_SIZE_ELAPSED_TIME("ab_download_size_elapsed_time", true),
         ZIP_PARTIAL_DOWNLOAD_CACHE_HIT("zip_partial_download_cache_hit", true),
         DOWNLOAD_BOTH_ZIPS_AND_TS("download_both_zips_and_ts", true),
         AB_LIST_API_TIME_PAIR("ab_list_api_time_pair", true),
 
+        // Ab log saver metrics
+        AB_LOG_SAVER_STAGING_TIME("ab_log_saver_staging_time", true),
+        AB_LOG_SAVER_UPLOAD_TIME("ab_log_saver_upload_time", true),
         // Ants metrics
+        ANTS_INVOCATION_START_TIME("ants_invocation_start_time", true),
+        ANTS_INVOCATION_END_TIME("ants_invocation_end_time", true),
         ANTS_MODULE_START_TIME("ants_module_start_time", true),
         ANTS_MODULE_END_TIME("ants_module_end_time", true),
         ANTS_RUN_START_TIME("ants_run_start_time", true),
@@ -339,6 +351,8 @@ public class InvocationMetricLogger {
         INCREMENTAL_FLASHING_TEARDOWN_FAILURE("incremental_flashing_teardown_failure", true),
         INCREMENTAL_FLASHING_UPDATE_FAILURE("incremental_flashing_update_failure", true),
         INCREMENTAL_SNAPUSERD_WRITE_TIME("incremental_snapuserd_write_time", true),
+        INCREMENTAL_SNAPUSERD_WRITE_BLOCKING_TIME(
+                "incremental_snapuserd_write_blocking_time", true),
         DEVICE_IMAGE_CACHE_MISMATCH("device_image_cache_mismatch", true),
         DEVICE_IMAGE_CACHE_ORIGIN("device_image_cache_origin", true),
 
@@ -372,6 +386,7 @@ public class InvocationMetricLogger {
         wait_for_results_update("wait_for_results_update", true),
         instru_collect_tests("instru_collect_tests", true),
         TestContentAnalyzer("TestContentAnalyzer", true),
+        screen_on_setup("screen_on_setup", true),
 
         // Test caching metrics
         CACHED_MODULE_RESULTS_COUNT("cached_module_results_count", true),
