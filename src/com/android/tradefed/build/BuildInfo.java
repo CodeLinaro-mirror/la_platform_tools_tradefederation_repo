@@ -74,6 +74,8 @@ public class BuildInfo implements IBuildInfo {
 
     /** File handling properties: Some files of the BuildInfo might requires special handling */
     private final Set<BuildInfoProperties> mProperties = new HashSet<>();
+    /** Whether to stage remote files. */
+    private boolean mStageRemoteFile = true;
 
     private static final String[] FILE_NOT_TO_CLONE =
             new String[] {
@@ -712,6 +714,10 @@ public class BuildInfo implements IBuildInfo {
     /** {@inheritDoc} */
     @Override
     public File stageRemoteFile(String fileName, File workingDir) {
+        if (!mStageRemoteFile) {
+            CLog.w("Staging remote files is disabled. Skip staging file: %s", fileName);
+            return null;
+        }
         if (getRemoteFiles().isEmpty()) {
             return null;
         }
@@ -727,6 +733,7 @@ public class BuildInfo implements IBuildInfo {
             // TODO: Remove exclude filter when we support not specifying it. For now put a
             // placeholder that will exclude nothing.
             args.put(ResolvePartialDownload.EXCLUDE_FILTERS, "doesntmatch");
+            args.put("use-cas", "false");
             String remotePaths =
                     getRemoteFiles().stream()
                             .map(p -> p.toString())
@@ -746,5 +753,11 @@ public class BuildInfo implements IBuildInfo {
         }
 
         return FileUtil.findFile(workingDir, fileName);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void allowStagingRemoteFile(boolean stageRemoteFile) {
+        mStageRemoteFile = stageRemoteFile;
     }
 }

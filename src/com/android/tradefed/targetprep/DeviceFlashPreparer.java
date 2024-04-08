@@ -27,6 +27,7 @@ import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.device.ITestDevice.RecoveryMode;
 import com.android.tradefed.device.NullDevice;
+import com.android.tradefed.device.SnapuserdWaitPhase;
 import com.android.tradefed.device.TestDeviceState;
 import com.android.tradefed.error.HarnessRuntimeException;
 import com.android.tradefed.host.IHostOptions;
@@ -43,6 +44,7 @@ import com.android.tradefed.retry.BaseRetryDecision;
 import com.android.tradefed.targetprep.IDeviceFlasher.UserDataFlashOption;
 import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
+import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.image.DeviceImageTracker;
@@ -169,6 +171,22 @@ public abstract class DeviceFlashPreparer extends BaseTargetPreparer
                             + "This changes the baseline and does require reverting.")
     private boolean mApplySnapshot = false;
 
+    @Option(
+            name = "snapuserd-wait-phase",
+            description =
+                    "Only applicable to apply-snapshot, blocks snapuserd until a specified phase.")
+    private SnapuserdWaitPhase mWaitPhase = SnapuserdWaitPhase.BLOCK_AFTER_UPDATE;
+
+    @Option(
+            name = "allow-unzip-baseline",
+            description = "Whether to allow tracking the baseline as unzipped or not.")
+    private boolean mAllowUnzippedBaseline = false;
+
+    @Option(
+            name = "enforce-snapshot-completed",
+            description = "Test mode was snapshot to ensure the logic was used and throw if not.")
+    private boolean mEnforceSnapshotCompleted = false;
+
     private IncrementalImageUtil mIncrementalImageUtil;
     private IConfiguration mConfig;
 
@@ -292,7 +310,8 @@ public abstract class DeviceFlashPreparer extends BaseTargetPreparer
                             mCreateSnapshotBinary,
                             isIsolated,
                             mAllowIncrementalCrossRelease,
-                            mApplySnapshot);
+                            mApplySnapshot,
+                            mWaitPhase);
             if (mIncrementalImageUtil == null) {
                 useIncrementalFlashing = false;
             } else {
@@ -441,15 +460,30 @@ public abstract class DeviceFlashPreparer extends BaseTargetPreparer
                     moveBaseLine = true;
                 }
                 if (moveBaseLine) {
-                    DeviceImageTracker.getDefaultCache()
-                            .trackUpdatedDeviceImage(
-                                    device.getSerialNumber(),
-                                    deviceBuild.getDeviceImageFile(),
-                                    deviceBuild.getBootloaderImageFile(),
-                                    deviceBuild.getBasebandImageFile(),
-                                    deviceBuild.getBuildId(),
-                                    deviceBuild.getBuildBranch(),
-                                    deviceBuild.getBuildFlavor());
+                    File deviceImage = deviceBuild.getDeviceImageFile();
+                    File tmpReference = null;
+                    try {
+                        if (mAllowUnzippedBaseline
+                                && mIncrementalImageUtil != null
+                                && mIncrementalImageUtil.getExtractedTargetDirectory() != null
+                                && mIncrementalImageUtil
+                                        .getExtractedTargetDirectory()
+                                        .isDirectory()) {
+                            tmpReference = mIncrementalImageUtil.getExtractedTargetDirectory();
+                            deviceImage = tmpReference;
+                        }
+                        DeviceImageTracker.getDefaultCache()
+                                .trackUpdatedDeviceImage(
+                                        device.getSerialNumber(),
+                                        deviceImage,
+                                        deviceBuild.getBootloaderImageFile(),
+                                        deviceBuild.getBasebandImageFile(),
+                                        deviceBuild.getBuildId(),
+                                        deviceBuild.getBuildBranch(),
+                                        deviceBuild.getBuildFlavor());
+                    } finally {
+                        FileUtil.recursiveDelete(tmpReference);
+                    }
                 }
             }
         } finally {
@@ -518,7 +552,12 @@ public abstract class DeviceFlashPreparer extends BaseTargetPreparer
         if (mIncrementalImageUtil != null) {
             CLog.d("Teardown related to incremental update.");
             mIncrementalImageUtil.teardownDevice();
-            mIncrementalImageUtil = null;
+        }
+        if (mEnforceSnapshotCompleted && e == null) {
+            if (mIncrementalImageUtil == null || !mIncrementalImageUtil.updateCompleted()) {
+                throw new RuntimeException(
+                        "We expected incremental-flashing to be used but wasn't.");
+            }
         }
     }
 
@@ -565,5 +604,13 @@ public abstract class DeviceFlashPreparer extends BaseTargetPreparer
 
     public void setAllowCrossReleaseFlashing(boolean allowCrossReleaseFlashing) {
         mAllowIncrementalCrossRelease = allowCrossReleaseFlashing;
+    }
+
+    public void setApplySnapshot(boolean applySnapshot) {
+        mApplySnapshot = applySnapshot;
+    }
+
+    public void setAllowUnzipBaseline(boolean allowUnzipBaseline) {
+        mAllowUnzippedBaseline = allowUnzipBaseline;
     }
 }
