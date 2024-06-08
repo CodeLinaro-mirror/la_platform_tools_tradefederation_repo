@@ -33,6 +33,8 @@ import com.android.tradefed.result.SubprocessResultsReporter;
 import com.android.tradefed.result.proto.StreamProtoResultReporter;
 import com.android.tradefed.testtype.SubprocessTfLauncher;
 import com.android.tradefed.util.StreamUtil;
+import com.android.tradefed.util.keystore.IKeyStoreClient;
+import com.android.tradefed.util.keystore.KeyStoreException;
 
 import java.io.File;
 import java.io.IOException;
@@ -42,6 +44,8 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Runner class that creates a {@link IConfiguration} based on a command line and dump it to a file.
@@ -109,6 +113,14 @@ public class SandboxConfigDump {
         SandboxConfigurationFactory factory = SandboxConfigurationFactory.getInstance();
         PrintWriter pw = null;
         try {
+            if (DumpCmd.RUN_CONFIG.equals(cmd)
+                    && GlobalConfiguration.getInstance().getKeyStoreFactory() != null) {
+                IKeyStoreClient keyClient =
+                        GlobalConfiguration.getInstance()
+                                .getKeyStoreFactory()
+                                .createKeyStoreClient();
+                replaceKeystore(keyClient, argList);
+            }
             IConfiguration config =
                     factory.createConfigurationFromArgs(argList.toArray(new String[0]), cmd);
             if (DumpCmd.RUN_CONFIG.equals(cmd) || DumpCmd.TEST_MODE.equals(cmd)) {
@@ -178,7 +190,7 @@ public class SandboxConfigDump {
                 config.dumpXml(pw, new ArrayList<>(), true,
                         /* Don't print unchanged options */ false);
             }
-        } catch (ConfigurationException | IOException e) {
+        } catch (ConfigurationException | IOException | KeyStoreException e) {
             e.printStackTrace();
             return 1;
         } finally {
@@ -197,6 +209,20 @@ public class SandboxConfigDump {
         SandboxConfigDump configDump = new SandboxConfigDump();
         int code = configDump.parse(mainArgs);
         System.exit(code);
+    }
+
+    /** Replace keystore options in place. */
+    public static void replaceKeystore(IKeyStoreClient keyClient, List<String> argList) {
+        Pattern USE_KEYSTORE_REGEX = Pattern.compile("(.*)USE_KEYSTORE@([^:]*)(.*)");
+        for (int i = 0; i < argList.size(); i++) {
+            Matcher m = USE_KEYSTORE_REGEX.matcher(argList.get(i));
+            if (m.matches() && m.groupCount() > 0) {
+                String key = m.group(2);
+                String keyValue = keyClient.fetchKey(key);
+                String newValue = argList.get(i).replaceAll("USE_KEYSTORE@" + key, keyValue);
+                argList.set(i, newValue);
+            }
+        }
     }
 
     private SandboxOptions getSandboxOptions(IConfiguration config) {
