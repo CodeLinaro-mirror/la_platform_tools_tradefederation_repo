@@ -103,6 +103,7 @@ ARTIFACTS = [
     ArtifactConfig('android-pts.zip', True, exclude_filters=['android-pts/jdk/.*']),
     ArtifactConfig('android-sts.zip', True),
     ArtifactConfig('android-vts.zip', True),
+    ArtifactConfig('android-wts.zip', True, exclude_filters=['android-wts/jdk/.*']),
     ArtifactConfig('art-host-tests.zip', True),
     ArtifactConfig('bazel-test-suite.zip', True),
     ArtifactConfig('host-unit-tests.zip', True),
@@ -124,6 +125,13 @@ ARTIFACTS = [
     ArtifactConfig('device-tests.zip', True),
     ArtifactConfig('device-tests_configs.zip', True),
     ArtifactConfig('device-tests_host-shared-libs.zip', True),
+    ArtifactConfig('performance-tests.zip', True),
+    ArtifactConfig('device-platinum-tests.zip', True),
+    ArtifactConfig('device-platinum-tests_configs.zip', True),
+    ArtifactConfig('device-platinum-tests_host-shared-libs.zip', True),
+    ArtifactConfig('device-pixel-tests.zip', True),
+    ArtifactConfig('device-pixel-tests_configs.zip', True),
+    ArtifactConfig('device-pixel-tests_host-shared-libs.zip', True),
     ArtifactConfig('*-tests-*zip', True),
     ArtifactConfig('*-continuous_instrumentation_tests-*zip', True),
     ArtifactConfig('*-continuous_instrumentation_metric_tests-*zip', True),
@@ -132,8 +140,7 @@ ARTIFACTS = [
     ArtifactConfig('bootloader.img', False),
     ArtifactConfig('radio.img', False),
     ArtifactConfig('*-target_files-*.zip', True),
-    ArtifactConfig('oriole*-img-*zip', True, True, True),
-    ArtifactConfig('*-img-*zip', False, True, True)
+    ArtifactConfig('*-img-*zip', True, True, True)
 ]
 
 # Artifacts will be uploaded if the config name is set in arguments `--experiment_artifacts`.

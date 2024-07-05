@@ -18,6 +18,7 @@ package com.android.tradefed.device.cloud;
 import com.android.tradefed.build.IBuildInfo;
 import com.android.tradefed.command.remote.DeviceDescriptor;
 import com.android.tradefed.device.TestDeviceOptions;
+import com.android.tradefed.device.TestDeviceOptions.InstanceType;
 import com.android.tradefed.device.cloud.AcloudConfigParser.AcloudKeys;
 import com.android.tradefed.device.cloud.GceAvdInfo.GceStatus;
 import com.android.tradefed.error.HarnessRuntimeException;
@@ -32,7 +33,6 @@ import com.android.tradefed.result.InputStreamSource;
 import com.android.tradefed.result.LogDataType;
 import com.android.tradefed.result.error.InfraErrorIdentifier;
 import com.android.tradefed.targetprep.TargetSetupError;
-import com.android.tradefed.util.ArrayUtil;
 import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.FileUtil;
@@ -53,6 +53,7 @@ import com.google.auth.Credentials;
 import com.google.auth.http.HttpCredentialsAdapter;
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Strings;
+import com.google.common.collect.Lists;
 import com.google.common.net.HostAndPort;
 
 import java.io.File;
@@ -550,7 +551,7 @@ public class GceManager {
             Integer offset,
             MultiMap<String, String> attributes) {
         List<String> gceArgs =
-                ArrayUtil.list(getTestDeviceOptions().getAvdDriverBinary().getAbsolutePath());
+                Lists.newArrayList(getTestDeviceOptions().getAvdDriverBinary().getAbsolutePath());
         gceArgs.add(
                 TestDeviceOptions.getCreateCommandByInstanceType(
                         getTestDeviceOptions().getInstanceType()));
@@ -769,7 +770,7 @@ public class GceManager {
             String instanceName,
             String hostname,
             boolean isIpPreconfigured) {
-        List<String> gceArgs = ArrayUtil.list(options.getAvdDriverBinary().getAbsolutePath());
+        List<String> gceArgs = Lists.newArrayList(options.getAvdDriverBinary().getAbsolutePath());
         gceArgs.add("delete");
         if (options.getServiceAccountJsonKeyFile() != null) {
             gceArgs.add("--service-account-json-private-key-path");
@@ -1027,8 +1028,9 @@ public class GceManager {
                 FileUtil.recursiveDelete(remoteFile);
                 return false;
             }
-            // Search log files for known failures for devices hosted by Oxygen
-            if (options.useOxygen() && remoteFile != null) {
+            // Search log files for known failures for devices hosted by Oxygen and ARM server
+            if ((options.useOxygen() || InstanceType.GCE.equals(options.getInstanceType()))
+                    && remoteFile != null) {
                 try (CloseableTraceScope ignore =
                         new CloseableTraceScope("avd:collectErrorSignature")) {
                     List<String> signatures = OxygenUtil.collectErrorSignatures(remoteFile);
@@ -1038,6 +1040,8 @@ public class GceManager {
                                 String.join(",", signatures));
                     }
                 }
+            }
+            if (options.useOxygen() && remoteFile != null) {
                 try (CloseableTraceScope ignore =
                         new CloseableTraceScope("avd:collectDeviceLaunchMetrics")) {
                     long[] launchMetrics = OxygenUtil.collectDeviceLaunchMetrics(remoteFile);
@@ -1077,7 +1081,7 @@ public class GceManager {
         return false;
     }
 
-    private static void logDirectory(
+    public static void logDirectory(
             File remoteDirectory, String baseName, ITestLogger logger, LogDataType type) {
         for (File f : remoteDirectory.listFiles()) {
             if (f.isFile()) {
@@ -1094,15 +1098,15 @@ public class GceManager {
 
     private static void logFile(
             File remoteFile, String baseName, ITestLogger logger, LogDataType type) {
-            try (InputStreamSource remoteFileStream = new FileInputStreamSource(remoteFile, true)) {
-                String name = baseName;
-                if (name == null) {
-                    name = remoteFile.getName();
-                }
-                logger.testLog(name, type, remoteFileStream);
-                InvocationMetricLogger.addInvocationMetrics(
-                        InvocationMetricKey.CF_LOG_SIZE, remoteFileStream.size());
+        try (InputStreamSource remoteFileStream = new FileInputStreamSource(remoteFile, true)) {
+            String name = baseName;
+            if (name == null) {
+                name = remoteFile.getName();
             }
+            logger.testLog(name, type, remoteFileStream);
+            InvocationMetricLogger.addInvocationMetrics(
+                    InvocationMetricKey.CF_LOG_SIZE, remoteFileStream.size());
+        }
     }
 
     /**

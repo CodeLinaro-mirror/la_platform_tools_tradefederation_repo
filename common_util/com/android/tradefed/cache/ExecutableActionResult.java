@@ -16,22 +16,22 @@
 
 package com.android.tradefed.cache;
 
-import build.bazel.remote.execution.v2.Action;
-import build.bazel.remote.execution.v2.Command;
 import com.google.auto.value.AutoValue;
+import java.io.File;
+import javax.annotation.Nullable;
 
-/**
- * A value class representing an action which can be executed.
- *
- * <p>Terminology note: "action" is used here in the remote execution protocol sense.
- */
+/** A value class representing a result of a {@link ExecutableAction}. */
 @AutoValue
-public abstract class ExecutableAction {
-    public static ExecutableAction create(Action action, Command command) {
-        return new AutoValue_ExecutableAction(action, command);
+public abstract class ExecutableActionResult {
+    public static ExecutableActionResult create(int exitCode, File stdOut, File stdErr) {
+        return new AutoValue_ExecutableActionResult(exitCode, stdOut, stdErr);
     }
 
-    public abstract Action action();
+    public abstract int exitCode();
 
-    public abstract Command command();
+    @Nullable
+    public abstract File stdOut();
+
+    @Nullable
+    public abstract File stdErr();
 }

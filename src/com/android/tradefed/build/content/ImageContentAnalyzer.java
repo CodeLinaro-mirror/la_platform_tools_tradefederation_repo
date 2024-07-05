@@ -149,6 +149,10 @@ public class ImageContentAnalyzer {
             diffs.removeIf(d -> d.path.endsWith("/build.prop"));
             diffs.removeIf(d -> d.path.endsWith("/prop.default"));
             diffs.removeIf(d -> d.path.endsWith("/default.prop"));
+            // Remove all notices they don't change the image
+            diffs.removeIf(d -> d.path.endsWith("/etc/NOTICE.xml.gz"));
+            // Remove build time flags, we will catch other files that are changing
+            diffs.removeIf(d -> d.path.endsWith("/etc/build_flags.json"));
             // Remove all IMAGES/ paths
             diffs.removeIf(d -> d.path.startsWith("IMAGES/"));
             diffs.removeIf(d -> d.path.startsWith("META/"));
@@ -158,9 +162,9 @@ public class ImageContentAnalyzer {
                 boolean removed = false;
                 // b/335722003
                 boolean ota4k =
-                        diffs.removeIf(d -> d.path.equals("SYSTEM/boot_otas/boot_ota_4k.zip"));
+                        diffs.removeIf(d -> d.path.endsWith("/boot_otas/boot_ota_4k.zip"));
                 boolean ota16k =
-                        diffs.removeIf(d -> d.path.equals("SYSTEM/boot_otas/boot_ota_16k.zip"));
+                        diffs.removeIf(d -> d.path.endsWith("/boot_otas/boot_ota_16k.zip"));
                 if (ota4k || ota16k) {
                     removed = true;
                 }
