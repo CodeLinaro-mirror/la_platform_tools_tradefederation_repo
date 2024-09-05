@@ -1527,7 +1527,8 @@ public class InvocationExecution implements IInvocationExecution {
         List<ITestInvocationListener> currentTestListeners = new ArrayList<>();
         currentTestListeners.add(mainGranularLevelListener);
         currentTestListeners.add(mainListener);
-        return new RetryLogSaverResultForwarder(config.getLogSaver(), currentTestListeners) {
+        return new RetryLogSaverResultForwarder(
+                config.getLogSaver(), currentTestListeners, config) {
             @Override
             public void testLog(
                     String dataName, LogDataType dataType, InputStreamSource dataStream) {
@@ -1544,7 +1545,7 @@ public class InvocationExecution implements IInvocationExecution {
                 InvocationMetricKey.AUTO_RETRY_TIME, retryTimeMs);
     }
 
-    private void linkExternalDirs(IBuildInfo info, TestInformation testInfo) {
+    protected void linkExternalDirs(IBuildInfo info, TestInformation testInfo) {
         if (info.getProperties().contains(BuildInfoProperties.DO_NOT_LINK_TESTS_DIR)) {
             CLog.d("Skip linking external directory as FileProperty was set.");
             return;
