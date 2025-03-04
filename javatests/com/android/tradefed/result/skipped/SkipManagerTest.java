@@ -50,9 +50,9 @@ public class SkipManagerTest {
 
     @Test
     public void testSkipInvocation() {
-        Truth.assertThat(mManager.shouldSkipInvocation(mTestInformation, null)).isFalse();
+        Truth.assertThat(mManager.shouldSkipInvocation(mTestInformation)).isFalse();
         mManager.reportDiscoveryWithNoTests();
-        Truth.assertThat(mManager.shouldSkipInvocation(mTestInformation, null)).isTrue();
+        Truth.assertThat(mManager.shouldSkipInvocation(mTestInformation)).isTrue();
     }
 
     @Test

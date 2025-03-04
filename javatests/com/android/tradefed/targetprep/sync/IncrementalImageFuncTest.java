@@ -104,8 +104,13 @@ public class IncrementalImageFuncTest extends BaseHostJUnit4Test {
         IncrementalImageUtil updateUtil =
                 new IncrementalImageUtil(
                         getDevice(),
+                        getBuild().getFile("src-image"),
+                        null,
+                        null,
                         getBuild().getFile("target-image"),
                         getBuild().getFile("create_snapshot.zip"),
+                        mApplySnapshot,
+                        false,
                         false,
                         false,
                         SnapuserdWaitPhase.BLOCK_AFTER_UPDATE,

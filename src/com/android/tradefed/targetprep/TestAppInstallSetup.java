@@ -558,8 +558,7 @@ public class TestAppInstallSetup extends BaseTargetPreparer
 
         for (Map.Entry<String, List<File>> e : Multimaps.asMap(packageToFiles).entrySet()) {
             if (mApkChangeDetector != null
-                && mApkChangeDetector.handleTestAppsPreinstall(
-                    e.getKey(), e.getValue(), getDevice(), mUserId, mInstallForAllUsers)) {
+                && mApkChangeDetector.handleTestAppsPreinstall(e.getKey(), e.getValue(), getDevice())) {
                 continue;
             }
 

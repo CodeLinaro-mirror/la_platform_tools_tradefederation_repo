@@ -1132,7 +1132,10 @@ public class GceManager {
                             || InstanceType.GCE.equals(options.getInstanceType())
                             || InstanceType.CUTTLEFISH.equals(options.getInstanceType()))
                     && remoteFile != null) {
-                collectErrorSignatures(remoteFile);
+                try (CloseableTraceScope ignore =
+                        new CloseableTraceScope("avd:collectErrorSignature")) {
+                    collectErrorSignatures(remoteFile);
+                }
             }
             if (options.useOxygen() && remoteFile != null) {
                 try (CloseableTraceScope ignore =
