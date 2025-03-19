@@ -79,6 +79,17 @@ public class LogCollector {
                                                     "Could not connect to server",
                                                     "fetch_cvd_failure_connect_server")),
                                     new AbstractMap.SimpleEntry<>(
+                                            Pattern.compile(".*vdl_stdout.*"),
+                                            new AbstractMap.SimpleEntry<>(
+                                                    // TODO(b/395472945): remove by 4/1/2025
+                                                    "Unable to download",
+                                                    "fetch_cvd_failure_artifact_not_found")),
+                                    new AbstractMap.SimpleEntry<>(
+                                            Pattern.compile(".*vdl_stdout.*"),
+                                            new AbstractMap.SimpleEntry<>(
+                                                    "Failed to download file: File Not Found",
+                                                    "fetch_cvd_failure_artifact_not_found")),
+                                    new AbstractMap.SimpleEntry<>(
                                             Pattern.compile(".*launcher.*"),
                                             new AbstractMap.SimpleEntry<>(
                                                     "failed to read from socket, retry",
@@ -195,14 +206,20 @@ public class LogCollector {
     /**
      * Collect error signatures from logs.
      *
-     * @param logDir directory of logs pulled from remote host.
+     * @param logPath directory of logs pulled from remote host, or a single file to search for
+     *     error signatures.
      * @return a list of error signatures.
      */
-    public static List<String> collectErrorSignatures(File logDir) {
-        CLog.d("Collect error signature from logs under: %s.", logDir);
+    public static List<String> collectErrorSignatures(File logPath) {
+        CLog.d("Collect error signature from logs under: %s.", logPath);
         List<String> signatures = new ArrayList<>();
         try {
-            Set<String> files = FileUtil.findFiles(logDir, ".*");
+            Set<String> files;
+            if (logPath.isDirectory()) {
+                files = FileUtil.findFiles(logPath, ".*");
+            } else {
+                files = Set.of(logPath.getAbsolutePath());
+            }
             for (String f : files) {
                 File file = new File(f);
                 if (file.isDirectory()) {
