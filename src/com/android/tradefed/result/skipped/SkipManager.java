@@ -107,6 +107,7 @@ public class SkipManager implements IDisableable {
     private String mReasonForSkippingInvocation = "SkipManager decided to skip.";
     private Set<String> mUnchangedModules = new HashSet<>();
     private Map<String, Digest> mImageFileToDigest = new LinkedHashMap<>();
+    private Map<String, Digest> mTestArtifactsToDigest = new LinkedHashMap<>();
 
     /** Setup and initialize the skip manager. */
     public void setup(IConfiguration config, IInvocationContext context) {
@@ -137,6 +138,10 @@ public class SkipManager implements IDisableable {
 
     public Map<String, Digest> getImageToDigest() {
         return mImageFileToDigest;
+    }
+
+    public Map<String, Digest> getTestArtifactsToDigest() {
+        return mTestArtifactsToDigest;
     }
 
     public void setImageAnalysis(ITestDevice device, ContentAnalysisContext analysisContext) {
@@ -178,7 +183,14 @@ public class SkipManager implements IDisableable {
                 Set<String> possibleModules = new HashSet<>();
                 for (ContentAnalysisContext context : mTestArtifactsAnalysisContent) {
                     if (context.analysisMethod().equals(AnalysisMethod.SANDBOX_WORKDIR)) {
-                        possibleModules.addAll(ContentModuleLister.buildModuleList(context));
+                        Set<String> modules = ContentModuleLister.buildModuleList(context);
+                        if (modules == null) {
+                            // If some sort of error occurs, never skip invocation
+                            InvocationMetricLogger.addInvocationMetrics(
+                                    InvocationMetricKey.ERROR_INVOCATION_SKIP, 1);
+                            return false;
+                        }
+                        possibleModules.addAll(modules);
                     }
                 }
                 if (!possibleModules.isEmpty()) {
@@ -258,6 +270,7 @@ public class SkipManager implements IDisableable {
             return false;
         }
         mImageFileToDigest.putAll(results.getImageToDigest());
+        mTestArtifactsToDigest.putAll(results.getArtifactsToDigest());
         boolean presubmit = InvocationContext.isPresubmit(information.getContext());
         if (results.deviceImageChanged()) {
             return false;
