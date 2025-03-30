@@ -24,6 +24,7 @@ import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.IManagedTestDevice;
 import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.device.ITestDevice.RecoveryMode;
+import com.android.tradefed.device.NativeDevice;
 import com.android.tradefed.device.SnapuserdWaitPhase;
 import com.android.tradefed.device.TestDevice;
 import com.android.tradefed.device.TestDeviceState;
@@ -124,15 +125,6 @@ public class IncrementalImageUtil {
         if (tracker == null) {
             CLog.d("Not tracking current baseline image for %s", serialNumber);
         } else {
-            String deviceBuildId = device.getBuildId();
-            if (!tracker.buildId.equals(deviceBuildId)) {
-                CLog.d(
-                        "On-device build (id = %s) isn't matching the cache (id = %s).",
-                        deviceBuildId, tracker.buildId);
-                InvocationMetricLogger.addInvocationMetrics(
-                        InvocationMetricKey.DEVICE_IMAGE_CACHE_MISMATCH, 1);
-                return null;
-            }
             if (tracker.branch.contains("release")) {
                 CLog.d("Skipping incremental flashing for release builds origin.");
                 return null;
@@ -771,6 +763,11 @@ public class IncrementalImageUtil {
 
     private boolean flashStaticPartition(File imageDirectory)
             throws DeviceNotAvailableException, TargetSetupError {
+        // Invalidate properties to be updated after reboot into the new
+        // image.
+        if (mDevice instanceof NativeDevice) {
+            ((NativeDevice) mDevice).invalidatePropertyCache();
+        }
         Map<String, String> envMap = new HashMap<>();
         envMap.put("ANDROID_PRODUCT_OUT", imageDirectory.getAbsolutePath());
         CommandResult fastbootResult =
