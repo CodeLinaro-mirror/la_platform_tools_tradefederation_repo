@@ -15,7 +15,6 @@
  */
 package com.android.tradefed.result.resultdb;
 
-import com.android.resultdb.proto.CreateInvocationRequest;
 import com.android.resultdb.proto.Invocation;
 import com.android.resultdb.proto.TestResult;
 import com.android.resultdb.proto.UpdateInvocationRequest;
@@ -26,11 +25,9 @@ import com.android.resultdb.proto.UpdateInvocationRequest;
  */
 public interface IRecorderClient {
 
-    public Invocation createInvocation(CreateInvocationRequest request);
-
     public Invocation updateInvocation(UpdateInvocationRequest request);
 
-    public Invocation finalizeInvocation(String invocationId);
+    public Invocation finalizeInvocation();
 
     public void uploadTestResult(TestResult result);
 
