@@ -483,6 +483,29 @@ public class FileUtil {
                 CLog.d("Hardlink failed: '%s', falling back to copy.", e.getMessage());
                 copyFile(origFile, destFile);
                 return;
+            } else if (e.getMessage().contains(" Too many links")) {
+                String filePath = origFile.getAbsolutePath();
+                Path path = Paths.get(filePath);
+
+                try {
+                    // Get file attributes - link count
+                    long linkCount = ((Integer) Files.getAttribute(path, "unix:nlink")).intValue();
+                    CLog.d(
+                            "Too many links for file: %s, Hard link count: %d",
+                            origFile.getAbsolutePath(), linkCount);
+                    String destDir = destFile.getParent();
+                    // All hosts are on Linux, so we can use df to get the filesystem stats.
+                    CommandResult result =
+                            RunUtil.getDefault()
+                                    .runTimedCmd(
+                                            10 * 1000, "df", destDir);
+                    if (result.getExitCode() == 0) {
+                        CLog.d("df output for %s: %s", destFile, result.getStdout());
+                    }
+                } catch (IOException ioe) {
+                    CLog.e("Error retrieving file or filesystem stats: " + ioe.getMessage());
+                }
+                throw e;
             }
             throw e;
         }

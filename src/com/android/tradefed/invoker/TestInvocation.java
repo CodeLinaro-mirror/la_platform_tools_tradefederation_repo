@@ -1156,7 +1156,7 @@ public class TestInvocation implements ITestInvocation {
                     .getInvocationData()
                     .containsKey(SubprocessTfLauncher.SUBPROCESS_TAG_NAME)) {
                 if (decision.isAutoRetryEnabled()
-                        && decision.getMaxRetryCount() > 1
+                        && decision.getMaxTestRunAttempts() > 1
                         && !RetryStrategy.NO_RETRY.equals(decision.getRetryStrategy())) {
                     CLog.d(
                             "Auto-retry enabled, using the ResultAggregator to handle multiple"
@@ -1273,7 +1273,7 @@ public class TestInvocation implements ITestInvocation {
                             .getInvocationData()
                             .containsKey(SubprocessTfLauncher.SUBPROCESS_TAG_NAME)
                     && !RunMode.DELEGATED_INVOCATION.equals(mode)) {
-                boolean skipInvocation = config.getSkipManager().shouldSkipInvocation(info);
+                boolean skipInvocation = config.getSkipManager().shouldSkipInvocation(info, config);
                 String skipReason = config.getSkipManager().getInvocationSkipReason();
                 if (!skipInvocation) {
                     if (config.getCommandOptions().getRemoteCacheInstanceName() != null
@@ -1314,6 +1314,12 @@ public class TestInvocation implements ITestInvocation {
                     reportModuleSkip(config, listener);
                     reportHostLog(listener, config);
                     reportInvocationEnded(config, info.getContext(), listener, 0L);
+                    // Still upload results for caching
+                    if (mInvocationProtoResultReporter != null
+                            && !mInvocationProtoResultReporter.stopCaching()) {
+                        InvocationCacheHelper.uploadInvocationResults(
+                                config, mInvocationProtoResultReporter.getOutputFile(), info);
+                    }
                     return;
                 }
             }

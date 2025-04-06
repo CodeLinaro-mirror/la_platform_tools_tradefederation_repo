@@ -17,170 +17,34 @@
 """The script to upload generated artifacts from build server to CAS."""
 
 import argparse
-import copy
-import dataclasses
 import glob
-import json
 import logging
 import os
 import random
 import re
-import shutil
 import subprocess
-import tempfile
 import time
-from typing import Tuple
 
+from artifact_manager import ArtifactManager
+from artifacts import ARTIFACTS
 import cas_metrics_pb2  # type: ignore
-import concurrent.futures
-from google.protobuf import json_format
-
-VERSION = '1.0'
-
-@dataclasses.dataclass
-class ArtifactConfig:
-    """Configuration of an artifact to be uploaded to CAS.
-
-    Attributes:
-        source_path: path to the artifact that relative to the root of source code.
-        unzip: true if the artifact should be unzipped and uploaded as a directory.
-        chunk: true if the artifact should be uploaded with chunking.
-        chunk_fallback: true if a regular version (no chunking) of the artifact should be uploaded.
-        exclude_filters: a list of regular expressions for files that are excluded from uploading.
-    """
-    source_path: str
-    unzip: bool
-    chunk: bool = False
-    chunk_fallback: bool = False
-    exclude_filters: list[str] = dataclasses.field(default_factory=list)
+from uploader import CasInfo
+from uploader import Uploader
 
 
-@dataclasses.dataclass
-class CasInfo:
-    """Basic information of CAS server and client.
-
-    Attributes:
-        cas_instance: the instance name of CAS service.
-        cas_service: the address of CAS service.
-        client_path: path to the CAS uploader client.
-        version: version of the CAS uploader client, in turple format.
-    """
-    cas_instance: str
-    cas_service: str
-    client_path: str
-    client_version: tuple
-
-
-@dataclasses.dataclass
-class UploadResult:
-    """Result of uploading a single artifact with CAS client.
-
-    Attributes:
-        digest: root digest of the artifact.
-        content_details: detail information of all uploaded files inside the uploaded artifact.
-    """
-    digest: str
-    content_details: list[dict[str,any]]
-
-
-@dataclasses.dataclass
-class UploadTask:
-    """Task of uploading a single artifact with CAS client."""
-    artifact: ArtifactConfig
-    path: str
-    working_dir: str
-    metrics_file: str
-
+VERSION = '1.8'
 
 CAS_UPLOADER_PREBUILT_PATH = 'tools/tradefederation/prebuilts/'
 CAS_UPLOADER_PATH = 'tools/content_addressed_storage/prebuilts/'
 CAS_UPLOADER_BIN = 'casuploader'
 
-UPLOADER_TIMEOUT_SECS = 600 # 10 minutes
-AVG_CHUNK_SIZE_IN_KB = 128
-
-DIGESTS_PATH = 'cas_digests.json'
 LOG_PATH = 'logs/cas_uploader.log'
 CAS_METRICS_PATH = 'logs/cas_metrics.pb'
 METRICS_PATH = 'logs/artifact_metrics.json'
-CONTENT_DETAILS_PATH = 'logs/cas_content_details.json'
-CHUNKED_ARTIFACT_NAME_PREFIX = "_chunked_"
-CHUNKED_DIR_ARTIFACT_NAME_PREFIX = "_chunked_dir_"
-MAX_WORKERS_LOWER_BOUND = 2
-MAX_WORKERS_UPPER_BOUND = 6
+MAX_WORKERS_LOWER_BOUND = 5
+MAX_WORKERS_UPPER_BOUND = 7
 MAX_WORKERS = random.randint(MAX_WORKERS_LOWER_BOUND, MAX_WORKERS_UPPER_BOUND)
 
-# Configurations of artifacts will be uploaded to CAS.
-# TODO(b/298890453) Add artifacts after this script is attached to build process.
-# If configs share files, chunking enabled artifacts should come first.
-ARTIFACTS = [
-    # test_suite targets
-    ArtifactConfig('android-catbox.zip', True, exclude_filters=['android-catbox/jdk/.*']),
-    ArtifactConfig('android-csuite.zip', True, exclude_filters=['android-csuite/jdk/.*']),
-    ArtifactConfig('android-cts.zip', True, exclude_filters=['android-cts/jdk/.*']),
-    ArtifactConfig('android-gcatbox.zip', True, exclude_filters=['android-gcatbox/jdk/.*']),
-    ArtifactConfig('android-gts.zip', True, exclude_filters=['android-gts/jdk/.*']),
-    ArtifactConfig('android-mcts.zip', True),
-    ArtifactConfig('android-mts.zip', True, exclude_filters=['android-mts/jdk/.*']),
-    ArtifactConfig('android-pts.zip', True, exclude_filters=['android-pts/jdk/.*']),
-    ArtifactConfig('android-sts.zip', True),
-    ArtifactConfig('android-tvts.zip', True, exclude_filters=['android-tvts/jdk/.*']),
-    ArtifactConfig('android-vts.zip', True),
-    ArtifactConfig('android-wts.zip', True, exclude_filters=['android-wts/jdk/.*']),
-    ArtifactConfig('art-host-tests.zip', True),
-    ArtifactConfig('bazel-test-suite.zip', True),
-    ArtifactConfig('host-unit-tests.zip', True),
-    ArtifactConfig('general-tests.zip', True),
-    ArtifactConfig('general-tests_configs.zip', True),
-    ArtifactConfig('general-tests_host-shared-libs.zip', True),
-    ArtifactConfig('tradefed.zip', True),
-    ArtifactConfig('google-tradefed.zip', True),
-    ArtifactConfig('robolectric-tests.zip', True),
-    ArtifactConfig('ravenwood-tests.zip', True),
-    ArtifactConfig('test_mappings.zip', True),
-
-    # Mainline artifacts
-    ArtifactConfig('*.apex', False),
-    ArtifactConfig('*.apk', False),
-
-    # Device target artifacts
-    ArtifactConfig('androidTest.zip', True),
-    ArtifactConfig('device-tests.zip', True),
-    ArtifactConfig('device-tests_configs.zip', True),
-    ArtifactConfig('device-tests_host-shared-libs.zip', True),
-    ArtifactConfig('performance-tests.zip', True),
-    ArtifactConfig('device-platinum-tests.zip', True),
-    ArtifactConfig('device-platinum-tests_configs.zip', True),
-    ArtifactConfig('device-platinum-tests_host-shared-libs.zip', True),
-    ArtifactConfig('camera-hal-tests.zip', True),
-    ArtifactConfig('camera-hal-tests_configs.zip', True),
-    ArtifactConfig('camera-hal-tests_host-shared-libs.zip', True),
-    ArtifactConfig('device-pixel-tests.zip', True),
-    ArtifactConfig('device-pixel-tests_configs.zip', True),
-    ArtifactConfig('device-pixel-tests_host-shared-libs.zip', True),
-    ArtifactConfig('automotive-tests.zip', True),
-    ArtifactConfig('automotive-general-tests.zip', True),
-    ArtifactConfig('automotive-sdv-tests.zip', True),
-    ArtifactConfig('automotive-sdv-tests_configs.zip', True),
-    ArtifactConfig('*-tests-*zip', True),
-    ArtifactConfig('*-continuous_instrumentation_tests-*zip', True),
-    ArtifactConfig('*-continuous_instrumentation_metric_tests-*zip', True),
-    ArtifactConfig('*-continuous_native_tests-*zip', True),
-    ArtifactConfig('cvd-host_package.tar.gz', False),
-    ArtifactConfig('bootloader.img', False),
-    ArtifactConfig('radio.img', False),
-    ArtifactConfig('*-target_files-*.zip', True),
-    ArtifactConfig('*-img-*zip', True, True, True)
-]
-
-# Artifacts will be uploaded if the config name is set in arguments `--experiment_artifacts`.
-# These configs are usually used to upload artifacts in partial branches/targets for experiment
-# purpose.
-# A sample entry:
-#   "device_image_target_files": ArtifactConfig('*-target_files-*.zip', True)
-EXPERIMENT_ARTIFACT_CONFIGS = {
-    "device_image_proguard_dict": ArtifactConfig('*-proguard-dict-*.zip', False, True, True),
-}
 
 def _init_cas_info() -> CasInfo:
     client_path = _get_client()
@@ -236,279 +100,26 @@ def _get_env_var(key: str, default=None, check=False):
     return value
 
 
-def _parse_additional_artifacts(args) -> list[ArtifactConfig]:
-    additional_artifacts = []
-    for config in args.experiment_artifacts:
-        if config not in EXPERIMENT_ARTIFACT_CONFIGS:
-            logging.warning('Ignore invalid experiment_artifacts: %s', config)
-        else:
-            additional_artifacts.append(EXPERIMENT_ARTIFACT_CONFIGS[config])
-            logging.info(
-                'Added experiment artifact from arguments %s',
-                EXPERIMENT_ARTIFACT_CONFIGS[config].source_path,
-            )
-    return additional_artifacts
-
-
-def _upload(
-        cas_info: CasInfo,
-        artifact: ArtifactConfig,
-        working_dir: str,
-        log_file: str,
-        metrics_file: str,
-) -> UploadResult:
-    """Upload the artifact to CAS by casuploader binary.
-
-    Args:
-      cas_info: the basic CAS server information.
-      artifact: the artifact to be uploaded to CAS.
-      working_dir: the directory for intermediate files.
-      log_file: the file where to add the upload logs.
-      metrics_file: the metrics_file for the artifact.
-
-    Returns: the digest of the uploaded artifact, formatted as "<hash>/<size>".
-      returns None if artifact upload fails.
-    """
-    # `-dump-file-details` only supports on cas uploader V1.0 or later.
-    dump_file_details = cas_info.client_version >= (1, 0)
-    if not dump_file_details:
-        logging.warning('-dump-file-details is not enabled')
-
-    # `-dump-metrics` only supports on cas uploader V1.3 or later.
-    dump_metrics = cas_info.client_version >= (1, 3)
-    if not dump_metrics:
-        logging.warning('-dump-metrics is not enabled')
-
-    with tempfile.NamedTemporaryFile(mode='w+') as digest_file, tempfile.NamedTemporaryFile(
-      mode='w+') as content_details_file:
-        logging.info(
-            'Uploading %s to CAS instance %s', artifact.source_path, cas_info.cas_instance
-        )
-
-        cmd = [
-            cas_info.client_path,
-            '-cas-instance',
-            cas_info.cas_instance,
-            '-cas-addr',
-            cas_info.cas_service,
-            '-dump-digest',
-            digest_file.name,
-            '-use-adc',
-        ]
-
-        cmd = cmd + _path_for_artifact(artifact, working_dir)
-
-        if artifact.chunk:
-            cmd = cmd + ['-chunk', '-avg-chunk-size', str(AVG_CHUNK_SIZE_IN_KB)]
-
-        for exclude_filter in artifact.exclude_filters:
-            cmd = cmd + ['-exclude-filters', exclude_filter]
-
-        if dump_file_details:
-            cmd = cmd + ['-dump-file-details', content_details_file.name]
-
-        if dump_metrics:
-            cmd = cmd + ['-dump-metrics', metrics_file]
-
-        try:
-            logging.info('Running command: %s', cmd)
-            with open(log_file, 'a', encoding='utf8') as outfile:
-                subprocess.run(
-                    cmd,
-                    check=True,
-                    text=True,
-                    stdout=outfile,
-                    stderr=subprocess.STDOUT,
-                    encoding='utf-8',
-                    timeout=UPLOADER_TIMEOUT_SECS
-                )
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
-            logging.warning(
-                'Failed to upload %s to CAS instance %s. Skip.\nError message: %s\nLog: %s',
-                artifact.source_path, cas_info.cas_instance, e, e.stdout,
-            )
-            return None
-        except subprocess.SubprocessError as e:
-            logging.warning('Failed to upload %s to CAS instance %s. Skip.\n. Error %s',
-                artifact.source_path, cas_info.cas_instance, e)
-            return None
-
-        # Read digest of the root directory or file from dumped digest file.
-        digest = digest_file.read()
-        if digest:
-            logging.info('Uploaded %s to CAS. Digest: %s', artifact.source_path, digest)
-        else:
-            logging.warning(
-                'No digest is dumped for file %s, the uploading may fail.', artifact.source_path)
-            return None
-
-        content_details = None
-        if dump_file_details:
-            try:
-                content_details = json.loads(content_details_file.read())
-            except json.JSONDecodeError as e:
-                logging.warning('Failed to parse uploaded content details: %s', e)
-
-        return UploadResult(digest, content_details)
-
-
-def _path_for_artifact(artifact: ArtifactConfig, working_dir: str) -> [str]:
-    if artifact.unzip:
-        return ['-zip-path', artifact.source_path]
-    if artifact.chunk:
-        return ['-file-path', artifact.source_path]
-    # TODO(b/250643926) This is a workaround to handle non-directory files.
-    tmp_dir = tempfile.mkdtemp(dir=working_dir)
-    target_path = os.path.join(tmp_dir, os.path.basename(artifact.source_path))
-    shutil.copy(artifact.source_path, target_path)
-    return ['-dir-path', tmp_dir]
-
-
-def _output_results(
-        cas_info: CasInfo,
-        output_dir: str,
-        digests: dict[str, str],
-        content_details: list[dict[str, any]],
-):
-    digests_output = {
-        'cas_instance': cas_info.cas_instance,
-        'cas_service': cas_info.cas_service,
-        'client_version': '.'.join(map(str, cas_info.client_version)),
-        'files': digests,
-    }
-    output_path = os.path.join(output_dir, DIGESTS_PATH)
-    with open(output_path, 'w', encoding='utf8') as writer:
-        writer.write(json.dumps(digests_output, sort_keys=True, indent=2))
-    logging.info('Output digests to %s', output_path)
-
-    output_path = os.path.join(output_dir, CONTENT_DETAILS_PATH)
-    with open(output_path, 'w', encoding='utf8') as writer:
-        writer.write(json.dumps(content_details, sort_keys=True, indent=2))
-    logging.info('Output uploaded content details to %s', output_path)
-
-
-def _upload_wrapper(
-    cas_info: CasInfo, log_file: str, task: UploadTask
-) -> Tuple[UploadResult, UploadTask]:
-    return _upload(
-        cas_info,
-        task.artifact,
-        task.working_dir,
-        log_file,
-        task.metrics_file,
-    ), task
-
-
-def _upload_all_artifacts(cas_info: CasInfo, all_artifacts: ArtifactConfig,
-    dist_dir: str, working_dir: str, log_file:str, cas_metrics: str):
-    file_digests = {}
-    content_details = []
-    skip_files = []
-    _add_fallback_artifacts(all_artifacts)
-
-    # Populate upload tasks
-    tasks = []
-    for artifact in all_artifacts:
-        for f in glob.glob(dist_dir + '/**/' + artifact.source_path, recursive=True):
-            rel_path = _get_relative_path(dist_dir, f)
-            path = _artifact_path(rel_path, artifact.chunk, artifact.unzip)
-
-            # Avoid redundant upload if multiple ArtifactConfigs share files.
-            if path in skip_files:
-                continue
-            skip_files.append(path)
-
-            task_artifact = copy.copy(artifact)
-            task_artifact.source_path = f
-            _, task_metrics_file = tempfile.mkstemp(dir=working_dir)
-            task = UploadTask(task_artifact, path, working_dir, task_metrics_file)
-            tasks.append(task)
-
-    # Upload artifacts in parallel
-    logging.info('Uploading %d files, max workers = %d', len(tasks), MAX_WORKERS)
-    with concurrent.futures.ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
-        futures = [executor.submit(_upload_wrapper, cas_info, log_file, task) for task in tasks]
-
-        for future in concurrent.futures.as_completed(futures):
-            result, task = future.result()
-            if result and result.digest:
-                file_digests[task.path] = result.digest
-            else:
-                logging.warning(
-                    'Skip to save the digest of file %s, the uploading may fail',
-                    task.path,
-                )
-            if result and result.content_details:
-                content_details.append({"artifact": task.path, "details": result.content_details})
-            else:
-                logging.warning('Skip to save the content details of file %s', task.path)
-
-            # Add artifact metrics to cas_metrics
-            if os.path.exists(task.metrics_file):
-                _add_artifact_metrics(task.metrics_file, cas_metrics)
-                os.remove(task.metrics_file)
-
-    _output_results(
-        cas_info,
-        dist_dir,
-        file_digests,
-        content_details,
-    )
-
-
-def _add_artifact_metrics(metrics_file: str, cas_metrics: cas_metrics_pb2.CasMetrics):
-    try:
-        with open(metrics_file, "r", encoding='utf8') as file:
-            json_metrics = json.load(file)
-            cas_metrics.artifacts.append(
-                json_format.ParseDict(json_metrics, cas_metrics_pb2.ArtifactMetrics())
-            )
-
-    except FileNotFoundError:
-        logging.exception("File not found: %s", metrics_file)
-    except json_format.ParseError as e:  # Catch any other unexpected errors
-        logging.exception("Error converting Json to protobuf: %s", e)
-
-
-def _add_fallback_artifacts(artifacts: list[ArtifactConfig]):
-    """Add a fallback artifact if chunking is enabled for an artifact.
-
-    Upload a regular version of the artifact if chunking is enabled for an artifact.
-    """
-    for artifact in artifacts:
-        if artifact.chunk and artifact.chunk_fallback:
-            fallback_artifact = copy.copy(artifact)
-            fallback_artifact.chunk = False
-            artifacts.append(fallback_artifact)
-
-
-def _get_relative_path(dir: str, file: str) -> str:
-    try:
-        return os.path.relpath(file, dir)
-    except ValueError as e:
-        print(f"Error calculating relative path: {e}")  # should never happen
-        return os.path.basename(file)
-
-
-def _artifact_path(path: str, chunk: bool, unzip: bool) -> str:
-    if not chunk:
-        return path
-    if unzip:
-        return CHUNKED_DIR_ARTIFACT_NAME_PREFIX + path
-    return CHUNKED_ARTIFACT_NAME_PREFIX + path
-
-
 def main():
     """Uploads the specified artifacts to CAS."""
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        '--experiment_artifacts',
+        '--artifacts',
         required=False,
         action='append',
         default=[],
-        help='Name of configuration which artifact to upload',
+        help='Override preset artifacts, e.g. "--artifacts \'img=./*-img-*zip unzip chunk=False\'"',
     )
-    args = parser.parse_args()
+    parser.add_argument(
+        '--list',
+        action='store_true',
+        help='List preset artifacts and exit',
+    )
+    parser.add_argument(
+        '--dryrun',
+        action='store_true',
+        help='List files to upload and exit',
+    )
 
     dist_dir = _get_env_var('DIST_DIR', check=True)
     log_file = os.path.join(dist_dir, LOG_PATH)
@@ -521,18 +132,22 @@ def main():
     logging.info('Content uploader version: %s', VERSION)
     logging.info('Environment variables of running server: %s', os.environ)
 
-    additional_artifacts = _parse_additional_artifacts(args)
-    cas_info = _init_cas_info()
-
-    with tempfile.TemporaryDirectory() as working_dir:
-        logging.info('The working dir is %s', working_dir)
+    try:
         start = time.time()
-        cas_metrics = cas_metrics_pb2.CasMetrics()
-        _upload_all_artifacts(cas_info, ARTIFACTS + additional_artifacts,
-            dist_dir, working_dir, log_file, cas_metrics)
+
+        args = parser.parse_args()
+        artifacts = ArtifactManager(ARTIFACTS).override_artifacts(args).artifacts()
+        if args.list:
+            for name, artifact in artifacts.items():
+                print(f"{name:<30}={artifact}")
+
+        cas_info = _init_cas_info()
+        cas_metrics = Uploader(cas_info).upload(list(artifacts.values()),
+                dist_dir, MAX_WORKERS, args.dryrun)
+
         elapsed = time.time() - start
         logging.info('Total time of uploading build artifacts to CAS: %d seconds',
-                     elapsed)
+                    elapsed)
         cas_metrics.time_ms = int(elapsed * 1000)
         cas_metrics.client_version = '.'.join([str(num) for num in cas_info.client_version])
         cas_metrics.uploader_version = VERSION
@@ -543,6 +158,8 @@ def main():
             with open(cas_metrics_file, "wb") as file:
                 file.write(serialized_metrics)
             logging.info('Output cas metrics to: %s', cas_metrics_file)
+    except ValueError as e:
+        logging.exception("Unexpected error: %s", e)
 
 
 if __name__ == '__main__':

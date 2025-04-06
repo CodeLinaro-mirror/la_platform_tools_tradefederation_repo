@@ -15,28 +15,74 @@
  */
 package com.android.tradefed.result.resultdb;
 
+import com.android.resultdb.proto.BatchCreateTestResultsRequest;
 import com.android.resultdb.proto.CreateInvocationRequest;
+import com.android.resultdb.proto.CreateTestResultRequest;
+import com.android.resultdb.proto.FinalizeInvocationRequest;
 import com.android.resultdb.proto.Invocation;
+import com.android.resultdb.proto.RecorderGrpc;
 import com.android.resultdb.proto.TestResult;
 import com.android.resultdb.proto.UpdateInvocationRequest;
 import com.android.tradefed.log.LogUtil.CLog;
 
+import com.google.auth.Credentials;
+import com.google.auth.oauth2.GoogleCredentials;
+import com.google.common.base.Strings;
+
+import io.grpc.CallOptions;
+import io.grpc.Channel;
+import io.grpc.ClientCall;
+import io.grpc.ClientInterceptor;
+import io.grpc.ForwardingClientCall;
+import io.grpc.ForwardingClientCallListener.SimpleForwardingClientCallListener;
+import io.grpc.ManagedChannel;
+import io.grpc.ManagedChannelBuilder;
+import io.grpc.Metadata;
+import io.grpc.MethodDescriptor;
+import io.grpc.auth.MoreCallCredentials;
+
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.Executors;
 
 /** ResultDB recorder client that uploads test results to ResultDB. */
 public class Client implements IRecorderClient {
 
+    // The key for the update token used to create/update resources undera ResultDB invocation.
+    private static final Metadata.Key<String> UPDATE_TOKEN_METADATA_KEY =
+            Metadata.Key.of("update-token", Metadata.ASCII_STRING_MARSHALLER);
     private final Uploader mUploader;
     private final Thread mUploadThread;
-    // The id of the ResultDB invocation to upload results to.
-    // Currently only one ResultDB invocation per TF invocation is supported.
-    private final String mInvocationId;
-    private final String mUpdateToken;
+    // The id of the ResultDB invocation used in upload results, update and finalize invocation
+    // request. Currently only one ResultDB invocation per TF invocation is supported.
+    private String mInvocationId;
+    private String mUpdateToken;
 
-    private Client(String invocationId, String updateToken) {
-        mInvocationId = invocationId;
-        mUpdateToken = updateToken;
+    private final RecorderGrpc.RecorderBlockingStub mStub;
+    private final Credentials mCredentials;
+
+    // Both prod and staging Tradedfed instances should report to ResultDB prod server.
+    public static final String SERVER_ADDRESS = "results.api.cr.dev";
+    public static final int SERVER_PORT = 443;
+
+    private Client() {
+        try {
+            mCredentials = GoogleCredentials.getApplicationDefault();
+        } catch (IOException e) {
+            throw new RuntimeException("Failed to get application default credentials", e);
+        }
+        ManagedChannel channel =
+                ManagedChannelBuilder.forAddress(SERVER_ADDRESS, SERVER_PORT)
+                        .executor(Executors.newCachedThreadPool())
+                        .maxInboundMessageSize(32 * 1024)
+                        .build();
+        RecorderGrpc.RecorderBlockingStub stub =
+                RecorderGrpc.newBlockingStub(channel)
+                        .withCallCredentials(MoreCallCredentials.from(mCredentials))
+                        .withInterceptors(recorderInterceptor());
+        mStub = stub;
         mUploader = new Uploader();
         mUploadThread = new Thread(mUploader, "Recorder upload thread");
         mUploadThread.setDaemon(true);
@@ -44,14 +90,70 @@ public class Client implements IRecorderClient {
     }
 
     public static IRecorderClient create(String invocationId, String updateToken) {
-        return new Client(invocationId, updateToken);
+        Client client = new Client();
+        client.mInvocationId = invocationId;
+        client.mUpdateToken = updateToken;
+        return client;
     }
 
-    @Override
-    public Invocation createInvocation(CreateInvocationRequest request) {
-        // TODO: Call recorder grpc client to create invocation.
-        CLog.i("Creating invocation: %s", request.toString());
-        return request.getInvocation();
+    public static IRecorderClient createWithNewInvocation(CreateInvocationRequest request) {
+        Client client = new Client();
+        Invocation invocation = client.createInvocation(request);
+        client.mInvocationId = invocation.getName().replace("invocations/", "");
+        return client;
+    }
+
+    // Interceptor that adds the update token to requests.
+    private ClientInterceptor recorderInterceptor() {
+        ClientInterceptor clientInterceptor =
+                new ClientInterceptor() {
+                    @Override
+                    public <ReqT, RespT> ClientCall<ReqT, RespT> interceptCall(
+                            MethodDescriptor<ReqT, RespT> method,
+                            CallOptions callOptions,
+                            Channel next) {
+                        ClientCall<ReqT, RespT> delegate = next.newCall(method, callOptions);
+                        return new ForwardingClientCall.SimpleForwardingClientCall<ReqT, RespT>(
+                                delegate) {
+                            @Override
+                            public void start(Listener<RespT> responseListener, Metadata headers) {
+                                if (!Strings.isNullOrEmpty(mUpdateToken)) {
+                                    // Add update token to request header.
+                                    headers.put(UPDATE_TOKEN_METADATA_KEY, mUpdateToken);
+                                }
+
+                                super.start(
+                                        new SimpleForwardingClientCallListener<RespT>(
+                                                responseListener) {
+                                            @Override
+                                            public void onHeaders(Metadata headers) {
+                                                String fullMethodName = method.getFullMethodName();
+                                                if (fullMethodName.equals(
+                                                        "luci.resultdb.v1.Recorder/CreateInvocation")) {
+                                                    String updateToken =
+                                                            headers.get(UPDATE_TOKEN_METADATA_KEY);
+
+                                                    if (!Strings.isNullOrEmpty(updateToken)) {
+                                                        // Retrieve the update token from the
+                                                        // response header.
+                                                        mUpdateToken = updateToken;
+                                                    }
+                                                }
+                                                super.onHeaders(headers);
+                                            }
+                                        },
+                                        headers);
+                            }
+                        };
+                    }
+                };
+        return clientInterceptor;
+    }
+
+    private Invocation createInvocation(CreateInvocationRequest request) {
+        Invocation invocation = mStub.createInvocation(request);
+        CLog.i("Created invocation: %s", invocation.getName());
+        return invocation;
     }
 
     @Override
@@ -62,10 +164,12 @@ public class Client implements IRecorderClient {
     }
 
     @Override
-    public Invocation finalizeInvocation(String invocationId) {
-        // TODO: Call recorder grpc client to finalize invocation.
-        CLog.i("Finalize invocation: %s", invocationId);
-        return Invocation.getDefaultInstance();
+    public Invocation finalizeInvocation() {
+        CLog.i("Finalizing invocation: %s", mInvocationId);
+        return mStub.finalizeInvocation(
+                FinalizeInvocationRequest.newBuilder()
+                        .setName("invocations/" + mInvocationId)
+                        .build());
     }
 
     @Override
@@ -163,11 +267,16 @@ public class Client implements IRecorderClient {
         }
 
         private void upload(List<TestResult> allResults) {
-            // TODO: Call recorder grpc client to upload test results.
-            CLog.i(
-                    "Uploading %d results to invocation %s with update token %s",
-                    allResults.size(), mInvocationId, mUpdateToken);
-            CLog.i("Uploading results request %s", allResults.toString());
+            BatchCreateTestResultsRequest.Builder request =
+                    BatchCreateTestResultsRequest.newBuilder()
+                            .setInvocation(String.format("invocations/%s", mInvocationId))
+                            .setRequestId(UUID.randomUUID().toString());
+            for (TestResult result : allResults) {
+                request.addRequests(
+                        CreateTestResultRequest.newBuilder().setTestResult(result).build());
+            }
+            mStub.batchCreateTestResults(request.build());
+            CLog.i("Uploaded %d results to invocation %s", allResults.size(), mInvocationId);
         }
     }
 }

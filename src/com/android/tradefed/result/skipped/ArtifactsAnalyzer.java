@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 package com.android.tradefed.result.skipped;
+
 import com.android.tradefed.build.BuildInfoKey.BuildInfoFileKey;
 import com.android.tradefed.build.IBuildInfo;
 import com.android.tradefed.build.content.ContentAnalysisContext;
@@ -21,6 +22,7 @@ import com.android.tradefed.build.content.ContentAnalysisContext.AnalysisMethod;
 import com.android.tradefed.build.content.ContentAnalysisResults;
 import com.android.tradefed.build.content.ImageContentAnalyzer;
 import com.android.tradefed.build.content.TestContentAnalyzer;
+import com.android.tradefed.config.IConfiguration;
 import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.device.NullDevice;
 import com.android.tradefed.invoker.InvocationContext;
@@ -36,6 +38,7 @@ import com.android.tradefed.util.SystemUtil;
 import build.bazel.remote.execution.v2.Digest;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -46,6 +49,7 @@ public class ArtifactsAnalyzer {
     // A build attribute describing that the device image didn't change from base build
     public static final String DEVICE_IMAGE_NOT_CHANGED = "DEVICE_IMAGE_NOT_CHANGED";
     private final TestInformation information;
+    private final IConfiguration configuration;
     private final MultiMap<ITestDevice, ContentAnalysisContext> mImageAnalysis;
     private final List<ContentAnalysisContext> mTestArtifactsAnalysisContent;
     private final List<String> mModulesDiscovered;
@@ -54,12 +58,14 @@ public class ArtifactsAnalyzer {
 
     public ArtifactsAnalyzer(
             TestInformation information,
+            IConfiguration configuration,
             MultiMap<ITestDevice, ContentAnalysisContext> imageAnalysis,
             List<ContentAnalysisContext> testAnalysisContexts,
             List<String> moduleDiscovered,
             List<String> dependencyFiles,
             AnalysisHeuristic analysisLevel) {
         this.information = information;
+        this.configuration = configuration;
         this.mImageAnalysis = imageAnalysis;
         this.mTestArtifactsAnalysisContent = testAnalysisContexts;
         this.mModulesDiscovered = moduleDiscovered;
@@ -72,11 +78,16 @@ public class ArtifactsAnalyzer {
             return null;
         }
         List<BuildAnalysis> reports = new ArrayList<>();
+        int i = 0;
         for (Entry<ITestDevice, IBuildInfo> deviceBuild :
                 information.getContext().getDeviceBuildMap().entrySet()) {
             BuildAnalysis report =
-                    analyzeArtifact(deviceBuild, mImageAnalysis.get(deviceBuild.getKey()));
+                    analyzeArtifact(
+                            deviceBuild,
+                            mImageAnalysis.get(deviceBuild.getKey()),
+                            configuration.getDeviceConfig().get(i).isFake());
             reports.add(report);
+            i++;
         }
         if (reports.size() > 1) {
             InvocationMetricLogger.addInvocationMetrics(
@@ -90,6 +101,9 @@ public class ArtifactsAnalyzer {
             if (mTestArtifactsAnalysisContent.isEmpty()) {
                 // Couldn't do analysis, assume changes
                 finalReport.setChangesInTests(true);
+                Map<String, Digest> errorMap = new HashMap<String, Digest>();
+                errorMap.put(TestContentAnalyzer.TESTS_DIR_KEY, null);
+                finalReport.addTestArtifactsDigestMapping(errorMap);
             } else {
                 try (CloseableTraceScope ignored =
                         new CloseableTraceScope(
@@ -104,6 +118,9 @@ public class ArtifactsAnalyzer {
                     ContentAnalysisResults analysisResults = analyzer.evaluate();
                     if (analysisResults == null) {
                         finalReport.setChangesInTests(true);
+                        Map<String, Digest> errorMap = new HashMap<String, Digest>();
+                        errorMap.put(TestContentAnalyzer.TESTS_DIR_KEY, null);
+                        finalReport.addTestArtifactsDigestMapping(errorMap);
                     } else {
                         CLog.d("%s", analysisResults.toString());
                         finalReport.setChangesInTests(analysisResults.hasAnyTestsChange());
@@ -111,6 +128,8 @@ public class ArtifactsAnalyzer {
                             finalReport.addUnchangedModules(analysisResults.getUnchangedModules());
                         }
                         finalReport.addImageDigestMapping(analysisResults.getImageToDigest());
+                        finalReport.addTestArtifactsDigestMapping(
+                                analysisResults.getArtifactToDigest());
                     }
                 } catch (RuntimeException e) {
                     CLog.e(e);
@@ -123,12 +142,15 @@ public class ArtifactsAnalyzer {
     }
 
     private BuildAnalysis analyzeArtifact(
-            Entry<ITestDevice, IBuildInfo> deviceBuild, List<ContentAnalysisContext> context) {
+            Entry<ITestDevice, IBuildInfo> deviceBuild,
+            List<ContentAnalysisContext> context,
+            boolean isFake) {
         ITestDevice device = deviceBuild.getKey();
         IBuildInfo build = deviceBuild.getValue();
         Map<String, Digest> imageToDigest = new LinkedHashMap<>();
         boolean deviceImageChanged = true; // anchor toward changing
-        if (device.getIDevice() != null
+        if (!isFake
+                && device.getIDevice() != null
                 && device.getIDevice().getClass().isAssignableFrom(NullDevice.class)) {
             deviceImageChanged = false; // No device image
             InvocationMetricLogger.addInvocationMetrics(
