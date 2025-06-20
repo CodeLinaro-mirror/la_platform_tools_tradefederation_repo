@@ -287,6 +287,13 @@ public class InvocationMetricLogger {
         CAS_DOWNLOAD_DIR_PREPARE_TIME("cas_download_dir_prepare_time_ms", true),
         CAS_DOWNLOAD_FILE_DOWNLOAD_TIME("cas_download_file_download_time_ms", true),
         CAS_DOWNLOAD_CHUNK_RESTORE_TIME("cas_download_chunk_restore_time_ms", true),
+        CAS_DOWNLOAD_E2E_TIME("cas_download_e2e_time_ms", true),
+        // Records CAS mount metrics
+        CAS_MOUNT_TIMEOUT_COUNT("cas_mount_timeout_count", true),
+        CAS_MOUNT_SUCCESS_COUNT("cas_mount_success_count", true),
+        CAS_MOUNT_FAILURE_COUNT("cas_mount_failure_count", true),
+        CAS_MOUNT_SUCCESS_TIME_MS("cas_mount_success_time_ms", true),
+        CAS_MOUNT_FAILURE_TIME_MS("cas_mount_failure_time_ms", true),
 
         // Download Cache
         CACHE_HIT_COUNT("cache_hit_count", true),
@@ -433,6 +440,10 @@ public class InvocationMetricLogger {
         INVOCATION_CACHE_HIT("invocation_cache_hit", true),
         INVOCATION_CACHE_HIT_WITH_FAILURE("invocation_cache_hit_with_failure", true),
 
+        // AI metrics
+        PROMPT_REQUEST_COUNT("prompt_request_count", true),
+        LOG_ONLY_PROMPT_REQUEST_COUNT("log_only_prompt_request_count", true),
+
         // Oxygenation metrics
         PORTFORWARD_LHP_SUCCESS_COUNT("portfoward_lhp_success_count", true),
         PORTFORWARD_LHP_FAIL_COUNT("portfoward_lhp_fail_count", true),
@@ -464,6 +475,7 @@ public class InvocationMetricLogger {
     /** Grouping allows to log several groups under a same key. */
     public enum InvocationGroupMetricKey {
         TEST_TYPE_COUNT("test-type-count", true),
+        TEST_TYPE_FAILURE_COUNT("test-type-failure-count", true),
         TARGET_PREPARER_SETUP_LATENCY("target-preparer-setup-latency", true),
         TARGET_PREPARER_TEARDOWN_LATENCY("target-preparer-teardown-latency", true),
         LAB_PREPARER_SETUP_LATENCY("lab-preparer-setup-latency", true),

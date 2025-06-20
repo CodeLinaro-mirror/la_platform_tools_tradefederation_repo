@@ -31,6 +31,7 @@ import com.android.tradefed.config.ConfigurationException;
 import com.android.tradefed.config.DynamicRemoteFileResolver;
 import com.android.tradefed.config.GlobalConfiguration;
 import com.android.tradefed.config.IConfiguration;
+import com.android.tradefed.config.IConfigurationReceiver;
 import com.android.tradefed.config.IDeviceConfiguration;
 import com.android.tradefed.config.filter.OptionFetcher;
 import com.android.tradefed.config.proxy.AutomatedReporters;
@@ -76,6 +77,7 @@ import com.android.tradefed.log.ITestLogger;
 import com.android.tradefed.log.LogRegistry;
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.log.StdoutLogger;
+import com.android.tradefed.postprocessor.AutoLogProcessor;
 import com.android.tradefed.postprocessor.IPostProcessor;
 import com.android.tradefed.result.ActionInProgress;
 import com.android.tradefed.result.ByteArrayInputStreamSource;
@@ -1172,10 +1174,14 @@ public class TestInvocation implements ITestInvocation {
                 }
             }
 
-            if (!config.getPostProcessors().isEmpty()) {
+            List<IPostProcessor> postProcessors = config.getPostProcessors();
+            // Add automated processors
+            for (AutoLogProcessor auto : config.getCommandOptions().getAutoLogProcessors()) {
+                postProcessors.add(auto.getInstanceForValue());
+            }
+            if (!postProcessors.isEmpty()) {
                 ITestInvocationListener forwarder = new ResultAndLogForwarder(allListeners);
                 // Post-processors are the first layer around the final reporters.
-                List<IPostProcessor> postProcessors = config.getPostProcessors();
                 if (config.getCommandOptions().keepPostProcessorOrder()) {
                     // reverse the post-processor list so that the first post-processor in the list
                     // becomes the outermost post-processor and the first to receive events.
@@ -1186,6 +1192,9 @@ public class TestInvocation implements ITestInvocation {
                         CLog.d("%s has been disabled. skipping.", postProcessor);
                     } else {
                         forwarder = postProcessor.init(forwarder);
+                        if (postProcessor instanceof IConfigurationReceiver) {
+                            ((IConfigurationReceiver) postProcessor).setConfiguration(config);
+                        }
                     }
                 }
                 listener =
