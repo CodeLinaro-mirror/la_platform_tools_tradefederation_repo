@@ -528,7 +528,20 @@ public class TestInvocation implements ITestInvocation {
             try (CloseableTraceScope ignore =
                     new CloseableTraceScope(InvocationMetricKey.test_cleanup.name())) {
                 // Clean up host.
-                invocationPath.doCleanUp(context, config, exception);
+                try {
+                    invocationPath.doCleanUp(context, config, exception);
+                } catch (Throwable e) {
+                    tearDownException = e;
+                    CLog.e("Exception during clean up: %s", tearDownException.toString());
+                    CLog.e(tearDownException);
+                    if (exception == null) {
+                        // only report when the exception is new during tear down
+                        reportFailure(
+                                createFailureFromException(
+                                        tearDownException, FailureStatus.INFRA_FAILURE),
+                                listener);
+                    }
+                }
                 waitForSnapuserd(
                         testInfo, config, SnapuserdWaitPhase.BLOCK_BEFORE_RELEASING, false);
                 if (mSoftStopRequestTime != null) { // soft stop occurred
@@ -1174,8 +1187,11 @@ public class TestInvocation implements ITestInvocation {
                 }
             }
 
-            List<IPostProcessor> postProcessors = config.getPostProcessors();
+            List<IPostProcessor> postProcessors = new ArrayList<>(config.getPostProcessors());
             // Add automated processors
+            if (config.getCommandOptions().enableDefaultLogProcessors()) {
+                postProcessors.add(AutoLogProcessor.GEMINI_AI_DEBUGGING.getInstanceForValue());
+            }
             for (AutoLogProcessor auto : config.getCommandOptions().getAutoLogProcessors()) {
                 postProcessors.add(auto.getInstanceForValue());
             }
@@ -1185,7 +1201,9 @@ public class TestInvocation implements ITestInvocation {
                 if (config.getCommandOptions().keepPostProcessorOrder()) {
                     // reverse the post-processor list so that the first post-processor in the list
                     // becomes the outermost post-processor and the first to receive events.
-                    Collections.reverse(postProcessors);
+                    List<IPostProcessor> tmpList = new ArrayList<>(postProcessors);
+                    Collections.reverse(tmpList);
+                    postProcessors = tmpList;
                 }
                 for (IPostProcessor postProcessor : postProcessors) {
                     if (postProcessor.isDisabled()) {
