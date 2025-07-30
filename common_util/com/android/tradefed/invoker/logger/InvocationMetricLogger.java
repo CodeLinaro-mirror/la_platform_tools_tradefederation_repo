@@ -229,6 +229,7 @@ public class InvocationMetricLogger {
         FLASHING_PERMIT_LATENCY("flashing_permit_latency_ms", true),
         FLASHING_METHOD("flashing_method", false),
         FLASHSTATION_DOWNLOAD_SIZE("flashstation_download_size_bytes", true),
+        FLASHSTATION_VERSION("flashstation_version", false),
         DOWNLOAD_PERMIT_LATENCY("download_permit_latency_ms", true),
         // Unzipping metrics
         UNZIP_TESTS_DIR_TIME("unzip_tests_dir_time_ms", true),
@@ -255,6 +256,8 @@ public class InvocationMetricLogger {
 
         // CAS downloader metrics
         CAS_VERSION("cas_version", false),
+        CAS_VIEWER_VERSION("cas_viewer_version", false),
+        CAS_CONVERTER_VERSION("cas_converter_version", false),
         CAS_DOWNLOAD_ERRORS("cas_download_errors", true),
         CAS_DOWNLOAD_ERROR_FILES("cas_download_error_files", true),
         CAS_DOWNLOAD_ERROR_BUILD_ID("cas_download_error_build_id", true),
