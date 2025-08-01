@@ -53,6 +53,7 @@ import com.google.common.base.Strings;
 
 import org.apache.commons.compress.archivers.zip.ZipFile;
 
+import java.awt.Graphics2D;
 import java.awt.Image;
 import java.awt.image.BufferedImage;
 import java.io.BufferedReader;
@@ -433,73 +434,50 @@ public class TestDevice extends NativeDevice {
     /** Internal Helper method to get the bugreportz zip file as a {@link File}. */
     @VisibleForTesting
     protected File getBugreportzInternal() {
-        CollectingOutputReceiver receiver = new CollectingOutputReceiver();
         // Does not rely on {@link ITestDevice#executeAdbCommand(String...)} because it does not
         // provide a timeout.
+        File zipFile = null;
         try {
-            executeShellCommand(
-                    BUGREPORTZ_CMD,
-                    receiver,
-                    getOptions().getBugreportzTimeout(),
-                    TimeUnit.MILLISECONDS,
-                    0 /* don't retry */);
-            String output = receiver.getOutput().trim();
-            Matcher match = BUGREPORTZ_RESPONSE_PATTERN.matcher(output);
-            if (!match.find()) {
-                CLog.e("Something went went wrong during bugreportz collection: '%s'", output);
+            zipFile = FileUtil.createTempFile("bugreportz", ".zip");
+            List<String> adbBugreportCmd = new ArrayList<>();
+            adbBugreportCmd.add("bugreport");
+            adbBugreportCmd.add(zipFile.getAbsolutePath());
+            long timeout = TimeUnit.MILLISECONDS.toMillis(getOptions().getBugreportzTimeout());
+            CommandResult res =
+                    executeAdbV2Command(
+                            timeout, new HashMap<>(), 0, adbBugreportCmd.toArray(new String[0]));
+            if (!CommandStatus.SUCCESS.equals(res.getStatus())) {
+                CLog.e(
+                        "Something went went wrong during bugreportz collection: '%s'",
+                        res.getStdout());
+                FileUtil.deleteFile(zipFile);
                 return null;
-            } else {
-                String remoteFilePath = match.group(2);
-                if (Strings.isNullOrEmpty(remoteFilePath)) {
-                    CLog.e("Invalid bugreportz path found from output: %s", output);
-                    return null;
-                }
-                File zipFile = null;
-                try {
-                    if (!doesFileExist(remoteFilePath)) {
-                        CLog.e("Did not find bugreportz at: '%s'", remoteFilePath);
-                        return null;
-                    }
-                    // Create a placeholder to replace the file
-                    zipFile = FileUtil.createTempFile("bugreportz", ".zip");
-                    // pull
-                    pullFile(remoteFilePath, zipFile);
-                    String bugreportDir =
-                            remoteFilePath.substring(0, remoteFilePath.lastIndexOf('/'));
-                    if (!bugreportDir.isEmpty()) {
-                        // clean bugreport files directory on device
-                        deleteFile(String.format("%s/*", bugreportDir));
-                    }
-
-                    return zipFile;
-                } catch (IOException e) {
-                    CLog.e("Failed to create the temporary file.");
-                    return null;
-                }
             }
+            return zipFile;
+        } catch (IOException e) {
+            CLog.e("Failed to create the output stream file.");
+            CLog.e(e);
+            FileUtil.deleteFile(zipFile);
         } catch (DeviceNotAvailableException e) {
             CLog.e("Device %s became unresponsive while retrieving bugreportz", getSerialNumber());
             CLog.e(e);
+            FileUtil.deleteFile(zipFile);
         }
         return null;
     }
 
     protected InputStreamSource getBugreportInternal() {
-        CollectingByteOutputReceiver receiver = new CollectingByteOutputReceiver();
         try {
-            executeShellCommand(
-                    BUGREPORT_CMD,
-                    receiver,
-                    BUGREPORT_TIMEOUT,
-                    TimeUnit.MILLISECONDS,
-                    0 /* don't retry */);
+            CommandResult res =
+                    executeShellV2Command(
+                            BUGREPORT_CMD, BUGREPORT_TIMEOUT, TimeUnit.MILLISECONDS, 0);
+            return new ByteArrayInputStreamSource(res.getStdout().getBytes());
         } catch (DeviceNotAvailableException e) {
             // Log, but don't throw, so the caller can get the bugreport contents even
             // if the device goes away
             CLog.e("Device %s became unresponsive while retrieving bugreport", getSerialNumber());
             return null;
         }
-        return new ByteArrayInputStreamSource(receiver.getOutput());
     }
 
     /**
@@ -672,7 +650,7 @@ public class TestDevice extends NativeDevice {
     @Override
     public String uninstallPackage(final String packageName) throws DeviceNotAvailableException {
         // use array to store response, so it can be returned to caller
-        return adbUninstallPackage(packageName);
+        return uninstallPackage(packageName, /* extraArgs= */ null);
     }
 
     private String uninstallPackage(String packageName, @Nullable String extraArgs)
@@ -701,19 +679,7 @@ public class TestDevice extends NativeDevice {
     @Override
     public String uninstallPackageForUser(final String packageName, int userId)
             throws DeviceNotAvailableException {
-        return adbUninstallPackage(packageName, "--user ", String.valueOf(userId));
-    }
-
-    private String adbUninstallPackage(String packageName, String... extraArgs)
-            throws DeviceNotAvailableException {
-        List<String> adbCmd = new ArrayList<>();
-        adbCmd.add("uninstall");
-        if (extraArgs != null) {
-            adbCmd.addAll(Arrays.asList(extraArgs));
-        }
-        adbCmd.add(packageName);
-        CommandResult res = executeAdbV2Command(adbCmd.toArray(new String[0]));
-        return CommandStatus.SUCCESS.equals(res.getStatus()) ? null : res.getStdout();
+        return uninstallPackage(packageName, "--user " + userId);
     }
 
     /**
@@ -973,26 +939,23 @@ public class TestDevice extends NativeDevice {
     @Override
     public InputStreamSource getScreenshot(String format, boolean rescale)
             throws DeviceNotAvailableException {
-        if (!format.equalsIgnoreCase("PNG") && !format.equalsIgnoreCase("JPEG")){
-            CLog.e("Screenshot: Format %s is not supported, defaulting to PNG.", format);
-            format = "PNG";
-        }
-        ScreenshotAction action = new ScreenshotAction();
-        if (performDeviceAction("screenshot", action, MAX_RETRY_ATTEMPTS)) {
-            byte[] imageData =
-                    compressRawImage(action.mRawScreenshot, format.toUpperCase(), rescale);
-            if (imageData != null) {
-                return new ByteArrayInputStreamSource(imageData);
-            }
-        }
-        // Return an error in the buffer
-        return new ByteArrayInputStreamSource(
-                "Error: device reported null for screenshot.".getBytes());
+        return getScreenshot(0, format, rescale);
     }
 
     /** {@inheritDoc} */
     @Override
     public InputStreamSource getScreenshot(long displayId) throws DeviceNotAvailableException {
+        return getScreenshot(displayId, "PNG", false);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public InputStreamSource getScreenshot(long displayId, String format, boolean rescale)
+            throws DeviceNotAvailableException {
+        if (!format.equalsIgnoreCase("PNG") && !format.equalsIgnoreCase("JPEG")) {
+            CLog.e("Screenshot: Format %s is not supported, defaulting to PNG.", format);
+            format = "PNG";
+        }
         final String tmpDevicePath = String.format("/data/local/tmp/display_%s.png", displayId);
         CommandResult result =
                 executeShellV2Command(
@@ -1001,16 +964,66 @@ public class TestDevice extends NativeDevice {
             // Return an error in the buffer
             CLog.e("Error: device reported error for screenshot:");
             CLog.e("stdout: %s\nstderr: %s", result.getStdout(), result.getStderr());
-            return null;
+            return new ByteArrayInputStreamSource(
+                    "Error: device reported null for screenshot.".getBytes());
         }
         try {
             File tmpScreenshot = pullFile(tmpDevicePath);
             if (tmpScreenshot == null) {
                 return null;
             }
-            return new FileInputStreamSource(tmpScreenshot, true);
+            if ("PNG".equalsIgnoreCase(format) && !rescale) {
+                return new FileInputStreamSource(tmpScreenshot, true);
+            }
+            byte[] imageData = convertPngFile(tmpScreenshot, format.toUpperCase(), rescale);
+            if (imageData != null) {
+                return new ByteArrayInputStreamSource(imageData);
+            }
         } finally {
             deleteFile(tmpDevicePath);
+        }
+        return new ByteArrayInputStreamSource(
+                "Error: device reported null for screenshot.".getBytes());
+    }
+
+    @VisibleForTesting
+    byte[] convertPngFile(File pngFile, String format, boolean rescale) {
+        BufferedImage image = pngFileToBufferedImage(pngFile, format);
+
+        // Rescale to reduce size if needed
+        // Screenshot default format is 1080 x 1920, 8-bit/color RGBA
+        // By cutting in half we can easily keep good quality and smaller size
+        if (rescale) {
+            image = rescaleImage(image);
+        }
+
+        return getImageData(image, format);
+    }
+
+    private BufferedImage pngFileToBufferedImage(File pngFile, String format) {
+        try {
+            BufferedImage sourceImage = ImageIO.read(pngFile);
+            if (sourceImage == null) {
+                CLog.e("Failed to get secreenshot image.");
+                return null;
+            }
+            if ("png".equalsIgnoreCase(format)) {
+                return sourceImage;
+            }
+            BufferedImage jpegImage =
+                    new BufferedImage(
+                            sourceImage.getWidth(),
+                            sourceImage.getHeight(),
+                            BufferedImage.TYPE_3BYTE_BGR);
+
+            Graphics2D g2d = jpegImage.createGraphics();
+            g2d.drawImage(sourceImage, 0, 0, null);
+            g2d.dispose();
+
+            return jpegImage;
+        } catch (IOException e) {
+            CLog.e("I/O error occrred during convert screenshot");
+            return null;
         }
     }
 
