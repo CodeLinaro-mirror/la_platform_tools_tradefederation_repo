@@ -134,10 +134,14 @@ public class AdbSshConnection extends AdbTcpConnection {
                             .getHostOptions()
                             .takePermit(PermitLimitType.CONCURRENT_VIRTUAL_DEVICE_STARTUP);
                     long queueTime = System.currentTimeMillis() - startTime;
+                    InvocationMetricLogger.addInvocationMetrics(
+                            InvocationMetricKey.CF_LAUNCH_PERMISSION_LATENCY, queueTime);
                     CLog.v(
                             "Fetch and launch CVD permit obtained after %ds",
                             TimeUnit.MILLISECONDS.toSeconds(queueTime));
                 }
+                // Reset start time for device launch time calculation.
+                startTime = getCurrentTime();
                 launchGce(getBuildInfo(), getAttributes());
                 CLog.d(
                         "launchGce finished in %sms, max wait time is %sms",
