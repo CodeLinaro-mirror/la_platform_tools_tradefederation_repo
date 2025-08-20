@@ -44,6 +44,7 @@ import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.KeyguardControllerState;
 import com.android.tradefed.util.RunUtil;
+import com.android.tradefed.util.ShellOutputReceiverStream;
 import com.android.tradefed.util.StreamUtil;
 import com.android.tradefed.util.TimeUtil;
 import com.android.tradefed.util.ZipUtil2;
@@ -509,70 +510,6 @@ public class TestDevice extends NativeDevice {
         return internalInstallPackage(packageFile, reinstall, args);
     }
 
-    public String installPackage(final File packageFile, final File certFile,
-            final boolean reinstall, final String... extraArgs) throws DeviceNotAvailableException {
-        long startTime = System.currentTimeMillis();
-        try {
-            // use array to store response, so it can be returned to caller
-            final String[] response = new String[1];
-            DeviceAction installAction =
-                    new DeviceAction() {
-                        @Override
-                        public boolean run()
-                                throws InstallException, SyncException, IOException,
-                                        TimeoutException, AdbCommandRejectedException {
-                            // TODO: create a getIDevice().installPackage(File, File...) method when
-                            // the
-                            // dist cert functionality is ready to be open sourced
-                            String remotePackagePath =
-                                    getIDevice().syncPackageToDevice(packageFile.getAbsolutePath());
-                            String remoteCertPath =
-                                    getIDevice().syncPackageToDevice(certFile.getAbsolutePath());
-                            // trick installRemotePackage into issuing a 'pm install <apk> <cert>'
-                            // command, by adding apk path to extraArgs, and using cert as the
-                            // 'apk file'.
-                            String[] newExtraArgs = new String[extraArgs.length + 1];
-                            System.arraycopy(extraArgs, 0, newExtraArgs, 0, extraArgs.length);
-                            newExtraArgs[newExtraArgs.length - 1] =
-                                    String.format("\"%s\"", remotePackagePath);
-                            try {
-                                InstallReceiver receiver = createInstallReceiver();
-                                getIDevice()
-                                        .installRemotePackage(
-                                                remoteCertPath,
-                                                reinstall,
-                                                receiver,
-                                                INSTALL_TIMEOUT_MINUTES,
-                                                INSTALL_TIMEOUT_TO_OUTPUT_MINUTES,
-                                                TimeUnit.MINUTES,
-                                                newExtraArgs);
-                                response[0] = handleInstallReceiver(receiver, packageFile);
-                            } catch (InstallException e) {
-                                response[0] = handleInstallationError(e);
-                            } finally {
-                                getIDevice().removeRemotePackage(remotePackagePath);
-                                getIDevice().removeRemotePackage(remoteCertPath);
-                            }
-                            return true;
-                        }
-                    };
-            performDeviceAction(
-                    String.format("install %s", packageFile.getAbsolutePath()),
-                    installAction,
-                    MAX_RETRY_ATTEMPTS);
-            List<File> packageFiles = new ArrayList<>();
-            packageFiles.add(packageFile);
-            allowLegacyStorageForApps(packageFiles);
-            return response[0];
-        } finally {
-            InvocationMetricLogger.addInvocationMetrics(
-                    InvocationMetricKey.PACKAGE_INSTALL_COUNT, 1);
-            InvocationMetricLogger.addInvocationMetrics(
-                    InvocationMetricKey.PACKAGE_INSTALL_TIME,
-                    System.currentTimeMillis() - startTime);
-        }
-    }
-
     /**
      * {@inheritDoc}
      */
@@ -653,28 +590,6 @@ public class TestDevice extends NativeDevice {
         return adbUninstallPackage(packageName);
     }
 
-    private String uninstallPackage(String packageName, @Nullable String extraArgs)
-            throws DeviceNotAvailableException {
-        final String finalExtraArgs = (extraArgs == null) ? "" : extraArgs;
-
-        // use array to store response, so it can be returned to caller
-        final String[] response = new String[1];
-        DeviceAction uninstallAction =
-                () -> {
-                    CLog.d("Uninstalling %s with extra args %s", packageName, finalExtraArgs);
-
-                    String result = getIDevice().uninstallApp(packageName, finalExtraArgs);
-                    response[0] = result;
-                    return result == null;
-                };
-
-        performDeviceAction(
-                String.format("uninstall %s with extra args %s", packageName, finalExtraArgs),
-                uninstallAction,
-                MAX_RETRY_ATTEMPTS);
-        return response[0];
-    }
-
     /** {@inheritDoc} */
     @Override
     public String uninstallPackageForUser(final String packageName, int userId)
@@ -692,6 +607,57 @@ public class TestDevice extends NativeDevice {
         adbCmd.add(packageName);
         CommandResult res = executeAdbV2Command(adbCmd.toArray(new String[0]));
         return CommandStatus.SUCCESS.equals(res.getStatus()) ? null : res.getStdout();
+    }
+
+    private String adbInstallPackages(
+            final List<File> packageFiles, final boolean reinstall, final List<String> extraArgs)
+            throws DeviceNotAvailableException {
+        long startTime = System.currentTimeMillis();
+        try {
+            // use array to store response, so it can be returned to caller
+            final String[] response = new String[1];
+            DeviceAction installAction =
+                    new DeviceAction() {
+                        @Override
+                        public boolean run() throws InstallException {
+                            try {
+                                List<String> adbCmd = new ArrayList<>();
+                                adbCmd.add("install-multiple");
+                                if (reinstall) {
+                                    adbCmd.add("-r");
+                                }
+                                adbCmd.addAll(extraArgs);
+                                for (File packageFile : packageFiles) {
+                                    adbCmd.add(packageFile.getAbsolutePath());
+                                }
+                                CommandResult res =
+                                        executeAdbV2Command(adbCmd.toArray(new String[0]));
+                                if (!CommandStatus.SUCCESS.equals(res.getStatus())) {
+                                    CLog.e("Failed to install packages: '%s'", res.getStdout());
+                                    response[0] = res.getStderr();
+                                    return false;
+                                }
+                                response[0] = null;
+                                return true;
+                            } catch (DeviceNotAvailableException e) {
+                                response[0] = e.getMessage();
+                                return false;
+                            }
+                        }
+                    };
+            performDeviceAction(
+                    String.format("install %s", packageFiles.toString()),
+                    installAction,
+                    MAX_RETRY_ATTEMPTS);
+            allowLegacyStorageForApps(packageFiles);
+            return response[0];
+        } finally {
+            InvocationMetricLogger.addInvocationMetrics(
+                    InvocationMetricKey.PACKAGE_INSTALL_COUNT, 1);
+            InvocationMetricLogger.addInvocationMetrics(
+                    InvocationMetricKey.PACKAGE_INSTALL_TIME,
+                    System.currentTimeMillis() - startTime);
+        }
     }
 
     /**
@@ -829,7 +795,7 @@ public class TestDevice extends NativeDevice {
             ensureRuntimePermissionSupported();
             args.add("-g");
         }
-        return internalInstallPackages(packageFiles, reinstall, args);
+        return adbInstallPackages(packageFiles, reinstall, args);
     }
 
     /** {@inheritDoc} */
@@ -858,79 +824,7 @@ public class TestDevice extends NativeDevice {
         }
         args.add("--user");
         args.add(Integer.toString(userId));
-        return internalInstallPackages(packageFiles, reinstall, args);
-    }
-
-    /**
-     * Core implementation for split apk remote installation {@link IDevice#installPackage(String,
-     * boolean, String...)} See "https://developer.android.com/studio/build/configure-apk-splits" on
-     * how to split apk to several files.
-     *
-     * @param remoteApkPaths the remote apk file paths
-     * @param reinstall <code>true</code> if a reinstall should be performed
-     * @param extraArgs optional extra arguments to pass. See 'adb shell pm -h' for available
-     *     options.
-     * @return the response from the installation <code>null</code> if installation succeeds.
-     * @throws DeviceNotAvailableException
-     */
-    private String internalInstallRemotePackages(
-            final List<String> remoteApkPaths,
-            final boolean reinstall,
-            final List<String> extraArgs)
-            throws DeviceNotAvailableException {
-        // use array to store response, so it can be returned to caller
-        final String[] response = new String[1];
-        DeviceAction installAction =
-                new DeviceAction() {
-                    @Override
-                    public boolean run() throws InstallException {
-                        try {
-                            getIDevice()
-                                    .installRemotePackages(
-                                            remoteApkPaths,
-                                            reinstall,
-                                            extraArgs,
-                                            INSTALL_TIMEOUT_MINUTES,
-                                            TimeUnit.MINUTES);
-                            response[0] = null;
-                            return true;
-                        } catch (InstallException e) {
-                            response[0] = handleInstallationError(e);
-                            return false;
-                        }
-                    }
-                };
-        performDeviceAction(
-                String.format("install %s", remoteApkPaths.toString()),
-                installAction,
-                MAX_RETRY_ATTEMPTS);
-        return response[0];
-    }
-
-    /** {@inheritDoc} */
-    @Override
-    public String installRemotePackages(
-            final List<String> remoteApkPaths, final boolean reinstall, final String... extraArgs)
-            throws DeviceNotAvailableException {
-        // Grant all permissions by default if feature is supported
-        return installRemotePackages(
-                remoteApkPaths, reinstall, isRuntimePermissionSupported(), extraArgs);
-    }
-
-    /** {@inheritDoc} */
-    @Override
-    public String installRemotePackages(
-            List<String> remoteApkPaths,
-            boolean reinstall,
-            boolean grantPermissions,
-            String... extraArgs)
-            throws DeviceNotAvailableException {
-        List<String> args = new ArrayList<>(Arrays.asList(extraArgs));
-        if (grantPermissions) {
-            ensureRuntimePermissionSupported();
-            args.add("-g");
-        }
-        return internalInstallRemotePackages(remoteApkPaths, reinstall, args);
+        return adbInstallPackages(packageFiles, reinstall, args);
     }
 
     /** {@inheritDoc} */
@@ -1043,22 +937,6 @@ public class TestDevice extends NativeDevice {
         } catch (IOException e) {
             CLog.e("I/O error occrred during convert screenshot");
             return null;
-        }
-    }
-
-    private class ScreenshotAction implements DeviceAction {
-
-        RawImage mRawScreenshot;
-
-        /**
-         * {@inheritDoc}
-         */
-        @Override
-        public boolean run() throws IOException, TimeoutException, AdbCommandRejectedException,
-                ShellCommandUnresponsiveException, InstallException, SyncException {
-            mRawScreenshot =
-                    getIDevice().getScreenshot(MAX_SCREENSHOT_TIMEOUT, TimeUnit.MILLISECONDS);
-            return mRawScreenshot != null;
         }
     }
 
@@ -1523,10 +1401,25 @@ public class TestDevice extends NativeDevice {
         }
 
         @Override
-        public boolean run() throws IOException, TimeoutException, AdbCommandRejectedException,
-                ShellCommandUnresponsiveException, InstallException, SyncException {
+        public boolean run()
+                throws IOException,
+                        TimeoutException,
+                        AdbCommandRejectedException,
+                        ShellCommandUnresponsiveException,
+                        InstallException,
+                        SyncException,
+                        DeviceNotAvailableException {
             DumpsysPackageReceiver receiver = new DumpsysPackageReceiver();
-            getIDevice().executeShellCommand("dumpsys package p", receiver);
+            ShellOutputReceiverStream outputReceiverStream =
+                    new ShellOutputReceiverStream(receiver);
+            CommandResult res = executeShellV2Command("dumpsys package p", outputReceiverStream);
+            if (!CommandStatus.SUCCESS.equals(res.getStatus())) {
+                CLog.e("Faild to get dump pakgs: %s", res);
+                throw new DeviceNotAvailableException(
+                        String.format(
+                                "Failed to run `adb shell dumpsys package p`: %s", res.getStderr()),
+                        getSerialNumber());
+            }
             mPkgInfoMap = receiver.getPackages();
             if (mPkgInfoMap.size() == 0) {
                 // Package parsing can fail if package manager is currently down. throw exception
