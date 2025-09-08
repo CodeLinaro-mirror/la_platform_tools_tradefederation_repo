@@ -78,6 +78,7 @@ import com.android.tradefed.util.MultiMap;
 import com.android.tradefed.util.ProcessInfo;
 import com.android.tradefed.util.QuotationAwareTokenizer;
 import com.android.tradefed.util.RunUtil;
+import com.android.tradefed.util.ShellOutputReceiverStream;
 import com.android.tradefed.util.SizeLimitedOutputStream;
 import com.android.tradefed.util.StringEscapeUtils;
 import com.android.tradefed.util.SystemUtil;
@@ -403,6 +404,12 @@ public class NativeDevice
             mTimeout = timeout;
         }
 
+        private void logExceptionAndOutput(CommandResult result) {
+            CLog.w("Adb Shell Command exited with status: %s", result.getStatus().toString());
+            CLog.w("Adb Shell Command shell stdout:\n%s\n", result.getStdout());
+            CLog.w("Adb Shell Command shell stderr:\n%s\n", result.getStderr());
+        }
+
         @Override
         public boolean run() throws TimeoutException, IOException, DeviceNotAvailableException {
             if (mPipeAsInput != null) {
@@ -411,12 +418,17 @@ public class NativeDevice
                 mResult = getRunUtil().runTimedCmd(mTimeout, mPipeToOutput, mPipeToError, mCmd);
             }
             if (mResult.getStatus() == CommandStatus.EXCEPTION) {
+                logExceptionAndOutput(mResult);
                 throw new IOException(mResult.getStderr());
             } else if (mResult.getStatus() == CommandStatus.TIMED_OUT) {
+                logExceptionAndOutput(mResult);
                 String message =
                         String.format(
                                 "Stdout: %s\nStderr: %s", mResult.getStdout(), mResult.getStderr());
                 throw new TimeoutException(message);
+            }
+            if (mResult.getStatus() != CommandStatus.SUCCESS) {
+                logExceptionAndOutput(mResult);
             }
             String stdErr = mResult.getStderr();
             if (stdErr != null) {
@@ -1142,6 +1154,30 @@ public class NativeDevice
 
     /** {@inheritDoc} */
     @Override
+    public CommandResult executeShellV2Command(String cmd, IShellOutputReceiver receiver)
+            throws DeviceNotAvailableException {
+        ShellOutputReceiverStream outputReceiverStream = new ShellOutputReceiverStream(receiver);
+        CommandResult res = null;
+        try {
+            res =
+                    executeShellV2Command(
+                            cmd,
+                            null,
+                            outputReceiverStream,
+                            outputReceiverStream,
+                            getCommandTimeout(),
+                            TimeUnit.MILLISECONDS,
+                            MAX_RETRY_ATTEMPTS);
+        } catch (DeviceNotAvailableException e) {
+            throw e;
+        } finally {
+            receiver.flush();
+        }
+        return res;
+    }
+
+    /** {@inheritDoc} */
+    @Override
     public CommandResult executeShellV2Command(String cmd, File pipeAsInput)
             throws DeviceNotAvailableException {
         return executeShellV2Command(
@@ -1554,6 +1590,14 @@ public class NativeDevice
     @Override
     public boolean pullFile(final String remoteFilePath, final File localFile, int userId)
             throws DeviceNotAvailableException {
+        return pullFile(remoteFilePath, localFile, userId, getCommandTimeout());
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public boolean pullFile(
+            final String remoteFilePath, final File localFile, int userId, long timeout)
+            throws DeviceNotAvailableException {
         long startTime = System.currentTimeMillis();
         InvocationMetricLogger.addInvocationMetrics(InvocationMetricKey.PULL_FILE_COUNT, 1);
 
@@ -1564,7 +1608,7 @@ public class NativeDevice
                     return handler.pullFile(remoteFilePath, localFile);
                 }
             }
-            return pullFileWithAdbCommand(remoteFilePath, localFile);
+            return pullFileWithAdbCommand(remoteFilePath, localFile, timeout);
         } finally {
             long totalTime = System.currentTimeMillis() - startTime;
             InvocationMetricLogger.addInvocationMetrics(
@@ -1637,13 +1681,13 @@ public class NativeDevice
         return pullFile(fullPath);
     }
 
-    protected boolean pullFileWithAdbCommand(String remoteFilePath, File localFile)
+    protected boolean pullFileWithAdbCommand(String remoteFilePath, File localFile, long timeout)
             throws DeviceNotAvailableException {
         List<String> adbPushFileCmd = new ArrayList<>();
         adbPushFileCmd.add("pull");
         adbPushFileCmd.add(interpolatePathVariables(remoteFilePath));
         adbPushFileCmd.add(localFile.getAbsolutePath());
-        CommandResult res = executeAdbV2Command(adbPushFileCmd.toArray(new String[0]));
+        CommandResult res = executeAdbV2Command(timeout, adbPushFileCmd.toArray(new String[0]));
         return CommandStatus.SUCCESS.equals(res.getStatus());
     }
 
@@ -2196,6 +2240,13 @@ public class NativeDevice
     @Override
     public boolean pullDir(String deviceFilePath, File localDir, int userId)
             throws DeviceNotAvailableException {
+        return pullDir(deviceFilePath, localDir, userId, getCommandTimeout());
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public boolean pullDir(String deviceFilePath, File localDir, int userId, long timeout)
+            throws DeviceNotAvailableException {
         long startTime = System.currentTimeMillis();
         try {
             if (isSdcardOrEmulated(deviceFilePath)) {
@@ -2207,7 +2258,7 @@ public class NativeDevice
                 }
             }
 
-            return pullDirInternal(deviceFilePath, localDir, userId);
+            return pullDirInternal(deviceFilePath, localDir, userId, timeout);
         } finally {
             InvocationMetricLogger.addInvocationMetrics(
                     InvocationMetricKey.PULL_DIR_TIME, System.currentTimeMillis() - startTime);
@@ -2215,7 +2266,7 @@ public class NativeDevice
         }
     }
 
-    private boolean pullDirInternal(String deviceFilePath, File localDir, int userId)
+    private boolean pullDirInternal(String deviceFilePath, File localDir, int userId, long timeout)
             throws DeviceNotAvailableException {
         if (!localDir.isDirectory()) {
             CLog.e("Local path %s is not a directory", localDir.getAbsolutePath());
@@ -2248,7 +2299,7 @@ public class NativeDevice
                     return false;
                 }
                 String deviceSubDir = item.getFullPath();
-                if (!pullDirInternal(deviceSubDir, subDir, userId)) {
+                if (!pullDirInternal(deviceSubDir, subDir, userId, timeout)) {
                     CLog.w("Failed to pull sub directory %s from device, aborting", deviceSubDir);
                     return false;
                 }
@@ -2256,7 +2307,7 @@ public class NativeDevice
                 // handle regular file
                 File localFile = new File(localDir, item.getName());
                 String fullPath = item.getFullPath();
-                if (!pullFileWithAdbCommand(fullPath, localFile)) {
+                if (!pullFileWithAdbCommand(fullPath, localFile, timeout)) {
                     CLog.w("Failed to pull file %s from device, aborting", fullPath);
                     return false;
                 }
@@ -2331,8 +2382,7 @@ public class NativeDevice
     FileEntry[] getFileChildren(final FileEntry remoteFileEntry)
             throws DeviceNotAvailableException {
         // time this operation because its known to hang
-        FileQueryAction action = new FileQueryAction(remoteFileEntry,
-                getIDevice().getFileListingService());
+        FileQueryAction action = new FileQueryAction(remoteFileEntry, this);
         performDeviceAction("buildFileCache", action, 1 /* one retry */);
         return action.mFileContents;
     }
@@ -2341,19 +2391,23 @@ public class NativeDevice
 
         FileEntry[] mFileContents = null;
         private final FileEntry mRemoteFileEntry;
-        private final FileListingService mService;
+        private final INativeDevice mDevice;
 
-        FileQueryAction(FileEntry remoteFileEntry, FileListingService service) {
+        FileQueryAction(FileEntry remoteFileEntry, INativeDevice device) {
             throwIfNull(remoteFileEntry);
-            throwIfNull(service);
+            throwIfNull(device);
             mRemoteFileEntry = remoteFileEntry;
-            mService = service;
+            mDevice = device;
         }
 
         @Override
-        public boolean run() throws TimeoutException, IOException, AdbCommandRejectedException,
-                ShellCommandUnresponsiveException {
-            mFileContents = mService.getChildrenSync(mRemoteFileEntry);
+        public boolean run()
+                throws TimeoutException,
+                        IOException,
+                        AdbCommandRejectedException,
+                        ShellCommandUnresponsiveException,
+                        DeviceNotAvailableException {
+            mFileContents = FileListingService.getChildrenSync(mRemoteFileEntry, mDevice);
             return true;
         }
     }
@@ -3050,11 +3104,21 @@ public class NativeDevice
                             getOptions().getMaxLogcatDataSize());
             String command =
                     String.format(
-                            "%s -t '%s'", LogcatReceiver.getDefaultLogcatCmd(this), dateFormatted);
-            getIDevice().executeShellCommand(command, largeReceiver);
+                            "\"%s -t '%s'\"",
+                            LogcatReceiver.getDefaultLogcatCmd(this), dateFormatted);
+            ShellOutputReceiverStream outputReceiverStream =
+                    new ShellOutputReceiverStream(largeReceiver);
+
+            executeShellV2Command(
+                    command,
+                    null,
+                    outputReceiverStream,
+                    getCommandTimeout(),
+                    TimeUnit.MILLISECONDS,
+                    0);
+            largeReceiver.flush();
             return largeReceiver.getData();
-        } catch (IOException|AdbCommandRejectedException|
-                ShellCommandUnresponsiveException|TimeoutException e) {
+        } catch (DeviceNotAvailableException e) {
             CLog.w("Failed to get logcat dump from %s: %s", getSerialNumber(), e.getMessage());
             CLog.e(e);
         } finally {
@@ -3081,22 +3145,20 @@ public class NativeDevice
                             "getLogcatDump",
                             getSerialNumber(),
                             getOptions().getMaxLogcatDataSize());
+            ShellOutputReceiverStream outputReceiverStream =
+                    new ShellOutputReceiverStream(largeReceiver);
             // add -d parameter to make this a non blocking call
-            getIDevice()
-                    .executeShellCommand(
-                            LogcatReceiver.getDefaultLogcatCmd(this) + " -d",
-                            largeReceiver,
-                            LOGCAT_DUMP_TIMEOUT,
-                            LOGCAT_DUMP_TIMEOUT,
-                            TimeUnit.MILLISECONDS);
+            String command = LogcatReceiver.getDefaultLogcatCmd(this) + " -d";
+            executeShellV2Command(
+                    command,
+                    null,
+                    outputReceiverStream,
+                    LOGCAT_DUMP_TIMEOUT,
+                    TimeUnit.MILLISECONDS,
+                    0);
+            largeReceiver.flush();
             return largeReceiver.getData();
-        } catch (IOException e) {
-            CLog.w("Failed to get logcat dump from %s: ", getSerialNumber(), e.getMessage());
-        } catch (TimeoutException e) {
-            CLog.w("Failed to get logcat dump from %s: timeout", getSerialNumber());
-        } catch (AdbCommandRejectedException e) {
-            CLog.w("Failed to get logcat dump from %s: ", getSerialNumber(), e.getMessage());
-        } catch (ShellCommandUnresponsiveException e) {
+        } catch (DeviceNotAvailableException e) {
             CLog.w("Failed to get logcat dump from %s: ", getSerialNumber(), e.getMessage());
         } finally {
             if (largeReceiver != null) {
@@ -5656,7 +5718,7 @@ public class NativeDevice
             if (shortDescriptor) {
                 // Return only info that do not require device inspection
                 return new DeviceDescriptor(
-                        idevice.getSerialNumber(),
+                        getSerialNumber(),
                         null,
                         idevice instanceof StubDevice,
                         idevice.getState(),
@@ -5688,9 +5750,9 @@ public class NativeDevice
                 hardwareRev = getPropertyWithRecovery(DeviceProperties.HARDWARE_REVISION, false);
             }
             return new DeviceDescriptor(
-                    idevice.getSerialNumber(),
+                    getSerialNumber(),
                     (mTrackingSerialNumber != null)
-                            ? idevice.getSerialNumber() + "[" + mTrackingSerialNumber + "]"
+                            ? getSerialNumber() + "[" + mTrackingSerialNumber + "]"
                             : null,
                     idevice instanceof StubDevice,
                     idevice.getState(),
@@ -5980,22 +6042,19 @@ public class NativeDevice
             return null;
         }
         CollectingOutputReceiver receiver = new CollectingOutputReceiver();
+        ShellOutputReceiverStream outputReceiverStream = new ShellOutputReceiverStream(receiver);
         try {
-            mIDevice.executeShellCommand(command, receiver);
-        } catch (IOException | TimeoutException | AdbCommandRejectedException |
-                ShellCommandUnresponsiveException e) {
-            CLog.w(
-                    "Failed to query MAC address for %s by '%s'",
-                    mIDevice.getSerialNumber(), command);
+            executeShellV2Command(command, outputReceiverStream);
+            receiver.flush();
+        } catch (DeviceNotAvailableException e) {
+            CLog.w("Failed to query MAC address for %s by '%s'", getSerialNumber(), command);
             CLog.w(e);
         }
         String output = receiver.getOutput().trim();
         if (isMacAddress(output)) {
             return output;
         }
-        CLog.d(
-                "No valid MAC address queried from device %s by '%s'",
-                mIDevice.getSerialNumber(), command);
+        CLog.d("No valid MAC address queried from device %s by '%s'", getSerialNumber(), command);
         return null;
     }
 
@@ -6181,9 +6240,7 @@ public class NativeDevice
         try {
             return internalGetBattery();
         } catch (DeviceNotAvailableException e) {
-            CLog.w(
-                    "Failed to query battery level for %s: %s",
-                    getIDevice().getSerialNumber(), e.toString());
+            CLog.w("Failed to query battery level for %s: %s", getSerialNumber(), e.toString());
         }
         return null;
     }
