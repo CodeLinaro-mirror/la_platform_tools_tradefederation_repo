@@ -375,10 +375,11 @@ public class InvocationExecution implements IInvocationExecution {
                 boolean recategorize =
                         testInfo.getContext().getBuildInfos().size() > 0
                                 && !Strings.isNullOrEmpty(testInfo.getBuildInfo().getBuildFlavor())
+                                && !Strings.isNullOrEmpty(testInfo.getBuildInfo().getBuildBranch())
                                 && (testInfo.getBuildInfo().getBuildFlavor().contains("sdv_core")
-                                        || !testInfo.getBuildInfo()
-                                                .getBuildFlavor()
-                                                .contains("userdebug"));
+                                        || testInfo.getBuildInfo().getBuildBranch().contains("release")
+                                        || testInfo.getBuildInfo().getBuildFlavor().endsWith("-user")
+                                        || testInfo.getBuildInfo().getBuildFlavor().endsWith("coverage"));
                 if (recategorize) {
                     InvocationMetricLogger.addInvocationPairMetrics(
                             InvocationMetricKey.TEST_SETUP_PAIR, start, end);
