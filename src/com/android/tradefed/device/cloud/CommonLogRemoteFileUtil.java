@@ -438,6 +438,10 @@ public class CommonLogRemoteFileUtil {
         }
         File cvdLogsDir = hOUtil.pullCvdHostLogs();
         if (cvdLogsDir != null) {
+            // Search log files for known failures for devices hosted by Oxygen and ARM server.
+            // It needs to be done before logDirectory call as some logger may delete file after
+            // they are logged.
+            GceManager.collectErrorSignatures(cvdLogsDir);
             GceManager.logDirectory(cvdLogsDir, null, logger, LogDataType.CUTTLEFISH_LOG);
             FileUtil.recursiveDelete(cvdLogsDir);
         } else {
@@ -446,6 +450,7 @@ public class CommonLogRemoteFileUtil {
 
         File tempFile =
                 hOUtil.downloadLogFile("host_orchestrator", HostOrchestratorUtil.URL_HO_LOG);
+        GceManager.collectErrorSignatures(tempFile);
         GceManager.logAndDeleteFile(tempFile, "host_orchestrator", logger);
         // The following logs endpoints are only available using the Cuttlefish Host Image.
         if (options != null && options.useOxygenationDevice()) {

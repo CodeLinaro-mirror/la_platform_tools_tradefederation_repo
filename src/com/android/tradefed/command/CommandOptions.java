@@ -257,6 +257,11 @@ public class CommandOptions implements ICommandOptions {
     private Set<AutoLogProcessor> mAutoProcessors = new LinkedHashSet<>();
 
     @Option(
+            name = "enable-default-auto-processor",
+            description = "Deploy the default post processors for analysis.")
+    private boolean mDefaultPostProcessor = true;
+
+    @Option(
             name = "gemini-api-key",
             description = "The api key to use for gemini prompt query if enabled.")
     private String mGeminiApiKey = null;
@@ -405,6 +410,12 @@ public class CommandOptions implements ICommandOptions {
             description =
                     "Actually enable the reporting of invocation caching status in presubmit.")
     private boolean mEnableCachingInvocationResultsInPresubmit = false;
+
+    @Option(
+            name = "report-cache-invocation-results-postsubmit",
+            description =
+                    "Actually enable the reporting of invocation caching status in postsubmit.")
+    private boolean mEnableCachingInvocationResultsInPostsubmit = false;
 
     @Option(
             name = "delegation-environment",
@@ -732,6 +743,12 @@ public class CommandOptions implements ICommandOptions {
 
     /** {@inheritDoc} */
     @Override
+    public boolean enableDefaultLogProcessors() {
+        return mDefaultPostProcessor;
+    }
+
+    /** {@inheritDoc} */
+    @Override
     public boolean isExperimentEnabled() {
         return mExperimentEnabled;
     }
@@ -990,6 +1007,12 @@ public class CommandOptions implements ICommandOptions {
     @Override
     public boolean reportInvocationCacheResultsInPresubmit() {
         return mEnableCachingInvocationResultsInPresubmit;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public boolean reportInvocationCacheResultsInPostsubmit() {
+        return mEnableCachingInvocationResultsInPostsubmit;
     }
 
     /** {@inheritDoc} */

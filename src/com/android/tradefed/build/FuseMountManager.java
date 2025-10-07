@@ -22,8 +22,10 @@ package com.android.tradefed.build;
 import com.android.tradefed.invoker.logger.InvocationMetricLogger;
 import com.android.tradefed.invoker.logger.InvocationMetricLogger.InvocationMetricKey;
 import com.android.tradefed.log.LogUtil.CLog;
+import com.android.tradefed.util.CasUtil;
 import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
+import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.RunUtil;
 import java.io.ByteArrayOutputStream;
@@ -31,6 +33,8 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -39,11 +43,15 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 // FuseMountManager is a class that manages mounting and unmounting FUSE filesystems.
 // It is responsible for starting and stopping the FUSE driver processes, and for ensuring that
 // the mount points are ready to be used.
 public class FuseMountManager {
+    // Root directory for all CAS log dirs (one per mount) for easy checking of failed cleanups.
+    private static final Path CAS_LOG_ROOT = Path.of("/tmp/tf-cas-fuse-log-root");
     private final IFuseDriverProfile mDriverProfile;
     private final IRunUtil mRunUtil;
     // Map to associate a source data path with its corresponding mount information (mount point and
@@ -51,13 +59,21 @@ public class FuseMountManager {
     private final Map<Path, MountInfo> mActiveMounts = new ConcurrentHashMap<>();
     private final Path mMountRoot; // The base path for creation of mount points.
 
+    // Timeouts for unmount operations. The process may still alive after a fuse command is done.
+    // Wait for the process to terminate before the next step.
+    private static final long FUSEMOUNT_TIMEOUT_MS = 2 * 1000; // For 'fusermount -u' to complete.
+    private static final long UMOUNT_LAZY_TIMEOUT_MS = 5 * 1000; // For 'umount -l' to complete.
+    private static final long PROCESS_WAIT_TIMEOUT_MS = 5 * 1000; // For fuse process to terminate.
+
     /** MountInfo is a class that holds information about a mounted FUSE filesystem. */
     private static class MountInfo {
         Path mMountPoint;
+        Path mLogDir;
         Process mProcess;
 
-        MountInfo(Path mountPoint, Process process) {
+        MountInfo(Path mountPoint, Path logDir, Process process) {
             mMountPoint = mountPoint;
+            mLogDir = logDir;
             mProcess = process;
         }
     }
@@ -86,27 +102,6 @@ public class FuseMountManager {
     }
 
     /**
-     * Checks if the given path is a valid source that can be mounted by the current FUSE profile.
-     *
-     * @param sourceDataPath The path to check.
-     * @return {@code true} if the source is valid, {@code false} otherwise.
-     */
-    public boolean isValidSourceData(Path sourceDataPath) {
-        if (sourceDataPath == null) {
-            return false;
-        }
-
-        try {
-            mDriverProfile.validateSourceDataPath(sourceDataPath);
-            return true;
-
-        } catch (IOException e) {
-            // This is normal. Suppress logging to avoid confusion.
-            return false;
-        }
-    }
-
-    /**
      * Mounts the given source data path to a uniquely created mount point. This method is
      * idempotent: if the same source path is already mounted, it returns the existing mount point.
      *
@@ -127,27 +122,33 @@ public class FuseMountManager {
         } catch (IOException e) {
             throw new IllegalArgumentException(
                     String.format(
-                            "Validation failed for source data path: %s",
+                            "Validation failed for source data path '%s'.",
                             sourceDataPath.toAbsolutePath()),
                     e);
         }
 
         Path mountPoint = null;
+        Path logDir = null;
         Process process = null;
+        String casviewerPath = null;
         try (ByteArrayOutputStream capturedOutput = new ByteArrayOutputStream()) {
             mountPoint = createUniqueMountPoint(sourceDataPath);
-            CLog.i(
-                    "Mount '%s' at: %s",
-                    sourceDataPath.toAbsolutePath().toString(),
-                    mountPoint.toAbsolutePath().toString());
-            List<String> command = mDriverProfile.buildMountCommand(sourceDataPath, mountPoint);
+            logDir = CasUtil.createUniqueCasLogDir(CAS_LOG_ROOT);
+            List<String> command =
+                    mDriverProfile.buildMountCommand(sourceDataPath, mountPoint, logDir);
+            casviewerPath = command.get(0);
+
+            // This shouldn't be needed. Log indicates the casviewer may lost the executable bit for
+            // unknown reason.
+            boolean logMetricsIfNotExecutable = true;
+            CasUtil.ensureCasClientExecutable(Path.of(casviewerPath), logMetricsIfNotExecutable);
 
             process = mRunUtil.runCmdInBackground(command, capturedOutput);
             if (process == null) { // Unlikely to happen.
                 throw new IOException("runCmdInBackground returned a null process.");
             }
 
-            final long pollIntervalMs = 100;
+            final long pollIntervalMs = 50;
             final long deadline = System.currentTimeMillis() + mDriverProfile.getMountTimeoutInMs();
             do {
                 if (mDriverProfile.isMountPointReady(mountPoint)) {
@@ -158,9 +159,9 @@ public class FuseMountManager {
                     InvocationMetricLogger.addInvocationMetrics(
                             InvocationMetricKey.CAS_MOUNT_SUCCESS_TIME_MS, duration);
                     CLog.i(
-                            "Done mounting '%s' at: %s (took %d ms)",
-                            sourceDataPath, mountPoint, duration);
-                    mActiveMounts.put(sourceDataPath, new MountInfo(mountPoint, process));
+                            "Done mounting '%s' at '%s' (dir count: %d), took %d ms",
+                            sourceDataPath, mountPoint, getMountPointDirCount(), duration);
+                    mActiveMounts.put(sourceDataPath, new MountInfo(mountPoint, logDir, process));
                     return mountPoint; // Exit the method on success.
                 }
 
@@ -168,31 +169,31 @@ public class FuseMountManager {
                     // FAILURE: Process exited prematurely.
                     throw new IOException(
                             String.format(
-                                    "FUSE process '%s' failed on startup. Exit Code: %d. Output:"
-                                            + " %s",
+                                    "Process '%s' failed on startup. Exit Code: %d. Output:\n%s",
                                     command,
                                     process.exitValue(),
                                     capturedOutput.toString(StandardCharsets.UTF_8)));
                 }
             } while (System.currentTimeMillis() < deadline);
 
-            // FAILURE: Timed out waiting for the mount point to become ready.
-            process.destroyForcibly();
-            deleteMountPoint(mountPoint);
-            InvocationMetricLogger.addInvocationMetrics(
-                    InvocationMetricKey.CAS_MOUNT_TIMEOUT_COUNT, 1);
-            throw new IOException(
-                    String.format(
-                            "Mount process started but mount point is not ready (timed out)."
-                                    + " Output: %s",
-                            capturedOutput.toString(StandardCharsets.UTF_8)));
-
+            // FAILURE: Timed out waiting for mount point to be ready.
+            logTimeout(sourceDataPath, capturedOutput.toString(StandardCharsets.UTF_8), logDir);
+            throw new IOException(String.format("Mount process started but timed out."));
         } catch (IOException | InterruptedException e) {
             // FAILURE: Handle all exceptions from the try block here.
-            if (process != null && process.isAlive()) {
-                process.destroyForcibly();
+
+            if (e.getMessage().contains("error=13, Permission denied") && casviewerPath != null) {
+                // Check if casviewer still has executable bit set.
+                CommandResult cr = mRunUtil.runTimedCmd(5000, "ls", "-l", casviewerPath);
+                CLog.d(
+                        "ls -l '%s': Status: %s\nStdout:\n%s\nStderr:\n%s",
+                        casviewerPath, cr.getStatus(), cr.getStdout(), cr.getStderr());
             }
-            deleteMountPoint(mountPoint);
+
+            if (process != null && process.isAlive()) {
+                destroyProcess(process, mountPoint);
+            }
+            cleanUp(mountPoint, logDir);
 
             // Log generic failure metrics for any exception path.
             InvocationMetricLogger.addInvocationMetrics(
@@ -210,6 +211,12 @@ public class FuseMountManager {
         }
     }
 
+    private void logTimeout(Path sourceDataPath, String output, Path logDir) {
+        InvocationMetricLogger.addInvocationMetrics(InvocationMetricKey.CAS_MOUNT_TIMEOUT_COUNT, 1);
+        String log = CasUtil.getCasLogFromDir(logDir);
+        CLog.i("Mounting of '%s' timed out. Output:\n%s\nLog:\n%s", sourceDataPath, output, log);
+    }
+
     /**
      * Unmounts the filesystem associated with the given source data path. This gracefully
      * terminates the FUSE process and cleans up the mount point directory.
@@ -217,64 +224,143 @@ public class FuseMountManager {
      * @param sourceDataPath The source data path to unmount.
      */
     public void unmount(Path sourceDataPath) {
+        final long startTime = System.currentTimeMillis();
+        String sourceDataPathString = sourceDataPath.toAbsolutePath().toString();
         MountInfo mountInfo = mActiveMounts.get(sourceDataPath);
+
         if (mountInfo == null) {
-            CLog.w("No mount found for: %s", sourceDataPath.toAbsolutePath().toString());
+            CLog.w("No mount found for '%s'. Skipping unmount.", sourceDataPathString);
             return;
         }
-
-        CLog.d("Unmount: %s", sourceDataPath.toAbsolutePath().toString());
 
         Path mountPoint = mountInfo.mMountPoint;
+        Path logDir = mountInfo.mLogDir;
         Process process = mountInfo.mProcess;
-        if (!process.isAlive()) {
-            CLog.w("Already unmounted: %s", sourceDataPath.toAbsolutePath().toString());
-            deleteMountPoint(mountPoint);
-            mActiveMounts.remove(sourceDataPath); // Atomically remove from map
-            return;
-        }
 
         try {
-            // Attempt graceful shutdown first (the preferred way)
-            CommandResult result =
-                    mRunUtil.runTimedCmd(
-                            10000, "fusermount", "-u", mountPoint.toAbsolutePath().toString());
-            if (result.getStatus() != CommandStatus.SUCCESS) {
-                CLog.w(
-                        "Graceful shutdown with 'fusermount -u' failed. Stderr: "
-                                + result.getStderr());
-                // Wait for up to 2 seconds to see if the process terminated despite the error
-                process.waitFor(2, java.util.concurrent.TimeUnit.SECONDS);
-            }
-
-        } catch (InterruptedException e) {
-            CLog.e(
-                    "fusermount command failed or timed out. Will attempt to kill the process"
-                            + " directly. Error: %s",
-                    e.getMessage());
-        } finally {
-            // Forcibly kill the driver process
             if (process.isAlive()) {
-                CLog.d(
-                        "fusermount did not terminate the process for \'%s\'. Forcibly destroying"
-                                + " it.",
-                        mountPoint.toAbsolutePath().toString());
-                process.destroyForcibly();
-                // Don't wait for the process to terminate as there isn't much we can do if it
-                // doesn't.
+                gracefullyUnmount(process, mountPoint);
+            } else {
+                CLog.d("Process for '%s' is already dead. Skipping 'fusermount -u'.", mountPoint);
             }
-            mActiveMounts.remove(sourceDataPath); // Atomically remove from map
-            deleteMountPoint(mountPoint);
-        }
 
-        CLog.d("Done unmounting: %s", sourceDataPath.toAbsolutePath().toString());
+        } finally {
+            mActiveMounts.remove(sourceDataPath); // Atomically remove from map
+            cleanUp(mountPoint, logDir); // Best-effort directory cleanup
+
+            CLog.d(
+                    "Done unmounting '%s' (dir count: %d), took %d ms",
+                    sourceDataPathString,
+                    getMountPointDirCount(),
+                    System.currentTimeMillis() - startTime);
+        }
     }
 
-    /** Unmounts all tracked filesystems in parallel.
+    private void gracefullyUnmount(Process process, Path mountPoint) {
+        try {
+            CommandResult fusermountResult =
+                    mRunUtil.runTimedCmd(
+                            FUSEMOUNT_TIMEOUT_MS,
+                            "fusermount",
+                            "-u",
+                            mountPoint.toAbsolutePath().toString());
+            if (fusermountResult.getStatus() != CommandStatus.SUCCESS) {
+                CLog.w(
+                        "fusermount -u '%s' failed. Status: %s. Stderr:\n%s\nStdout:\n%s",
+                        mountPoint,
+                        fusermountResult.getStatus(),
+                        fusermountResult.getStderr(),
+                        fusermountResult.getStdout());
+            }
+
+            // Allow the process a brief moment to exit on its own after fusermount.
+            // This returns immediately if the process is already dead.
+            process.waitFor(PROCESS_WAIT_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+        } catch (Exception e) {
+            CLog.e("Error executing fusermount -u for '%s'. Error: %s", mountPoint, e.getMessage());
+        }
+
+        if (process.isAlive()) {
+            InvocationMetricLogger.addInvocationMetrics(
+                    InvocationMetricKey.CAS_UNMOUNT_GRACEFUL_FAILURE_COUNT, 1);
+            destroyProcess(process, mountPoint);
+        }
+    }
+
+    private void destroyProcess(Process process, Path mountPoint) {
+        CLog.w("Attempting graceful process termination for FUSE driver backing '%s'.", mountPoint);
+        process.destroy(); // Sends SIGTERM
+        try {
+            process.waitFor(PROCESS_WAIT_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt(); // Restore interrupt status
+            CLog.e("Interrupted while waiting for FUSE driver to exit. Error: %s", e.getMessage());
+        }
+
+        if (process.isAlive()) {
+            InvocationMetricLogger.addInvocationMetrics(
+                    InvocationMetricKey.CAS_UNMOUNT_SIGTERM_FAILURE_COUNT, 1);
+            destroyProcessForcibly(process, mountPoint);
+        }
+    }
+
+    private void destroyProcessForcibly(Process process, Path mountPoint) {
+        CLog.e("FUSE driver for '%s' is still alive. Forcibly destroying process.", mountPoint);
+        process.destroyForcibly(); // Sends SIGKILL
+        try {
+            process.waitFor(PROCESS_WAIT_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            CLog.e(
+                    "Interrupted while waiting for forceful destruction of FUSE driver."
+                            + " Error: %s",
+                    e.getMessage());
+        }
+
+        if (process.isAlive()) {
+            InvocationMetricLogger.addInvocationMetrics(
+                    InvocationMetricKey.CAS_UNMOUNT_SIGKILL_FAILURE_COUNT, 1);
+        }
+        // SIGTERM can't be caught, so we need to do a lazy unmount to avoid leaking the mount
+        // point.
+        lazyUnmount(mountPoint);
+    }
+
+    private void lazyUnmount(Path mountPoint) {
+        try {
+            CLog.d("Performing lazy unmount for '%s' to ensure cleanup.", mountPoint);
+            CommandResult lazyUnmountResult =
+                    mRunUtil.runTimedCmd(
+                            UMOUNT_LAZY_TIMEOUT_MS,
+                            "umount",
+                            "-l",
+                            mountPoint.toAbsolutePath().toString());
+            if (lazyUnmountResult.getStatus() != CommandStatus.SUCCESS) {
+                String error = lazyUnmountResult.getStderr();
+                if (error.contains("not mounted")) {
+                    // This is not an error, expected if the mount point was already cleaned up.
+                    return;
+                }
+                InvocationMetricLogger.addInvocationMetrics(
+                        InvocationMetricKey.CAS_UNMOUNT_LAZZY_UNMOUNT_FAILURE_COUNT, 1);
+                CLog.e(
+                        "Lazy unmount for '%s' failed. Status: %s. Stderr:\n%s\nStdout:\n%s",
+                        mountPoint,
+                        lazyUnmountResult.getStatus(),
+                        lazyUnmountResult.getStderr(),
+                        lazyUnmountResult.getStdout());
+            }
+        } catch (Exception e) {
+            CLog.e("Error executing umount -l for '%s'. Error: %s", mountPoint, e.getMessage());
+        }
+    }
+
+    /**
+     * Unmounts all tracked filesystems in parallel.
      *
      * <p>This method unmounts all tracked filesystems in parallel using a thread pool. It is
-     * intended to be used when all filesystems need to be unmounted, such as when shutting down
-     * the FuseMountManager.
+     * intended to be used when all filesystems need to be unmounted, such as when shutting down the
+     * FuseMountManager.
      */
     public void unmountAll() {
         if (mActiveMounts.keySet().isEmpty()) {
@@ -304,11 +390,12 @@ public class FuseMountManager {
 
         // Shut down the executor and wait for tasks to complete.
         try {
+            // Adjusted timeout for unmountAll to be sum of individual unmount steps + buffer
+            long totalTimeout =
+                    FUSEMOUNT_TIMEOUT_MS + PROCESS_WAIT_TIMEOUT_MS + UMOUNT_LAZY_TIMEOUT_MS + 5000;
             executor.shutdown(); // Stop accepting new tasks.
-            if (!executor.awaitTermination(15, TimeUnit.SECONDS)) {
-                CLog.e(
-                        "UnmountAll timed out after 15 seconds. Some FUSE processes may be"
-                            + " orphaned.");
+            if (!executor.awaitTermination(totalTimeout, TimeUnit.MILLISECONDS)) {
+                CLog.e("UnmountAll timed out. Some FUSE processes may be" + " orphaned.");
                 executor.shutdownNow();
             }
         } catch (InterruptedException e) {
@@ -351,18 +438,68 @@ public class FuseMountManager {
     }
 
     /**
-     * Deletes the given mount point if it exists. This method logs any exceptions but does not
-     * throw as this is a best-effort cleanup.
+     * Deletes the mount point and log dir. This method logs any exceptions but does not throw, as
+     * this is a best-effort cleanup.
      *
      * @param mountPoint The mount point to delete.
+     * @param logDir The log directory to delete.
      */
-    private void deleteMountPoint(Path mountPoint) {
-        if (mountPoint != null) {
+    protected void cleanUp(Path mountPoint, Path logDir) {
+        final long timeoutMs = 1000;
+        final long deadline = System.currentTimeMillis() + timeoutMs;
+        final long intervalMs = 100;
+
+        long start = System.currentTimeMillis();
+        List<Path> toDelete = new ArrayList<>(Arrays.asList(mountPoint, logDir));
+        do {
             try {
-                Files.delete(mountPoint);
+                if (Files.exists(logDir)) {
+                    FileUtil.recursiveDelete(logDir.toFile()); // Doesn't throw.
+                }
+                Files.deleteIfExists(mountPoint);
+                if (toDelete.stream().filter(Files::exists).count() == 0) {
+                    CLog.d("Done cleaning up, took %d ms", System.currentTimeMillis() - start);
+                    return;
+                }
             } catch (IOException e) {
-                CLog.w("Failed to delete mount point %s", mountPoint.toAbsolutePath().toString());
+                // This is expected if the kernel hasn't released the mount yet.
+                CLog.v(
+                        "Deletion of mount point '%s' failed, will retry. Error: %s",
+                        mountPoint, e.getMessage());
             }
+
+            if (System.currentTimeMillis() >= deadline) {
+                break;
+            }
+
+            mRunUtil.sleep(intervalMs);
+        } while (System.currentTimeMillis() < deadline);
+
+        List<Path> failedToDelete =
+                toDelete.stream().filter(Files::exists).collect(Collectors.toList());
+        if (!failedToDelete.isEmpty()) {
+            InvocationMetricLogger.addInvocationMetrics(
+                    InvocationMetricKey.CAS_UNMOUNT_CLEANUP_FAILURE_COUNT, 1);
+            CLog.w(
+                    "Failed to delete directories: %s, took %d ms",
+                    failedToDelete.toString(), System.currentTimeMillis() - start);
+        }
+    }
+
+    /**
+     * Returns the number of directories under the mount root.
+     *
+     * <p>This method counts the number of directories under the mount root. It is used to monitor
+     * the number of mount points created by the FUSE driver.
+     *
+     * @return The number of directories under the mount root.
+     */
+    private long getMountPointDirCount() {
+        try (Stream<Path> stream = Files.list(mMountRoot)) {
+            return stream.filter(Files::isDirectory).count();
+        } catch (IOException e) {
+            CLog.e("Failed to get mount point directory count. Error: %s", e.getMessage());
+            return -1L;
         }
     }
 }

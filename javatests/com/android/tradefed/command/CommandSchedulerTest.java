@@ -122,6 +122,7 @@ public class CommandSchedulerTest {
     @Mock IKeyStoreClient mMockKeyStoreClient;
     private IInvocationContext mContext;
     private boolean mIsFirstInvoke = true; // For testRun_rescheduled()
+    private boolean mMarkReleased = true;
     @Captor private ArgumentCaptor<HashMap<String, ITestDevice>> devicesCapture;
 
     class TestableCommandScheduler extends CommandScheduler {
@@ -194,6 +195,11 @@ public class CommandSchedulerTest {
         @Override
         public synchronized CommandFileWatcher getCommandFileWatcher() {
             return mMockFileWatcher;
+        }
+
+        @Override
+        protected boolean shouldMarkReleased() {
+            return mMarkReleased;
         }
     }
 
@@ -452,6 +458,7 @@ public class CommandSchedulerTest {
         mDeviceOptions.addSerial(dev.getSerialNumber());
         mMockConfiguration.validateOptions();
 
+        mScheduler.setPrintSchedulingWarning(true);
         mScheduler.start();
         mScheduler.addCommand(args);
         mScheduler.addCommand(args);
@@ -495,7 +502,7 @@ public class CommandSchedulerTest {
         mFakeDeviceManager.freeDevice(dev, FreeDeviceState.AVAILABLE);
         mFakeDeviceManager.freeDevice(expectedDevice, FreeDeviceState.AVAILABLE);
         mScheduler.shutdownOnEmpty();
-        mScheduler.join();
+        mScheduler.join(120000L);
         verify(mMockInvocation, times(2))
                 .invoke(
                         (IInvocationContext) any(),
@@ -813,6 +820,7 @@ public class CommandSchedulerTest {
      */
     @Test
     public void testDeviceReleasedEarly_conflict() throws Throwable {
+        mMarkReleased = false;
         String[] args = new String[] {"test"};
         mFakeDeviceManager.setNumDevices(1);
         assertTrue(mFakeDeviceManager.getQueueOfAvailableDeviceSize() == 1);

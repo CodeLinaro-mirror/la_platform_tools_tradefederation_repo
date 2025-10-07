@@ -142,6 +142,9 @@ public class AdbSshConnectionTest {
     public void tearDown() {
         if (mConnection.getGceTunnelMonitor() != null) {
             mConnection.getGceTunnelMonitor().shutdown();
+            if (mConnection.getGceTunnelMonitor() instanceof GceSshTunnelMonitor) {
+                ((GceSshTunnelMonitor) mConnection.getGceTunnelMonitor()).cleanUp();
+            }
         }
     }
 
@@ -822,15 +825,25 @@ public class AdbSshConnectionTest {
         mConnection =
                 new AdbSshConnection(
                         new ConnectionBuilder(
-                                mMockRunUtil, mMockDevice, mMockBuildInfo, mMockLogger));
+                                mMockRunUtil, mMockDevice, mMockBuildInfo, mMockLogger)) {
+                    @Override
+                    GceManager getGceHandler() {
+                        return mGceHandler;
+                    }
+                };
         mOptions = new TestDeviceOptions();
         OptionSetter setter = new OptionSetter(mOptions);
         setter.setOptionValue(TestDeviceOptions.INSTANCE_TYPE_OPTION, "CUTTLEFISH");
         setter.setOptionValue("use-oxygenation-device", "false");
+        doReturn(HostAndPort.fromHost("127.0.0.1")).when(mMockAvdInfo).hostAndPort();
         mOptions.setSshPrivateKeyPath(mMockFile);
         when(mMockFile.canRead()).thenReturn(true);
+
         mConnection.createGceTunnelMonitor(mMockTestDevice, mMockBuildInfo, mMockAvdInfo, mOptions);
         assertTrue(mConnection.getGceTunnelMonitor() instanceof GceSshTunnelMonitor);
+        GceSshTunnelMonitor sshTunnel = (GceSshTunnelMonitor) mConnection.getGceTunnelMonitor();
+        sshTunnel.shutdown();
+        sshTunnel.cleanUp();
     }
 
     /** Test host orchestrator will not be initialized for neither Oxygenation nor Oxygen. */

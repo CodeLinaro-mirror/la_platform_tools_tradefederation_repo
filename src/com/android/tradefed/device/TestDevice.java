@@ -44,6 +44,7 @@ import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.KeyguardControllerState;
 import com.android.tradefed.util.RunUtil;
+import com.android.tradefed.util.ShellOutputReceiverStream;
 import com.android.tradefed.util.StreamUtil;
 import com.android.tradefed.util.TimeUtil;
 import com.android.tradefed.util.ZipUtil2;
@@ -53,6 +54,7 @@ import com.google.common.base.Strings;
 
 import org.apache.commons.compress.archivers.zip.ZipFile;
 
+import java.awt.Graphics2D;
 import java.awt.Image;
 import java.awt.image.BufferedImage;
 import java.io.BufferedReader;
@@ -433,73 +435,50 @@ public class TestDevice extends NativeDevice {
     /** Internal Helper method to get the bugreportz zip file as a {@link File}. */
     @VisibleForTesting
     protected File getBugreportzInternal() {
-        CollectingOutputReceiver receiver = new CollectingOutputReceiver();
         // Does not rely on {@link ITestDevice#executeAdbCommand(String...)} because it does not
         // provide a timeout.
+        File zipFile = null;
         try {
-            executeShellCommand(
-                    BUGREPORTZ_CMD,
-                    receiver,
-                    getOptions().getBugreportzTimeout(),
-                    TimeUnit.MILLISECONDS,
-                    0 /* don't retry */);
-            String output = receiver.getOutput().trim();
-            Matcher match = BUGREPORTZ_RESPONSE_PATTERN.matcher(output);
-            if (!match.find()) {
-                CLog.e("Something went went wrong during bugreportz collection: '%s'", output);
+            zipFile = FileUtil.createTempFile("bugreportz", ".zip");
+            List<String> adbBugreportCmd = new ArrayList<>();
+            adbBugreportCmd.add("bugreport");
+            adbBugreportCmd.add(zipFile.getAbsolutePath());
+            long timeout = TimeUnit.MILLISECONDS.toMillis(getOptions().getBugreportzTimeout());
+            CommandResult res =
+                    executeAdbV2Command(
+                            timeout, new HashMap<>(), 0, adbBugreportCmd.toArray(new String[0]));
+            if (!CommandStatus.SUCCESS.equals(res.getStatus())) {
+                CLog.e(
+                        "Something went went wrong during bugreportz collection: '%s'",
+                        res.getStdout());
+                FileUtil.deleteFile(zipFile);
                 return null;
-            } else {
-                String remoteFilePath = match.group(2);
-                if (Strings.isNullOrEmpty(remoteFilePath)) {
-                    CLog.e("Invalid bugreportz path found from output: %s", output);
-                    return null;
-                }
-                File zipFile = null;
-                try {
-                    if (!doesFileExist(remoteFilePath)) {
-                        CLog.e("Did not find bugreportz at: '%s'", remoteFilePath);
-                        return null;
-                    }
-                    // Create a placeholder to replace the file
-                    zipFile = FileUtil.createTempFile("bugreportz", ".zip");
-                    // pull
-                    pullFile(remoteFilePath, zipFile);
-                    String bugreportDir =
-                            remoteFilePath.substring(0, remoteFilePath.lastIndexOf('/'));
-                    if (!bugreportDir.isEmpty()) {
-                        // clean bugreport files directory on device
-                        deleteFile(String.format("%s/*", bugreportDir));
-                    }
-
-                    return zipFile;
-                } catch (IOException e) {
-                    CLog.e("Failed to create the temporary file.");
-                    return null;
-                }
             }
+            return zipFile;
+        } catch (IOException e) {
+            CLog.e("Failed to create the output stream file.");
+            CLog.e(e);
+            FileUtil.deleteFile(zipFile);
         } catch (DeviceNotAvailableException e) {
             CLog.e("Device %s became unresponsive while retrieving bugreportz", getSerialNumber());
             CLog.e(e);
+            FileUtil.deleteFile(zipFile);
         }
         return null;
     }
 
     protected InputStreamSource getBugreportInternal() {
-        CollectingByteOutputReceiver receiver = new CollectingByteOutputReceiver();
         try {
-            executeShellCommand(
-                    BUGREPORT_CMD,
-                    receiver,
-                    BUGREPORT_TIMEOUT,
-                    TimeUnit.MILLISECONDS,
-                    0 /* don't retry */);
+            CommandResult res =
+                    executeShellV2Command(
+                            BUGREPORT_CMD, BUGREPORT_TIMEOUT, TimeUnit.MILLISECONDS, 0);
+            return new ByteArrayInputStreamSource(res.getStdout().getBytes());
         } catch (DeviceNotAvailableException e) {
             // Log, but don't throw, so the caller can get the bugreport contents even
             // if the device goes away
             CLog.e("Device %s became unresponsive while retrieving bugreport", getSerialNumber());
             return null;
         }
-        return new ByteArrayInputStreamSource(receiver.getOutput());
     }
 
     /**
@@ -529,70 +508,6 @@ public class TestDevice extends NativeDevice {
             args.add("-g");
         }
         return internalInstallPackage(packageFile, reinstall, args);
-    }
-
-    public String installPackage(final File packageFile, final File certFile,
-            final boolean reinstall, final String... extraArgs) throws DeviceNotAvailableException {
-        long startTime = System.currentTimeMillis();
-        try {
-            // use array to store response, so it can be returned to caller
-            final String[] response = new String[1];
-            DeviceAction installAction =
-                    new DeviceAction() {
-                        @Override
-                        public boolean run()
-                                throws InstallException, SyncException, IOException,
-                                        TimeoutException, AdbCommandRejectedException {
-                            // TODO: create a getIDevice().installPackage(File, File...) method when
-                            // the
-                            // dist cert functionality is ready to be open sourced
-                            String remotePackagePath =
-                                    getIDevice().syncPackageToDevice(packageFile.getAbsolutePath());
-                            String remoteCertPath =
-                                    getIDevice().syncPackageToDevice(certFile.getAbsolutePath());
-                            // trick installRemotePackage into issuing a 'pm install <apk> <cert>'
-                            // command, by adding apk path to extraArgs, and using cert as the
-                            // 'apk file'.
-                            String[] newExtraArgs = new String[extraArgs.length + 1];
-                            System.arraycopy(extraArgs, 0, newExtraArgs, 0, extraArgs.length);
-                            newExtraArgs[newExtraArgs.length - 1] =
-                                    String.format("\"%s\"", remotePackagePath);
-                            try {
-                                InstallReceiver receiver = createInstallReceiver();
-                                getIDevice()
-                                        .installRemotePackage(
-                                                remoteCertPath,
-                                                reinstall,
-                                                receiver,
-                                                INSTALL_TIMEOUT_MINUTES,
-                                                INSTALL_TIMEOUT_TO_OUTPUT_MINUTES,
-                                                TimeUnit.MINUTES,
-                                                newExtraArgs);
-                                response[0] = handleInstallReceiver(receiver, packageFile);
-                            } catch (InstallException e) {
-                                response[0] = handleInstallationError(e);
-                            } finally {
-                                getIDevice().removeRemotePackage(remotePackagePath);
-                                getIDevice().removeRemotePackage(remoteCertPath);
-                            }
-                            return true;
-                        }
-                    };
-            performDeviceAction(
-                    String.format("install %s", packageFile.getAbsolutePath()),
-                    installAction,
-                    MAX_RETRY_ATTEMPTS);
-            List<File> packageFiles = new ArrayList<>();
-            packageFiles.add(packageFile);
-            allowLegacyStorageForApps(packageFiles);
-            return response[0];
-        } finally {
-            InvocationMetricLogger.addInvocationMetrics(
-                    InvocationMetricKey.PACKAGE_INSTALL_COUNT, 1);
-            InvocationMetricLogger.addInvocationMetrics(
-                    InvocationMetricKey.PACKAGE_INSTALL_TIME,
-                    System.currentTimeMillis() - startTime);
-        }
     }
 
     /**
@@ -672,36 +587,77 @@ public class TestDevice extends NativeDevice {
     @Override
     public String uninstallPackage(final String packageName) throws DeviceNotAvailableException {
         // use array to store response, so it can be returned to caller
-        return uninstallPackage(packageName, /* extraArgs= */ null);
-    }
-
-    private String uninstallPackage(String packageName, @Nullable String extraArgs)
-            throws DeviceNotAvailableException {
-        final String finalExtraArgs = (extraArgs == null) ? "" : extraArgs;
-
-        // use array to store response, so it can be returned to caller
-        final String[] response = new String[1];
-        DeviceAction uninstallAction =
-                () -> {
-                    CLog.d("Uninstalling %s with extra args %s", packageName, finalExtraArgs);
-
-                    String result = getIDevice().uninstallApp(packageName, finalExtraArgs);
-                    response[0] = result;
-                    return result == null;
-                };
-
-        performDeviceAction(
-                String.format("uninstall %s with extra args %s", packageName, finalExtraArgs),
-                uninstallAction,
-                MAX_RETRY_ATTEMPTS);
-        return response[0];
+        return adbUninstallPackage(packageName);
     }
 
     /** {@inheritDoc} */
     @Override
     public String uninstallPackageForUser(final String packageName, int userId)
             throws DeviceNotAvailableException {
-        return uninstallPackage(packageName, "--user " + userId);
+        return adbUninstallPackage(packageName, "--user", String.valueOf(userId));
+    }
+
+    private String adbUninstallPackage(String packageName, String... extraArgs)
+            throws DeviceNotAvailableException {
+        List<String> adbCmd = new ArrayList<>();
+        adbCmd.add("uninstall");
+        if (extraArgs != null) {
+            adbCmd.addAll(Arrays.asList(extraArgs));
+        }
+        adbCmd.add(packageName);
+        CommandResult res = executeAdbV2Command(adbCmd.toArray(new String[0]));
+        return CommandStatus.SUCCESS.equals(res.getStatus()) ? null : res.getStdout();
+    }
+
+    private String adbInstallPackages(
+            final List<File> packageFiles, final boolean reinstall, final List<String> extraArgs)
+            throws DeviceNotAvailableException {
+        long startTime = System.currentTimeMillis();
+        try {
+            // use array to store response, so it can be returned to caller
+            final String[] response = new String[1];
+            DeviceAction installAction =
+                    new DeviceAction() {
+                        @Override
+                        public boolean run() throws InstallException {
+                            try {
+                                List<String> adbCmd = new ArrayList<>();
+                                adbCmd.add("install-multiple");
+                                if (reinstall) {
+                                    adbCmd.add("-r");
+                                }
+                                adbCmd.addAll(extraArgs);
+                                for (File packageFile : packageFiles) {
+                                    adbCmd.add(packageFile.getAbsolutePath());
+                                }
+                                CommandResult res =
+                                        executeAdbV2Command(adbCmd.toArray(new String[0]));
+                                if (!CommandStatus.SUCCESS.equals(res.getStatus())) {
+                                    CLog.e("Failed to install packages: '%s'", res.getStdout());
+                                    response[0] = res.getStderr();
+                                    return false;
+                                }
+                                response[0] = null;
+                                return true;
+                            } catch (DeviceNotAvailableException e) {
+                                response[0] = e.getMessage();
+                                return false;
+                            }
+                        }
+                    };
+            performDeviceAction(
+                    String.format("install %s", packageFiles.toString()),
+                    installAction,
+                    MAX_RETRY_ATTEMPTS);
+            allowLegacyStorageForApps(packageFiles);
+            return response[0];
+        } finally {
+            InvocationMetricLogger.addInvocationMetrics(
+                    InvocationMetricKey.PACKAGE_INSTALL_COUNT, 1);
+            InvocationMetricLogger.addInvocationMetrics(
+                    InvocationMetricKey.PACKAGE_INSTALL_TIME,
+                    System.currentTimeMillis() - startTime);
+        }
     }
 
     /**
@@ -839,7 +795,7 @@ public class TestDevice extends NativeDevice {
             ensureRuntimePermissionSupported();
             args.add("-g");
         }
-        return internalInstallPackages(packageFiles, reinstall, args);
+        return adbInstallPackages(packageFiles, reinstall, args);
     }
 
     /** {@inheritDoc} */
@@ -868,79 +824,7 @@ public class TestDevice extends NativeDevice {
         }
         args.add("--user");
         args.add(Integer.toString(userId));
-        return internalInstallPackages(packageFiles, reinstall, args);
-    }
-
-    /**
-     * Core implementation for split apk remote installation {@link IDevice#installPackage(String,
-     * boolean, String...)} See "https://developer.android.com/studio/build/configure-apk-splits" on
-     * how to split apk to several files.
-     *
-     * @param remoteApkPaths the remote apk file paths
-     * @param reinstall <code>true</code> if a reinstall should be performed
-     * @param extraArgs optional extra arguments to pass. See 'adb shell pm -h' for available
-     *     options.
-     * @return the response from the installation <code>null</code> if installation succeeds.
-     * @throws DeviceNotAvailableException
-     */
-    private String internalInstallRemotePackages(
-            final List<String> remoteApkPaths,
-            final boolean reinstall,
-            final List<String> extraArgs)
-            throws DeviceNotAvailableException {
-        // use array to store response, so it can be returned to caller
-        final String[] response = new String[1];
-        DeviceAction installAction =
-                new DeviceAction() {
-                    @Override
-                    public boolean run() throws InstallException {
-                        try {
-                            getIDevice()
-                                    .installRemotePackages(
-                                            remoteApkPaths,
-                                            reinstall,
-                                            extraArgs,
-                                            INSTALL_TIMEOUT_MINUTES,
-                                            TimeUnit.MINUTES);
-                            response[0] = null;
-                            return true;
-                        } catch (InstallException e) {
-                            response[0] = handleInstallationError(e);
-                            return false;
-                        }
-                    }
-                };
-        performDeviceAction(
-                String.format("install %s", remoteApkPaths.toString()),
-                installAction,
-                MAX_RETRY_ATTEMPTS);
-        return response[0];
-    }
-
-    /** {@inheritDoc} */
-    @Override
-    public String installRemotePackages(
-            final List<String> remoteApkPaths, final boolean reinstall, final String... extraArgs)
-            throws DeviceNotAvailableException {
-        // Grant all permissions by default if feature is supported
-        return installRemotePackages(
-                remoteApkPaths, reinstall, isRuntimePermissionSupported(), extraArgs);
-    }
-
-    /** {@inheritDoc} */
-    @Override
-    public String installRemotePackages(
-            List<String> remoteApkPaths,
-            boolean reinstall,
-            boolean grantPermissions,
-            String... extraArgs)
-            throws DeviceNotAvailableException {
-        List<String> args = new ArrayList<>(Arrays.asList(extraArgs));
-        if (grantPermissions) {
-            ensureRuntimePermissionSupported();
-            args.add("-g");
-        }
-        return internalInstallRemotePackages(remoteApkPaths, reinstall, args);
+        return adbInstallPackages(packageFiles, reinstall, args);
     }
 
     /** {@inheritDoc} */
@@ -961,60 +845,98 @@ public class TestDevice extends NativeDevice {
     @Override
     public InputStreamSource getScreenshot(String format, boolean rescale)
             throws DeviceNotAvailableException {
-        if (!format.equalsIgnoreCase("PNG") && !format.equalsIgnoreCase("JPEG")){
-            CLog.e("Screenshot: Format %s is not supported, defaulting to PNG.", format);
-            format = "PNG";
-        }
-        ScreenshotAction action = new ScreenshotAction();
-        if (performDeviceAction("screenshot", action, MAX_RETRY_ATTEMPTS)) {
-            byte[] imageData =
-                    compressRawImage(action.mRawScreenshot, format.toUpperCase(), rescale);
-            if (imageData != null) {
-                return new ByteArrayInputStreamSource(imageData);
-            }
-        }
-        // Return an error in the buffer
-        return new ByteArrayInputStreamSource(
-                "Error: device reported null for screenshot.".getBytes());
+        return getScreenshot(null, format, rescale);
     }
 
     /** {@inheritDoc} */
     @Override
     public InputStreamSource getScreenshot(long displayId) throws DeviceNotAvailableException {
-        final String tmpDevicePath = String.format("/data/local/tmp/display_%s.png", displayId);
-        CommandResult result =
-                executeShellV2Command(
-                        String.format("screencap -p -d %s %s", displayId, tmpDevicePath));
+        return getScreenshot(displayId, "PNG", false);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public InputStreamSource getScreenshot(Long displayId, String format, boolean rescale)
+            throws DeviceNotAvailableException {
+        if (!format.equalsIgnoreCase("PNG") && !format.equalsIgnoreCase("JPEG")) {
+            CLog.e("Screenshot: Format %s is not supported, defaulting to PNG.", format);
+            format = "PNG";
+        }
+        final String resolvedId = (displayId == null) ? "default" : String.valueOf(displayId);
+        final String tmpDevicePath = String.format("/data/local/tmp/display_%s.png", resolvedId);
+
+        String adbCommand;
+        if (displayId == null) {
+            adbCommand = String.format("screencap -p %s", tmpDevicePath);
+        } else {
+            adbCommand = String.format("screencap -p -d %s %s", displayId, tmpDevicePath);
+        }
+
+        CommandResult result = executeShellV2Command(adbCommand);
         if (!CommandStatus.SUCCESS.equals(result.getStatus())) {
             // Return an error in the buffer
             CLog.e("Error: device reported error for screenshot:");
             CLog.e("stdout: %s\nstderr: %s", result.getStdout(), result.getStderr());
-            return null;
+            return new ByteArrayInputStreamSource(
+                    "Error: device reported null for screenshot.".getBytes());
         }
         try {
             File tmpScreenshot = pullFile(tmpDevicePath);
             if (tmpScreenshot == null) {
                 return null;
             }
-            return new FileInputStreamSource(tmpScreenshot, true);
+            if ("PNG".equalsIgnoreCase(format) && !rescale) {
+                return new FileInputStreamSource(tmpScreenshot, true);
+            }
+            byte[] imageData = convertPngFile(tmpScreenshot, format.toUpperCase(), rescale);
+            if (imageData != null) {
+                return new ByteArrayInputStreamSource(imageData);
+            }
         } finally {
             deleteFile(tmpDevicePath);
         }
+        return new ByteArrayInputStreamSource(
+                "Error: device reported null for screenshot.".getBytes());
     }
 
-    private class ScreenshotAction implements DeviceAction {
+    @VisibleForTesting
+    byte[] convertPngFile(File pngFile, String format, boolean rescale) {
+        BufferedImage image = pngFileToBufferedImage(pngFile, format);
 
-        RawImage mRawScreenshot;
+        // Rescale to reduce size if needed
+        // Screenshot default format is 1080 x 1920, 8-bit/color RGBA
+        // By cutting in half we can easily keep good quality and smaller size
+        if (rescale) {
+            image = rescaleImage(image);
+        }
 
-        /**
-         * {@inheritDoc}
-         */
-        @Override
-        public boolean run() throws IOException, TimeoutException, AdbCommandRejectedException,
-                ShellCommandUnresponsiveException, InstallException, SyncException {
-            mRawScreenshot =
-                    getIDevice().getScreenshot(MAX_SCREENSHOT_TIMEOUT, TimeUnit.MILLISECONDS);
-            return mRawScreenshot != null;
+        return getImageData(image, format);
+    }
+
+    private BufferedImage pngFileToBufferedImage(File pngFile, String format) {
+        try {
+            BufferedImage sourceImage = ImageIO.read(pngFile);
+            if (sourceImage == null) {
+                CLog.e("Failed to get secreenshot image.");
+                return null;
+            }
+            if ("png".equalsIgnoreCase(format)) {
+                return sourceImage;
+            }
+            BufferedImage jpegImage =
+                    new BufferedImage(
+                            sourceImage.getWidth(),
+                            sourceImage.getHeight(),
+                            BufferedImage.TYPE_3BYTE_BGR);
+
+            Graphics2D g2d = jpegImage.createGraphics();
+            g2d.drawImage(sourceImage, 0, 0, null);
+            g2d.dispose();
+
+            return jpegImage;
+        } catch (IOException e) {
+            CLog.e("I/O error occrred during convert screenshot");
+            return null;
         }
     }
 
@@ -1479,10 +1401,25 @@ public class TestDevice extends NativeDevice {
         }
 
         @Override
-        public boolean run() throws IOException, TimeoutException, AdbCommandRejectedException,
-                ShellCommandUnresponsiveException, InstallException, SyncException {
+        public boolean run()
+                throws IOException,
+                        TimeoutException,
+                        AdbCommandRejectedException,
+                        ShellCommandUnresponsiveException,
+                        InstallException,
+                        SyncException,
+                        DeviceNotAvailableException {
             DumpsysPackageReceiver receiver = new DumpsysPackageReceiver();
-            getIDevice().executeShellCommand("dumpsys package p", receiver);
+            ShellOutputReceiverStream outputReceiverStream =
+                    new ShellOutputReceiverStream(receiver);
+            CommandResult res = executeShellV2Command("dumpsys package p", outputReceiverStream);
+            if (!CommandStatus.SUCCESS.equals(res.getStatus())) {
+                CLog.e("Faild to get dump pakgs: %s", res);
+                throw new DeviceNotAvailableException(
+                        String.format(
+                                "Failed to run `adb shell dumpsys package p`: %s", res.getStderr()),
+                        getSerialNumber());
+            }
             mPkgInfoMap = receiver.getPackages();
             if (mPkgInfoMap.size() == 0) {
                 // Package parsing can fail if package manager is currently down. throw exception
@@ -2210,22 +2147,28 @@ public class TestDevice extends NativeDevice {
 
         resetContentProviderSetup();
         long initialTime = getHostCurrentTime();
-        String output = executeShellCommand(switchCommand);
+        long timeoutDeadline = initialTime + timeout;
+        CommandResult res = executeShellV2Command(switchCommand);
+        boolean commandErr = !CommandStatus.SUCCESS.equals(res.getStatus());
         boolean success = userId == getCurrentUser();
-
-        while (!success && (getHostCurrentTime() - initialTime <= timeout)) {
+        while (!commandErr && !success && (getHostCurrentTime() <= timeoutDeadline)) {
             // retry
             RunUtil.getDefault().sleep(getCheckNewUserSleep());
-            output = executeShellCommand(String.format(switchCommand));
+            res = executeShellV2Command(switchCommand);
+            commandErr = !CommandStatus.SUCCESS.equals(res.getStatus());
             success = userId == getCurrentUser();
         }
 
+        if (commandErr) {
+            CLog.e("Faild to switch user due to error: %s", res.getStderr());
+            return false;
+        }
         CLog.d("switchUser took %d ms", getHostCurrentTime() - initialTime);
         if (success) {
             prePostBootSetup();
             return true;
         } else {
-            CLog.e("User did not switch in the given %d timeout: %s", timeout, output);
+            CLog.e("User did not switch in the given %d timeout: %s", timeout, res.getStdout());
             return false;
         }
     }

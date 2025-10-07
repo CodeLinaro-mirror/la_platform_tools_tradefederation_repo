@@ -273,7 +273,8 @@ public class TestInvocation implements ITestInvocation {
             TestInformation testInfo,
             IInvocationExecution invocationPath,
             ITestInvocationListener listener,
-            boolean devicePreSetupDone)
+            boolean devicePreSetupDone,
+            RunMode mode)
             throws Throwable {
         ReportHostLog reportThread = new ReportHostLog(listener, config);
         Runtime.getRuntime().addShutdownHook(reportThread);
@@ -463,6 +464,8 @@ public class TestInvocation implements ITestInvocation {
                     new CloseableTraceScope(InvocationMetricKey.check_device_availability.name())) {
                 if (SystemUtil.isLocalMode()) {
                     CLog.d("Skipping check for device availability for local run.");
+                } else if (RunMode.DELEGATED_INVOCATION.equals(mode)) {
+                    CLog.d("Skipping check for device availability in parent delegator.");
                 } else if (exception == null) {
                     CLog.d("Checking that devices are online.");
                     exception = checkDevicesAvailable(context.getDevices(), listener);
@@ -528,7 +531,20 @@ public class TestInvocation implements ITestInvocation {
             try (CloseableTraceScope ignore =
                     new CloseableTraceScope(InvocationMetricKey.test_cleanup.name())) {
                 // Clean up host.
-                invocationPath.doCleanUp(context, config, exception);
+                try {
+                    invocationPath.doCleanUp(context, config, exception);
+                } catch (Throwable e) {
+                    tearDownException = e;
+                    CLog.e("Exception during clean up: %s", tearDownException.toString());
+                    CLog.e(tearDownException);
+                    if (exception == null) {
+                        // only report when the exception is new during tear down
+                        reportFailure(
+                                createFailureFromException(
+                                        tearDownException, FailureStatus.INFRA_FAILURE),
+                                listener);
+                    }
+                }
                 waitForSnapuserd(
                         testInfo, config, SnapuserdWaitPhase.BLOCK_BEFORE_RELEASING, false);
                 if (mSoftStopRequestTime != null) { // soft stop occurred
@@ -1174,8 +1190,11 @@ public class TestInvocation implements ITestInvocation {
                 }
             }
 
-            List<IPostProcessor> postProcessors = config.getPostProcessors();
+            List<IPostProcessor> postProcessors = new ArrayList<>(config.getPostProcessors());
             // Add automated processors
+            if (config.getCommandOptions().enableDefaultLogProcessors()) {
+                postProcessors.add(AutoLogProcessor.GEMINI_AI_DEBUGGING.getInstanceForValue());
+            }
             for (AutoLogProcessor auto : config.getCommandOptions().getAutoLogProcessors()) {
                 postProcessors.add(auto.getInstanceForValue());
             }
@@ -1185,7 +1204,9 @@ public class TestInvocation implements ITestInvocation {
                 if (config.getCommandOptions().keepPostProcessorOrder()) {
                     // reverse the post-processor list so that the first post-processor in the list
                     // becomes the outermost post-processor and the first to receive events.
-                    Collections.reverse(postProcessors);
+                    List<IPostProcessor> tmpList = new ArrayList<>(postProcessors);
+                    Collections.reverse(tmpList);
+                    postProcessors = tmpList;
                 }
                 for (IPostProcessor postProcessor : postProcessors) {
                     if (postProcessor.isDisabled()) {
@@ -1302,6 +1323,10 @@ public class TestInvocation implements ITestInvocation {
                             if (InvocationContext.isPresubmit(context)
                                     && config.getCommandOptions()
                                             .reportInvocationCacheResultsInPresubmit()) {
+                                skipInvocation = true;
+                            } else if (!InvocationContext.isPresubmit(context)
+                                    && config.getCommandOptions()
+                                            .reportInvocationCacheResultsInPostsubmit()) {
                                 skipInvocation = true;
                             }
                         }
@@ -1475,7 +1500,7 @@ public class TestInvocation implements ITestInvocation {
                 return;
             }
 
-            performInvocation(config, info, invocationPath, listener, deviceInit);
+            performInvocation(config, info, invocationPath, listener, deviceInit, mode);
             setExitCode(ExitCode.NO_ERROR, null);
             InvocationCacheHelper.uploadInvocationResults(
                     config, mInvocationProtoResultReporter, info);

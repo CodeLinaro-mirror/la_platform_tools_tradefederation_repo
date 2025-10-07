@@ -123,11 +123,23 @@ public abstract class DeviceFlashPreparer extends BaseTargetPreparer
     private boolean mSkipBootloaderVersionCheck = false;
 
     @Option(
+            name = "skip-baseband-version-check",
+            description = "Allows to ignore radio version and force it installed.")
+    private boolean mSkipBasebandVersionCheck = false;
+
+    @Option(
             name = "ignore-fastboot-failed-message",
             description =
                     "Allows to ignore any FAILED message in fastboot output. This shouldn't be used"
                             + " without a good reason.")
     private boolean mIgnoreFastbootFailedMessage = false;
+
+    @Option(
+            name = "check-baseband-version-after-flash",
+            description =
+                    "Check the baseband version after flash is the same one in the DeviceBuildInfo,"
+                        + " which is replaced by the mix-radio-target-preparer.")
+    private boolean mCheckBasebandVersionAfterFlash = false;
 
     @Option(name = "wipe-timeout",
             description = "the timeout for the command of wiping user data.", isTimeVal = true)
@@ -404,6 +416,7 @@ public abstract class DeviceFlashPreparer extends BaseTargetPreparer
                 } else {
                     mIncrementalImageUtil.setSkipBootloaderVersionCheck(
                             mSkipBootloaderVersionCheck);
+                    mIncrementalImageUtil.setSkipBasebandVersionCheck(mSkipBasebandVersionCheck);
                     if (mAllowIncrementalOnSameBuild) {
                         mIncrementalImageUtil.allowSameBuildFlashing();
                     }
@@ -449,10 +462,17 @@ public abstract class DeviceFlashPreparer extends BaseTargetPreparer
                     ((FastbootDeviceFlasher) flasher)
                             .setSkipBootloaderVersionCheck(mSkipBootloaderVersionCheck);
                     ((FastbootDeviceFlasher) flasher)
+                            .setSkipBasebandVersionCheck(mSkipBasebandVersionCheck);
+                    ((FastbootDeviceFlasher) flasher)
+                            .setCheckBasebandVersionAfterFlash(mCheckBasebandVersionAfterFlash);
+                    ((FastbootDeviceFlasher) flasher)
                             .setSkipFastbootFailedMessage(mIgnoreFastbootFailedMessage);
                     ((FastbootDeviceFlasher) flasher).setFlashOptions(mFastbootFlashOptions);
-                    if (!reEntry) {
-                        // Avoid using incremental during re-entry since it will just wipe
+                    if (reEntry) {
+                       // Avoid using incremental during re-entry since it will just wipe
+                       ((FastbootDeviceFlasher) flasher)
+                                .setIncrementalFlashing(null);
+                    } else {
                         ((FastbootDeviceFlasher) flasher)
                                 .setIncrementalFlashing(mIncrementalImageUtil);
                     }

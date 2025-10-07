@@ -74,7 +74,6 @@ import com.android.tradefed.log.LogRegistry;
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.result.ConsoleResultReporter;
 import com.android.tradefed.result.FileInputStreamSource;
-import com.android.tradefed.result.ILogSaver;
 import com.android.tradefed.result.ILogSaverListener;
 import com.android.tradefed.result.ITestInvocationListener;
 import com.android.tradefed.result.LogDataType;
@@ -83,6 +82,7 @@ import com.android.tradefed.result.LogSaverResultForwarder;
 import com.android.tradefed.result.ResultForwarder;
 import com.android.tradefed.result.error.ErrorIdentifier;
 import com.android.tradefed.result.error.InfraErrorIdentifier;
+import com.android.tradefed.result.resultdb.ResultDBReporter;
 import com.android.tradefed.result.suite.SuiteResultReporter;
 import com.android.tradefed.sandbox.ISandbox;
 import com.android.tradefed.service.TradefedFeatureServer;
@@ -107,6 +107,9 @@ import com.android.tradefed.util.hostmetric.IHostMonitor.HostMetricType;
 import com.android.tradefed.util.keystore.IKeyStoreClient;
 import com.android.tradefed.util.keystore.IKeyStoreFactory;
 import com.android.tradefed.util.keystore.KeyStoreException;
+
+import com.google.android.tradefed.result.AndroidBuildApiLogSaver;
+import com.google.android.tradefed.result.teststorage.ResultReporter;
 
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.collect.ImmutableSet;
@@ -493,11 +496,16 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
 
         private final IDeviceManager mDeviceManager;
         private boolean mDeviceReleased = false;
+        private boolean mMarkReleased = true;
         private Map<ITestDevice, FreeDeviceState> mDevicesStates = null;
 
-        FreeDeviceHandler(IDeviceManager deviceManager, IScheduledInvocationListener... listeners) {
+        FreeDeviceHandler(
+                IDeviceManager deviceManager,
+                boolean markRelease,
+                IScheduledInvocationListener... listeners) {
             super(listeners);
             mDeviceManager = deviceManager;
+            mMarkReleased = markRelease;
         }
 
         @Override
@@ -507,6 +515,9 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
                 return;
             }
             mDevicesStates = devicesStates;
+            if (mMarkReleased) {
+                context.markReleasedEarly();
+            }
             for (ITestDevice device : context.getDevices()) {
                 mDeviceManager.freeDevice(device, devicesStates.get(device));
             }
@@ -540,7 +551,7 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
 
         FreeNullDeviceHandler(
                 IDeviceManager deviceManager, IScheduledInvocationListener... listeners) {
-            super(deviceManager, listeners);
+            super(deviceManager, true, listeners);
             mDeviceManager = deviceManager;
         }
 
@@ -968,14 +979,19 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
          */
         public void checkDeviceBatteryLevel() {
             for (String deviceName : mInvocationContext.getDeviceConfigNames()) {
-                if (mCmd.getConfiguration().getDeviceConfigByName(deviceName).getDeviceOptions()
-                        == null) {
+                IDeviceConfiguration deviceConfig =
+                        mCmd.getConfiguration().getDeviceConfigByName(deviceName);
+                if (deviceConfig == null) {
+                    CLog.d(
+                            "deviceConfig is null in the configuration, cannot do Battery level"
+                                    + " check");
+                    return;
+                }
+                if (deviceConfig.getDeviceOptions() == null) {
                     CLog.d("No deviceOptions in the configuration, cannot do Battery level check");
                     return;
                 }
-                final Integer cutoffBattery =
-                        mCmd.getConfiguration()
-                                .getDeviceConfigByName(deviceName)
+                final Integer cutoffBattery = deviceConfig
                                 .getDeviceOptions()
                                 .getCutoffBattery();
 
@@ -1386,7 +1402,9 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
             ExecutableCommand cmd = cmdDeviceEntry.getKey();
             try (CloseableTraceScope ignored = new CloseableTraceScope("startInvocation")) {
                 startInvocation(
-                        cmdDeviceEntry.getValue(), cmd, new FreeDeviceHandler(getDeviceManager()));
+                        cmdDeviceEntry.getValue(),
+                        cmd,
+                        new FreeDeviceHandler(getDeviceManager(), shouldMarkReleased()));
             }
             cmd.getCommandTracker().incrementScheduledCount();
             if (cmd.isLoopMode()
@@ -1590,23 +1608,10 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
         // For debugging in the console, add a printer
         delegateReporters.add(new ConsoleResultReporter());
         delegateReporters.add(new SuiteResultReporter());
-        try {
-            Class<?> objectClass =
-                    Class.forName("com.google.android.tradefed.result.teststorage.ResultReporter");
-            Object infraReporter = objectClass.getDeclaredConstructor().newInstance();
-            delegateReporters.add((ITestInvocationListener) infraReporter);
-        } catch (Exception e) {
-            CLog.e(e);
-        }
+        delegateReporters.add(new ResultReporter());
+        delegateReporters.add(new ResultDBReporter());
         config.setTestInvocationListeners(delegateReporters);
-        try {
-            Class<?> objectClass =
-                    Class.forName("com.google.android.tradefed.result.AndroidBuildApiLogSaver");
-            Object infraLogger = objectClass.getDeclaredConstructor().newInstance();
-            config.setLogSaver((ILogSaver) infraLogger);
-        } catch (Exception e) {
-            CLog.e(e);
-        }
+        config.setLogSaver(new AndroidBuildApiLogSaver());
     }
 
     /**
@@ -1935,7 +1940,11 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
         context.addAllocatedDevice(allocatedDevices);
         CLog.d("Executing '%s' on '%s'", cmdTracker.getArgs()[0], allocatedDevices);
         if (reservedDevices.isEmpty()) {
-            startInvocation(context, execCmd, listener, new FreeDeviceHandler(manager));
+            startInvocation(
+                    context,
+                    execCmd,
+                    listener,
+                    new FreeDeviceHandler(manager, shouldMarkReleased()));
         } else {
             // Free NullDevice only. Leave alone reserved devices.
             startInvocation(context, execCmd, listener, new FreeNullDeviceHandler(manager));
@@ -2029,6 +2038,12 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
                 device =
                         manager.allocateDevice(deviceConfig.getDeviceRequirements(), useFakeDevice);
                 if (device != null) {
+                    if (mPrintSchedulingWarning) {
+                        CLog.logAndDisplay(
+                                LogLevel.VERBOSE,
+                                "Device '%s' was allocated.",
+                                device.getSerialNumber());
+                    }
                     devices.put(deviceConfig.getDeviceName(), device);
                 } else {
                     allocationResults.addAllocationFailureReason(
@@ -2696,5 +2711,9 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
     @Override
     public void setPrintSchedulingWarning(boolean print) {
         mPrintSchedulingWarning = print;
+    }
+
+    protected boolean shouldMarkReleased() {
+        return true;
     }
 }

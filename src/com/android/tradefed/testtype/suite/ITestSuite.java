@@ -118,6 +118,7 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
@@ -460,6 +461,8 @@ public abstract class ITestSuite
     private ITestLogger mCurrentLogger = null;
     // Whether or not we are currently in split
     private boolean mIsSplitting = false;
+    // Whether we are running under RetryRescheduler (local retry)
+    private boolean mInLocalRetry = false;
 
     private boolean mDisableAutoRetryTimeReporting = false;
 
@@ -965,28 +968,33 @@ public abstract class ITestSuite
                                     false);
                     // Only the module callback will be called here.
                     listenerWithCollectors = allListenersWithLogSaver;
+                    List<IMetricCollector> allCollectors = new LinkedList<>();
                     if (mMetricCollectors != null) {
-                        for (IMetricCollector collector :
-                                CollectorHelper.cloneCollectors(mMetricCollectors)) {
-                            if (collector.isDisabled()) {
-                                CLog.d("%s has been disabled. Skipping.", collector);
-                            } else if (!collector.captureModuleLevel()) {
-                                CLog.d("%s isn't applicable at module level. Skipping.", collector);
-                            } else {
-                                if (collector instanceof IConfigurationReceiver) {
-                                    ((IConfigurationReceiver) collector)
-                                            .setConfiguration(module.getModuleConfiguration());
-                                }
-                                try (CloseableTraceScope ignored =
-                                        new CloseableTraceScope(
-                                                "init_for_module_"
-                                                        + collector.getClass().getSimpleName())) {
-                                    listenerWithCollectors =
-                                            collector.init(
-                                                    module.getModuleInvocationContext(),
-                                                    listenerWithCollectors);
-                                    TfObjectTracker.countWithParents(collector.getClass());
-                                }
+                        allCollectors.addAll(mMetricCollectors);
+                    }
+                    if (module.getModuleConfiguration().getMetricCollectors() != null) {
+                        allCollectors.addAll(module.getModuleConfiguration().getMetricCollectors());
+                    }
+                    for (IMetricCollector collector :
+                            CollectorHelper.cloneCollectors(allCollectors)) {
+                        if (collector.isDisabled()) {
+                            CLog.d("%s has been disabled. Skipping.", collector);
+                        } else if (!collector.captureModuleLevel()) {
+                            CLog.d("%s isn't applicable at module level. Skipping.", collector);
+                        } else {
+                            if (collector instanceof IConfigurationReceiver) {
+                                ((IConfigurationReceiver) collector)
+                                        .setConfiguration(module.getModuleConfiguration());
+                            }
+                            try (CloseableTraceScope ignored =
+                                    new CloseableTraceScope(
+                                            "init_for_module_"
+                                                    + collector.getClass().getSimpleName())) {
+                                listenerWithCollectors =
+                                        collector.init(
+                                                module.getModuleInvocationContext(),
+                                                listenerWithCollectors);
+                                TfObjectTracker.countWithParents(collector.getClass());
                             }
                         }
                     }
@@ -1052,8 +1060,12 @@ public abstract class ITestSuite
                         // TODO(b/372243975): report logs even while applying caching
                         try (InputStreamSource source =
                                 new FileInputStreamSource(moduleConfig, deleteRightAway)) {
-                            allListenersWithLogSaver.testLog(
-                                    "module-configuration", LogDataType.HARNESS_CONFIG, source);
+                            if (mInLocalRetry) {
+                                CLog.v("Skip module-configuration logging in local retry.");
+                            } else {
+                                allListenersWithLogSaver.testLog(
+                                        "module-configuration", LogDataType.HARNESS_CONFIG, source);
+                            }
                         }
                     }
                     TestInformation moduleInfo =
@@ -1188,7 +1200,9 @@ public abstract class ITestSuite
         if (!modulePostProcessors.isEmpty() && mKeepPostProcessorOrder) {
             // reverse the post-processor list so that the first post-processor in the list
             // becomes the outermost post-processor and the first to receive events.
-            Collections.reverse(modulePostProcessors);
+            List<IPostProcessor> tmpList = new ArrayList<>(modulePostProcessors);
+            Collections.reverse(tmpList);
+            modulePostProcessors = tmpList;
         }
         // set log saver for module level post postprocessor manually to allow chained log
         // processing at module level. Do this before init() to avoid passing down the log saver
@@ -1602,6 +1616,7 @@ public abstract class ITestSuite
             for (ModuleDefinition m : splitModules) {
                 ITestSuite suite = createInstance();
                 OptionCopier.copyOptionsNoThrow(this, suite);
+                suite.mInLocalRetry = mInLocalRetry;
                 suite.mIsSharded = true;
                 suite.mDirectModule = m;
                 suite.setSkipContext(skipContext);
@@ -2092,5 +2107,9 @@ public abstract class ITestSuite
 
     public boolean isRemoveModuleBuffering() {
         return mRemoveModuleBuffering;
+    }
+
+    public void setInLocalRetry(boolean inLocalRetry) {
+        mInLocalRetry = inLocalRetry;
     }
 }

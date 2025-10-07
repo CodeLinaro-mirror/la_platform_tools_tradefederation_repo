@@ -103,6 +103,7 @@ public enum InfraErrorIdentifier implements ErrorIdentifier {
     OXYGEN_SERVER_LB_CONNECTION_ERROR(505_023, FailureStatus.INFRA_FAILURE),
     ACLOUD_INVALID_SERVICE_ACCOUNT_KEY(505_024, FailureStatus.DEPENDENCY_ISSUE),
     ACLOUD_QUOTA_EXCEED_GPU(505_025, FailureStatus.DEPENDENCY_ISSUE),
+    OXYGEN_SERVER_UNAVAILABLE(505_026, FailureStatus.INFRA_FAILURE),
 
     // 505_251 - 505_300: Configuration errors
     INTERNAL_CONFIG_ERROR(505_251, FailureStatus.INFRA_FAILURE),
@@ -132,6 +133,8 @@ public enum InfraErrorIdentifier implements ErrorIdentifier {
     CUTTLEFISH_LAUNCH_FAILURE_NGINX(505_309, FailureStatus.DEPENDENCY_ISSUE),
     CUTTLEFISH_LAUNCH_FAILURE_CVD_FETCH_HANG(505_310, FailureStatus.DEPENDENCY_ISSUE),
     CUTTLEFISH_LAUNCH_FAILURE_RUN_CVD_MISSING(505_311, FailureStatus.DEPENDENCY_ISSUE),
+    // Cuttlefish boot failure signature: gcp_resource_exhausted
+    CUTTLEFISH_LAUNCH_FAILURE_GCP_RESOURCE_EXHAUSTED(505_312, FailureStatus.DEPENDENCY_ISSUE),
 
     UNDETERMINED(510_000, FailureStatus.UNSET);
 

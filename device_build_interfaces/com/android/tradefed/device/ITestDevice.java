@@ -91,14 +91,28 @@ public interface ITestDevice extends INativeDevice {
 
     /** A simple struct class to store information about a single APEX */
     public static class ApexInfo {
+        // NOTE: this is the package name, specified in AndroidManifest.xml, not the APEX name.
         public final String name;
         public final long versionCode;
         public final String sourceDir;
+        public final boolean isFactory;
 
-        public ApexInfo(String name, long versionCode, String sourceDir) {
+        public ApexInfo(String name, long versionCode, String sourceDir, boolean isFactory) {
             this.name = name;
             this.versionCode = versionCode;
             this.sourceDir = sourceDir;
+            this.isFactory = isFactory;
+        }
+
+        public ApexInfo(String name, long versionCode, String sourceDir) {
+            // installed APEXes are located in /data/active/apex
+            // or /dev/block/dm-NNN (with the mount_before_data feature)
+            this(
+                    name,
+                    versionCode,
+                    sourceDir,
+                    !sourceDir.startsWith("/data/apex/active/")
+                            && !sourceDir.startsWith("/dev/block/dm-"));
         }
 
         public ApexInfo(String name, long versionCode) {
@@ -109,7 +123,10 @@ public interface ITestDevice extends INativeDevice {
         public boolean equals(Object other) {
             if (other != null && other instanceof ApexInfo) {
                 ApexInfo ai = (ApexInfo) other;
-                return name.equals(ai.name) && versionCode == ai.versionCode;
+                return name.equals(ai.name)
+                        && versionCode == ai.versionCode
+                        && sourceDir.equals(ai.sourceDir)
+                        && isFactory == ai.isFactory;
             }
             return false;
         }
@@ -342,58 +359,6 @@ public interface ITestDevice extends INativeDevice {
     }
 
     /**
-     * Install an Android application made of several APK files (one main and extra split packages)
-     * that are sitting on the android device. See
-     * "https://developer.android.com/studio/build/configure-apk-splits" on how to split apk to
-     * several files.
-     *
-     * <p>Note: Only use cases that requires explicit control of granting runtime permission at
-     * install time should call this function.
-     *
-     * @param remoteApkPaths the remote apk file paths
-     * @param reinstall <code>true</code> if a reinstall should be performed
-     * @param grantPermissions if all runtime permissions should be granted at install time
-     * @param extraArgs optional extra arguments to pass. See 'adb shell pm -h' for available
-     *     options.
-     * @return a {@link String} with an error code, or <code>null</code> if success.
-     * @throws DeviceNotAvailableException if connection with device is lost and cannot be
-     *     recovered.
-     * @throws UnsupportedOperationException if runtime permission is not supported by the platform
-     *     on device.
-     */
-    public default String installRemotePackages(
-            List<String> remoteApkPaths,
-            boolean reinstall,
-            boolean grantPermissions,
-            String... extraArgs)
-            throws DeviceNotAvailableException {
-        throw new UnsupportedOperationException("No support for Package Manager's features");
-    }
-
-    /**
-     * Install an Android application made of several APK files (one main and extra split packages)
-     * that are sitting on the android device. See
-     * "https://developer.android.com/studio/build/configure-apk-splits" on how to split apk to
-     * several files.
-     *
-     * @param remoteApkPaths the remote apk file paths
-     * @param reinstall <code>true</code> if a reinstall should be performed
-     * @param extraArgs optional extra arguments to pass. See 'adb shell pm -h' for available
-     *     options.
-     * @return a {@link String} with an error code, or <code>null</code> if success.
-     * @throws DeviceNotAvailableException if connection with device is lost and cannot be
-     *     recovered.
-     * @throws UnsupportedOperationException if runtime permission is not supported by the platform
-     *     on device.
-     */
-    public default String installRemotePackages(
-            List<String> remoteApkPaths, boolean reinstall, String... extraArgs)
-            throws DeviceNotAvailableException {
-        throw new UnsupportedOperationException("No support for Package Manager's features");
-    }
-
-
-    /**
      * Grabs a screenshot from the device.
      *
      * @return a {@link InputStreamSource} of the screenshot in png format, or <code>null</code> if
@@ -436,6 +401,20 @@ public interface ITestDevice extends INativeDevice {
      * @throws DeviceNotAvailableException
      */
     public InputStreamSource getScreenshot(long displayId) throws DeviceNotAvailableException;
+
+    /**
+     * Grabs a screenshot from the device given display id with supported format. Allow rescale to
+     * support smaller size
+     *
+     * @param displayId the display id of the screen to get screenshot from.
+     * @param format supported PNG, JPEG
+     * @param rescale if screenshot should be rescaled to reduce the size of resulting image
+     * @return a {@link InputStreamSource} of the screenshot in format, or <code>null</code> if the
+     *     screenshot was not successful.
+     * @throws DeviceNotAvailableException
+     */
+    public InputStreamSource getScreenshot(Long displayId, String format, boolean rescale)
+            throws DeviceNotAvailableException;
 
     /**
      * Clears the last connected wifi network. This should be called when starting a new invocation

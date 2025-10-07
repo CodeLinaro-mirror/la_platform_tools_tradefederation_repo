@@ -21,6 +21,7 @@ import static org.mockito.Mockito.when;
 import com.android.ddmlib.IDevice;
 import com.android.tradefed.command.remote.DeviceDescriptor;
 import com.android.tradefed.device.ITestDevice.RecoveryMode;
+import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.ConditionPriorityBlockingQueue;
 import com.android.tradefed.util.ConditionPriorityBlockingQueue.IMatcher;
@@ -205,25 +206,34 @@ public class MockDeviceManager implements IDeviceManager {
         if (mStubDeviceRequested) {
             ((DeviceSelectionOptions) options).setStubEmulatorRequested(true);
         }
-        ITestDevice d = mAvailableDeviceQueue.poll(new TestDeviceMatcher(options));
-        if (d != null) {
-            mDvcMon.notifyDeviceStateChange(
-                    d.getSerialNumber(),
-                    DeviceAllocationState.Available,
-                    DeviceAllocationState.Allocated);
+        synchronized (mAvailableDeviceQueue) {
+            CLog.d("Polling mAvailableDeviceQueue: size: %d",
+                    mAvailableDeviceQueue.size());
+            ITestDevice d = mAvailableDeviceQueue.poll(new TestDeviceMatcher(options));
+            if (d != null) {
+                CLog.d("Allocating device '%s': %s", d.getSerialNumber(), d);
+                mDvcMon.notifyDeviceStateChange(
+                        d.getSerialNumber(),
+                        DeviceAllocationState.Available,
+                        DeviceAllocationState.Allocated);
+            }
+            return d;
         }
-        return d;
     }
 
     /** {@inheritDoc} */
     @Override
     public void freeDevice(ITestDevice device, FreeDeviceState state) {
         if (!state.equals(FreeDeviceState.UNAVAILABLE)) {
-            mAvailableDeviceQueue.add(device);
-            mDvcMon.notifyDeviceStateChange(
-                    device.getSerialNumber(),
-                    DeviceAllocationState.Allocated,
-                    DeviceAllocationState.Available);
+            synchronized (mAvailableDeviceQueue) {
+                mDvcMon.notifyDeviceStateChange(
+                        device.getSerialNumber(),
+                        DeviceAllocationState.Allocated,
+                        DeviceAllocationState.Available);
+                CLog.d("Freeing device '%s': %s", device.getSerialNumber(), device);
+                mAvailableDeviceQueue.add(device);
+                CLog.d("Queue size: %d", mAvailableDeviceQueue.size());
+            }
         }
     }
 

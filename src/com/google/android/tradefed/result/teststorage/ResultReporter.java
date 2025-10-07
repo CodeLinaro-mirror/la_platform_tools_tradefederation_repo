@@ -39,10 +39,12 @@ import com.android.tradefed.metrics.proto.MetricMeasurement;
 import com.android.tradefed.result.FailureDescription;
 import com.android.tradefed.result.ILogSaver;
 import com.android.tradefed.result.ILogSaverListener;
+import com.android.tradefed.result.ITestInvocationListener;
 import com.android.tradefed.result.ITestSummaryListener;
 import com.android.tradefed.result.LogFile;
 import com.android.tradefed.result.TestDescription;
 import com.android.tradefed.result.TestSummary;
+import com.android.tradefed.result.resultdb.ResultDBReporter;
 import com.android.tradefed.result.retry.ISupportGranularResults;
 import com.android.tradefed.result.skipped.SkipReason;
 import com.android.tradefed.testtype.suite.ITestSuite;
@@ -58,6 +60,7 @@ import com.google.android.tradefed.build.AbLocalBuildProvider;
 import com.google.android.tradefed.result.AndroidBuildApiLogSaver;
 import com.google.api.services.androidbuildinternal.v3.model.AconfigFlag;
 import com.google.api.services.androidbuildinternal.v3.model.AconfigFlags;
+import com.google.api.services.androidbuildinternal.v3.model.BuildArtifactMetadata;
 import com.google.api.services.androidbuildinternal.v3.model.BuildDescriptor;
 import com.google.api.services.androidbuildinternal.v3.model.DebugInfo;
 import com.google.api.services.androidbuildinternal.v3.model.Invocation;
@@ -99,6 +102,7 @@ import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -355,6 +359,12 @@ public class ResultReporter
     private Multimap<String, LogAssociation> mLogAssociations =
             Multimaps.synchronizedMultimap(HashMultimap.create());
 
+    // Queue to store log associations received before invocationStarted.
+    private ConcurrentLinkedQueue<LogFile> mEarlyAssociations = new ConcurrentLinkedQueue<>();
+
+    // Set to true if the invocationEnded is called.
+    private boolean mInvocationEnded = false;
+
     // Legacy test result it for interacting with v2 log upload api. We need this id
     // to ensure compatibility with logs uploaded using the legacy v2 api.
     private long mLegacyResultId;
@@ -533,6 +543,19 @@ public class ResultReporter
                             "You must either pass both invocation id and work unit id, or pass"
                                     + " none");
                 }
+
+                // Add early associations to the mLogAssociations for later upload.
+                LogFile log;
+                while ((log = mEarlyAssociations.poll()) != null) {
+                    mLogAssociations.put(
+                            mWorkUnitId,
+                            new LogAssociation(
+                                    mInvocation,
+                                    mWorkUnitId,
+                                    mCurrentTestResult,
+                                    mLegacyResultId,
+                                    log));
+                }
             } catch (GeneralSecurityException | IOException e) {
                 mDisable = true;
                 if (mClient != null) {
@@ -562,6 +585,14 @@ public class ResultReporter
                                     .getRetryDecision()
                                     .addToSkipRetryList(p.getValue().trim());
                         }
+                    }
+                    List<Property> runCountProperty =
+                            mInvocation.getProperties().stream()
+                                    .filter(p -> p.getName().equals("run_count"))
+                                    .collect(Collectors.toList());
+                    if (!runCountProperty.isEmpty()) {
+                        context.addInvocationAttribute(
+                                "run_count", runCountProperty.get(0).getValue());
                     }
                 }
             }
@@ -669,6 +700,7 @@ public class ResultReporter
         if (mDisable) {
             return;
         }
+        mInvocationEnded = true;
         long invocationEnd = System.currentTimeMillis();
         try (CloseableTraceScope end = new CloseableTraceScope("ants:invocationEnded")) {
             if (mEnableSponge && mSpongeInvocationId != null) {
@@ -1380,7 +1412,28 @@ public class ResultReporter
             return;
         }
         if (mWorkUnits == null) {
-            CLog.d("Workunit isn't initialized yet.");
+            // InvocationStarted is not called and the work unit ID is not known.
+            // We save these early association to memory and add them to the mLogAssociations map
+            // when invocation is started.
+            CLog.v("Received early association %s %s %s", dataName, log.getPath(), log.getUrl());
+            mEarlyAssociations.add(log);
+            return;
+        }
+        if (mInvocationEnded) {
+            // InvocationEnded is called. There will no more calls to upload log associations in
+            // mLogAssociations.
+            // So we upload the log association directly here.
+            CLog.v(
+                    "Received association after invocation ended %s %s %s",
+                    dataName, log.getPath(), log.getUrl());
+            LogAssociation logAssociation =
+                    new LogAssociation(
+                            mInvocation, mWorkUnitId, mCurrentTestResult, mLegacyResultId, log);
+            try {
+                uploadLogAssociations(new ArrayList<>(Arrays.asList(logAssociation)));
+            } catch (IOException e) {
+                CLog.e(e);
+            }
             return;
         }
         CLog.v("Received association %s %s %s", dataName, log.getPath(), log.getUrl());
@@ -1841,6 +1894,9 @@ public class ResultReporter
                 result.add(property);
             }
         }
+        for (Property migrationProperty : mMigrationTestProperties) {
+            result.add(migrationProperty);
+        }
         return result;
     }
 
@@ -1896,8 +1952,40 @@ public class ResultReporter
         if (logAssociations.isEmpty()) {
             return;
         }
+        // Obtain the ResultDB reporter from the configuration.
+        ResultDBReporter rdbReporter = null;
+        for (ITestInvocationListener listener : mConfiguration.getTestInvocationListeners()) {
+            if (listener instanceof ResultDBReporter) {
+                rdbReporter = (ResultDBReporter) listener;
+                break;
+            }
+        }
+
         try (CloseableTraceScope ignored = new CloseableTraceScope("uploadLogAssociations")) {
+            // UploadAssociations to AnTS. This call is blocking.
             mClient.uploadAssociations(logAssociations, mParallelLogUploadPool);
+        }
+
+        try (CloseableTraceScope ignored = new CloseableTraceScope("reportStoragePath")) {
+            if (rdbReporter == null) {
+                CLog.v("ResultDB reporter is null, skipping reporting storage path.");
+                return;
+            }
+            // Temporary solution to sent AnTS test artifact storage path to ResultDB, as part of
+            // the migration from AnTS to ResultDB (go/convergence-tr).
+            // TODO(beining): Remove this method once we can properly migrate AnTS artifacts to
+            // ResultDB.
+            for (LogAssociation association : logAssociations) {
+                if (!association.isSupported()) {
+                    continue;
+                }
+                BuildArtifactMetadata artifact =
+                        mClient.getTestArtifact(
+                                mInvocation.getInvocationId(), association.getResourceId());
+                String storagePath = artifact.getStoragePath();
+                rdbReporter.uploadStoragePath(
+                        association.getResourceId(), storagePath, association.getLog());
+            }
         }
     }
 

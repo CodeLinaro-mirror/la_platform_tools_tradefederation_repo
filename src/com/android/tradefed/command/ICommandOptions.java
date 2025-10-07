@@ -193,6 +193,9 @@ public interface ICommandOptions {
     /** Sets the set of auto log processors that should be added to an invocation. */
     public void setAutoLogProcessors(Set<AutoLogProcessor> autoLogProcessors);
 
+    /** Whether to auto deploy some post processors. */
+    public boolean enableDefaultLogProcessors();
+
     /** Whether or not to enable experiments through experimental flags. */
     public boolean isExperimentEnabled();
 
@@ -330,6 +333,9 @@ public interface ICommandOptions {
 
     /** Returns true if we should report invocation cache results when available in presubmit. */
     public boolean reportInvocationCacheResultsInPresubmit();
+
+    /** Returns true if we should report invocation cache result when available in postsubmit. */
+    public boolean reportInvocationCacheResultsInPostsubmit();
 
     /** Whether to skip logcat for parent process. */
     public boolean shouldSkipParentProcessLogcat();

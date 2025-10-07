@@ -18,9 +18,11 @@ package com.android.tradefed.build;
 
 import com.android.tradefed.build.BuildInfoKey.BuildInfoFileKey;
 import com.android.tradefed.log.LogUtil.CLog;
+import com.android.tradefed.util.CasUtil;
 import com.google.common.annotations.VisibleForTesting;
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 
@@ -32,6 +34,7 @@ public class DeviceBuildInfo extends BuildInfo implements IDeviceBuildInfo {
     private static final long serialVersionUID = BuildSerializedVersion.VERSION;
     private String mDeviceBuildFlavor = null;
     private transient Optional<FuseMountManager> mOptionalFuseMountManager = null;
+    private transient Optional<CasConverter> mOptionalCasConverter = null;
 
     public DeviceBuildInfo() {
         super();
@@ -53,23 +56,42 @@ public class DeviceBuildInfo extends BuildInfo implements IDeviceBuildInfo {
                 mOptionalFuseMountManager =
                         Optional.of(
                                 FuseMountManagerFactory.getInstance().createCasFuseMountManager());
-            } catch (IOException e) {
+                CLog.i(
+                        "Created FuseMountManager for DeviceBuildInfo(0x%s).",
+                        Integer.toHexString(System.identityHashCode(this)));
+            } catch (IOException | ExceptionInInitializerError | NoClassDefFoundError e) {
+                Throwable cause = e.getCause() != null ? e.getCause() : e;
                 CLog.w(
                         "Failed to get FUSE mount manager, FUSE mounting will be disabled. Error:"
-                            + " %s",
-                        e);
+                                + " %s",
+                        cause.getMessage());
                 mOptionalFuseMountManager = Optional.empty();
             }
         }
         return mOptionalFuseMountManager;
     }
 
+    Optional<CasConverter> getCasConverter() {
+        if (mOptionalCasConverter == null) {
+            try {
+                mOptionalCasConverter = Optional.of(CasConverter.getInstance());
+            } catch (ExceptionInInitializerError | NoClassDefFoundError e) {
+                Throwable cause = e.getCause() != null ? e.getCause() : e;
+                CLog.w(
+                        "Failed to get CAS converter, can't convert chunked device image to"
+                                + " uncompressed device image. Error: %s",
+                        cause.getMessage());
+                mOptionalCasConverter = Optional.empty();
+            }
+        }
+        return mOptionalCasConverter;
+    }
+
     /**
      * {@inheritDoc}
      *
-     * @return {@link #getDeviceImageVersion()} if not {@code null}, else
-     * {@link IBuildInfo#UNKNOWN_BUILD_ID}
-     *
+     * @return {@link #getDeviceImageVersion()} if not {@code null}, else {@link
+     *     IBuildInfo#UNKNOWN_BUILD_ID}
      * @see #getDeviceImageVersion()
      */
     @Override
@@ -78,9 +100,7 @@ public class DeviceBuildInfo extends BuildInfo implements IDeviceBuildInfo {
         return buildId == null ? UNKNOWN_BUILD_ID : buildId;
     }
 
-    /**
-     * {@inheritDoc}
-     */
+    /** {@inheritDoc} */
     @Override
     public String getDeviceBuildFlavor() {
         return mDeviceBuildFlavor == null ? getBuildFlavor() : mDeviceBuildFlavor;
@@ -105,6 +125,11 @@ public class DeviceBuildInfo extends BuildInfo implements IDeviceBuildInfo {
             return null;
         }
 
+        // TODO(frankfeng): return if image is uncompressed once rollout is done.
+        if (!CasUtil.isChunkedDir(deviceImage.toPath())) {
+            return deviceImage;
+        }
+
         return getFuseMountManager()
                 .map(manager -> mountIfPossible(manager, deviceImage))
                 .orElse(deviceImage);
@@ -120,207 +145,197 @@ public class DeviceBuildInfo extends BuildInfo implements IDeviceBuildInfo {
      * @return the mounted file or the original file if it is not a CAS file or mounting fails
      */
     private File mountIfPossible(FuseMountManager manager, File deviceImage) {
-        // TODO(frankfeng): If source data is valid but mounting fails, it is critical to convert
-        // the chunks back to device image files when only chunks are available. Otherwise, it would
-        // be an infra error.
-        if (manager.isValidSourceData(deviceImage.toPath())) {
+        if (CasUtil.isChunkedDir(deviceImage.toPath())) {
             try {
-                // For rollout phase 1, collect metrics for mounting without returning the mounted
-                // path to avoid breaking.
-                manager.mount(deviceImage.toPath());
-                manager.unmount(deviceImage.toPath());
-                // TODO(frankfeng): Return the mounted path after rollout phase 1.
-                return deviceImage;
+                return manager.mount(deviceImage.toPath()).toFile();
 
             } catch (IOException | InterruptedException e) {
-                CLog.i("Failed to mount %s", deviceImage);
+                CLog.i("Failed to mount '%s'.", deviceImage);
                 CLog.e(e);
                 // No re-throw as this is infra implementation detail and should be transparent to
                 // getDeviceImageFile() callers.
+
+                // Fallback: convert to an uncompressed device image.
+                convertImageIfNeeded(deviceImage.toPath());
             }
         }
         return deviceImage;
     }
 
     /**
-     * {@inheritDoc}
+     * Restore the device image if the image is not usable as-is. This is a fallback for mounting
+     * failure.
+     *
+     * @param image the device image to restore
+     * @param convertedImage the converted device image. If null, the conversion is in-place.
      */
+    private void convertImageIfNeeded(Path image, Path convertedImage) {
+        if (convertedImage == null && CasUtil.isUncompressedDeviceImage(image)) {
+            CLog.e("Device image is already uncompressed: '%s', skip conversion.", image);
+            return;
+        }
+        if (!CasUtil.isChunkedDir(image)) {
+            CLog.e("Device image is not chunked: `%s`, can't be converted.", image);
+            return;
+        }
+
+        getCasConverter()
+                .ifPresentOrElse(
+                        converter -> convertNoThrow(converter, image, convertedImage),
+                        () -> CLog.e("UNEXPECTED: cas converter is not available."));
+    }
+
+    private void convertImageIfNeeded(Path image) {
+        convertImageIfNeeded(image, null);
+    }
+
+    /**
+     * Converts a chunked device image to an uncompressed device image. Log errors but do not throw.
+     *
+     * @param image the device image to convert
+     * @param convertedImage the converted device image. If null, the conversion is in-place.
+     */
+    private void convertNoThrow(CasConverter converter, Path image, Path convertedImage) {
+        try {
+            converter.convert(image, convertedImage);
+        } catch (IOException e) {
+            CLog.e(e);
+        }
+    }
+
+    /** {@inheritDoc} */
     @Override
     public String getDeviceImageVersion() {
         return getVersion(BuildInfoFileKey.DEVICE_IMAGE);
     }
 
-    /**
-     * {@inheritDoc}
-     */
+    /** {@inheritDoc} */
     @Override
     public void setDeviceImageFile(File deviceImageFile, String version) {
         setFile(BuildInfoFileKey.DEVICE_IMAGE, deviceImageFile, version);
     }
 
-    /**
-     * {@inheritDoc}
-     */
+    /** {@inheritDoc} */
     @Override
     public File getUserDataImageFile() {
         return getFile(BuildInfoFileKey.USERDATA_IMAGE);
     }
 
-    /**
-     * {@inheritDoc}
-     */
+    /** {@inheritDoc} */
     @Override
     public String getUserDataImageVersion() {
         return getVersion(BuildInfoFileKey.USERDATA_IMAGE);
     }
 
-    /**
-     * {@inheritDoc}
-     */
+    /** {@inheritDoc} */
     @Override
     public void setUserDataImageFile(File userDataFile, String version) {
         setFile(BuildInfoFileKey.USERDATA_IMAGE, userDataFile, version);
     }
 
-    /**
-     * {@inheritDoc}
-     */
+    /** {@inheritDoc} */
     @Override
     public File getTestsDir() {
         return getFile(BuildInfoFileKey.TESTDIR_IMAGE);
     }
 
-    /**
-     * {@inheritDoc}
-     */
+    /** {@inheritDoc} */
     @Override
     public String getTestsDirVersion() {
         return getVersion(BuildInfoFileKey.TESTDIR_IMAGE);
     }
 
-    /**
-     * {@inheritDoc}
-     */
+    /** {@inheritDoc} */
     @Override
     public void setTestsDir(File testsDir, String version) {
         setFile(BuildInfoFileKey.TESTDIR_IMAGE, testsDir, version);
     }
 
-    /**
-     * {@inheritDoc}
-     */
+    /** {@inheritDoc} */
     @Override
     public File getBasebandImageFile() {
         return getFile(BuildInfoFileKey.BASEBAND_IMAGE);
     }
 
-    /**
-     * {@inheritDoc}
-     */
+    /** {@inheritDoc} */
     @Override
     public String getBasebandVersion() {
         return getVersion(BuildInfoFileKey.BASEBAND_IMAGE);
     }
 
-    /**
-     * {@inheritDoc}
-     */
+    /** {@inheritDoc} */
     @Override
     public void setBasebandImage(File basebandFile, String version) {
         setFile(BuildInfoFileKey.BASEBAND_IMAGE, basebandFile, version);
     }
 
-    /**
-     * {@inheritDoc}
-     */
+    /** {@inheritDoc} */
     @Override
     public File getBootloaderImageFile() {
         return getFile(BuildInfoFileKey.BOOTLOADER_IMAGE);
     }
 
-    /**
-     * {@inheritDoc}
-     */
+    /** {@inheritDoc} */
     @Override
     public String getBootloaderVersion() {
         return getVersion(BuildInfoFileKey.BOOTLOADER_IMAGE);
     }
 
-    /**
-     * {@inheritDoc}
-     */
+    /** {@inheritDoc} */
     @Override
     public void setBootloaderImageFile(File bootloaderImgFile, String version) {
         setFile(BuildInfoFileKey.BOOTLOADER_IMAGE, bootloaderImgFile, version);
     }
 
-    /**
-     * {@inheritDoc}
-     */
+    /** {@inheritDoc} */
     @Override
     public File getOtaPackageFile() {
         return getFile(BuildInfoFileKey.OTA_IMAGE);
     }
 
-    /**
-     * {@inheritDoc}
-     */
+    /** {@inheritDoc} */
     @Override
     public String getOtaPackageVersion() {
         return getVersion(BuildInfoFileKey.OTA_IMAGE);
     }
 
-    /**
-     * {@inheritDoc}
-     */
+    /** {@inheritDoc} */
     @Override
     public void setOtaPackageFile(File otaFile, String version) {
         setFile(BuildInfoFileKey.OTA_IMAGE, otaFile, version);
     }
 
-    /**
-     * {@inheritDoc}
-     */
+    /** {@inheritDoc} */
     @Override
     public File getMkbootimgFile() {
         return getFile(BuildInfoFileKey.MKBOOTIMG_IMAGE);
     }
 
-    /**
-     * {@inheritDoc}
-     */
+    /** {@inheritDoc} */
     @Override
     public String getMkbootimgVersion() {
         return getVersion(BuildInfoFileKey.MKBOOTIMG_IMAGE);
     }
 
-    /**
-     * {@inheritDoc}
-     */
+    /** {@inheritDoc} */
     @Override
     public void setMkbootimgFile(File mkbootimg, String version) {
         setFile(BuildInfoFileKey.MKBOOTIMG_IMAGE, mkbootimg, version);
     }
 
-    /**
-     * {@inheritDoc}
-     */
+    /** {@inheritDoc} */
     @Override
     public File getRamdiskFile() {
         return getFile(BuildInfoFileKey.RAMDISK_IMAGE);
     }
 
-    /**
-     * {@inheritDoc}
-     */
+    /** {@inheritDoc} */
     @Override
     public String getRamdiskVersion() {
         return getVersion(BuildInfoFileKey.RAMDISK_IMAGE);
     }
 
-    /**
-     * {@inheritDoc}
-     */
+    /** {@inheritDoc} */
     @Override
     public void setRamdiskFile(File ramdisk, String version) {
         setFile(BuildInfoFileKey.RAMDISK_IMAGE, ramdisk, version);
@@ -335,7 +350,7 @@ public class DeviceBuildInfo extends BuildInfo implements IDeviceBuildInfo {
         super.cleanUp();
     }
 
- @Override
+    @Override
     public void cleanUp(List<File> doNotClean) {
         File deviceImage = getFile(BuildInfoFileKey.DEVICE_IMAGE);
         if (deviceImage != null && doNotClean != null && !doNotClean.contains(deviceImage)) {

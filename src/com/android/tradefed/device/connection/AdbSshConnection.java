@@ -134,11 +134,18 @@ public class AdbSshConnection extends AdbTcpConnection {
                             .getHostOptions()
                             .takePermit(PermitLimitType.CONCURRENT_VIRTUAL_DEVICE_STARTUP);
                     long queueTime = System.currentTimeMillis() - startTime;
+                    InvocationMetricLogger.addInvocationMetrics(
+                            InvocationMetricKey.CF_LAUNCH_PERMISSION_LATENCY, queueTime);
                     CLog.v(
                             "Fetch and launch CVD permit obtained after %ds",
                             TimeUnit.MILLISECONDS.toSeconds(queueTime));
                 }
+                // Reset start time for device launch time calculation.
+                startTime = getCurrentTime();
                 launchGce(getBuildInfo(), getAttributes());
+                CLog.d(
+                        "launchGce finished in %sms, max wait time is %sms",
+                        getCurrentTime() - startTime, remainingTime);
                 remainingTime = remainingTime - (getCurrentTime() - startTime);
             } finally {
                 if (GlobalConfiguration.getInstance()
@@ -730,13 +737,6 @@ public class AdbSshConnection extends AdbTcpConnection {
                     DeviceErrorIdentifier.DEVICE_UNAVAILABLE);
         }
         if (getDevice().getOptions().useCvdCF()) {
-            // TODO(b/421052178): Remove the bypass once bug is fixed.
-            if (getDevice().getOptions().useOxygenationDevice()) {
-                CLog.i("deleteSnapshotGce is not implemented in Oxygenation yet. skip.");
-                deleteRes = new CommandResult();
-                deleteRes.setStatus(CommandStatus.SUCCESS);
-                return deleteRes;
-            }
             deleteRes = mHOUtil.deleteSnapshotGce(snapshotId);
         } else {
             // Get the user from options instance-user if user is null.
@@ -1062,6 +1062,15 @@ public class AdbSshConnection extends AdbTcpConnection {
                                     getDevice().getOptions().getAvdDriverBinary()));
         }
         return mHOUtil;
+    }
+
+    /** Helper to return the host orchestrator Base URl */
+    public String getHOBaseURL() {
+        if (mHOUtil == null) {
+            CLog.e("Host Orchestrator Util has not been initialized. Cannot get base url.");
+            return null;
+        }
+        return mHOUtil.getHOBaseUrl();
     }
 
     /**

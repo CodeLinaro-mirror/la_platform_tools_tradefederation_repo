@@ -184,6 +184,7 @@ public class InvocationMetricLogger {
         CF_OXYGEN_SESSION_ID("cf_oxygen_session_id", false),
         CF_OXYGEN_VERSION("cf_oxygen_version", false),
         CF_OXYGENATION_VERSION("cf_oxygenation_version", false),
+        CF_LAUNCH_PERMISSION_LATENCY("cf_launch_permission_latency", false),
         CRASH_FAILURES("crash_failures", true),
         UNCAUGHT_CRASH_FAILURES("uncaught_crash_failures", true),
         TEST_CRASH_FAILURES("test_crash_failures", true),
@@ -230,6 +231,7 @@ public class InvocationMetricLogger {
         FLASHING_PERMIT_LATENCY("flashing_permit_latency_ms", true),
         FLASHING_METHOD("flashing_method", false),
         FLASHSTATION_DOWNLOAD_SIZE("flashstation_download_size_bytes", true),
+        FLASHSTATION_VERSION("flashstation_version", false),
         DOWNLOAD_PERMIT_LATENCY("download_permit_latency_ms", true),
         // Unzipping metrics
         UNZIP_TESTS_DIR_TIME("unzip_tests_dir_time_ms", true),
@@ -256,6 +258,8 @@ public class InvocationMetricLogger {
 
         // CAS downloader metrics
         CAS_VERSION("cas_version", false),
+        CAS_VIEWER_VERSION("cas_viewer_version", false),
+        CAS_CONVERTER_VERSION("cas_converter_version", false),
         CAS_DOWNLOAD_ERRORS("cas_download_errors", true),
         CAS_DOWNLOAD_ERROR_FILES("cas_download_error_files", true),
         CAS_DOWNLOAD_ERROR_BUILD_ID("cas_download_error_build_id", true),
@@ -288,13 +292,28 @@ public class InvocationMetricLogger {
         CAS_DOWNLOAD_FILE_DOWNLOAD_TIME("cas_download_file_download_time_ms", true),
         CAS_DOWNLOAD_CHUNK_RESTORE_TIME("cas_download_chunk_restore_time_ms", true),
         CAS_DOWNLOAD_E2E_TIME("cas_download_e2e_time_ms", true),
-        // Records CAS mount metrics
+        // Records CAS viewer metrics
+        CAS_MOUNT_UNAVAILABLE_COUNT("cas_mount_unavailable_count", true),
         CAS_MOUNT_POINTS_COUNT("cas_mount_points_count", false),
         CAS_MOUNT_TIMEOUT_COUNT("cas_mount_timeout_count", true),
         CAS_MOUNT_SUCCESS_COUNT("cas_mount_success_count", true),
         CAS_MOUNT_FAILURE_COUNT("cas_mount_failure_count", true),
         CAS_MOUNT_SUCCESS_TIME_MS("cas_mount_success_time_ms", true),
         CAS_MOUNT_FAILURE_TIME_MS("cas_mount_failure_time_ms", true),
+        CAS_UNMOUNT_GRACEFUL_FAILURE_COUNT("cas_unmount_graceful_failure_count", true),
+        CAS_UNMOUNT_SIGTERM_FAILURE_COUNT("cas_unmount_sigterm_failure_count", true),
+        CAS_UNMOUNT_SIGKILL_FAILURE_COUNT("cas_unmount_sigkill_failure_count", true),
+        CAS_UNMOUNT_LAZZY_UNMOUNT_FAILURE_COUNT("cas_unmount_lazy_unmount_failure_count", true),
+        CAS_UNMOUNT_CLEANUP_FAILURE_COUNT("cas_unmount_cleanup_failure_count", true),
+        CAS_UNMOUNT_DEFENSIC_CLEANUP_STALE_COUNT(
+                "cas_unmount_defensive_cleanup_stale_count", true),
+        CAS_UNMOUNT_DEFENSIC_CLEANUP_FAILURE_COUNT(
+                "cas_unmount_defensive_cleanup_failure_count", true),
+        // Records CAS converter metrics
+        CAS_CONVERTER_UNAVAILABLE_COUNT("cas_converter_unavailable_count", true),
+        CAS_CONVERTER_SUCCESS_COUNT("cas_converter_success_count", true),
+        CAS_CONVERTER_FAILURE_COUNT("cas_converter_failure_count", true),
+        CAS_CLIENT_NOT_EXECUTABLE_COUNT("cas_client_not_executable_count", true),
 
         // Download Cache
         CACHE_HIT_COUNT("cache_hit_count", true),

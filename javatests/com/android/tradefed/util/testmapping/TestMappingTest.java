@@ -27,6 +27,7 @@ import static org.mockito.Mockito.when;
 import com.android.tradefed.build.IBuildInfo;
 import com.android.tradefed.error.HarnessRuntimeException;
 import com.android.tradefed.util.FileUtil;
+import com.android.tradefed.util.Pair;
 import com.android.tradefed.util.ZipUtil;
 
 import com.google.common.collect.Sets;
@@ -37,6 +38,7 @@ import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
 
 import java.io.File;
+import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -45,6 +47,7 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -56,7 +59,6 @@ public class TestMappingTest {
     private static final String TEST_DATA_DIR = "testdata";
     private static final String TEST_MAPPING = "TEST_MAPPING";
     private static final String TEST_MAPPINGS_ZIP = "test_mappings.zip";
-    private static final String DISABLED_PRESUBMIT_TESTS = "disabled-presubmit-tests";
     private static final Set<String> NO_MATCHED_PATTERNS = new HashSet<>();
     private static final boolean IGNORE_IMPORTS = true;
     private TestMapping mTestMapping;
@@ -87,10 +89,10 @@ public class TestMappingTest {
                                     Paths.get(tempDir.getAbsolutePath()),
                                     NO_MATCHED_PATTERNS),
                             "presubmit",
-                            null,
                             true,
                             null,
-                            new HashSet<String>());
+                            new HashSet<>(),
+                            false);
             assertEquals(1, tests.size());
             Set<String> names = new HashSet<String>();
             for (TestInfo test : tests) {
@@ -105,10 +107,10 @@ public class TestMappingTest {
                                     Paths.get(tempDir.getAbsolutePath()),
                                     NO_MATCHED_PATTERNS),
                             "presubmit",
-                            null,
                             false,
                             null,
-                            new HashSet<String>());
+                            new HashSet<>(),
+                            false);
             assertEquals(1, tests.size());
             names = new HashSet<String>();
             for (TestInfo test : tests) {
@@ -123,10 +125,10 @@ public class TestMappingTest {
                                     Paths.get(tempDir.getAbsolutePath()),
                                     NO_MATCHED_PATTERNS),
                             "postsubmit",
-                            null,
                             false,
                             null,
-                            new HashSet<String>());
+                            new HashSet<>(),
+                            false);
             assertEquals(2, tests.size());
             TestOption testOption =
                     new TestOption(
@@ -149,10 +151,10 @@ public class TestMappingTest {
                                     Paths.get(tempDir.getAbsolutePath()),
                                     NO_MATCHED_PATTERNS),
                             "othertype",
-                            null,
                             false,
                             null,
-                            new HashSet<String>());
+                            new HashSet<>(),
+                            false);
             assertEquals(1, tests.size());
             names = new HashSet<String>();
             testOptions = new HashSet<TestOption>();
@@ -185,10 +187,10 @@ public class TestMappingTest {
                             Paths.get(tempDir.getAbsolutePath()),
                             NO_MATCHED_PATTERNS),
                     "presubmit",
-                    null,
                     false,
                     null,
-                    new HashSet<String>());
+                    new HashSet<>(),
+                    false);
         } finally {
             FileUtil.recursiveDelete(tempDir);
         }
@@ -210,11 +212,7 @@ public class TestMappingTest {
             srcFile = File.separator + TEST_DATA_DIR + File.separator + "test_mapping_2";
             resourceStream = this.getClass().getResourceAsStream(srcFile);
             FileUtil.saveResourceFile(resourceStream, subDir, TEST_MAPPING);
-            srcFile = File.separator + TEST_DATA_DIR + File.separator + DISABLED_PRESUBMIT_TESTS;
-            resourceStream = this.getClass().getResourceAsStream(srcFile);
-            FileUtil.saveResourceFile(resourceStream, tempDir, DISABLED_PRESUBMIT_TESTS);
-            List<File> filesToZip =
-                    Arrays.asList(srcDir, new File(tempDir, DISABLED_PRESUBMIT_TESTS));
+            List<File> filesToZip = Arrays.asList(srcDir);
 
             File zipFile = Paths.get(tempDir.getAbsolutePath(), TEST_MAPPINGS_ZIP).toFile();
             ZipUtil.createZip(filesToZip, zipFile);
@@ -223,12 +221,12 @@ public class TestMappingTest {
             // Ensure the static variable doesn't have any relative path configured.
             Set<TestInfo> tests =
                     mTestMapping.getTests(
-                            mockBuildInfo, "presubmit", false, null, new HashSet<String>());
-            assertEquals(0, tests.size());
+                            mockBuildInfo, "presubmit", false, null, new HashSet<String>(), false);
+            assertEquals(2, tests.size());
 
             tests =
                     mTestMapping.getTests(
-                            mockBuildInfo, "presubmit", true, null, new HashSet<String>());
+                            mockBuildInfo, "presubmit", true, null, new HashSet<String>(), false);
             assertEquals(2, tests.size());
             Set<String> names = new HashSet<String>();
             for (TestInfo test : tests) {
@@ -266,11 +264,7 @@ public class TestMappingTest {
             srcFile = File.separator + TEST_DATA_DIR + File.separator + "test_mapping_2";
             resourceStream = this.getClass().getResourceAsStream(srcFile);
             FileUtil.saveResourceFile(resourceStream, subDir, TEST_MAPPING);
-            srcFile = File.separator + TEST_DATA_DIR + File.separator + DISABLED_PRESUBMIT_TESTS;
-            resourceStream = this.getClass().getResourceAsStream(srcFile);
-            FileUtil.saveResourceFile(resourceStream, tempDir, DISABLED_PRESUBMIT_TESTS);
-            List<File> filesToZip =
-                    Arrays.asList(srcDir, new File(tempDir, DISABLED_PRESUBMIT_TESTS));
+            List<File> filesToZip = Arrays.asList(srcDir);
 
             File zipFile = Paths.get(tempDir.getAbsolutePath(), TEST_MAPPINGS_ZIP).toFile();
             ZipUtil.createZip(filesToZip, zipFile);
@@ -282,10 +276,274 @@ public class TestMappingTest {
                             "presubmit",
                             false,
                             Sets.newHashSet("key_1"),
-                            new HashSet<String>());
+                            new HashSet<>(),
+                            false);
             assertEquals(1, tests.size());
             assertEquals("suite/stub2", tests.iterator().next().getName());
             verify(mockBuildInfo, times(1)).getFile(TEST_MAPPINGS_ZIP);
+        } finally {
+            FileUtil.recursiveDelete(tempDir);
+        }
+    }
+
+    private Pair<File, IBuildInfo> setUpTestMappingsExactMatch() throws IOException {
+        IBuildInfo mockBuildInfo = mock(IBuildInfo.class);
+        File tempDir = FileUtil.createTempDir("test_mapping");
+
+        File srcDir = FileUtil.createTempDir("src", tempDir);
+        String srcFile =
+                File.separator + TEST_DATA_DIR + File.separator + "test_mapping_exact_match";
+        InputStream resourceStream = this.getClass().getResourceAsStream(srcFile);
+        FileUtil.saveResourceFile(resourceStream, srcDir, TEST_MAPPING);
+        File subDir = FileUtil.createTempDir("sub_dir", srcDir);
+        srcFile = File.separator + TEST_DATA_DIR + File.separator + "test_mapping_2";
+        resourceStream = this.getClass().getResourceAsStream(srcFile);
+        FileUtil.saveResourceFile(resourceStream, subDir, TEST_MAPPING);
+        List<File> filesToZip = List.of(srcDir);
+
+        File zipFile = Paths.get(tempDir.getAbsolutePath(), TEST_MAPPINGS_ZIP).toFile();
+        ZipUtil.createZip(filesToZip, zipFile);
+        when(mockBuildInfo.getFile(TEST_MAPPINGS_ZIP)).thenReturn(zipFile);
+
+        return new Pair<>(tempDir, mockBuildInfo);
+    }
+
+    /**
+     * Test for {@link TestMapping#getTests()} for loading tests from test_mappings.zip for matching
+     * keywords.
+     */
+    @Test
+    public void testGetTests_matchKeywords_exactMatch_singleKeyword_noIgnoreKeywords()
+            throws Exception {
+        Pair<File, IBuildInfo> setup = setUpTestMappingsExactMatch();
+        File tempDir = setup.first;
+        IBuildInfo mockBuildInfo = setup.second;
+        try {
+            // keywords=[device], ignoreKeywords=[] -> [device]
+            Set<TestInfo> tests =
+                    mTestMapping.getTests(
+                            mockBuildInfo,
+                            "presubmit",
+                            false,
+                            Sets.newHashSet("device"),
+                            new HashSet<>(),
+                            true);
+            assertEquals(1, tests.size());
+            assertEquals("suite/device", tests.iterator().next().getName());
+
+            // keywords=[desktop], ignoreKeywords=[] -> [desktop]
+            tests =
+                    mTestMapping.getTests(
+                            mockBuildInfo,
+                            "presubmit",
+                            false,
+                            Sets.newHashSet("desktop"),
+                            new HashSet<>(),
+                            true);
+            assertEquals(1, tests.size());
+            assertEquals("suite/desktop", tests.iterator().next().getName());
+
+        } finally {
+            FileUtil.recursiveDelete(tempDir);
+        }
+    }
+
+    /**
+     * Test for {@link TestMapping#getTests()} for loading tests from test_mappings.zip for matching
+     * keywords.
+     */
+    @Test
+    public void testGetTests_matchKeywords_exactMatch_twoKeywords_noIgnoreKeywords()
+            throws Exception {
+        Pair<File, IBuildInfo> setup = setUpTestMappingsExactMatch();
+        File tempDir = setup.first;
+        IBuildInfo mockBuildInfo = setup.second;
+        try {
+            // keywords=[device, desktop], ignoreKeywords=[] -> [device, desktop]
+            Set<TestInfo> tests =
+                    mTestMapping.getTests(
+                            mockBuildInfo,
+                            "presubmit",
+                            false,
+                            Sets.newHashSet("device", "desktop"),
+                            new HashSet<>(),
+                            true);
+            assertEquals(1, tests.size());
+            assertEquals("suite/device_desktop", tests.iterator().next().getName());
+        } finally {
+            FileUtil.recursiveDelete(tempDir);
+        }
+    }
+
+    /**
+     * Test for {@link TestMapping#getTests()} for loading tests from test_mappings.zip for matching
+     * keywords.
+     */
+    @Test
+    public void testGetTests_matchKeywords_exactMatch_oneKeyword_oneIgnoreKeyword()
+            throws Exception {
+        Pair<File, IBuildInfo> setup = setUpTestMappingsExactMatch();
+        File tempDir = setup.first;
+        IBuildInfo mockBuildInfo = setup.second;
+        try {
+            // keywords=[device], ignoreKeywords=[desktop] -> [device], [device, desktop]
+            Set<TestInfo> tests =
+                    mTestMapping.getTests(
+                            mockBuildInfo,
+                            "presubmit",
+                            false,
+                            Sets.newHashSet("device"),
+                            Sets.newHashSet("desktop"),
+                            true);
+            Iterator<String> testsIterator =
+                    tests.stream().map(TestInfo::getName).sorted().iterator();
+            assertEquals(2, tests.size());
+            assertEquals("suite/device", testsIterator.next());
+            assertEquals("suite/device_desktop", testsIterator.next());
+
+            // keywords=[desktop], ignoreKeywords=[device] -> [desktop], [device, desktop]
+            tests =
+                    mTestMapping.getTests(
+                            mockBuildInfo,
+                            "presubmit",
+                            false,
+                            Sets.newHashSet("desktop"),
+                            Sets.newHashSet("device"),
+                            true);
+            testsIterator = tests.stream().map(TestInfo::getName).sorted().iterator();
+            assertEquals(2, tests.size());
+            assertEquals("suite/desktop", testsIterator.next());
+            assertEquals("suite/device_desktop", testsIterator.next());
+        } finally {
+            FileUtil.recursiveDelete(tempDir);
+        }
+    }
+
+    /**
+     * Test for {@link TestMapping#getTests()} for loading tests from test_mappings.zip for matching
+     * keywords.
+     */
+    @Test
+    public void testGetTests_matchKeywords_exactMatch_noKeyword_notIgnoreKeywords()
+            throws Exception {
+        Pair<File, IBuildInfo> setup = setUpTestMappingsExactMatch();
+        File tempDir = setup.first;
+        IBuildInfo mockBuildInfo = setup.second;
+        try {
+            // keywords=[], ignoreKeywords=[] -> []
+            Set<TestInfo> tests =
+                    mTestMapping.getTests(
+                            mockBuildInfo,
+                            "presubmit",
+                            false,
+                            Sets.newHashSet(),
+                            new HashSet<>(),
+                            true);
+            Iterator<String> testsIterator =
+                    tests.stream().map(TestInfo::getName).sorted().iterator();
+            assertEquals(2, tests.size());
+            assertEquals("suite/aosp_cf", testsIterator.next());
+            assertEquals("suite/stub1", testsIterator.next());
+        } finally {
+            FileUtil.recursiveDelete(tempDir);
+        }
+    }
+
+    /**
+     * Test for {@link TestMapping#getTests()} for loading tests from test_mappings.zip for matching
+     * keywords.
+     */
+    @Test
+    public void testGetTests_matchKeywords_exactMatch_noKeyword_oneIgnoreKeyword()
+            throws Exception {
+        Pair<File, IBuildInfo> setup = setUpTestMappingsExactMatch();
+        File tempDir = setup.first;
+        IBuildInfo mockBuildInfo = setup.second;
+        try {
+            // keywords=[], ignoreKeywords=[device] -> [device], []
+            Set<TestInfo> tests =
+                    mTestMapping.getTests(
+                            mockBuildInfo,
+                            "presubmit",
+                            false,
+                            Sets.newHashSet(),
+                            Sets.newHashSet("device"),
+                            true);
+            Iterator<String> testsIterator =
+                    tests.stream().map(TestInfo::getName).sorted().iterator();
+            assertEquals(3, tests.size());
+            assertEquals("suite/aosp_cf", testsIterator.next());
+            assertEquals("suite/device", testsIterator.next());
+            assertEquals("suite/stub1", testsIterator.next());
+        } finally {
+            FileUtil.recursiveDelete(tempDir);
+        }
+    }
+
+    /**
+     * Test for {@link TestMapping#getTests()} for loading tests from test_mappings.zip for matching
+     * keywords.
+     */
+    @Test
+    public void testGetTests_matchKeywords_exactMatch_noKeyword_twoIgnoreKeywords()
+            throws Exception {
+        Pair<File, IBuildInfo> setup = setUpTestMappingsExactMatch();
+        File tempDir = setup.first;
+        IBuildInfo mockBuildInfo = setup.second;
+        try {
+            // keywords=[], ignoreKeywords=[device, desktop] -> [device], [desktop], [device,
+            // desktop], []
+            Set<TestInfo> tests =
+                    mTestMapping.getTests(
+                            mockBuildInfo,
+                            "presubmit",
+                            false,
+                            Sets.newHashSet(),
+                            Sets.newHashSet("device", "desktop"),
+                            true);
+            Iterator<String> testsIterator =
+                    tests.stream().map(TestInfo::getName).sorted().iterator();
+            assertEquals(5, tests.size());
+            assertEquals("suite/aosp_cf", testsIterator.next());
+            assertEquals("suite/desktop", testsIterator.next());
+            assertEquals("suite/device", testsIterator.next());
+            assertEquals("suite/device_desktop", testsIterator.next());
+            assertEquals("suite/stub1", testsIterator.next());
+        } finally {
+            FileUtil.recursiveDelete(tempDir);
+        }
+    }
+
+    /**
+     * Test for {@link TestMapping#getTests()} for loading tests from test_mappings.zip for matching
+     * keywords.
+     */
+    @Test
+    public void testGetTests_matchKeywords_exactMatch_nullKeyword_twoIgnoreKeywords()
+            throws Exception {
+        Pair<File, IBuildInfo> setup = setUpTestMappingsExactMatch();
+        File tempDir = setup.first;
+        IBuildInfo mockBuildInfo = setup.second;
+        try {
+            // keywords=null, ignoreKeywords=[device, desktop] -> [device], [desktop], [device,
+            // desktop], []
+            Set<TestInfo> tests =
+                    mTestMapping.getTests(
+                            mockBuildInfo,
+                            "presubmit",
+                            false,
+                            null,
+                            Sets.newHashSet("device", "desktop"),
+                            true);
+            Iterator<String> testsIterator =
+                    tests.stream().map(TestInfo::getName).sorted().iterator();
+            assertEquals(5, tests.size());
+            assertEquals("suite/aosp_cf", testsIterator.next());
+            assertEquals("suite/desktop", testsIterator.next());
+            assertEquals("suite/device", testsIterator.next());
+            assertEquals("suite/device_desktop", testsIterator.next());
+            assertEquals("suite/stub1", testsIterator.next());
+
         } finally {
             FileUtil.recursiveDelete(tempDir);
         }
@@ -322,7 +580,8 @@ public class TestMappingTest {
                             "presubmit",
                             false,
                             new HashSet<String>(),
-                            Sets.newHashSet("key_1"));
+                            Sets.newHashSet("key_1"),
+                            false);
             assertEquals(3, tests.size());
             verify(mockBuildInfo, times(1)).getFile(TEST_MAPPINGS_ZIP);
         } finally {
@@ -602,9 +861,6 @@ public class TestMappingTest {
             srcFile = File.separator + TEST_DATA_DIR + File.separator + "test_mapping_2";
             resourceStream = this.getClass().getResourceAsStream(srcFile);
             FileUtil.saveResourceFile(resourceStream, subDir, TEST_MAPPING);
-            srcFile = File.separator + TEST_DATA_DIR + File.separator + DISABLED_PRESUBMIT_TESTS;
-            resourceStream = this.getClass().getResourceAsStream(srcFile);
-            FileUtil.saveResourceFile(resourceStream, tempDir, DISABLED_PRESUBMIT_TESTS);
             Map<String, Set<TestInfo>> allTests = mTestMapping.getAllTests(tempDir);
             Set<TestInfo> tests = allTests.get("presubmit");
             assertEquals(6, tests.size());
@@ -635,11 +891,7 @@ public class TestMappingTest {
             srcFile = File.separator + TEST_DATA_DIR + File.separator + "test_mapping_2";
             resourceStream = this.getClass().getResourceAsStream(srcFile);
             FileUtil.saveResourceFile(resourceStream, subDir, TEST_MAPPING);
-            srcFile = File.separator + TEST_DATA_DIR + File.separator + DISABLED_PRESUBMIT_TESTS;
-            resourceStream = this.getClass().getResourceAsStream(srcFile);
-            FileUtil.saveResourceFile(resourceStream, tempDir, DISABLED_PRESUBMIT_TESTS);
-            List<File> filesToZip =
-                    Arrays.asList(srcDir, new File(tempDir, DISABLED_PRESUBMIT_TESTS));
+            List<File> filesToZip = Arrays.asList(srcDir);
 
             File zipFile = Paths.get(tempDir.getAbsolutePath(), TEST_MAPPINGS_ZIP).toFile();
             ZipUtil.createZip(filesToZip, zipFile);
@@ -675,18 +927,7 @@ public class TestMappingTest {
             srcFile = File.separator + TEST_DATA_DIR + File.separator + "test_mapping_2";
             resourceStream = this.getClass().getResourceAsStream(srcFile);
             FileUtil.saveResourceFile(resourceStream, subDir, TEST_MAPPING);
-            srcFile = File.separator + TEST_DATA_DIR + File.separator + DISABLED_PRESUBMIT_TESTS;
-            resourceStream = this.getClass().getResourceAsStream(srcFile);
-            FileUtil.saveResourceFile(resourceStream, tempDir, DISABLED_PRESUBMIT_TESTS);
             Path tempDirPath = Paths.get(tempDir.getAbsolutePath());
-            Set<String> disabledTests = mTestMapping.getDisabledTests(tempDirPath, "presubmit");
-            assertEquals(2, disabledTests.size());
-
-            disabledTests = mTestMapping.getDisabledTests(tempDirPath, "postsubmit");
-            assertEquals(0, disabledTests.size());
-
-            disabledTests = mTestMapping.getDisabledTests(tempDirPath, "othertype");
-            assertEquals(0, disabledTests.size());
         } finally {
             FileUtil.recursiveDelete(tempDir);
         }
@@ -747,11 +988,7 @@ public class TestMappingTest {
             resourceStream = this.getClass().getResourceAsStream(srcFile);
             FileUtil.saveResourceFile(resourceStream, path3, TEST_MAPPING);
 
-            srcFile = File.separator + TEST_DATA_DIR + File.separator + DISABLED_PRESUBMIT_TESTS;
-            resourceStream = this.getClass().getResourceAsStream(srcFile);
-            FileUtil.saveResourceFile(resourceStream, tempDir, DISABLED_PRESUBMIT_TESTS);
-            List<File> filesToZip =
-                    Arrays.asList(path1, path2, new File(tempDir, DISABLED_PRESUBMIT_TESTS));
+            List<File> filesToZip = Arrays.asList(path1, path2);
 
             File zipFile = Paths.get(tempDir.getAbsolutePath(), TEST_MAPPINGS_ZIP).toFile();
             ZipUtil.createZip(filesToZip, zipFile);
@@ -766,10 +1003,10 @@ public class TestMappingTest {
                                     tempDir.toPath(),
                                     NO_MATCHED_PATTERNS),
                             "presubmit",
-                            null,
                             true,
                             null,
-                            new HashSet<String>());
+                            new HashSet<>(),
+                            false);
             assertEquals(3, testInfos.size());
             for (TestInfo test : testInfos) {
                 names.add(test.getName());
@@ -790,10 +1027,10 @@ public class TestMappingTest {
                                     tempDir.toPath(),
                                     NO_MATCHED_PATTERNS),
                             "presubmit",
-                            null,
                             false,
                             null,
-                            new HashSet<String>());
+                            new HashSet<>(),
+                            false);
             names.clear();
             for (TestInfo test : testInfos) {
                 names.add(test.getName());
@@ -845,11 +1082,7 @@ public class TestMappingTest {
             resourceStream = this.getClass().getResourceAsStream(srcFile);
             FileUtil.saveResourceFile(resourceStream, path3, TEST_MAPPING);
 
-            srcFile = File.separator + TEST_DATA_DIR + File.separator + DISABLED_PRESUBMIT_TESTS;
-            resourceStream = this.getClass().getResourceAsStream(srcFile);
-            FileUtil.saveResourceFile(resourceStream, tempDir, DISABLED_PRESUBMIT_TESTS);
-            List<File> filesToZip =
-                    Arrays.asList(path1, path2, new File(tempDir, DISABLED_PRESUBMIT_TESTS));
+            List<File> filesToZip = Arrays.asList(path1, path2);
 
             File zipFile = Paths.get(tempDir.getAbsolutePath(), TEST_MAPPINGS_ZIP).toFile();
             ZipUtil.createZip(filesToZip, zipFile);
@@ -863,10 +1096,10 @@ public class TestMappingTest {
                                     tempDir.toPath(),
                                     NO_MATCHED_PATTERNS),
                             "presubmit",
-                            null,
                             true,
                             null,
-                            new HashSet<String>());
+                            new HashSet<>(),
+                            false);
             assertEquals(1, testInfos.size());
             for (TestInfo test : testInfos) {
                 names.add(test.getName());
@@ -913,11 +1146,7 @@ public class TestMappingTest {
             resourceStream = this.getClass().getResourceAsStream(srcFile);
             FileUtil.saveResourceFile(resourceStream, subDir, TEST_MAPPING);
 
-            srcFile = File.separator + TEST_DATA_DIR + File.separator + DISABLED_PRESUBMIT_TESTS;
-            resourceStream = this.getClass().getResourceAsStream(srcFile);
-            FileUtil.saveResourceFile(resourceStream, tempDir, DISABLED_PRESUBMIT_TESTS);
-            List<File> filesToZip =
-                    Arrays.asList(srcDir, subDir, new File(tempDir, DISABLED_PRESUBMIT_TESTS));
+            List<File> filesToZip = Arrays.asList(srcDir, subDir);
 
             File zipFile = Paths.get(tempDir.getAbsolutePath(), TEST_MAPPINGS_ZIP).toFile();
             ZipUtil.createZip(filesToZip, zipFile);
@@ -965,10 +1194,6 @@ public class TestMappingTest {
             resourceStream = this.getClass().getResourceAsStream(srcFile);
             FileUtil.saveResourceFile(resourceStream, subDir, TEST_MAPPING);
 
-            srcFile = File.separator + TEST_DATA_DIR + File.separator + DISABLED_PRESUBMIT_TESTS;
-            resourceStream = this.getClass().getResourceAsStream(srcFile);
-            FileUtil.saveResourceFile(resourceStream, tempDir, DISABLED_PRESUBMIT_TESTS);
-
             Set<String> sources = mTestMapping.getTestMappingSources(tempDir);
             assertEquals(3, sources.size());
             assertTrue(sources.contains("src1/TEST_MAPPING"));
@@ -998,9 +1223,7 @@ public class TestMappingTest {
             tempDir = FileUtil.createTempDir("test_mapping");
             File srcDir = FileUtil.createNamedTempDir(tempDir, "src1");
             createTestMapping(srcDir, "test_mapping_kernel1");
-            createTestMapping(tempDir, DISABLED_PRESUBMIT_TESTS);
-            List<File> filesToZip =
-                    Arrays.asList(srcDir, new File(tempDir, DISABLED_PRESUBMIT_TESTS));
+            List<File> filesToZip = Arrays.asList(srcDir);
             File zipFile = Paths.get(tempDir.getAbsolutePath(), TEST_MAPPINGS_ZIP).toFile();
             ZipUtil.createZip(filesToZip, zipFile);
 
@@ -1047,9 +1270,7 @@ public class TestMappingTest {
             tempDir = FileUtil.createTempDir("test_mapping");
             File srcDir = FileUtil.createNamedTempDir(tempDir, "src1");
             createTestMapping(srcDir, "test_mapping_kernel1");
-            createTestMapping(tempDir, DISABLED_PRESUBMIT_TESTS);
-            List<File> filesToZip =
-                    Arrays.asList(srcDir, new File(tempDir, DISABLED_PRESUBMIT_TESTS));
+            List<File> filesToZip = Arrays.asList(srcDir);
             File zipFile = Paths.get(tempDir.getAbsolutePath(), TEST_MAPPINGS_ZIP).toFile();
             ZipUtil.createZip(filesToZip, zipFile);
 
@@ -1073,13 +1294,11 @@ public class TestMappingTest {
     @Test
     public void testGetTestsWithAdditionalTestMappingZips() throws Exception {
         // Test directory1 structure:
-        // ├── disabled-presubmit-tests
         // ├── src1
         // │   └── TEST_MAPPING
         // └── test_mappings.zip
         //
         // Test directory2 structure:
-        // ├── disabled-presubmit-tests
         // ├── src2
         // │   └── TEST_MAPPING
         // └── test_mappings.zip
@@ -1091,9 +1310,7 @@ public class TestMappingTest {
             tempDir = FileUtil.createTempDir("test_mapping");
             File srcDir = FileUtil.createNamedTempDir(tempDir, "src1");
             createTestMapping(srcDir, "test_mapping_kernel1");
-            createTestMapping(tempDir, DISABLED_PRESUBMIT_TESTS);
-            List<File> filesToZip =
-                    Arrays.asList(srcDir, new File(tempDir, DISABLED_PRESUBMIT_TESTS));
+            List<File> filesToZip = Arrays.asList(srcDir);
             File zipFile = Paths.get(tempDir.getAbsolutePath(), TEST_MAPPINGS_ZIP).toFile();
             ZipUtil.createZip(filesToZip, zipFile);
 
@@ -1101,9 +1318,7 @@ public class TestMappingTest {
             tempDir2 = FileUtil.createTempDir("test_mapping");
             File srcDir2 = FileUtil.createNamedTempDir(tempDir2, "src2");
             createTestMapping(srcDir2, "test_mapping_kernel2");
-            createTestMapping(tempDir2, DISABLED_PRESUBMIT_TESTS);
-            List<File> filesToZip2 =
-                    Arrays.asList(srcDir2, new File(tempDir2, DISABLED_PRESUBMIT_TESTS));
+            List<File> filesToZip2 = Arrays.asList(srcDir2);
             File zipFile2 = Paths.get(tempDir2.getAbsolutePath(), TEST_MAPPINGS_ZIP).toFile();
             ZipUtil.createZip(filesToZip2, zipFile2);
 
@@ -1116,6 +1331,7 @@ public class TestMappingTest {
                             false,
                             null,
                             new HashSet<String>(),
+                            false,
                             Arrays.asList("extra-zip"),
                             new HashSet<>());
             assertEquals(2, results.size());
@@ -1138,13 +1354,11 @@ public class TestMappingTest {
     @Test
     public void testGetTestsWithAdditionalTestMappingDir() throws Exception {
         // Test directory1 structure:
-        // ├── disabled-presubmit-tests
         // ├── src1
         // │   └── TEST_MAPPING
         // └── test_mappings.zip
         //
         // Test directory2 structure:
-        // ├── disabled-presubmit-tests
         // ├── src2
         // │   └── TEST_MAPPING
         File tempDir = null;
@@ -1155,9 +1369,7 @@ public class TestMappingTest {
             tempDir = FileUtil.createTempDir("test_mapping");
             File srcDir = FileUtil.createNamedTempDir(tempDir, "src1");
             createTestMapping(srcDir, "test_mapping_kernel1");
-            createTestMapping(tempDir, DISABLED_PRESUBMIT_TESTS);
-            List<File> filesToZip =
-                    Arrays.asList(srcDir, new File(tempDir, DISABLED_PRESUBMIT_TESTS));
+            List<File> filesToZip = Arrays.asList(srcDir);
             File zipFile = Paths.get(tempDir.getAbsolutePath(), TEST_MAPPINGS_ZIP).toFile();
             ZipUtil.createZip(filesToZip, zipFile);
 
@@ -1175,6 +1387,7 @@ public class TestMappingTest {
                             false,
                             null,
                             new HashSet<String>(),
+                            false,
                             Arrays.asList("extra-zip"),
                             new HashSet<>());
             assertEquals(2, results.size());
@@ -1226,10 +1439,10 @@ public class TestMappingTest {
                                     Paths.get(tempDir.getAbsolutePath()),
                                     matchedPatternPaths),
                             "presubmit",
-                            null,
                             false,
                             null,
-                            new HashSet<String>());
+                            new HashSet<>(),
+                            false);
             Set<String> names = new HashSet<String>();
             for (TestInfo test : tests) {
                 names.add(test.getName());
@@ -1246,10 +1459,10 @@ public class TestMappingTest {
                                     Paths.get(tempDir.getAbsolutePath()),
                                     matchedPatternPaths),
                             "presubmit",
-                            null,
                             false,
                             null,
-                            new HashSet<String>());
+                            new HashSet<>(),
+                            false);
             assertEquals(2, tests.size());
 
             // test with no matched file.
@@ -1262,10 +1475,10 @@ public class TestMappingTest {
                                     Paths.get(tempDir.getAbsolutePath()),
                                     matchedPatternPaths),
                             "presubmit",
-                            null,
                             false,
                             null,
-                            new HashSet<String>());
+                            new HashSet<>(),
+                            false);
             assertEquals(0, tests.size());
 
             // Test with no test mapping path passed from TMSR, skip the file patterns checking.
@@ -1277,10 +1490,10 @@ public class TestMappingTest {
                                     Paths.get(tempDir.getAbsolutePath()),
                                     matchedPatternPaths),
                             "presubmit",
-                            null,
                             false,
                             null,
-                            new HashSet<String>());
+                            new HashSet<>(),
+                            false);
             assertEquals(2, tests.size());
         } finally {
             FileUtil.recursiveDelete(tempDir);

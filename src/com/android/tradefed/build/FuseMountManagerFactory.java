@@ -19,67 +19,194 @@ package com.android.tradefed.build;
 import com.android.tradefed.invoker.logger.InvocationMetricLogger;
 import com.android.tradefed.invoker.logger.InvocationMetricLogger.InvocationMetricKey;
 import com.android.tradefed.log.LogUtil.CLog;
-import com.android.tradefed.util.CommandResult;
-import com.android.tradefed.util.CommandStatus;
-import com.android.tradefed.util.FileUtil;
+import com.android.tradefed.util.CasUtil;
 import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.RunUtil;
+import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Strings;
+import java.io.File;
 import java.io.IOException;
+import java.lang.ref.WeakReference;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /** Factory for creating and configuring {@link FuseMountManager} instances. */
 public class FuseMountManagerFactory {
 
-    private static Path mMountRoot;
+    private static final Path mMountRoot = Path.of("/tmp", "tf-cas-fuse-mount-root");
 
     private final IRunUtil mRunUtil;
-    private final String mTradefedJarDir;
-    private static final long MOUNT_TIMEOUT_IN_MS = 10_000; // Allow 10 seconds for mounting.
+    private static final String CAS_CLIENT_NAME = "casviewer";
+    private static final long MOUNT_TIMEOUT_IN_MS = 20_000; // Allow 20 seconds for mounting.
+    private final CasFuseDriverProfile mCasFuseDriverProfile;
     private static final List<WeakReference<FuseMountManager>> mManagers =
             Collections.synchronizedList(new ArrayList<>());
 
-    private static FuseMountManagerFactory sInstance;
+    private static class LazyHolder {
+        private static final FuseMountManagerFactory INSTANCE = new FuseMountManagerFactory();
+    }
 
-    // Private constructor for singleton pattern or controlled instantiation.
-    private FuseMountManagerFactory() throws IOException {
-        initMountRoot();
+    @VisibleForTesting
+    protected FuseMountManagerFactory() {
         this.mRunUtil = RunUtil.getDefault();
-        this.mTradefedJarDir = System.getProperty("TF_JAR_DIR");
-        if (Strings.isNullOrEmpty(this.mTradefedJarDir)) {
-            throw new IOException("TF_JAR_DIR system property is not set.");
+
+        try {
+            if (!Files.exists(mMountRoot)) {
+                Files.createDirectories(mMountRoot);
+            }
+        } catch (IOException e) {
+            logAndThrow(String.format("Failed to initialize mount root: %s", e.getMessage()));
+        }
+
+        if (!isFuseAvailable()) {
+            logAndThrow("FUSE kernel module is not available.");
+        }
+
+        String jarDir = System.getProperty("TF_JAR_DIR");
+        if (Strings.isNullOrEmpty(jarDir)) {
+            logAndThrow("TF_JAR_DIR system property is not set.");
+        }
+
+        Path casViewerPath = Path.of(jarDir).resolve(CAS_CLIENT_NAME);
+        if (!Files.exists(casViewerPath)) {
+            logAndThrow(String.format("Could not find '%s' in '%s'.", CAS_CLIENT_NAME, jarDir));
+        }
+
+        // Ensure `casviewer` is executable. It can be distributed without the execute bit set.
+        boolean logMetricsIfNotExecutable = false;  // Do not log as it's expected.
+        CasUtil.ensureCasClientExecutable(casViewerPath, logMetricsIfNotExecutable);
+
+        CasUtil.logCasClientVersion(
+                casViewerPath,
+                version -> {
+                    InvocationMetricLogger.addInvocationMetrics(
+                            InvocationMetricKey.CAS_VIEWER_VERSION, version);
+                });
+        this.mCasFuseDriverProfile = new CasFuseDriverProfile(casViewerPath, MOUNT_TIMEOUT_IN_MS);
+    }
+
+    private void logAndThrow(String message) {
+        CLog.e(message);
+        InvocationMetricLogger.addInvocationMetrics(
+                InvocationMetricKey.CAS_MOUNT_UNAVAILABLE_COUNT, 1);
+        throw new IllegalStateException(message);
+    }
+
+    /**
+     * Checks the health of the mount points.
+     *
+     * <p>If the number of active mount points is high, it triggers a cleanup of stale mount points.
+     */
+    private static void checkMountPointHealth() {
+        // The number of active mount points should be close to the maximum concurrent TF tests on a
+        // host. A high number indicates stale mount points and a need for cleanup.
+
+        long count = 0;
+        try (Stream<Path> files = Files.list(mMountRoot)) {
+            count = files.count();
+        } catch (IOException e) {
+            CLog.e("Failed to count mount points: %s", e.getMessage());
+            return;
+        }
+        CLog.d("Found %d active mount points in %s", count, mMountRoot);
+        InvocationMetricLogger.addInvocationMetrics(
+                InvocationMetricKey.CAS_MOUNT_POINTS_COUNT, count);
+
+        // A physical TF host typically has 14 devices and runs at most that many tests in parallel.
+        // Allow for 2x that many concurrent tests.
+        if (count > 30) {
+            removeStaleMountPoints(mMountRoot);
         }
     }
 
-    private static void initMountRoot() throws IOException {
-        if (mMountRoot == null) {
-            Path rootDir = Path.of("/tmp", "tf-cas-fuse-mount-root");
-            Files.createDirectories(rootDir);
-            mMountRoot = rootDir;
+    /**
+     * Removes stale mount points older than 24 hours.
+     *
+     * <p>TF invocations don't last more than 24 hours. Remove any mount points older than that.
+     *
+     * @param mountRoot The mount root directory to scan for stale mount points.
+     */
+    @VisibleForTesting
+    protected static void removeStaleMountPoints(Path mountRoot) {
+        long twentyFourHoursAgo = System.currentTimeMillis() - TimeUnit.HOURS.toMillis(24);
+
+        try (Stream<Path> files = Files.list(mountRoot)) {
+            // Create a map to functionally count the successes and failures
+            // We'll collect a Map<Boolean, Long> where true=success, false=failure
+            Map<Boolean, Long> results =
+                files.filter(p -> {
+                        try {
+                            // Use Files.getLastModifiedTime directly on the Path for efficiency
+                            return Files.getLastModifiedTime(p).toMillis() < twentyFourHoursAgo;
+                        } catch (IOException e) {
+                            // Log error and leave it alone (stay on the safe side).
+                            CLog.e(
+                                "Could not get last modified time for '%s'", p, e);
+                            return false;
+                        }
+                    })
+                    .collect(
+                        Collectors.partitioningBy(
+                            FuseMountManagerFactory::deleteMountPointNoThrow,
+                            Collectors.counting()));
+
+            long failed = results.getOrDefault(false, 0L);
+            long stale = results.getOrDefault(true, 0L) + failed;
+
+            if (stale > 0) {
+                CLog.d(
+                    "Attempted to remove %d stale mount points. %d failed.",
+                    stale, failed);
+                InvocationMetricLogger.addInvocationMetrics(
+                    InvocationMetricKey.CAS_UNMOUNT_DEFENSIC_CLEANUP_STALE_COUNT, stale);
+                if (failed > 0) {
+                    InvocationMetricLogger.addInvocationMetrics(
+                        InvocationMetricKey.CAS_UNMOUNT_DEFENSIC_CLEANUP_FAILURE_COUNT, failed);
+                }
+            } else {
+                CLog.d("No stale mount points (not modified in the last 24 hours) found.");
+            }
+        } catch (IOException e) {
+            CLog.e("Failed to remove stale mount points: %s", e.getMessage());
         }
-        // Record the number of active mount points. This should be close to the maximum concurrent
-        // TF tests on a host. A high number indicates a leak of mount points.
-        try (Stream<Path> files = Files.list(mMountRoot)) {
-            long count = files.count();
-            CLog.d("Found %d active mount points in %s", count, mMountRoot);
-            InvocationMetricLogger.addInvocationMetrics(
-                    InvocationMetricKey.CAS_MOUNT_POINTS_COUNT, count);
+    }
+
+    /**
+     * Deletes the mount point, logging any errors.
+     *
+     * @return {@code true} if the mount point was deleted, {@code false} otherwise.
+     */
+    private static boolean deleteMountPointNoThrow(Path p) {
+        try {
+            Files.delete(p);
+            return true;
+        } catch (IOException | SecurityException e) {
+            CLog.e("Failed to delete mount point: '%s'", p, e);
+            return false;
         }
+    }
+
+    /**
+     * Checks if the FUSE kernel module appears to be loaded and ready.
+     *
+     * @return {@code true} if /dev/fuse exists, {@code false} otherwise.
+     */
+    @VisibleForTesting
+    protected boolean isFuseAvailable() {
+        File fuseDevice = new File("/dev/fuse");
+        return fuseDevice.exists();
     }
 
     /** Gets the singleton instance of the factory. */
-    public static synchronized FuseMountManagerFactory getInstance() throws IOException {
-        if (sInstance == null) {
-            sInstance = new FuseMountManagerFactory();
-        }
-        return sInstance;
+    public static synchronized FuseMountManagerFactory getInstance() {
+        return LazyHolder.INSTANCE;
     }
 
     /**
@@ -89,59 +216,11 @@ public class FuseMountManagerFactory {
      * @throws IOException if the CAS driver cannot be found or configured.
      */
     public FuseMountManager createCasFuseMountManager() throws IOException {
-        Path casDriverPath = getCasClientPath("casviewer");
-        logCasClientVersion(casDriverPath); // Log the version of casviewer.
-        CasFuseDriverProfile profile = new CasFuseDriverProfile(casDriverPath, MOUNT_TIMEOUT_IN_MS);
-        FuseMountManager manager = new FuseMountManager(profile, mRunUtil, mMountRoot);
+        FuseMountManager manager =
+                new FuseMountManager(mCasFuseDriverProfile, mRunUtil, mMountRoot);
         mManagers.add(new WeakReference<>(manager));
+        checkMountPointHealth();
         return manager;
-    }
-
-    /**
-     * Resolves and validates the path to a CAS client executable within the Tradefed runfiles. The
-     * returned path is guaranteed to be executable. A cas client like casviewer can be distributed
-     * without the executable bit in its file mode.
-     *
-     * @param clientName The name of the client executable (e.g., "casviewer").
-     * @return The absolute {@link Path} to the client executable.
-     * @throws IOException if the TF_JAR_DIR is not set or the client is not found.
-     */
-    private Path getCasClientPath(String clientName) throws IOException {
-        Path casClientDir = Path.of(mTradefedJarDir);
-        Path client = casClientDir.resolve(clientName);
-        if (!Files.exists(client)) {
-            throw new IOException(
-                    String.format("Could not find CAS client: %s in %s", clientName, casClientDir));
-        }
-        FileUtil.ensureGroupRWX(client.toFile()); // Ensure casviewer is executable.
-        return client;
-    }
-
-    /**
-     * Executes the CAS client with the --version flag and logs the result. This is a diagnostic
-     * helper to confirm which driver is being used.
-     *
-     * @param clientPath The path to the CAS client executable.
-     */
-    private void logCasClientVersion(Path clientPath) {
-        CommandResult cr =
-                mRunUtil.runTimedCmd(5000, clientPath.toAbsolutePath().toString(), "--version");
-        if (cr.getStatus() != CommandStatus.SUCCESS) {
-            CLog.e(
-                    "Failed to extract cas client version. Status: %s\nStdout: %s\nStderr: %s",
-                    cr.getStatus(), cr.getStdout(), cr.getStderr());
-            return;
-        }
-
-        String prefix = "version: ";
-        String clientName = clientPath.getFileName().toString();
-        String version = cr.getStdout().trim();
-        if (version.startsWith(prefix)) {
-            version = version.substring(prefix.length());
-            CLog.d("%s, version: %s", clientName, version);
-        } else {
-            CLog.d("%s, version: unknown", clientName);
-        }
     }
 
     public static List<FuseMountManager> getLiveManagers() {

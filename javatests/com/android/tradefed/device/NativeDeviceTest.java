@@ -23,7 +23,6 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.mockito.Mockito.doReturn;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -34,8 +33,6 @@ import com.android.ddmlib.FileListingService.FileEntry;
 import com.android.ddmlib.IDevice;
 import com.android.ddmlib.IShellOutputReceiver;
 import com.android.ddmlib.ShellCommandUnresponsiveException;
-import com.android.ddmlib.SyncException;
-import com.android.ddmlib.SyncException.SyncError;
 import com.android.ddmlib.TimeoutException;
 import com.android.tradefed.build.IBuildInfo;
 import com.android.tradefed.command.remote.DeviceDescriptor;
@@ -44,8 +41,6 @@ import com.android.tradefed.config.OptionSetter;
 import com.android.tradefed.device.IWifiHelper.WifiConnectionResult;
 import com.android.tradefed.device.NativeDevice.RebootMode;
 import com.android.tradefed.device.contentprovider.ContentProviderHandler;
-import com.android.tradefed.device.server.SyncService;
-import com.android.tradefed.device.server.SyncService.ISyncProgressMonitor;
 import com.android.tradefed.host.HostOptions;
 import com.android.tradefed.host.IHostOptions;
 import com.android.tradefed.log.LogUtil.CLog;
@@ -341,7 +336,7 @@ public class NativeDeviceTest {
         mTestDevice =
                 new TestableAndroidNativeDevice() {
                     @Override
-                    public boolean pushFileInternal(
+                    public boolean pushFileWithAdbCommand(
                             File localFile,
                             String remoteFilePath,
                             boolean skipContentProvider,
@@ -362,9 +357,11 @@ public class NativeDeviceTest {
         mTestDevice =
                 new TestableAndroidNativeDevice() {
                     @Override
-                    public String executeShellCommand(String cmd)
+                    public CommandResult executeShellV2Command(String cmd)
                             throws DeviceNotAvailableException {
-                        return "";
+                        CommandResult res = new CommandResult();
+                        res.setStatus(CommandStatus.SUCCESS);
+                        return res;
                     }
 
                     @Override
@@ -392,11 +389,13 @@ public class NativeDeviceTest {
             mTestDevice =
                     new TestableAndroidNativeDevice() {
                         @Override
-                        public String executeShellCommand(String cmd)
+                        public CommandResult executeShellV2Command(String cmd)
                                 throws DeviceNotAvailableException {
                             // Ensure we never attempt to push the excluded child.
                             assertFalse(cmd.contains(childDir.getName()));
-                            return "";
+                            CommandResult res = new CommandResult();
+                            res.setStatus(CommandStatus.SUCCESS);
+                            return res;
                         }
 
                         @Override
@@ -530,7 +529,7 @@ public class NativeDeviceTest {
                     }
 
                     @Override
-                    protected boolean pullFileInternal(String remoteFilePath, File localFile)
+                    protected boolean pullFileWithAdbCommand(String remoteFilePath, File localFile)
                             throws DeviceNotAvailableException {
                         try {
                             // Just touch the file to make it appear.
@@ -608,7 +607,7 @@ public class NativeDeviceTest {
                     }
 
                     @Override
-                    protected boolean pullFileInternal(String remoteFilePath, File localFile)
+                    protected boolean pullFileWithAdbCommand(String remoteFilePath, File localFile)
                             throws DeviceNotAvailableException {
                         if (mFirstPull) {
                             mFirstPull = false;
@@ -1733,9 +1732,31 @@ public class NativeDeviceTest {
     @Test
     public void testDoAdbReboot_emulator() throws Exception {
         final String into = "bootloader";
-
+        CommandResult commandRes = new CommandResult();
+        commandRes.setStatus(CommandStatus.SUCCESS);
+        when(mMockRunUtil.runTimedCmd(
+                        Mockito.anyLong(),
+                        (OutputStream) Mockito.isNull(),
+                        Mockito.isNull(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq("serial"),
+                        Mockito.eq("shell"),
+                        Mockito.eq("reboot"),
+                        Mockito.eq("bootloader")))
+                .thenReturn(commandRes);
         mTestDevice.doAdbReboot(RebootMode.REBOOT_INTO_BOOTLOADER, "");
-        verify(mMockIDevice, times(1)).reboot(into);
+        verify(mMockRunUtil, times(1))
+                .runTimedCmd(
+                        Mockito.anyLong(),
+                        (OutputStream) Mockito.isNull(),
+                        Mockito.isNull(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq("serial"),
+                        Mockito.eq("shell"),
+                        Mockito.eq("reboot"),
+                        Mockito.eq("bootloader"));
     }
 
     /** Unit test for {@link NativeDevice#doReboot(RebootMode, String)} ()}. */
@@ -1747,12 +1768,37 @@ public class NativeDeviceTest {
                     public TestDeviceState getDeviceState() {
                         return TestDeviceState.ONLINE;
                     }
-                };
 
+                    @Override
+                    protected IRunUtil getRunUtil() {
+                        return mMockRunUtil;
+                    }
+                };
+        CommandResult commandRes = new CommandResult();
+        commandRes.setStatus(CommandStatus.SUCCESS);
+        when(mMockRunUtil.runTimedCmd(
+                        Mockito.anyLong(),
+                        (OutputStream) Mockito.isNull(),
+                        Mockito.isNull(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq("serial"),
+                        Mockito.eq("shell"),
+                        Mockito.eq("reboot")))
+                .thenReturn(commandRes);
         when(mMockStateMonitor.waitForDeviceNotAvailable(Mockito.anyLong())).thenReturn(true);
 
         testDevice.doReboot(RebootMode.REBOOT_FULL, null);
-        verify(mMockIDevice, times(1)).reboot(null);
+        verify(mMockRunUtil, times(1))
+                .runTimedCmd(
+                        Mockito.anyLong(),
+                        (OutputStream) Mockito.isNull(),
+                        Mockito.isNull(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq("serial"),
+                        Mockito.eq("shell"),
+                        Mockito.eq("reboot"));
     }
 
     /** Unit test for {@link NativeDevice#doReboot(RebootMode, String)} ()}. */
@@ -1807,13 +1853,41 @@ public class NativeDeviceTest {
                     public TestDeviceState getDeviceState() {
                         return TestDeviceState.ONLINE;
                     }
+
+                    @Override
+                    protected IRunUtil getRunUtil() {
+                        return mMockRunUtil;
+                    }
                 };
         String into = "sideload";
 
         when(mMockStateMonitor.waitForDeviceInSideload(Mockito.anyLong())).thenReturn(true);
+        CommandResult commandRes = new CommandResult();
+        commandRes.setStatus(CommandStatus.SUCCESS);
+        when(mMockRunUtil.runTimedCmd(
+                        Mockito.anyLong(),
+                        (OutputStream) Mockito.isNull(),
+                        Mockito.isNull(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq("serial"),
+                        Mockito.eq("shell"),
+                        Mockito.eq("reboot"),
+                        Mockito.eq("sideload")))
+                .thenReturn(commandRes);
 
         testDevice.rebootIntoSideload();
-        verify(mMockIDevice, times(1)).reboot(into);
+        verify(mMockRunUtil, times(1))
+                .runTimedCmd(
+                        Mockito.anyLong(),
+                        (OutputStream) Mockito.isNull(),
+                        Mockito.isNull(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq("serial"),
+                        Mockito.eq("shell"),
+                        Mockito.eq("reboot"),
+                        Mockito.eq("sideload"));
     }
 
     /** Unit test for {@link NativeDevice#rebootIntoBootloader()}}. */
@@ -1838,10 +1912,34 @@ public class NativeDeviceTest {
                         return new CommandResult(CommandStatus.SUCCESS);
                     }
                 };
+        CommandResult commandRes = new CommandResult();
+        commandRes.setStatus(CommandStatus.SUCCESS);
+        when(mMockRunUtil.runTimedCmd(
+                        Mockito.anyLong(),
+                        (OutputStream) Mockito.isNull(),
+                        Mockito.isNull(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq("serial"),
+                        Mockito.eq("shell"),
+                        Mockito.eq("reboot"),
+                        Mockito.eq("bootloader")))
+                .thenReturn(commandRes);
+
         String into = "bootloader";
 
         testDevice.rebootIntoBootloader();
-        verify(mMockIDevice, times(1)).reboot(into);
+        verify(mMockRunUtil, times(1))
+                .runTimedCmd(
+                        Mockito.anyLong(),
+                        (OutputStream) Mockito.isNull(),
+                        Mockito.isNull(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq("serial"),
+                        Mockito.eq("shell"),
+                        Mockito.eq("reboot"),
+                        Mockito.eq("bootloader"));
         verify(mMockStateMonitor).setFastbootSerialNumber(MOCK_DEVICE_SERIAL);
     }
 
@@ -1901,13 +1999,35 @@ public class NativeDeviceTest {
                         return MOCK_DEVICE_SERIAL;
                     }
                 };
-        String into = "fastboot";
+        CommandResult commandRes = new CommandResult();
+        commandRes.setStatus(CommandStatus.SUCCESS);
+        when(mMockRunUtil.runTimedCmd(
+                        Mockito.anyLong(),
+                        (OutputStream) Mockito.isNull(),
+                        Mockito.isNull(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq("serial"),
+                        Mockito.eq("shell"),
+                        Mockito.eq("reboot"),
+                        Mockito.eq("fastboot")))
+                .thenReturn(commandRes);
 
         when(mMockStateMonitor.waitForDeviceFastbootd(Mockito.any(), Mockito.anyLong()))
                 .thenReturn(true);
 
         testDevice.rebootIntoFastbootd();
-        verify(mMockIDevice, times(1)).reboot(into);
+        verify(mMockRunUtil, times(1))
+                .runTimedCmd(
+                        Mockito.anyLong(),
+                        (OutputStream) Mockito.isNull(),
+                        Mockito.isNull(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq("serial"),
+                        Mockito.eq("shell"),
+                        Mockito.eq("reboot"),
+                        Mockito.eq("fastboot"));
         verify(mMockStateMonitor).setFastbootSerialNumber(MOCK_DEVICE_SERIAL);
     }
 
@@ -2306,19 +2426,29 @@ public class NativeDeviceTest {
     @Test
     public void testPullFile() throws Exception {
         final String fakeRemotePath = "/test/";
-        SyncService s = Mockito.mock(SyncService.class);
-        when(mMockIDevice.getSyncService()).thenReturn(s);
-
         File tmpFile = FileUtil.createTempFile("pull", ".test");
+        CommandResult commandRes = new CommandResult();
+        commandRes.setStatus(CommandStatus.SUCCESS);
+        when(mMockRunUtil.runTimedCmd(
+                        Mockito.anyLong(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq("serial"),
+                        Mockito.eq("pull"),
+                        Mockito.eq("/test/"),
+                        Mockito.anyString()))
+                .thenReturn(commandRes);
         try {
             boolean res = mTestDevice.pullFile(fakeRemotePath, tmpFile);
-
-            Mockito.verify(s)
-                    .pullFile(
-                            Mockito.eq(fakeRemotePath),
-                            Mockito.eq(tmpFile.getAbsolutePath()),
-                            Mockito.any(ISyncProgressMonitor.class));
-            Mockito.verify(s).close();
+            verify(mMockRunUtil, times(1))
+                    .runTimedCmd(
+                            Mockito.anyLong(),
+                            Mockito.eq("adb"),
+                            Mockito.eq("-s"),
+                            Mockito.eq("serial"),
+                            Mockito.eq("pull"),
+                            Mockito.eq("/test/"),
+                            Mockito.anyString());
             assertTrue(res);
         } finally {
             FileUtil.deleteFile(tmpFile);
@@ -2332,25 +2462,30 @@ public class NativeDeviceTest {
     @Test
     public void testPullFile_fails() throws Exception {
         final String fakeRemotePath = "/test/";
-        SyncService s = Mockito.mock(SyncService.class);
-        when(mMockIDevice.getSyncService()).thenReturn(s);
-
         File tmpFile = FileUtil.createTempFile("pull", ".test");
-        doThrow(new SyncException(SyncError.CANCELED))
-                .when(s)
-                .pullFile(
-                        Mockito.eq(fakeRemotePath),
-                        Mockito.eq(tmpFile.getAbsolutePath()),
-                        Mockito.any(ISyncProgressMonitor.class));
+
+        CommandResult commandRes = new CommandResult();
+        commandRes.setStatus(CommandStatus.FAILED);
+        when(mMockRunUtil.runTimedCmd(
+                        Mockito.anyLong(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq("serial"),
+                        Mockito.eq("pull"),
+                        Mockito.eq("/test/"),
+                        Mockito.anyString()))
+                .thenReturn(commandRes);
         try {
             boolean res = mTestDevice.pullFile(fakeRemotePath, tmpFile);
-
-            Mockito.verify(s)
-                    .pullFile(
-                            Mockito.eq(fakeRemotePath),
-                            Mockito.eq(tmpFile.getAbsolutePath()),
-                            Mockito.any(ISyncProgressMonitor.class));
-            Mockito.verify(s).close();
+            verify(mMockRunUtil, times(1))
+                    .runTimedCmd(
+                            Mockito.anyLong(),
+                            Mockito.eq("adb"),
+                            Mockito.eq("-s"),
+                            Mockito.eq("serial"),
+                            Mockito.eq("pull"),
+                            Mockito.eq("/test/"),
+                            Mockito.anyString());
             assertFalse(res);
         } finally {
             FileUtil.deleteFile(tmpFile);

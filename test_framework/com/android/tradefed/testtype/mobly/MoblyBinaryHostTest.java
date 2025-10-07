@@ -489,17 +489,19 @@ public class MoblyBinaryHostTest
         File yamlSummaryFile = null;
         InputStream inputStream = null;
         boolean reportRunFailed = true;
-        while (!future.isDone() && yamlSummaryFile == null) {
+        do {
             yamlSummaryFile = FileUtil.findFile(getLogDir(), MOBLY_TEST_SUMMARY);
             if (yamlSummaryFile != null) {
                 try {
                     inputStream = new FileInputStream(yamlSummaryFile);
+                    CLog.d("Found yaml summary file: %s", yamlSummaryFile);
                 } catch (FileNotFoundException ex) {
                     listener.testRunFailed(ex.toString());
                     reportRunFailed = false;
+                    CLog.e(ex);
                 }
             }
-        }
+        } while (!future.isDone() && yamlSummaryFile == null);
         if (inputStream != null) {
             while (!future.isDone()) processYamlTestResults(inputStream, parser, listener, runName);
             if (processYamlTestResults(inputStream, parser, listener, runName)) {
@@ -648,6 +650,18 @@ public class MoblyBinaryHostTest
             throw new HarnessRuntimeException(
                     String.format("Unsupported value for AndroidDevice: %s", androidDeviceValue),
                     TestErrorIdentifier.UNEXPECTED_MOBLY_BEHAVIOR);
+        }
+
+        // Add Host Orchestrator Base URL for Oxygen or Oxygenation To Yaml Config
+        // This is needed for Mobly Tests to be able to communicate with the CVD Host Orchestrator
+        String hoBaseUrl = getTestInfo().getContext().getAttribute("ho_base_url");
+        if (hoBaseUrl != null && !hoBaseUrl.isEmpty()) {
+            Map<String, Object> testParams = (Map<String, Object>) targetTb.get("TestParams");
+            if (testParams == null) {
+                testParams = new HashMap<>();
+                targetTb.put("TestParams", testParams);
+            }
+            testParams.put("ho_base_url", hoBaseUrl);
         }
 
         // Inject log path

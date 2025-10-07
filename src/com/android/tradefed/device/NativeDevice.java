@@ -43,7 +43,6 @@ import com.android.tradefed.device.connection.DefaultConnection;
 import com.android.tradefed.device.connection.DefaultConnection.ConnectionBuilder;
 import com.android.tradefed.device.contentprovider.ContentProviderHandler;
 import com.android.tradefed.device.server.CommandRejectedException;
-import com.android.tradefed.device.server.SyncService;
 import com.android.tradefed.error.HarnessRuntimeException;
 import com.android.tradefed.host.IHostOptions;
 import com.android.tradefed.invoker.logger.InvocationMetricLogger;
@@ -116,8 +115,6 @@ import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.TimeZone;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.regex.Matcher;
@@ -209,6 +206,8 @@ public class NativeDevice
     /** Version number for a current development build */
     private static final int CUR_DEVELOPMENT_VERSION = 10000;
 
+    private static final long BATTERY_CACHE_DURATION_MS = TimeUnit.MINUTES.toMillis(5);
+
     /** The time in ms to wait for a 'long' command to complete. */
     private long mLongCmdTimeout = 25 * 60 * 1000L;
 
@@ -262,7 +261,7 @@ public class NativeDevice
 
     private DeviceDescriptor mCachedDeviceDescriptor = null;
     private final Object mCacheLock = new Object();
-
+    private final Object mBatteryCacheLock = new Object();
     private String mTrackingSerialNumber = null;
     private String mFastbootSerialNumber = null;
     private File mUnpackedFastbootDir = null;
@@ -284,6 +283,10 @@ public class NativeDevice
     private Process mMicrodroidProcess = null;
 
     private final LoadingCache<String, String> mPropertiesCache;
+
+    private Integer mBatteryLevel = null;
+
+    private long mBatteryFetchTimestamp = 0L;
 
     // If we increase the number of props, then increase the cache size of mPropertiesCache.
     private final Set<String> propsToPrefetch =
@@ -393,7 +396,7 @@ public class NativeDevice
         }
 
         @Override
-        public boolean run() throws TimeoutException, IOException {
+        public boolean run() throws TimeoutException, IOException, DeviceNotAvailableException {
             if (mPipeAsInput != null) {
                 mResult = getRunUtil().runTimedCmdWithInputRedirect(mTimeout, mPipeAsInput, mCmd);
             } else {
@@ -421,12 +424,20 @@ public class NativeDevice
     }
 
     /** {@link DeviceAction} for rebooting a device. */
-    protected class RebootDeviceAction implements DeviceAction {
+    protected class RebootDeviceAction extends AdbShellAction {
 
         private final RebootMode mRebootMode;
         @Nullable private final String mReason;
 
-        RebootDeviceAction(RebootMode rebootMode, @Nullable String reason) {
+        RebootDeviceAction(
+                RebootMode rebootMode,
+                @Nullable String reason,
+                String[] cmd,
+                File pipeAsInput,
+                OutputStream pipeToOutput,
+                OutputStream pipeToError,
+                long timeout) {
+            super(cmd, pipeAsInput, pipeToOutput, pipeToError, timeout);
             mRebootMode = rebootMode;
             mReason = reason;
         }
@@ -436,14 +447,12 @@ public class NativeDevice
                     || mRebootMode == RebootMode.REBOOT_INTO_FASTBOOTD;
         }
 
+        // TODO: return more detail AdbCommandRejectedException instead of IOException only,
         @Override
-        public boolean run()
-                throws TimeoutException, IOException, AdbCommandRejectedException,
-                        DeviceNotAvailableException {
+        public boolean run() throws TimeoutException, IOException, DeviceNotAvailableException {
             // Notify of reboot started for all modes
             notifyRebootStarted();
-            getIDevice().reboot(mRebootMode.formatRebootCommand(mReason));
-            return true;
+            return super.run();
         }
     }
 
@@ -1497,7 +1506,7 @@ public class NativeDevice
                     return handler.pullFile(remoteFilePath, localFile);
                 }
             }
-            return pullFileInternal(remoteFilePath, localFile);
+            return pullFileWithAdbCommand(remoteFilePath, localFile);
         } finally {
             long totalTime = System.currentTimeMillis() - startTime;
             InvocationMetricLogger.addInvocationMetrics(
@@ -1570,43 +1579,14 @@ public class NativeDevice
         return pullFile(fullPath);
     }
 
-    protected boolean pullFileInternal(String remoteFilePath, File localFile)
+    protected boolean pullFileWithAdbCommand(String remoteFilePath, File localFile)
             throws DeviceNotAvailableException {
-        DeviceAction pullAction =
-                new DeviceAction() {
-                    @Override
-                    public boolean run()
-                            throws TimeoutException, IOException, AdbCommandRejectedException,
-                                    SyncException {
-                        SyncService syncService = null;
-                        boolean status = false;
-                        try {
-                            syncService = getIDevice().getSyncService();
-                            syncService.pullFile(
-                                    interpolatePathVariables(remoteFilePath),
-                                    localFile.getAbsolutePath(),
-                                    SyncService.getNullProgressMonitor());
-                            status = true;
-                        } catch (SyncException e) {
-                            CLog.w(
-                                    "Failed to pull %s from %s to %s. Message %s",
-                                    remoteFilePath,
-                                    getSerialNumber(),
-                                    localFile.getAbsolutePath(),
-                                    e.getMessage());
-                            throw e;
-                        } finally {
-                            if (syncService != null) {
-                                syncService.close();
-                            }
-                        }
-                        return status;
-                    }
-                };
-        return performDeviceAction(
-                String.format("pull %s to %s", remoteFilePath, localFile.getAbsolutePath()),
-                pullAction,
-                MAX_RETRY_ATTEMPTS);
+        List<String> adbPushFileCmd = new ArrayList<>();
+        adbPushFileCmd.add("pull");
+        adbPushFileCmd.add(interpolatePathVariables(remoteFilePath));
+        adbPushFileCmd.add(localFile.getAbsolutePath());
+        CommandResult res = executeAdbV2Command(adbPushFileCmd.toArray(new String[0]));
+        return CommandStatus.SUCCESS.equals(res.getStatus());
     }
 
     /**
@@ -1655,85 +1635,6 @@ public class NativeDevice
             skipContentProvider = userId == 0;
         }
         return pushFileWithAdbCommand(localFile, remoteFilePath, skipContentProvider, userId);
-    }
-
-    @VisibleForTesting
-    boolean pushFileInternal(
-            final File localFile,
-            final String remoteFilePath,
-            boolean skipContentProvider,
-            int userId)
-            throws DeviceNotAvailableException {
-        long startTime = System.currentTimeMillis();
-        InvocationMetricLogger.addInvocationMetrics(InvocationMetricKey.PUSH_FILE_COUNT, 1);
-        try {
-            if (!skipContentProvider) {
-                // Skip Content provider for user 0
-                if (isSdcardOrEmulated(remoteFilePath) && userId != 0) {
-                    ContentProviderHandler handler = getContentProvider(userId);
-                    if (handler != null) {
-                        return handler.pushFile(localFile, remoteFilePath);
-                    }
-                }
-            }
-
-            DeviceAction pushAction =
-                    new DeviceAction() {
-                        @Override
-                        public boolean run()
-                                throws TimeoutException,
-                                        IOException,
-                                        AdbCommandRejectedException,
-                                        SyncException {
-                            SyncService syncService = null;
-                            boolean status = false;
-                            try {
-                                syncService = getIDevice().getSyncService();
-                                if (syncService == null) {
-                                    throw new IOException("SyncService returned null.");
-                                }
-                                syncService.pushFile(
-                                        localFile.getAbsolutePath(),
-                                        interpolatePathVariables(remoteFilePath),
-                                        SyncService.getNullProgressMonitor());
-                                status = true;
-                                CLog.d(
-                                        "pushed %s to %s",
-                                        localFile.getAbsolutePath(),
-                                        interpolatePathVariables(remoteFilePath));
-                            } catch (SyncException e) {
-                                CLog.w(
-                                        "Failed to push %s to %s on device %s. Message: '%s'. "
-                                                + "Error code: %s",
-                                        localFile.getAbsolutePath(),
-                                        remoteFilePath,
-                                        getSerialNumber(),
-                                        e.getMessage(),
-                                        e.getErrorCode());
-                                // TODO: check if ddmlib can report a better error
-                                if (SyncError.TRANSFER_PROTOCOL_ERROR.equals(e.getErrorCode())) {
-                                    if (e.getMessage().contains("Permission denied")) {
-                                        return false;
-                                    }
-                                }
-                                throw e;
-                            } finally {
-                                if (syncService != null) {
-                                    syncService.close();
-                                }
-                            }
-                            return status;
-                        }
-                    };
-            return performDeviceAction(
-                    String.format("push %s to %s", localFile.getAbsolutePath(), remoteFilePath),
-                    pushAction,
-                    MAX_RETRY_ATTEMPTS);
-        } finally {
-            long totalTime = System.currentTimeMillis() - startTime;
-            InvocationMetricLogger.addInvocationMetrics(
-                    InvocationMetricKey.PUSH_FILE_TIME, totalTime);
-        }
     }
 
     boolean pushFileWithAdbCommand(
@@ -2067,8 +1968,8 @@ public class NativeDevice
     public IFileEntry getFileEntry(String path) throws DeviceNotAvailableException {
         path = interpolatePathVariables(path);
         String[] pathComponents = path.split(FileListingService.FILE_SEPARATOR);
-        FileListingService service = getFileListingService();
-        IFileEntry rootFile = new FileEntryWrapper(this, service.getRoot());
+        FileEntry root = getRootFile();
+        IFileEntry rootFile = new FileEntryWrapper(this, root);
         return FileEntryWrapper.getDescendant(rootFile, Arrays.asList(pathComponents));
     }
 
@@ -2117,32 +2018,26 @@ public class NativeDevice
     }
 
     /**
-     * Retrieve the {@link FileListingService} for the {@link IDevice}, making multiple attempts
-     * and recovery operations if necessary.
-     * <p/>
-     * This is necessary because {@link IDevice#getFileListingService()} can return
-     * <code>null</code> if device is in fastboot.  The symptom of this condition is that the
-     * current {@link #getIDevice()} is a {@link StubDevice}.
+     * Retrieve the root {@link FileEntry} for the {@link IDevice}, making multiple attempts and
+     * recovery operations if necessary.
      *
-     * @return the {@link FileListingService}
+     * <p>This is necessary because it can return <code>null</code> if device is in fastboot. The
+     * symptom of this condition is that the current {@link #getIDevice()} is a {@link StubDevice}.
+     *
+     * @return the {@link FileEntry}
      * @throws DeviceNotAvailableException if device communication is lost.
      */
-    private FileListingService getFileListingService() throws DeviceNotAvailableException  {
-        final FileListingService[] service = new FileListingService[1];
-        DeviceAction serviceAction = new DeviceAction() {
-            @Override
-            public boolean run() throws IOException, TimeoutException, AdbCommandRejectedException,
-                    ShellCommandUnresponsiveException, InstallException, SyncException {
-                service[0] = getIDevice().getFileListingService();
-                if (service[0] == null) {
-                    // could not get file listing service - must be a stub device - enter recovery
-                    throw new IOException("Could not get file listing service");
-                }
-                return true;
-            }
-        };
-        performDeviceAction("getFileListingService", serviceAction, MAX_RETRY_ATTEMPTS);
-        return service[0];
+    private FileEntry getRootFile() throws DeviceNotAvailableException {
+        CommandResult res = executeShellV2Command("ls /");
+        if (CommandStatus.SUCCESS.equals(res.getStatus())) {
+            return new FileEntry(
+                    null /* parent */,
+                    "" /* name */,
+                    FileListingService.TYPE_DIRECTORY,
+                    true /* isRoot */);
+        }
+        throw new DeviceNotAvailableException(
+                "Could not get the file listing service and entry root file.", getSerialNumber());
     }
 
     /**
@@ -2219,12 +2114,12 @@ public class NativeDevice
                             childFile.getAbsolutePath());
                     continue;
                 }
-                executeShellCommand(String.format("mkdir -p \"%s\"", remotePath));
+                executeShellV2Command(String.format("mkdir -p \"%s\"", remotePath));
                 if (!pushDirInternal(childFile, remotePath, excludedDirectories, userId)) {
                     return false;
                 }
             } else if (childFile.isFile()) {
-                if (!pushFileInternal(childFile, remotePath, true, userId)) {
+                if (!pushFileWithAdbCommand(childFile, remotePath, true, userId)) {
                     return false;
                 }
             }
@@ -2303,7 +2198,7 @@ public class NativeDevice
                 // handle regular file
                 File localFile = new File(localDir, item.getName());
                 String fullPath = item.getFullPath();
-                if (!pullFileInternal(fullPath, localFile)) {
+                if (!pullFileWithAdbCommand(fullPath, localFile)) {
                     CLog.w("Failed to pull file %s from device, aborting", fullPath);
                     return false;
                 }
@@ -2345,7 +2240,7 @@ public class NativeDevice
             return false;
         }
 
-        return syncFiles(localFileDir, remoteFileEntry);
+        return adbSyncFiles(localFileDir, remoteFileEntry);
     }
 
     /**
@@ -2356,60 +2251,17 @@ public class NativeDevice
      * @return <code>true</code> if files were synced successfully
      * @throws DeviceNotAvailableException
      */
-    private boolean syncFiles(File localFileDir, final IFileEntry remoteFileEntry)
+    private boolean adbSyncFiles(File localFileDir, final IFileEntry remoteFileEntry)
             throws DeviceNotAvailableException {
         CLog.d("Syncing %s to %s on %s", localFileDir.getAbsolutePath(),
                 remoteFileEntry.getFullPath(), getSerialNumber());
-        // find newer files to sync
-        File[] localFiles = localFileDir.listFiles(new NoHiddenFilesFilter());
-        ArrayList<String> filePathsToSync = new ArrayList<>();
-        for (File localFile : localFiles) {
-            IFileEntry entry = remoteFileEntry.findChild(localFile.getName());
-            if (entry == null) {
-                CLog.d("Detected missing file path %s", localFile.getAbsolutePath());
-                filePathsToSync.add(localFile.getAbsolutePath());
-            } else if (localFile.isDirectory()) {
-                // This directory exists remotely. recursively sync it to sync only its newer files
-                // contents
-                if (!syncFiles(localFile, entry)) {
-                    return false;
-                }
-            } else if (isNewer(localFile, entry)) {
-                CLog.d("Detected newer file %s", localFile.getAbsolutePath());
-                filePathsToSync.add(localFile.getAbsolutePath());
-            }
-        }
-
-        if (filePathsToSync.size() == 0) {
-            CLog.d("No files to sync");
-            return true;
-        }
-        final String files[] = filePathsToSync.toArray(new String[filePathsToSync.size()]);
-        DeviceAction syncAction = new DeviceAction() {
-            @Override
-            public boolean run() throws TimeoutException, IOException, AdbCommandRejectedException,
-                    SyncException {
-                SyncService syncService = null;
-                boolean status = false;
-                try {
-                    syncService = getIDevice().getSyncService();
-                    syncService.push(files, remoteFileEntry.getFileEntry(),
-                            SyncService.getNullProgressMonitor());
-                    status = true;
-                } catch (SyncException e) {
-                    CLog.w("Failed to sync files to %s on device %s. Message %s",
-                            remoteFileEntry.getFullPath(), getSerialNumber(), e.getMessage());
-                    throw e;
-                } finally {
-                    if (syncService != null) {
-                        syncService.close();
-                    }
-                }
-                return status;
-            }
-        };
-        return performDeviceAction(String.format("sync files %s", remoteFileEntry.getFullPath()),
-                syncAction, MAX_RETRY_ATTEMPTS);
+        List<String> adbPushFileCmd = new ArrayList<>();
+        adbPushFileCmd.add("push");
+        adbPushFileCmd.add("--sync");
+        adbPushFileCmd.add(localFileDir.getAbsolutePath());
+        adbPushFileCmd.add(remoteFileEntry.getFullPath());
+        CommandResult res = executeAdbV2Command(adbPushFileCmd.toArray(new String[0]));
+        return CommandStatus.SUCCESS.equals(res.getStatus());
     }
 
     /**
@@ -2554,9 +2406,17 @@ public class NativeDevice
     public CommandResult executeAdbV2Command(
             long timeout, Map<String, String> envMap, String... cmdArgs)
             throws DeviceNotAvailableException {
+        return executeAdbV2Command(timeout, envMap, MAX_RETRY_ATTEMPTS, cmdArgs);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public CommandResult executeAdbV2Command(
+            long timeout, Map<String, String> envMap, int retryAttempts, String... cmdArgs)
+            throws DeviceNotAvailableException {
         final String[] fullCmd = buildAdbCommand(cmdArgs);
         AdbAction adbAction = new AdbAction(timeout, fullCmd, "shell".equals(cmdArgs[0]), envMap);
-        performDeviceAction(String.format("adb %s", cmdArgs[0]), adbAction, MAX_RETRY_ATTEMPTS);
+        performDeviceAction(String.format("adb %s", cmdArgs[0]), adbAction, retryAttempts);
         return adbAction.mResult;
     }
 
@@ -2807,6 +2667,15 @@ public class NativeDevice
                     logDeviceActionException(actionDescription, e, false);
                     lastException = e;
                 } catch (IOException e) {
+                    // Workaround to not recover device if TCP adb is used.
+                    if (isAdbTcp()
+                            && (action instanceof RebootDeviceAction)
+                            && ((RebootDeviceAction) action).isFastbootOrBootloader()) {
+                        CLog.d(
+                                "Ignore IOException when TCP device is rebooted"
+                                        + " into fastboot.");
+                        return true;
+                    }
                     logDeviceActionException(actionDescription, e, true);
                     lastException = e;
                 } catch (InstallException e) {
@@ -3317,6 +3186,13 @@ public class NativeDevice
     /** {@inheritDoc} */
     @Override
     public InputStreamSource getScreenshot(long displayId) throws DeviceNotAvailableException {
+        throw new UnsupportedOperationException("No support for Screenshot");
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public InputStreamSource getScreenshot(Long displayId, String format, boolean rescale)
+            throws DeviceNotAvailableException {
         throw new UnsupportedOperationException("No support for Screenshot");
     }
 
@@ -4114,6 +3990,10 @@ public class NativeDevice
             }
         }
 
+        String getAdbRebootCommand(@Nullable String reason) {
+            return Strings.isNullOrEmpty(reason) ? mRebootTarget : mRebootTarget + "," + reason;
+        }
+
         @Override
         public String toString() {
             return mRebootTarget;
@@ -4197,7 +4077,18 @@ public class NativeDevice
      */
     protected RebootDeviceAction createRebootDeviceAction(
             RebootMode rebootMode, @Nullable final String reason) {
-        return new RebootDeviceAction(rebootMode, reason);
+        String mode = rebootMode.getAdbRebootCommand(reason);
+        String adbRebootCommand = String.format("reboot %s", mode);
+        adbRebootCommand = adbRebootCommand.trim();
+        final String[] fullCmd = buildAdbShellCommand(adbRebootCommand, false);
+        return new RebootDeviceAction(
+                rebootMode,
+                reason,
+                fullCmd,
+                null,
+                null,
+                null,
+                TimeUnit.MILLISECONDS.toMillis(getCommandTimeout()));
     }
 
     /**
@@ -5609,6 +5500,7 @@ public class NativeDevice
         mFastbootSerialNumber = null;
         // Default implementation
         if (getIDevice() instanceof StubDevice) {
+            mTrackingSerialNumber = null;
             return;
         }
         // Reset the Content Provider bit.
@@ -6224,18 +6116,41 @@ public class NativeDevice
             return null;
         }
         try {
-            // Use default 5 minutes freshness
-            Future<Integer> batteryFuture = getIDevice().getBattery();
-            // Get cached value or wait up to 500ms for battery level query
-            return batteryFuture.get(500, TimeUnit.MILLISECONDS);
-        } catch (InterruptedException
-                | ExecutionException
-                | java.util.concurrent.TimeoutException e) {
+            return internalGetBattery();
+        } catch (DeviceNotAvailableException e) {
             CLog.w(
                     "Failed to query battery level for %s: %s",
                     getIDevice().getSerialNumber(), e.toString());
         }
         return null;
+    }
+
+    private Integer internalGetBattery() throws DeviceNotAvailableException {
+        synchronized (mBatteryCacheLock) {
+            long now = System.currentTimeMillis();
+            if (mBatteryLevel != null
+                    && (now - mBatteryFetchTimestamp) < BATTERY_CACHE_DURATION_MS) {
+                return mBatteryLevel;
+            }
+            mBatteryLevel = null;
+            String cmd = "dumpsys battery";
+            CommandResult result = executeShellV2Command(cmd);
+            if (CommandStatus.SUCCESS.equals(result.getStatus())) {
+                final Pattern batteryLevelPattern =
+                        Pattern.compile("^\\s*level:\\s*(\\d+)", Pattern.MULTILINE);
+                Matcher matcher = batteryLevelPattern.matcher(result.getStdout());
+                if (matcher.find()) {
+                    mBatteryLevel = Integer.parseInt(matcher.group(1));
+                }
+            }
+            mBatteryFetchTimestamp = now;
+            if (mBatteryLevel == null) {
+                throw new DeviceNotAvailableException(
+                        String.format("Failed to get battery level: %s", result.getStderr()),
+                        getSerialNumber());
+            }
+            return mBatteryLevel;
+        }
     }
 
     /** {@inheritDoc} */

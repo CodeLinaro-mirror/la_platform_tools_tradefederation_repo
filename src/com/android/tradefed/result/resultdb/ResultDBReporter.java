@@ -22,7 +22,6 @@ import com.android.resultdb.proto.Invocation;
 import com.android.resultdb.proto.SkippedReason;
 import com.android.resultdb.proto.StringPair;
 import com.android.resultdb.proto.TestIdentifier;
-import com.android.resultdb.proto.TestIdentifierBase;
 import com.android.resultdb.proto.TestResult;
 import com.android.resultdb.proto.Variant;
 import com.android.tradefed.build.IBuildInfo;
@@ -43,6 +42,7 @@ import com.android.tradefed.result.LogDataType;
 import com.android.tradefed.result.LogFile;
 import com.android.tradefed.result.TestDescription;
 import com.android.tradefed.result.TestSummary;
+import com.android.tradefed.result.proto.TestRecordProto.FailureStatus;
 import com.android.tradefed.result.retry.ISupportGranularResults;
 import com.android.tradefed.result.skipped.SkipReason;
 import com.android.tradefed.testtype.suite.ModuleDefinition;
@@ -67,7 +67,7 @@ import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -85,6 +85,7 @@ public class ResultDBReporter
     private static final int MAX_SUMMARY_HTML_BYTES = 4096;
 
     private static final int MAX_ERROR_MESSAGE_BYTES = 1024;
+    private static final int MAX_ERROR_TRACE_BYTES = 4096;
     private static final int MAX_SKIP_REASON_MESSAGE_BYTES = 1024;
 
     // Link to redirect to the result page.
@@ -127,11 +128,10 @@ public class ResultDBReporter
     private AtomicInteger mResultCounter = new AtomicInteger(0);
     // Base for generate test result ID.
     private String mResultIdBase;
-    // No more log associations can be uploaded with in Result reporter after this set to true.
-    private boolean mLogAssociationTerminated = false;
-
-    // Queue to store artifacts received before invocationStarted.
-    private ConcurrentLinkedQueue<Artifact> mEarlyArtifacts = new ConcurrentLinkedQueue<>();
+    // No more log associations can be added to the upload queue after this set to true.
+    private boolean mUploadQueueFinalized = false;
+    // A map from resource ID to TestArtifact.
+    private Map<String, Artifact> mTestArtifacts = new ConcurrentHashMap<>();
 
     @Override
     public void setConfiguration(IConfiguration configuration) {
@@ -149,39 +149,23 @@ public class ResultDBReporter
             return;
         }
 
-        String contentType = logFile.getType().getContentType();
-        Artifact.Builder artifactBuilder =
-                Artifact.newBuilder()
-                        .setArtifactId(getArtifactId(logFile))
-                        .setContentType(contentType)
-                        .setContents(ByteString.EMPTY);
-
-        if (mRecorder == null) {
-            // InvocationStarted is not called. We save these early association to memory and will
-            // upload them once invocation is ready.
-            CLog.v(
-                    "Received early association %s %s %s",
-                    dataName, logFile.getPath(), logFile.getUrl());
-            mEarlyArtifacts.add(artifactBuilder.build());
+        String resourceId = getAntsResourceId(logFile);
+        if (resourceId.isEmpty()) {
+            // Ignore logs with empty resource id.
             return;
         }
+        Artifact.Builder artifactBuilder = Artifact.newBuilder().setArtifactId(resourceId);
 
-        if (mLogAssociationTerminated) {
-            // TODO: Tradefed still upload logs after invocationEnd is called. We need to figure out
-            // how to upload these logs to ResultDB.
-            CLog.v(
-                    "Late association will be ignored for now %s %s %s",
-                    dataName, logFile.getPath(), logFile.getUrl());
-            return;
-        }
-        CLog.v("Received association %s %s %s", dataName, logFile.getPath(), logFile.getUrl());
+        CLog.v(
+                "Received association %s %s %s %s",
+                dataName, resourceId, logFile.getPath(), logFile.getUrl());
 
         if (mCurrentTestResult != null) {
             TestIdentifier testId = mCurrentTestResult.getTestIdStructured();
 
             artifactBuilder
                     .setTestIdStructured(
-                            TestIdentifierBase.newBuilder()
+                            TestIdentifier.newBuilder()
                                     .setModuleName(testId.getModuleName())
                                     .setModuleScheme(testId.getModuleScheme())
                                     .setCoarseName(testId.getCoarseName())
@@ -189,31 +173,99 @@ public class ResultDBReporter
                                     .setCaseName(testId.getCaseName()))
                     .setResultId(mCurrentTestResult.getResultId());
         }
-        mRecorder.uploadArtifact(artifactBuilder.build());
+        mTestArtifacts.put(resourceId, artifactBuilder.build());
+        CLog.v("Received association %s %s %s", dataName, logFile.getPath(), logFile.getUrl());
     }
 
-    private String getArtifactId(LogFile logFile) {
-        String artifactId = "";
-        // Fallback to use the file name in the logFile path.
-        String[] pathSegments = logFile.getPath().split("/");
-        if (pathSegments.length > 0) {
-            artifactId = pathSegments[pathSegments.length - 1];
+    /**
+     * Uploads the storage path of an AnTS test artifact to ResultDB.
+     *
+     * <p>This is a temporary solution for the migration from AnTS to ResultDB (see
+     * go/convergence-tr). This method should be called by the AnTS reporter when an artifact's
+     * storage path becomes available.
+     *
+     * <p>The AnTS reporter guarantees it will call this method for every artifact it uploads. This
+     * reporter, in turn, will upload all such artifacts to ResultDB with the correct test
+     * association. For correct log association,it is required that {@link #logAssociation(String,
+     * LogFile)} has been called for the same resource ID beforehand. This ensures that the artifact
+     * is already tracked. Otherwise, the artifact will be associated with the top-level work unit
+     * of the tradefed invocation.
+     *
+     * <p>This method must not be called before {@link #invocationStarted(IInvocationContext)}. It
+     * can be called after {@link #invocationEnded(long)} for invocations managed by an upstream
+     * system, as they are not finalized by this reporter. This does not apply to locally created
+     * invocations, which are finalized in {@link #invocationEnded(long)}.
+     *
+     * <p>TODO(beining): Remove this method once we can properly migrate AnTS artifacts to ResultDB.
+     *
+     * @param resourceId The resource ID of the artifact.
+     * @param storagePath The storage path of the artifact (e.g., a /bigstore/ path).
+     * @param logFile The {@link LogFile} object associated with the artifact.
+     */
+    public void uploadStoragePath(String resourceId, String storagePath, LogFile logFile) {
+        if (mDisable) {
+            return;
         }
+        if (mRecorder == null) {
+            CLog.w(
+                    "Recorder is not initialized, skipping upload storage path %s %s",
+                    resourceId, storagePath);
+            return;
+        }
+        CLog.v("Uploading storage path %s %s", resourceId, storagePath);
+        Artifact artifact = mTestArtifacts.remove(resourceId);
+        if (artifact == null) {
+            // If the artifact is not found, it means the log association is not called before.
+            // Upload the artifact to the top work unit.
+            CLog.d(
+                    "Artifact for resource ID %s not found, upload to the top work unit.",
+                    resourceId);
+            artifact = Artifact.newBuilder().setArtifactId(resourceId).build();
+        }
+        if (!storagePath.matches("^/bigstore/([^/]+)/.+$")) {
+            return;
+        }
+        // The storage path is a valid bigstore path, set the artifact to with GCS URI.
+        String contentType = logFile.getType().getContentType();
+        // Convert storage path to GCS URI.
+        String gcsUri = storagePath.replaceFirst("^/bigstore/", "gs://");
+        artifact =
+                artifact.toBuilder()
+                        .setGcsUri(gcsUri)
+                        .setContentType(contentType)
+                        .setSizeBytes(logFile.getSize())
+                        .build();
+
+        if (mUploadQueueFinalized) {
+            // If the upload queue is finalized, make block call to upload the artifact directly.
+            CLog.d("Upload queue is finalized, has been called, upload the artifact directly.");
+            mRecorder.uploadArtifact(artifact);
+            return;
+        }
+        // Queue the artifact for upload.
+        mRecorder.enqueueArtifact(artifact);
+    }
+
+    // Returns the AnTS artifact resource ID.
+    private String getAntsResourceId(LogFile logFile) {
+        // We need to decode the resourceId because the backend expects that it is unencoded,
+        // but TF gives as the url that is already encoded.
+        String resourceId = "";
         if (logFile.getUrl() == null) {
-            return artifactId;
+            resourceId = "";
+        } else {
+            Matcher m = LOGSAVER_PATTERN.matcher(logFile.getUrl());
+            if (!m.find()) {
+                resourceId = "";
+            } else {
+                try {
+                    resourceId = new URI(m.group(1)).getPath();
+                } catch (URISyntaxException e) {
+                    // ignore
+                }
+            }
         }
-        Matcher m = LOGSAVER_PATTERN.matcher(logFile.getUrl());
-        if (!m.find()) {
-            return artifactId;
-        }
-        try {
-            // We need to decode the resourceId because the backend expects that it is unencoded,
-            // but TF gives as the url that is already encoded.
-            artifactId = new URI(m.group(1)).getPath();
-        } catch (URISyntaxException e) {
-            // ignore
-        }
-        return artifactId;
+        return resourceId;
     }
 
     @Override
@@ -290,7 +342,7 @@ public class ResultDBReporter
                 // Make sure we cancel the client, otherwise it will leak a thread since
                 // invocationEnded will be skipped.
                 mRecorder.finalizeUpload();
-                mLogAssociationTerminated = true;
+                mUploadQueueFinalized = true;
             }
             throw new RuntimeException(e);
         }
@@ -319,18 +371,8 @@ public class ResultDBReporter
         }
         mBaseVariant = mBaseVariantBuilder.build();
 
-        // Upload early artifacts.
-        uploadEarlyArtifacts();
-
         CLog.logAndDisplay(
                 LogLevel.INFO, "Result link: %s", String.format(RESULT_LINK, mInvocationId));
-    }
-
-    private void uploadEarlyArtifacts() {
-        Artifact artifact;
-        while ((artifact = mEarlyArtifacts.poll()) != null) {
-            mRecorder.uploadArtifact(artifact);
-        }
     }
 
     private Boolean isStaging(IInvocationContext context) {
@@ -359,7 +401,7 @@ public class ResultDBReporter
             return;
         }
         mRecorder.finalizeUpload();
-        mLogAssociationTerminated = true;
+        mUploadQueueFinalized = true;
         if (mManageInvocation) {
             mRecorder.finalizeInvocation();
         }
@@ -445,22 +487,25 @@ public class ResultDBReporter
                 continue;
             }
             TestDescription test = TestDescription.fromString(filter.getTest());
-            // String skipReasonString = ResultDBUtil.testSkipReasonToString(entry.getValue(),
-            // "\n");
+            // Skip reason of demoted test is not likely to exceed the size limit.
+            // But we truncate it just in case.
+            ResultDBUtil.TruncationResult truncatedSkipReason =
+                    ResultDBUtil.truncateString(
+                            entry.getValue().getReason(), MAX_SKIP_REASON_MESSAGE_BYTES);
             SkippedReason skippedReason =
                     SkippedReason.newBuilder()
                             .setKind(SkippedReason.Kind.DEMOTED)
-                            .setReasonMessage(
-                                    ResultDBUtil.truncateString(
-                                            entry.getValue().getReason(),
-                                            MAX_SKIP_REASON_MESSAGE_BYTES))
+                            .setReasonMessage(truncatedSkipReason.getTruncatedString())
                             .build();
             // Some skip reason field doesn't have a dedicated field in ResultDB, put them in the
-            // summary HTML field for now.
+            // summary HTML field for now. This is not likely to exceed the size limit.
+            // But we truncate it just in case.
             String summaryHtml =
                     ResultDBUtil.truncateString(
-                            ResultDBUtil.testSkipReasonToSummaryHtml(entry.getValue(), false),
-                            MAX_SUMMARY_HTML_BYTES);
+                                    ResultDBUtil.testSkipReasonToSummaryHtml(
+                                            entry.getValue(), false),
+                                    MAX_SUMMARY_HTML_BYTES)
+                            .getTruncatedString();
             TestResult currentTest =
                     TestResult.newBuilder()
                             .setTestIdStructured(
@@ -475,7 +520,7 @@ public class ResultDBReporter
                             .setSkippedReason(skippedReason)
                             .setSummaryHtml(summaryHtml)
                             .build();
-            mRecorder.uploadTestResult(currentTest);
+            mRecorder.enqueueTestResult(currentTest);
             CLog.d("Backfilled %s SKIPPED", currentTest);
         }
     }
@@ -566,6 +611,8 @@ public class ResultDBReporter
             return;
         }
 
+        // Put first line of error message in the skip reason field because Assumption Failure maps
+        // to ResultDB SKIPPED status.
         SkippedReason skippedReason =
                 SkippedReason.newBuilder()
                         .setKind(SkippedReason.Kind.SKIPPED_BY_TEST_BODY)
@@ -573,13 +620,22 @@ public class ResultDBReporter
                                 extractAndTruncateFirstLine(
                                         failure.getErrorMessage(), MAX_SKIP_REASON_MESSAGE_BYTES))
                         .build();
+        // Put the full error message in the summary HTML field.
+        ResultDBUtil.TruncationResult truncated =
+                ResultDBUtil.truncateString(failure.getErrorMessage(), MAX_SUMMARY_HTML_BYTES);
         mCurrentTestResult =
                 mCurrentTestResult.toBuilder()
                         .setStatusV2(TestResult.Status.SKIPPED)
                         .setSkippedReason(skippedReason)
+                        .setSummaryHtml(truncated.getTruncatedString())
                         .build();
-        // TODO: Full error message is too long to fit in any test result field.
-        // Upload it as test artifact.
+
+        if (truncated.wasTruncated()) {
+            // Upload the full skip reason as test artifact if it was truncated.
+            Artifact atf =
+                    artifactFromString("testAssumptionFailure_reason", failure.getErrorMessage());
+            mRecorder.enqueueArtifact(atf);
+        }
     }
 
     @Override
@@ -593,9 +649,8 @@ public class ResultDBReporter
         }
 
         String summaryHtml = ResultDBUtil.testSkipReasonToSummaryHtml(reason, true);
-
-        // TODO: Skip reason can be too long to fit in any test result field.
-        // Upload it as test artifact.
+        ResultDBUtil.TruncationResult truncated =
+                ResultDBUtil.truncateString(summaryHtml, MAX_SUMMARY_HTML_BYTES);
 
         mCurrentTestResult =
                 mCurrentTestResult.toBuilder()
@@ -605,40 +660,26 @@ public class ResultDBReporter
                         // Put the skip reason in the summary HTML field, because the SkippedReason
                         // field and FailureReason failure can only be set when the status is
                         // SKIPPED or FAILED, respectively.
-                        .setSummaryHtml(
-                                ResultDBUtil.truncateString(summaryHtml, MAX_SUMMARY_HTML_BYTES))
+                        .setSummaryHtml(truncated.getTruncatedString())
                         .build();
+        if (truncated.wasTruncated()) {
+            // Upload the full skip reason as test artifact.
+            Artifact atf = artifactFromString("testSkipped_reason", summaryHtml);
+            mRecorder.enqueueArtifact(atf);
+        }
     }
 
     @Override
     public void testFailed(TestDescription test, String trace) {
-        if (mDisable) {
-            return;
-        }
-        if (mCurrentTestResult == null) {
-            CLog.e("Received #testFailed(%s) without a valid testStart before.", test);
-            return;
-        }
-        FailureReason.Error error =
-                FailureReason.Error.newBuilder()
-                        .setMessage(extractAndTruncateFirstLine(trace, MAX_ERROR_MESSAGE_BYTES))
-                        .build();
-        FailureReason failureReason =
-                FailureReason.newBuilder()
-                        .addErrors(error)
-                        .setKind(FailureReason.Kind.ORDINARY)
-                        .build();
-        mCurrentTestResult =
-                mCurrentTestResult.toBuilder()
-                        .setFailureReason(failureReason)
-                        .setStatusV2(TestResult.Status.FAILED)
-                        .build();
-        // TODO: extract local instruction from test description and set in ResultDB test result.
-        // TODO: trace is too long to fit in any test result field. Upload it as test artifact.
+        populateFailedTest(test, trace, FailureStatus.UNSET);
     }
 
     @Override
     public void testFailed(TestDescription test, FailureDescription failure) {
+        populateFailedTest(test, failure.toString(), failure.getFailureStatus());
+    }
+
+    private void populateFailedTest(TestDescription test, String trace, FailureStatus status) {
         if (mDisable) {
             return;
         }
@@ -646,45 +687,72 @@ public class ResultDBReporter
             CLog.e("Received #testFailed(%s) without a valid testStart before.", test);
             return;
         }
+        String truncatedFailureReason = extractAndTruncateFirstLine(trace, MAX_ERROR_MESSAGE_BYTES);
+        ResultDBUtil.TruncationResult truncationResult =
+                ResultDBUtil.truncateString(trace, MAX_ERROR_TRACE_BYTES);
 
-        FailureReason.Kind kind;
-        switch (failure.getFailureStatus()) {
-            case TIMED_OUT:
-                kind = FailureReason.Kind.TIMEOUT;
-                break;
-            case CANCELLED:
-            case INFRA_FAILURE:
-            case SYSTEM_UNDER_TEST_CRASHED:
-                kind = FailureReason.Kind.CRASH;
-                break;
-            default:
-                kind = FailureReason.Kind.ORDINARY;
-                break;
+        FailureReason.Kind kind = FailureReason.Kind.ORDINARY;
+        if (status != null) {
+            switch (status) {
+                case TIMED_OUT:
+                    kind = FailureReason.Kind.TIMEOUT;
+                    break;
+                case CANCELLED:
+                case INFRA_FAILURE:
+                case SYSTEM_UNDER_TEST_CRASHED:
+                    kind = FailureReason.Kind.CRASH;
+                    break;
+                default:
+                    kind = FailureReason.Kind.ORDINARY;
+                    break;
+            }
         }
-        String truncatedFailureReason =
-                extractAndTruncateFirstLine(failure.getErrorMessage(), MAX_ERROR_MESSAGE_BYTES);
 
-        FailureReason failureReason =
+        FailureReason reason =
                 FailureReason.newBuilder()
+                        .setKind(kind)
                         .addErrors(
                                 FailureReason.Error.newBuilder()
                                         .setMessage(truncatedFailureReason)
+                                        .setTrace(truncationResult.getTruncatedString())
                                         .build())
-                        .setKind(kind)
                         .build();
 
         TestResult.Builder testResultBuilder =
                 mCurrentTestResult.toBuilder()
-                        .setFailureReason(failureReason)
+                        .setFailureReason(reason)
                         .setStatusV2(TestResult.Status.FAILED);
 
-        // Set the TF error type in the summary HTML.
-        if (failure.getFailureStatus() != null) {
-            testResultBuilder.setSummaryHtml("TF error type: " + failure.getFailureStatus());
+        if (status != null && status != FailureStatus.UNSET) {
+            testResultBuilder.setSummaryHtml("TF error type: " + status);
         }
         mCurrentTestResult = testResultBuilder.build();
+        if (truncationResult.wasTruncated()) {
+            // Upload the full trace as test artifact.
+            Artifact atf = artifactFromString("testFailed_trace", trace);
+            mRecorder.enqueueArtifact(atf);
+        }
         // TODO: extract local instruction from test description and set in ResultDB test result.
-        // TODO: trace is too long to fit in any test result field. Upload it as test artifact.
+    }
+
+    /**
+     * Create an artifact from the given string.
+     *
+     * <p>The artifact will be associated with the current test result if it is not null.
+     */
+    private Artifact artifactFromString(String artifactId, String contents) {
+        ByteString contentsBytes = ByteString.copyFromUtf8(contents);
+        Artifact.Builder ab =
+                Artifact.newBuilder()
+                        .setArtifactId(artifactId)
+                        .setContentType("text/plain")
+                        .setContents(contentsBytes)
+                        .setSizeBytes(contentsBytes.size());
+        if (mCurrentTestResult != null) {
+            ab.setTestIdStructured(mCurrentTestResult.getTestIdStructured())
+                    .setResultId(mCurrentTestResult.getResultId());
+        }
+        return ab.build();
     }
 
     @Override
@@ -746,7 +814,7 @@ public class ResultDBReporter
             }
         }
         mCurrentTestResult = testResultBuilder.build();
-        mRecorder.uploadTestResult(mCurrentTestResult);
+        mRecorder.enqueueTestResult(mCurrentTestResult);
         mCurrentTestResult = null;
     }
 
@@ -764,7 +832,7 @@ public class ResultDBReporter
     String extractAndTruncateFirstLine(String trace, int maxBytes) {
         String firstLine = trace.split("[\\r\\n]+", 2)[0];
         if (!firstLine.trim().isEmpty()) {
-            return ResultDBUtil.truncateString(firstLine, maxBytes);
+            return ResultDBUtil.truncateString(firstLine, maxBytes).getTruncatedString();
         }
         return "";
     }

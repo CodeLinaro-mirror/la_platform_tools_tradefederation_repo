@@ -20,6 +20,7 @@ import com.android.tradefed.auth.ServiceAccountKeyCredentialFactoryTest;
 import com.android.tradefed.build.AppDeviceBuildInfoTest;
 import com.android.tradefed.build.BootstrapBuildProviderTest;
 import com.android.tradefed.build.BuildInfoTest;
+import com.android.tradefed.build.CasConverterTest;
 import com.android.tradefed.build.CasFuseDriverProfileTest;
 import com.android.tradefed.build.DeviceBuildDescriptorTest;
 import com.android.tradefed.build.DeviceBuildInfoTest;
@@ -99,6 +100,7 @@ import com.android.tradefed.device.ManagedTestDeviceFactoryTest;
 import com.android.tradefed.device.NativeDeviceTest;
 import com.android.tradefed.device.RemoteAndroidDeviceTest;
 import com.android.tradefed.device.TestDeviceTest;
+import com.android.tradefed.device.UserSwitcherTest;
 import com.android.tradefed.device.WaitDeviceRecoveryTest;
 import com.android.tradefed.device.WifiCommandUtilTest;
 import com.android.tradefed.device.WifiHelperTest;
@@ -141,6 +143,7 @@ import com.android.tradefed.device.metric.HostStatsdMetricCollectorTest;
 import com.android.tradefed.device.metric.JavaCodeCoverageCollectorTest;
 import com.android.tradefed.device.metric.LogcatOnFailureCollectorTest;
 import com.android.tradefed.device.metric.LogcatTimingMetricCollectorTest;
+import com.android.tradefed.device.metric.ModulePerfettoCollectorTest;
 import com.android.tradefed.device.metric.PerfettoFilePullerCollectorTest;
 import com.android.tradefed.device.metric.PerfettoPullerMetricCollectorTest;
 import com.android.tradefed.device.metric.RebootReasonCollectorTest;
@@ -440,6 +443,7 @@ import com.android.tradefed.util.BugreportTest;
 import com.android.tradefed.util.BuildTestsZipUtilsTest;
 import com.android.tradefed.util.BundletoolUtilTest;
 import com.android.tradefed.util.ByteArrayListTest;
+import com.android.tradefed.util.CasUtilTest;
 import com.android.tradefed.util.ClangProfileIndexerTest;
 import com.android.tradefed.util.ClassPathScannerTest;
 import com.android.tradefed.util.ConditionPriorityBlockingQueueTest;
@@ -539,6 +543,7 @@ import org.junit.runners.Suite.SuiteClasses;
     AppDeviceBuildInfoTest.class,
     BootstrapBuildProviderTest.class,
     BuildInfoTest.class,
+    CasConverterTest.class,
     CasFuseDriverProfileTest.class,
     DeviceBuildInfoTest.class,
     DeviceBuildDescriptorTest.class,
@@ -648,6 +653,7 @@ import org.junit.runners.Suite.SuiteClasses;
     PropertyChangerTest.class,
     TargetFileUtilsTest.class,
     TestDeviceTest.class,
+    UserSwitcherTest.class,
     WaitDeviceRecoveryTest.class,
     WifiHelperTest.class,
     WifiCommandUtilTest.class,
@@ -702,6 +708,7 @@ import org.junit.runners.Suite.SuiteClasses;
     JavaCodeCoverageCollectorTest.class,
     LogcatOnFailureCollectorTest.class,
     LogcatTimingMetricCollectorTest.class,
+    ModulePerfettoCollectorTest.class,
     PerfettoFilePullerCollectorTest.class,
     PerfettoPullerMetricCollectorTest.class,
     RebootReasonCollectorTest.class,
@@ -1083,6 +1090,7 @@ import org.junit.runners.Suite.SuiteClasses;
     BuildTestsZipUtilsTest.class,
     BundletoolUtilTest.class,
     ByteArrayListTest.class,
+    CasUtilTest.class,
     CentralDirectoryInfoTest.class,
     ClangProfileIndexerTest.class,
     ClassPathScannerTest.class,

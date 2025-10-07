@@ -27,6 +27,8 @@ import com.android.tradefed.device.cloud.RemoteAndroidVirtualDevice;
 import com.android.tradefed.device.connection.AbstractConnection;
 import com.android.tradefed.device.connection.AdbSshConnection;
 import com.android.tradefed.invoker.TestInformation;
+import com.android.tradefed.invoker.tracing.CloseableTraceScope;
+import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.result.error.DeviceErrorIdentifier;
 import com.android.tradefed.service.IRemoteFeature;
 import com.android.tradefed.targetprep.ITargetPreparer;
@@ -49,6 +51,7 @@ public class DeviceResetFeature implements IRemoteFeature, IConfigurationReceive
 
     public static final String DEVICE_RESET_FEATURE_NAME = "resetDevice";
     public static final String DEVICE_NAME = "device_name";
+    public static final String DEVICE_INDEX = "device_index";
 
     private IConfiguration mConfig;
     private TestInformation mTestInformation;
@@ -84,11 +87,30 @@ public class DeviceResetFeature implements IRemoteFeature, IConfigurationReceive
         }
         IDeviceConfiguration configHolder = mConfig.getDeviceConfigByName(deviceName);
         int index = 0;
-        for (IDeviceConfiguration deviceConfig : mConfig.getDeviceConfig()) {
-            if (deviceConfig == configHolder) {
-                break;
+        if (configHolder == null) {
+            String indexString = request.getArgsMap().get(DEVICE_INDEX);
+            if (indexString == null) {
+                responseBuilder.setErrorInfo(
+                        ErrorInfo.newBuilder().setErrorTrace("No device_index args specified."));
+                return responseBuilder.build();
             }
-            index++;
+            try {
+                index = Integer.parseInt(indexString);
+            } catch (NumberFormatException e) {
+                responseBuilder.setErrorInfo(
+                        ErrorInfo.newBuilder()
+                                .setErrorTrace(
+                                        String.format(
+                                                "Invalid device_index: %s", index)));
+                return responseBuilder.build();
+            }
+        } else {
+            for (IDeviceConfiguration deviceConfig : mConfig.getDeviceConfig()) {
+                if (deviceConfig == configHolder) {
+                    break;
+                }
+                index++;
+            }
         }
         mTestInformation.setActiveDeviceIndex(index);
         String response =
@@ -143,13 +165,25 @@ public class DeviceResetFeature implements IRemoteFeature, IConfigurationReceive
                 if (labPreparer.isDisabled()) {
                     continue;
                 }
-                labPreparer.setUp(mTestInformation);
+                try (CloseableTraceScope ignore =
+                        new CloseableTraceScope(labPreparer.getClass().getSimpleName())) {
+                    CLog.d(
+                            "starting lab preparer '%s' on device: '%s'",
+                            labPreparer, mTestInformation.getDevice().getSerialNumber());
+                    labPreparer.setUp(mTestInformation);
+                }
             }
             for (ITargetPreparer preparer : configHolder.getTargetPreparers()) {
                 if (preparer.isDisabled()) {
                     continue;
                 }
-                preparer.setUp(mTestInformation);
+                try (CloseableTraceScope ignore =
+                        new CloseableTraceScope(preparer.getClass().getSimpleName())) {
+                    CLog.d(
+                            "starting preparer '%s' on device: '%s'",
+                            preparer, mTestInformation.getDevice().getSerialNumber());
+                    preparer.setUp(mTestInformation);
+                }
             }
         } catch (Exception e) {
             String error = "Failed to setup after reset device.";
@@ -178,6 +212,8 @@ public class DeviceResetFeature implements IRemoteFeature, IConfigurationReceive
         if (connection instanceof AdbSshConnection) {
             return ((AdbSshConnection) connection).powerwashGce(user, offset);
         }
-        return new CommandResult(CommandStatus.EXCEPTION);
+        CommandResult result = new CommandResult(CommandStatus.EXCEPTION);
+        result.setStderr("Not implemented");
+        return result;
     }
 }

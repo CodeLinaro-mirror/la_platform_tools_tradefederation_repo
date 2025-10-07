@@ -101,6 +101,9 @@ public class GceSshTunnelMonitor extends AbstractTunnelMonitor {
                         buildInfo.getBuildBranch(),
                         buildInfo.getBuildFlavor(),
                         buildInfo.getBuildId()));
+        if (gce == null) {
+            throw new IllegalArgumentException("HostAndPort information cannot be null.");
+        }
         setDaemon(true);
         mDevice = device;
         mGceHostAndPort = gce;
@@ -270,6 +273,7 @@ public class GceSshTunnelMonitor extends AbstractTunnelMonitor {
             if (mAdbConnectionLogs == null) {
                 try {
                     mAdbConnectionLogs = FileUtil.createTempFile("adb-connection", ".txt");
+                    CLog.d("Creating adb-connection logs placeholder file: %s", mAdbConnectionLogs);
                 } catch (IOException e) {
                     FileUtil.deleteFile(mAdbConnectionLogs);
                     CLog.e(e);
@@ -361,6 +365,10 @@ public class GceSshTunnelMonitor extends AbstractTunnelMonitor {
                 return null;
             }
             CLog.d("Setting device %s serial to %s", device.getSerialNumber(), serial);
+            if (!(device instanceof IManagedTestDevice)) {
+                // This can happen in unit tests
+                return null;
+            }
             ((IManagedTestDevice) device).setIDevice(new RemoteAvdIDevice(serial));
 
             // Do not set setDeviceSerial to keep track of it consistently with the placeholder
@@ -411,5 +419,9 @@ public class GceSshTunnelMonitor extends AbstractTunnelMonitor {
                 logger.testLog("adb-connect-logs", LogDataType.TEXT, adbLogs);
             }
         }
+    }
+
+    public void cleanUp() {
+        FileUtil.deleteFile(mAdbConnectionLogs);
     }
 }
