@@ -92,6 +92,9 @@ import java.util.zip.ZipFile;
  *  }
  */
 public class ArtTest implements IShardableTest, ITestFilterReceiver {
+    private static final int ADB_TIMEOUT = 900;
+    private static final int ADB_RETRIES = 3;
+
     protected TestInformation mTestInfo;
     protected File mRunnerDir;
     protected Map<String, Test> mTests = new TreeMap<String, Test>();
@@ -294,11 +297,11 @@ public class ArtTest implements IShardableTest, ITestFilterReceiver {
             }
 
             TestDescription testId = TestDescription.fromString(mName);
+            long startTime = System.currentTimeMillis();
             try {
                 if (error == null) {
                     CLog.i("Running ART test %s", mName);
                 }
-                listener.testStarted(testId);
                 if (error == null) {
                     error = adbPush(mJson);
                 }
@@ -309,6 +312,7 @@ public class ArtTest implements IShardableTest, ITestFilterReceiver {
                 error = e.toString();
                 throw e;
             } finally {
+                long endTime = System.currentTimeMillis();
                 // Check if it might be an issue with the device.
                 if (error != null) {
                     if (!adbPing()) {
@@ -324,10 +328,14 @@ public class ArtTest implements IShardableTest, ITestFilterReceiver {
                             throw new DeviceNotAvailableException();
                         }
                     }
-                    listener.testFailed(testId, FailureDescription.create(error));
                 }
-
-                listener.testEnded(testId, Collections.emptyMap());
+                synchronized (listener) {
+                    listener.testStarted(testId, startTime);
+                    if (error != null) {
+                        listener.testFailed(testId, FailureDescription.create(error));
+                    }
+                    listener.testEnded(testId, endTime, Collections.emptyMap());
+                }
                 mResult = Optional.of(error == null);
             }
             return error == null;
@@ -392,7 +400,10 @@ public class ArtTest implements IShardableTest, ITestFilterReceiver {
                 cmdBuilder.append(args.getString(j));
             }
             String cmd = cmdBuilder.toString();
-            CommandResult res = mTestInfo.getDevice().executeShellV2Command(cmd);
+            CommandResult res =
+                    mTestInfo
+                            .getDevice()
+                            .executeShellV2Command(cmd, ADB_TIMEOUT, TimeUnit.SECONDS, ADB_RETRIES);
             if (res.getStatus() != CommandStatus.SUCCESS) {
                 return String.format("stdout:\n%s\nstderr:\n%s", res.getStdout(), res.getStderr());
             }
