@@ -815,11 +815,11 @@ public class PtsBotTest implements IRemoteTest, ITestFilterReceiver, IShardableT
             } finally {
                 // Remove forwarded ports.
                 for (int port :
-                        Set.of(
+                        List.of(
                                 hostPandoraServerPort,
                                 hostControlRootcanalPort,
                                 hostModemSimulatorPort,
-                                hostPandoraServerPort)) {
+                                hostHciRootcanalPort)) {
                     if (port != 0) {
                         try {
                             adbForwardRemovePort(testDevice, port);
