@@ -371,8 +371,31 @@ public class InvocationExecution implements IInvocationExecution {
             } finally {
                 long end = System.currentTimeMillis();
                 InvocationMetricLogger.addInvocationMetrics(InvocationMetricKey.SETUP_END, end);
-                InvocationMetricLogger.addInvocationPairMetrics(
-                        InvocationMetricKey.SETUP_PAIR, start, end);
+                // In some cases categorize the metric for actionability
+                boolean recategorize =
+                        testInfo.getContext().getBuildInfos().size() > 0
+                                && !Strings.isNullOrEmpty(testInfo.getBuildInfo().getBuildFlavor())
+                                && !Strings.isNullOrEmpty(testInfo.getBuildInfo().getBuildBranch())
+                                && (testInfo.getBuildInfo().getBuildFlavor().contains("sdv_core")
+                                        || testInfo.getBuildInfo()
+                                                .getBuildBranch()
+                                                .contains("release")
+                                        || testInfo.getBuildInfo()
+                                                .getBuildFlavor()
+                                                .endsWith("-user")
+                                        || testInfo.getBuildInfo()
+                                                .getBuildFlavor()
+                                                .endsWith("coverage"));
+                if (recategorize) {
+                    InvocationMetricLogger.addInvocationPairMetrics(
+                            InvocationMetricKey.TEST_SETUP_PAIR, start, end);
+                    // Keep a 0 pair to avoid empty field.
+                    InvocationMetricLogger.addInvocationPairMetrics(
+                            InvocationMetricKey.SETUP_PAIR, end, end);
+                } else {
+                    InvocationMetricLogger.addInvocationPairMetrics(
+                            InvocationMetricKey.SETUP_PAIR, start, end);
+                }
             }
             long startPreparer = System.currentTimeMillis();
             try (CloseableTraceScope ignored =
@@ -655,6 +678,19 @@ public class InvocationExecution implements IInvocationExecution {
         }
         long start = System.currentTimeMillis();
         customizeDevicePreInvocation(config, context);
+        // Under some circumstances, we account toward the test rather than the common setup.
+        boolean reportAsTestSetup = false;
+        if (config.getCoverageOptions().isCoverageEnabled()) {
+            reportAsTestSetup = true;
+        }
+        for (ITestDevice device : context.getDevices()) {
+            for (String option : device.getOptions().getGceDriverParams()) {
+                if (option.contains("--kernel")) {
+                    reportAsTestSetup = true;
+                    break;
+                }
+            }
+        }
 
         // Multi-device test scenario
         Integer multiDeviceCount = config.getCommandOptions().getMultiDeviceCount();
@@ -668,6 +704,7 @@ public class InvocationExecution implements IInvocationExecution {
         if (multiDeviceCount != null && multiDeviceCount != 1 && allVirtualDevices) {
             try (CloseableTraceScope ignore =
                     new CloseableTraceScope("runMultiVirtualDevicesPreInvocationSetup")) {
+                reportAsTestSetup = true;
                 runMultiVirtualDevicesPreInvocationSetup(context, config, logger);
             } catch (TargetSetupError e) {
                 // TODO(b/353826394): Refactor when avd_util wrapping is ready.
@@ -729,8 +766,13 @@ public class InvocationExecution implements IInvocationExecution {
             }
         }
         // Also report device pre invocation into setup
-        InvocationMetricLogger.addInvocationPairMetrics(
-                InvocationMetricKey.SETUP_PAIR, start, System.currentTimeMillis());
+        if (reportAsTestSetup) {
+            InvocationMetricLogger.addInvocationPairMetrics(
+                    InvocationMetricKey.TEST_SETUP_PAIR, start, System.currentTimeMillis());
+        } else {
+            InvocationMetricLogger.addInvocationPairMetrics(
+                    InvocationMetricKey.SETUP_PAIR, start, System.currentTimeMillis());
+        }
     }
 
     /**
@@ -776,6 +818,12 @@ public class InvocationExecution implements IInvocationExecution {
                     gceAvdInfoList.get(i), devices.get(i).getSerialNumber());
             // Use the most common basic interface for device connection setup
             NativeDevice device = (NativeDevice) devices.get(i);
+
+            // Fail the setup if GceAvdInfo is invalid
+            if (gceAvdInfoList.get(i).hostAndPort() == null) {
+                throw new TargetSetupError(
+                        gceAvdInfoList.get(i).getErrors(), gceAvdInfoList.get(i).getErrorType());
+            }
 
             device.setConnectionAvdInfo(gceAvdInfoList.get(i));
             device.preInvocationSetup(buildInfos.get(i), context.getAttributes());

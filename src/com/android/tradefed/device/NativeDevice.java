@@ -78,6 +78,7 @@ import com.android.tradefed.util.MultiMap;
 import com.android.tradefed.util.ProcessInfo;
 import com.android.tradefed.util.QuotationAwareTokenizer;
 import com.android.tradefed.util.RunUtil;
+import com.android.tradefed.util.ShellOutputReceiverStream;
 import com.android.tradefed.util.SizeLimitedOutputStream;
 import com.android.tradefed.util.StringEscapeUtils;
 import com.android.tradefed.util.SystemUtil;
@@ -108,10 +109,12 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
 import java.util.TimeZone;
@@ -119,6 +122,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
@@ -279,6 +283,8 @@ public class NativeDevice
      */
     private boolean inRebootCallback = false;
 
+    private boolean mRebootStartNotified = false;
+
     /** If the device is a Microdroid, this refers to the VM process. Otherwise, it is null. */
     private Process mMicrodroidProcess = null;
 
@@ -288,6 +294,9 @@ public class NativeDevice
 
     private long mBatteryFetchTimestamp = 0L;
 
+    private Set<String> mDeviceSupportedFeatures = null;
+
+    private Integer mHostAdbMajorVersion = null;
     // If we increase the number of props, then increase the cache size of mPropertiesCache.
     private final Set<String> propsToPrefetch =
             ImmutableSet.of("ro.build.version.sdk", "ro.build.version.codename", "ro.build.id");
@@ -340,7 +349,7 @@ public class NativeDevice
         }
 
         @Override
-        public boolean run() throws TimeoutException, IOException {
+        public boolean run() throws TimeoutException, IOException, DeviceNotAvailableException {
             IRunUtil runUtil = getRunUtil();
             if (!mEnvMap.isEmpty()) {
                 runUtil = createRunUtil();
@@ -362,8 +371,15 @@ public class NativeDevice
                 if (mIsShellCommand) {
                     // Interpret as communication failure for shell commands
                     throw new IOException("CommandStatus was FAILED, details in host log");
+                }
+                String stderr = mResult.getStderr();
+                if (stderr != null && stderr.contains("device offline")) {
+                    throw new DeviceNotAvailableException(
+                            String.format("Device went offline: %s", stderr),
+                            getSerialNumber(),
+                            DeviceErrorIdentifier.DEVICE_UNAVAILABLE);
                 } else {
-                    mOutput = mResult.getStdout();
+                    mOutput = mResult.getStderr();
                     return false;
                 }
             }
@@ -378,6 +394,7 @@ public class NativeDevice
 
         private String[] mCmd;
         private long mTimeout;
+        private long mOutputResponseTimeout;
         private File mPipeAsInput; // Used in pushFile, uses local file as input to "content write"
         private OutputStream mPipeToOutput; // Used in pullFile, to pipe content from "content read"
         private OutputStream mPipeToError;
@@ -393,22 +410,58 @@ public class NativeDevice
             mPipeToOutput = pipeToOutput;
             mPipeToError = pipeToError;
             mTimeout = timeout;
+            mOutputResponseTimeout = 0;
+        }
+
+        AdbShellAction(
+                String[] cmd,
+                File pipeAsInput,
+                OutputStream pipeToOutput,
+                OutputStream pipeToError,
+                long timeout,
+                long outputTimeout) {
+            mCmd = cmd;
+            mPipeAsInput = pipeAsInput;
+            mPipeToOutput = pipeToOutput;
+            mPipeToError = pipeToError;
+            mTimeout = timeout;
+            mOutputResponseTimeout = outputTimeout;
+        }
+
+        private void logExceptionAndOutput(CommandResult result) {
+            CLog.w("Adb Shell Command exited with status: %s", result.getStatus().toString());
+            CLog.w("Adb Shell Command shell stdout:\n%s\n", result.getStdout());
+            CLog.w("Adb Shell Command shell stderr:\n%s\n", result.getStderr());
         }
 
         @Override
         public boolean run() throws TimeoutException, IOException, DeviceNotAvailableException {
             if (mPipeAsInput != null) {
                 mResult = getRunUtil().runTimedCmdWithInputRedirect(mTimeout, mPipeAsInput, mCmd);
+            } else if (mOutputResponseTimeout != 0) {
+                mResult =
+                        getRunUtil()
+                                .runTimedCmdWithOutputMonitor(
+                                        mTimeout,
+                                        mOutputResponseTimeout,
+                                        mPipeToOutput,
+                                        mPipeToError,
+                                        mCmd);
             } else {
                 mResult = getRunUtil().runTimedCmd(mTimeout, mPipeToOutput, mPipeToError, mCmd);
             }
             if (mResult.getStatus() == CommandStatus.EXCEPTION) {
+                logExceptionAndOutput(mResult);
                 throw new IOException(mResult.getStderr());
             } else if (mResult.getStatus() == CommandStatus.TIMED_OUT) {
+                logExceptionAndOutput(mResult);
                 String message =
                         String.format(
                                 "Stdout: %s\nStderr: %s", mResult.getStdout(), mResult.getStderr());
                 throw new TimeoutException(message);
+            }
+            if (mResult.getStatus() != CommandStatus.SUCCESS) {
+                logExceptionAndOutput(mResult);
             }
             String stdErr = mResult.getStderr();
             if (stdErr != null) {
@@ -450,8 +503,6 @@ public class NativeDevice
         // TODO: return more detail AdbCommandRejectedException instead of IOException only,
         @Override
         public boolean run() throws TimeoutException, IOException, DeviceNotAvailableException {
-            // Notify of reboot started for all modes
-            notifyRebootStarted();
             return super.run();
         }
     }
@@ -1075,23 +1126,33 @@ public class NativeDevice
             final TimeUnit timeUnit,
             final int retryAttempts)
             throws DeviceNotAvailableException {
-        DeviceAction action =
-                new DeviceAction() {
-                    @Override
-                    public boolean run()
-                            throws TimeoutException, IOException, AdbCommandRejectedException,
-                                    ShellCommandUnresponsiveException {
-                        getIDevice()
-                                .executeShellCommand(
-                                        command,
-                                        receiver,
-                                        maxTimeoutForCommand,
-                                        maxTimeToOutputShellResponse,
-                                        timeUnit);
-                        return true;
-                    }
-                };
-        performDeviceAction(String.format("shell %s", command), action, retryAttempts);
+        CLog.i("ExecuteShellCommand: %s", command);
+        ShellOutputReceiverStream outputReceiverStream = new ShellOutputReceiverStream(receiver);
+        boolean parseExitStatus = !isShellV2Support() && getOptions().useExitStatusWorkaround();
+
+        final String[] fullCmd = buildAdbShellCommand(command, parseExitStatus, true);
+        AdbShellAction adbAction =
+                new AdbShellAction(
+                        fullCmd,
+                        null,
+                        outputReceiverStream,
+                        outputReceiverStream,
+                        timeUnit.toMillis(maxTimeoutForCommand),
+                        timeUnit.toMillis(maxTimeToOutputShellResponse));
+        try {
+            performDeviceAction(String.format("shell %s", fullCmd[4]), adbAction, retryAttempts);
+        } catch (DeviceNotAvailableException e) {
+            throw e;
+        } finally {
+            receiver.flush();
+        }
+
+        if (parseExitStatus) {
+            postProcessExitStatus(adbAction.mResult);
+        }
+        if (!CommandStatus.SUCCESS.equals(adbAction.mResult.getStatus())) {
+            CLog.e("Execute Shell Command (%s) failed.");
+        }
     }
 
     /**
@@ -1132,6 +1193,30 @@ public class NativeDevice
     @Override
     public CommandResult executeShellV2Command(String cmd) throws DeviceNotAvailableException {
         return executeShellV2Command(cmd, getCommandTimeout(), TimeUnit.MILLISECONDS);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public CommandResult executeShellV2Command(String cmd, IShellOutputReceiver receiver)
+            throws DeviceNotAvailableException {
+        ShellOutputReceiverStream outputReceiverStream = new ShellOutputReceiverStream(receiver);
+        CommandResult res = null;
+        try {
+            res =
+                    executeShellV2Command(
+                            cmd,
+                            null,
+                            outputReceiverStream,
+                            outputReceiverStream,
+                            getCommandTimeout(),
+                            TimeUnit.MILLISECONDS,
+                            MAX_RETRY_ATTEMPTS);
+        } catch (DeviceNotAvailableException e) {
+            throw e;
+        } finally {
+            receiver.flush();
+        }
+        return res;
     }
 
     /** {@inheritDoc} */
@@ -1217,11 +1302,9 @@ public class NativeDevice
         //
         // Note that this does *not* call `adb features` on each invocation. ddmlib caches all the
         // adb features on the first query.
-        boolean parseExitStatus =
-                !getIDevice().supportsFeature(IDevice.Feature.SHELL_V2)
-                        && getOptions().useExitStatusWorkaround();
+        boolean parseExitStatus = !isShellV2Support() && getOptions().useExitStatusWorkaround();
 
-        final String[] fullCmd = buildAdbShellCommand(cmd, parseExitStatus);
+        final String[] fullCmd = buildAdbShellCommand(cmd, parseExitStatus, false);
         AdbShellAction adbActionV2 =
                 new AdbShellAction(
                         fullCmd,
@@ -1234,6 +1317,77 @@ public class NativeDevice
             postProcessExitStatus(adbActionV2.mResult);
         }
         return adbActionV2.mResult;
+    }
+
+    public boolean isShellV2Support() throws DeviceNotAvailableException {
+        // TODO(b/443068212): Remove the special case after bug is fixed.
+        if (mOptions.useOxygenationDevice()) {
+            return getDeviceSupportedFeatures().contains("shell_v2");
+        }
+        return getHostAdbMajorVersion() >= 29 && getDeviceSupportedFeatures().contains("shell_v2");
+    }
+
+    private int getHostAdbMajorVersion() throws DeviceNotAvailableException {
+        if (mHostAdbMajorVersion != null) {
+            return mHostAdbMajorVersion.intValue();
+        }
+        CommandResult res = executeAdbV2Command("--version");
+        if (!CommandStatus.SUCCESS.equals(res.getStatus())) {
+            CLog.e("Failed to get host version: %s", res.getStderr());
+            throw new DeviceNotAvailableException(
+                    String.format("Failed to get host version: %s", res.getStderr()),
+                    getSerialNumber());
+        }
+        String output = res.getStdout();
+        Optional<String> versionLine =
+                output.lines().filter(line -> line.trim().startsWith("Version ")).findFirst();
+        if (versionLine.isEmpty()) {
+            throw new DeviceNotAvailableException(
+                    String.format("Could not parse ADB version from output: %s", output),
+                    getSerialNumber());
+        }
+
+        final Pattern majorVersionPattern = Pattern.compile("^Version\\s+(?:[0-9]+:)?(\\d+)\\..*");
+        Matcher matcher = majorVersionPattern.matcher(versionLine.get());
+        if (matcher.find()) {
+            // The first capturing group '(\d+)' contains our major version
+            String majorVersionStr = matcher.group(1);
+            try {
+                mHostAdbMajorVersion = Integer.valueOf(majorVersionStr);
+            } catch (NumberFormatException e) {
+                // This case is highly unlikely if the regex matches, but it's safe to keep
+                throw new DeviceNotAvailableException(
+                        String.format(
+                                "Failed to parse major version '%s' from line: %s",
+                                majorVersionStr, versionLine.get()),
+                        getSerialNumber());
+            }
+        } else {
+            // The line started with "Version " but didn't match our expected pattern
+            throw new DeviceNotAvailableException(
+                    String.format("Could not parse ADB version from line: %s", versionLine.get()),
+                    getSerialNumber());
+        }
+        return mHostAdbMajorVersion.intValue();
+    }
+
+    private Set<String> getDeviceSupportedFeatures() throws DeviceNotAvailableException {
+        if (mDeviceSupportedFeatures != null) {
+            return mDeviceSupportedFeatures;
+        }
+        CommandResult res = executeAdbV2Command("features");
+        if (!CommandStatus.SUCCESS.equals(res.getStatus())) {
+            // likely be in fastboot mode
+            CLog.e("Failed to run adb features (likely be in fastboot mode): %s", res.getStderr());
+        }
+        String output = res.getStdout();
+        List<String> lineList =
+                output.lines()
+                        .map(String::trim)
+                        .filter(line -> !line.isEmpty())
+                        .collect(Collectors.toList());
+        mDeviceSupportedFeatures = new LinkedHashSet<>(lineList);
+        return mDeviceSupportedFeatures;
     }
 
     private void postProcessExitStatus(@Nonnull CommandResult result) {
@@ -1496,6 +1650,14 @@ public class NativeDevice
     @Override
     public boolean pullFile(final String remoteFilePath, final File localFile, int userId)
             throws DeviceNotAvailableException {
+        return pullFile(remoteFilePath, localFile, userId, getCommandTimeout());
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public boolean pullFile(
+            final String remoteFilePath, final File localFile, int userId, long timeout)
+            throws DeviceNotAvailableException {
         long startTime = System.currentTimeMillis();
         InvocationMetricLogger.addInvocationMetrics(InvocationMetricKey.PULL_FILE_COUNT, 1);
 
@@ -1506,7 +1668,7 @@ public class NativeDevice
                     return handler.pullFile(remoteFilePath, localFile);
                 }
             }
-            return pullFileWithAdbCommand(remoteFilePath, localFile);
+            return pullFileWithAdbCommand(remoteFilePath, localFile, timeout);
         } finally {
             long totalTime = System.currentTimeMillis() - startTime;
             InvocationMetricLogger.addInvocationMetrics(
@@ -1579,14 +1741,28 @@ public class NativeDevice
         return pullFile(fullPath);
     }
 
-    protected boolean pullFileWithAdbCommand(String remoteFilePath, File localFile)
+    protected boolean pullFileWithAdbCommand(String remoteFilePath, File localFile, long timeout)
             throws DeviceNotAvailableException {
         List<String> adbPushFileCmd = new ArrayList<>();
         adbPushFileCmd.add("pull");
         adbPushFileCmd.add(interpolatePathVariables(remoteFilePath));
         adbPushFileCmd.add(localFile.getAbsolutePath());
-        CommandResult res = executeAdbV2Command(adbPushFileCmd.toArray(new String[0]));
-        return CommandStatus.SUCCESS.equals(res.getStatus());
+        CommandResult res = executeAdbV2Command(timeout, adbPushFileCmd.toArray(new String[0]));
+        if (CommandStatus.SUCCESS.equals(res.getStatus())) {
+            return true;
+        } else if (CommandStatus.TIMED_OUT.equals(res.getStatus())
+                || CommandStatus.EXCEPTION.equals(res.getStatus())) {
+            throw new DeviceNotAvailableException(
+                    String.format(
+                            "Failed to pull file '%s' due to command timeout or exception: %s",
+                            remoteFilePath, res.getStderr()),
+                    getSerialNumber());
+        } else { // CommandStatus.FAILED
+            CLog.w(
+                    "Failed to pull file '%s'. stdout: %s\nstderr: %s",
+                    remoteFilePath, res.getStdout(), res.getStderr());
+            return false;
+        }
     }
 
     /**
@@ -1660,7 +1836,21 @@ public class NativeDevice
             adbPushFileCmd.add(localFile.getAbsolutePath());
             adbPushFileCmd.add(interpolatePathVariables(remoteFilePath));
             CommandResult res = executeAdbV2Command(adbPushFileCmd.toArray(new String[0]));
-            return CommandStatus.SUCCESS.equals(res.getStatus());
+            if (CommandStatus.SUCCESS.equals(res.getStatus())) {
+                return true;
+            } else if (CommandStatus.TIMED_OUT.equals(res.getStatus())
+                    || CommandStatus.EXCEPTION.equals(res.getStatus())) {
+                throw new DeviceNotAvailableException(
+                        String.format(
+                                "Failed to push file '%s' due to command timeout or exception: %s",
+                                remoteFilePath, res.getStderr()),
+                        getSerialNumber());
+            } else { // CommandStatus.FAILED
+                CLog.w(
+                        "Failed to push file '%s'. stdout: %s\nstderr: %s",
+                        remoteFilePath, res.getStdout(), res.getStderr());
+                return false;
+            }
         } finally {
             long totalTime = System.currentTimeMillis() - startTime;
             InvocationMetricLogger.addInvocationMetrics(
@@ -2138,6 +2328,13 @@ public class NativeDevice
     @Override
     public boolean pullDir(String deviceFilePath, File localDir, int userId)
             throws DeviceNotAvailableException {
+        return pullDir(deviceFilePath, localDir, userId, getCommandTimeout());
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public boolean pullDir(String deviceFilePath, File localDir, int userId, long timeout)
+            throws DeviceNotAvailableException {
         long startTime = System.currentTimeMillis();
         try {
             if (isSdcardOrEmulated(deviceFilePath)) {
@@ -2149,7 +2346,7 @@ public class NativeDevice
                 }
             }
 
-            return pullDirInternal(deviceFilePath, localDir, userId);
+            return pullDirInternal(deviceFilePath, localDir, userId, timeout);
         } finally {
             InvocationMetricLogger.addInvocationMetrics(
                     InvocationMetricKey.PULL_DIR_TIME, System.currentTimeMillis() - startTime);
@@ -2157,7 +2354,7 @@ public class NativeDevice
         }
     }
 
-    private boolean pullDirInternal(String deviceFilePath, File localDir, int userId)
+    private boolean pullDirInternal(String deviceFilePath, File localDir, int userId, long timeout)
             throws DeviceNotAvailableException {
         if (!localDir.isDirectory()) {
             CLog.e("Local path %s is not a directory", localDir.getAbsolutePath());
@@ -2190,7 +2387,7 @@ public class NativeDevice
                     return false;
                 }
                 String deviceSubDir = item.getFullPath();
-                if (!pullDirInternal(deviceSubDir, subDir, userId)) {
+                if (!pullDirInternal(deviceSubDir, subDir, userId, timeout)) {
                     CLog.w("Failed to pull sub directory %s from device, aborting", deviceSubDir);
                     return false;
                 }
@@ -2198,7 +2395,7 @@ public class NativeDevice
                 // handle regular file
                 File localFile = new File(localDir, item.getName());
                 String fullPath = item.getFullPath();
-                if (!pullFileWithAdbCommand(fullPath, localFile)) {
+                if (!pullFileWithAdbCommand(fullPath, localFile, timeout)) {
                     CLog.w("Failed to pull file %s from device, aborting", fullPath);
                     return false;
                 }
@@ -2273,8 +2470,7 @@ public class NativeDevice
     FileEntry[] getFileChildren(final FileEntry remoteFileEntry)
             throws DeviceNotAvailableException {
         // time this operation because its known to hang
-        FileQueryAction action = new FileQueryAction(remoteFileEntry,
-                getIDevice().getFileListingService());
+        FileQueryAction action = new FileQueryAction(remoteFileEntry, this);
         performDeviceAction("buildFileCache", action, 1 /* one retry */);
         return action.mFileContents;
     }
@@ -2283,19 +2479,23 @@ public class NativeDevice
 
         FileEntry[] mFileContents = null;
         private final FileEntry mRemoteFileEntry;
-        private final FileListingService mService;
+        private final INativeDevice mDevice;
 
-        FileQueryAction(FileEntry remoteFileEntry, FileListingService service) {
+        FileQueryAction(FileEntry remoteFileEntry, INativeDevice device) {
             throwIfNull(remoteFileEntry);
-            throwIfNull(service);
+            throwIfNull(device);
             mRemoteFileEntry = remoteFileEntry;
-            mService = service;
+            mDevice = device;
         }
 
         @Override
-        public boolean run() throws TimeoutException, IOException, AdbCommandRejectedException,
-                ShellCommandUnresponsiveException {
-            mFileContents = mService.getChildrenSync(mRemoteFileEntry);
+        public boolean run()
+                throws TimeoutException,
+                        IOException,
+                        AdbCommandRejectedException,
+                        ShellCommandUnresponsiveException,
+                        DeviceNotAvailableException {
+            mFileContents = FileListingService.getChildrenSync(mRemoteFileEntry, mDevice);
             return true;
         }
     }
@@ -2612,13 +2812,22 @@ public class NativeDevice
     }
 
     /** Builds the OS command for the given adb shell command session and args */
-    protected String[] buildAdbShellCommand(String command, boolean forceExitStatusDetection) {
+    protected String[] buildAdbShellCommand(
+            String command, boolean forceExitStatusDetection, boolean oldShellCommand) {
         // TODO: implement the shell v2 support in ddmlib itself.
-        String[] commandArgs =
-                QuotationAwareTokenizer.tokenizeLine(
-                        command,
-                        /** No logging */
-                        false);
+        String[] commandArgs;
+        // for any old command from ddmlib executeShellCommand
+        // we will pass it to adb shell command as a single string.
+        if (oldShellCommand) {
+            commandArgs = new String[1];
+            commandArgs[0] = command;
+        } else {
+            commandArgs =
+                    QuotationAwareTokenizer.tokenizeLine(
+                            command,
+                            /* No logging */
+                            false);
+        }
 
         String[] exitStatusProbe;
         if (forceExitStatusDetection) {
@@ -2992,11 +3201,21 @@ public class NativeDevice
                             getOptions().getMaxLogcatDataSize());
             String command =
                     String.format(
-                            "%s -t '%s'", LogcatReceiver.getDefaultLogcatCmd(this), dateFormatted);
-            getIDevice().executeShellCommand(command, largeReceiver);
+                            "\"%s -t '%s'\"",
+                            LogcatReceiver.getDefaultLogcatCmd(this), dateFormatted);
+            ShellOutputReceiverStream outputReceiverStream =
+                    new ShellOutputReceiverStream(largeReceiver);
+
+            executeShellV2Command(
+                    command,
+                    null,
+                    outputReceiverStream,
+                    getCommandTimeout(),
+                    TimeUnit.MILLISECONDS,
+                    0);
+            largeReceiver.flush();
             return largeReceiver.getData();
-        } catch (IOException|AdbCommandRejectedException|
-                ShellCommandUnresponsiveException|TimeoutException e) {
+        } catch (DeviceNotAvailableException e) {
             CLog.w("Failed to get logcat dump from %s: %s", getSerialNumber(), e.getMessage());
             CLog.e(e);
         } finally {
@@ -3023,22 +3242,20 @@ public class NativeDevice
                             "getLogcatDump",
                             getSerialNumber(),
                             getOptions().getMaxLogcatDataSize());
+            ShellOutputReceiverStream outputReceiverStream =
+                    new ShellOutputReceiverStream(largeReceiver);
             // add -d parameter to make this a non blocking call
-            getIDevice()
-                    .executeShellCommand(
-                            LogcatReceiver.getDefaultLogcatCmd(this) + " -d",
-                            largeReceiver,
-                            LOGCAT_DUMP_TIMEOUT,
-                            LOGCAT_DUMP_TIMEOUT,
-                            TimeUnit.MILLISECONDS);
+            String command = LogcatReceiver.getDefaultLogcatCmd(this) + " -d";
+            executeShellV2Command(
+                    command,
+                    null,
+                    outputReceiverStream,
+                    LOGCAT_DUMP_TIMEOUT,
+                    TimeUnit.MILLISECONDS,
+                    0);
+            largeReceiver.flush();
             return largeReceiver.getData();
-        } catch (IOException e) {
-            CLog.w("Failed to get logcat dump from %s: ", getSerialNumber(), e.getMessage());
-        } catch (TimeoutException e) {
-            CLog.w("Failed to get logcat dump from %s: timeout", getSerialNumber());
-        } catch (AdbCommandRejectedException e) {
-            CLog.w("Failed to get logcat dump from %s: ", getSerialNumber(), e.getMessage());
-        } catch (ShellCommandUnresponsiveException e) {
+        } catch (DeviceNotAvailableException e) {
             CLog.w("Failed to get logcat dump from %s: ", getSerialNumber(), e.getMessage());
         } finally {
             if (largeReceiver != null) {
@@ -3641,7 +3858,9 @@ public class NativeDevice
                     "Reboot into Bootloader");
             return;
         }
+        notifyRebootStarted();
         rebootIntoFastbootInternal(true);
+        notifyRebootEnded();
     }
 
     /** {@inheritDoc} */
@@ -3654,7 +3873,9 @@ public class NativeDevice
                     "Reboot into Fastbootd");
             return;
         }
+        notifyRebootStarted();
         rebootIntoFastbootInternal(false);
+        notifyRebootEnded();
     }
 
     /**
@@ -3757,6 +3978,7 @@ public class NativeDevice
             CLog.d("'%s' action is disabled during reboot callback. Ignoring.", "Reboot");
             return;
         }
+        notifyRebootStarted();
         internalRebootUntilOnline(reason);
 
         RecoveryMode cachedRecoveryMode = getRecoveryMode();
@@ -3774,8 +3996,6 @@ public class NativeDevice
         }
         postBootSetup();
         postBootWifiSetup();
-        // notify of reboot end here. Full reboots will end here as well as reboots from Bootloader
-        // or Fastboot mode.
         notifyRebootEnded();
     }
 
@@ -3785,6 +4005,7 @@ public class NativeDevice
             CLog.d("'%s' action is disabled during reboot callback. Ignoring.", "Reboot Userspace");
             return;
         }
+        notifyRebootStarted();
         rebootUserspaceUntilOnline();
 
         RecoveryMode cachedRecoveryMode = getRecoveryMode();
@@ -3802,6 +4023,7 @@ public class NativeDevice
         waitForDeviceAvailable(mOptions.getRebootTimeout());
         postBootSetup();
         postBootWifiSetup();
+        notifyRebootEnded();
     }
 
     @Override
@@ -3813,13 +4035,10 @@ public class NativeDevice
             return;
         }
         try {
+            notifyRebootStarted();
             internalRebootUntilOnline(null);
         } finally {
-            if (!mDeviceActionReceivers.isEmpty()) {
-                CLog.d(
-                        "DeviceActionReceivers were not notified after rebootUntilOnline on %s.",
-                        getSerialNumber());
-            }
+            notifyRebootEnded();
         }
     }
 
@@ -3833,13 +4052,10 @@ public class NativeDevice
             return;
         }
         try {
+            notifyRebootStarted();
             internalRebootUntilOnline(reason);
         } finally {
-            if (!mDeviceActionReceivers.isEmpty()) {
-                CLog.d(
-                        "DeviceActionReceivers were not notified after rebootUntilOnline on %s.",
-                        getSerialNumber());
-            }
+            notifyRebootEnded();
         }
     }
 
@@ -3873,12 +4089,14 @@ public class NativeDevice
                     "Reboot Userspace Until Online");
             return;
         }
+        notifyRebootStarted();
         doReboot(RebootMode.REBOOT_USERSPACE, null);
         RecoveryMode cachedRecoveryMode = getRecoveryMode();
         setRecoveryMode(RecoveryMode.ONLINE);
         waitForDeviceOnline();
         enableAdbRoot();
         setRecoveryMode(cachedRecoveryMode);
+        notifyRebootEnded();
     }
 
     /**
@@ -3892,6 +4110,7 @@ public class NativeDevice
                     "Reboot into Recovery");
             return;
         }
+        notifyRebootStarted();
         if (isStateBootloaderOrFastbootd()) {
             CLog.w("device %s in fastboot when requesting boot to recovery. " +
                     "Rebooting to userspace first.", getSerialNumber());
@@ -3901,6 +4120,7 @@ public class NativeDevice
         if (!waitForDeviceInRecovery(mOptions.getAdbRecoveryTimeout())) {
             recoverDeviceInRecovery();
         }
+        notifyRebootEnded();
     }
 
 
@@ -3918,6 +4138,7 @@ public class NativeDevice
                     "Reboot into Sideload");
             return;
         }
+        notifyRebootStarted();
         if (isStateBootloaderOrFastbootd()) {
             CLog.w(
                     "device %s in fastboot when requesting boot to sideload. "
@@ -3936,6 +4157,7 @@ public class NativeDevice
             // using recovery mode because sideload is a sub-mode under recovery
             recoverDeviceInRecovery();
         }
+        notifyRebootEnded();
     }
 
     /**
@@ -3950,13 +4172,10 @@ public class NativeDevice
             return;
         }
         try {
+            notifyRebootStarted();
             doReboot(RebootMode.REBOOT_FULL, null);
         } finally {
-            if (!mDeviceActionReceivers.isEmpty()) {
-                CLog.d(
-                        "DeviceActionReceivers were not notified after nonBlockingReboot on %s.",
-                        getSerialNumber());
-            }
+            notifyRebootEnded();
         }
     }
 
@@ -4080,7 +4299,7 @@ public class NativeDevice
         String mode = rebootMode.getAdbRebootCommand(reason);
         String adbRebootCommand = String.format("reboot %s", mode);
         adbRebootCommand = adbRebootCommand.trim();
-        final String[] fullCmd = buildAdbShellCommand(adbRebootCommand, false);
+        final String[] fullCmd = buildAdbShellCommand(adbRebootCommand, false, false);
         return new RebootDeviceAction(
                 rebootMode,
                 reason,
@@ -5032,11 +5251,23 @@ public class NativeDevice
         throw new UnsupportedOperationException("No support for user's feature.");
     }
 
+    /** {@inheritDoc} */
+    @Override
+    public int getRemainingCreatableUserCount(String userType) throws DeviceNotAvailableException {
+        throw new UnsupportedOperationException("No support for user's feature.");
+    }
+
     /**
      * {@inheritDoc}
      */
     @Override
     public int getMaxNumberOfUsersSupported() throws DeviceNotAvailableException {
+        throw new UnsupportedOperationException("No support for user's feature.");
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public int getMaxNumberOfUsersSupported(String userType) throws DeviceNotAvailableException {
         throw new UnsupportedOperationException("No support for user's feature.");
     }
 
@@ -5497,7 +5728,10 @@ public class NativeDevice
         getMonitor().clearTcpFastbootMonitor();
         mConnectionAvd = null;
         mDeviceActionReceivers.clear();
+        inRebootCallback = false;
+        mRebootStartNotified = false;
         mFastbootSerialNumber = null;
+        mDeviceSupportedFeatures = null;
         // Default implementation
         if (getIDevice() instanceof StubDevice) {
             mTrackingSerialNumber = null;
@@ -5593,7 +5827,7 @@ public class NativeDevice
             if (shortDescriptor) {
                 // Return only info that do not require device inspection
                 return new DeviceDescriptor(
-                        idevice.getSerialNumber(),
+                        getSerialNumber(),
                         null,
                         idevice instanceof StubDevice,
                         idevice.getState(),
@@ -5625,9 +5859,9 @@ public class NativeDevice
                 hardwareRev = getPropertyWithRecovery(DeviceProperties.HARDWARE_REVISION, false);
             }
             return new DeviceDescriptor(
-                    idevice.getSerialNumber(),
+                    getSerialNumber(),
                     (mTrackingSerialNumber != null)
-                            ? idevice.getSerialNumber() + "[" + mTrackingSerialNumber + "]"
+                            ? getSerialNumber() + "[" + mTrackingSerialNumber + "]"
                             : null,
                     idevice instanceof StubDevice,
                     idevice.getState(),
@@ -5917,22 +6151,19 @@ public class NativeDevice
             return null;
         }
         CollectingOutputReceiver receiver = new CollectingOutputReceiver();
+        ShellOutputReceiverStream outputReceiverStream = new ShellOutputReceiverStream(receiver);
         try {
-            mIDevice.executeShellCommand(command, receiver);
-        } catch (IOException | TimeoutException | AdbCommandRejectedException |
-                ShellCommandUnresponsiveException e) {
-            CLog.w(
-                    "Failed to query MAC address for %s by '%s'",
-                    mIDevice.getSerialNumber(), command);
+            executeShellV2Command(command, outputReceiverStream);
+            receiver.flush();
+        } catch (DeviceNotAvailableException e) {
+            CLog.w("Failed to query MAC address for %s by '%s'", getSerialNumber(), command);
             CLog.w(e);
         }
         String output = receiver.getOutput().trim();
         if (isMacAddress(output)) {
             return output;
         }
-        CLog.d(
-                "No valid MAC address queried from device %s by '%s'",
-                mIDevice.getSerialNumber(), command);
+        CLog.d("No valid MAC address queried from device %s by '%s'", getSerialNumber(), command);
         return null;
     }
 
@@ -6118,9 +6349,7 @@ public class NativeDevice
         try {
             return internalGetBattery();
         } catch (DeviceNotAvailableException e) {
-            CLog.w(
-                    "Failed to query battery level for %s: %s",
-                    getIDevice().getSerialNumber(), e.toString());
+            CLog.w("Failed to query battery level for %s: %s", getSerialNumber(), e.toString());
         }
         return null;
     }
@@ -6441,18 +6670,22 @@ public class NativeDevice
      * @throws DeviceNotAvailableException
      */
     protected void notifyRebootStarted() throws DeviceNotAvailableException {
-        try (CloseableTraceScope ignored = new CloseableTraceScope("rebootStartedCallbacks")) {
-            for (IDeviceActionReceiver dar : mDeviceActionReceivers) {
-                try {
-                    inRebootCallback = true;
-                    dar.rebootStarted(this);
-                } catch (DeviceNotAvailableException dnae) {
-                    inRebootCallback = false;
-                    throw dnae;
-                } catch (Exception e) {
-                    logDeviceActionException("notifyRebootStarted", e, true);
-                } finally {
-                    inRebootCallback = false;
+        // we should only notify when the device is going from user mode to other modes.
+        if (!isStateBootloaderOrFastbootd() && !mRebootStartNotified) {
+            try (CloseableTraceScope ignored = new CloseableTraceScope("rebootStartedCallbacks")) {
+                for (IDeviceActionReceiver dar : mDeviceActionReceivers) {
+                    try {
+                        inRebootCallback = true;
+                        dar.rebootStarted(this);
+                    } catch (DeviceNotAvailableException dnae) {
+                        inRebootCallback = false;
+                        throw dnae;
+                    } catch (Exception e) {
+                        logDeviceActionException("notifyRebootStarted", e, true);
+                    } finally {
+                        inRebootCallback = false;
+                        mRebootStartNotified = true;
+                    }
                 }
             }
         }
@@ -6464,18 +6697,22 @@ public class NativeDevice
      * @throws DeviceNotAvailableException
      */
     protected void notifyRebootEnded() throws DeviceNotAvailableException {
-        try (CloseableTraceScope ignored = new CloseableTraceScope("rebootEndedCallbacks")) {
-            for (IDeviceActionReceiver dar : mDeviceActionReceivers) {
-                try {
-                    inRebootCallback = true;
-                    dar.rebootEnded(this);
-                } catch (DeviceNotAvailableException dnae) {
-                    inRebootCallback = false;
-                    throw dnae;
-                } catch (Exception e) {
-                    logDeviceActionException("notifyRebootEnded", e, true);
-                } finally {
-                    inRebootCallback = false;
+        // we should only notify when the devices current state is not fastbootd or bootloader.
+        if (!isStateBootloaderOrFastbootd() && mRebootStartNotified) {
+            try (CloseableTraceScope ignored = new CloseableTraceScope("rebootEndedCallbacks")) {
+                for (IDeviceActionReceiver dar : mDeviceActionReceivers) {
+                    try {
+                        inRebootCallback = true;
+                        dar.rebootEnded(this);
+                    } catch (DeviceNotAvailableException dnae) {
+                        inRebootCallback = false;
+                        throw dnae;
+                    } catch (Exception e) {
+                        logDeviceActionException("notifyRebootEnded", e, true);
+                    } finally {
+                        inRebootCallback = false;
+                        mRebootStartNotified = false;
+                    }
                 }
             }
         }

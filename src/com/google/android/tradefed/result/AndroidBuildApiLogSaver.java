@@ -459,6 +459,10 @@ public class AndroidBuildApiLogSaver implements ILogSaver {
      * @return test result identify
      */
     TestResultIdentity fetchTestResultIdFromLocalBuild() throws GoogleJsonResponseException {
+        // In case of early init, build info is not set yet.
+        if (getBuildInfo() == null) {
+            return null;
+        }
         String buildId = getBuildInfo().getBuildId();
         String buildTarget = getBuildTarget();
         String attemptId = getBuildAttemptId();
@@ -540,7 +544,11 @@ public class AndroidBuildApiLogSaver implements ILogSaver {
                 "Creating new test result from build (%s %s %s)",
                 buildId, buildTarget, buildAttemptId);
         TestResult testResult = new TestResult();
-        testResult.setTestTag(getBuildInfo().getTestTag());
+        if (getBuildInfo() == null) {
+            testResult.setTestTag("stub");
+        } else {
+            testResult.setTestTag(getBuildInfo().getTestTag());
+        }
         try {
             testResult =
                     getClient()
@@ -770,7 +778,10 @@ public class AndroidBuildApiLogSaver implements ILogSaver {
             com.google.api.services.androidbuildinternal.v3.Androidbuildinternal client =
                     getV3Client();
             String contentType = FileUtil.getContentType(filePath);
-            String md5 = FileUtil.calculateMd5(f);
+            String md5;
+            try (CloseableTraceScope ignored = new CloseableTraceScope("md5:" + f.getName())) {
+                md5 = FileUtil.calculateMd5(f);
+            }
             LogDataType type = getFilePathToLogDataTypeMap().get(filePath);
             String resourceId = getRemoteFilePath(f.getName());
             FileContent fileContent = new FileContent(contentType, f);

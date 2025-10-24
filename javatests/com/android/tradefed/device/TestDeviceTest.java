@@ -180,6 +180,11 @@ public class TestDeviceTest {
         protected AaptParser createParser(File appFile) {
             return null;
         }
+
+        @Override
+        public boolean isShellV2Support() throws DeviceNotAvailableException {
+            return true;
+        }
     }
 
     // TODO: merge TestableTestDeviceV2 with TestableTestDevice, as it's easier to use:
@@ -282,6 +287,11 @@ public class TestDeviceTest {
             }
             return this;
         }
+
+        @Override
+        public boolean isShellV2Support() throws DeviceNotAvailableException {
+            return true;
+        }
     }
 
     private TestableTestDeviceV2 newTestDeviceForDevelopmentApiLevel(int apiLevel) {
@@ -297,7 +307,6 @@ public class TestDeviceTest {
         MockitoAnnotations.initMocks(this);
 
         when(mMockIDevice.getSerialNumber()).thenReturn(MOCK_DEVICE_SERIAL);
-        when(mMockIDevice.supportsFeature(IDevice.Feature.SHELL_V2)).thenReturn(true);
 
         // A TestDevice with a no-op recoverDevice() implementation
         mTestDevice =
@@ -2881,14 +2890,50 @@ public class TestDeviceTest {
     }
 
     /**
+     * Test that multiuser output is handled by {@link TestDevice#getRemainingCreatableUserCount()}.
+     */
+    @Test
+    public void testGetRemainingCreatableUserCount() throws Exception {
+        // Feature is only supported after 36.
+        injectSystemProperty(SDK_VERSION, "37");
+        injectSystemProperty(BUILD_CODENAME, "REL");
+
+        final String userType = "android.os.usertype.full.SECONDARY";
+        final String getMaxUsersCommand = "pm get-remaining-user-count --user-type " + userType;
+        injectShellResponse(getMaxUsersCommand, "Remaining user count: 4");
+
+        assertEquals(4, mTestDevice.getRemainingCreatableUserCount(userType));
+    }
+
+    /**
      * Test that multi user output is handled by {@link TestDevice#getMaxNumberOfUsersSupported()}.
      */
     @Test
     public void testMaxNumberOfUsersSupported() throws Exception {
         final String getMaxUsersCommand = "pm get-max-users";
-        injectShellResponse(getMaxUsersCommand, "Maximum supported users: 4");
+        injectShellResponse(getMaxUsersCommand, "Maximum supported switchable users: 4");
 
         assertEquals(4, mTestDevice.getMaxNumberOfUsersSupported());
+    }
+
+    /**
+     * Test that multi user output is handled by {@link TestDevice#getMaxNumberOfUsersSupported()}
+     * when a user-type parameter is passed in.
+     */
+    @Test
+    public void testMaxNumberOfUsersSupported_userType() throws Exception {
+        // Feature is only supported after 36.
+        injectSystemProperty(SDK_VERSION, "37");
+        injectSystemProperty(BUILD_CODENAME, "REL");
+
+        final String getMaxUsersCommand =
+                "pm get-max-users --user-type android.os.usertype.profile.MANAGED";
+        injectShellResponse(
+                getMaxUsersCommand,
+                "Maximum supported users of type android.os.usertype.profile.MANAGED: 1");
+
+        assertEquals(
+                1, mTestDevice.getMaxNumberOfUsersSupported("android.os.usertype.profile.MANAGED"));
     }
 
     /** Test that invalid output is handled by {@link TestDevice#getMaxNumberOfUsersSupported()}. */
@@ -2947,7 +2992,7 @@ public class TestDeviceTest {
         injectSystemProperty(SDK_VERSION, "28");
         injectSystemProperty(BUILD_CODENAME, "REL");
         final String getMaxUsersCommand = "pm get-max-users";
-        injectShellResponse(getMaxUsersCommand, "Maximum supported users: 1");
+        injectShellResponse(getMaxUsersCommand, "Maximum supported switchable users: 1");
 
         assertFalse(mTestDevice.isMultiUserSupported());
     }
@@ -2969,7 +3014,7 @@ public class TestDeviceTest {
         injectSystemProperty(SDK_VERSION, "28");
         injectSystemProperty(BUILD_CODENAME, "REL");
         final String getMaxUsersCommand = "pm get-max-users";
-        injectShellResponse(getMaxUsersCommand, "Maximum supported users: 4");
+        injectShellResponse(getMaxUsersCommand, "Maximum supported switchable users: 4");
 
         assertTrue(mTestDevice.isMultiUserSupported());
     }
@@ -5204,9 +5249,7 @@ public class TestDeviceTest {
                 .thenReturn(res);
         InputStreamSource data = mTestDevice.getScreenshot();
         assertNotNull(data);
-        assertEquals(
-                "Error: device reported null for screenshot.",
-                StreamUtil.getStringFromStream(data.createInputStream()));
+        assertEquals("", StreamUtil.getStringFromStream(data.createInputStream()));
     }
 
     /** Test for {@link TestDevice#getScreenshot()} when action succeed. */
@@ -6396,6 +6439,11 @@ public class TestDeviceTest {
                     @Override
                     public int getApiLevel() throws DeviceNotAvailableException {
                         return 23;
+                    }
+
+                    @Override
+                    public InputStreamSource getLogcatDump() {
+                        return new ByteArrayInputStreamSource(new byte[0]);
                     }
                 };
         ITestLogger listener = mock(ITestLogger.class);

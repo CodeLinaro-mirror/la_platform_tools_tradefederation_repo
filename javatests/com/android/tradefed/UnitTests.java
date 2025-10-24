@@ -94,6 +94,7 @@ import com.android.tradefed.device.DeviceSelectionOptionsTest;
 import com.android.tradefed.device.DeviceStateMonitorTest;
 import com.android.tradefed.device.DumpsysPackageReceiverTest;
 import com.android.tradefed.device.FastbootHelperTest;
+import com.android.tradefed.device.HsumHelperTest;
 import com.android.tradefed.device.LocalAndroidVirtualDeviceTest;
 import com.android.tradefed.device.ManagedDeviceListTest;
 import com.android.tradefed.device.ManagedTestDeviceFactoryTest;
@@ -112,7 +113,6 @@ import com.android.tradefed.device.cloud.GceSshTunnelMonitorTest;
 import com.android.tradefed.device.cloud.NestedRemoteDeviceTest;
 import com.android.tradefed.device.cloud.OxygenUtilTest;
 import com.android.tradefed.device.cloud.RemoteAndroidVirtualDeviceTest;
-import com.android.tradefed.device.cloud.RemoteFileUtilTest;
 import com.android.tradefed.device.connection.AdbSshConnectionTest;
 import com.android.tradefed.device.connection.AdbTcpConnectionTest;
 import com.android.tradefed.device.contentprovider.ContentProviderHandlerTest;
@@ -279,9 +279,12 @@ import com.android.tradefed.suite.checker.baseline.SettingsBaselineSetterTest;
 import com.android.tradefed.targetprep.AllTestAppsInstallSetupTest;
 import com.android.tradefed.targetprep.AoaTargetPreparerTest;
 import com.android.tradefed.targetprep.AppSetupTest;
+import com.android.tradefed.targetprep.BaseSwitchUserTargetPreparerTest;
 import com.android.tradefed.targetprep.BaseTargetPreparerTest;
 import com.android.tradefed.targetprep.CompileBootImageWithSpeedTargetPreparerTest;
 import com.android.tradefed.targetprep.CreateUserPreparerTest;
+import com.android.tradefed.targetprep.CrosDutTopologyPreparerTest;
+import com.android.tradefed.targetprep.CrosLsNexusPreparerTest;
 import com.android.tradefed.targetprep.DefaultTestsZipInstallerTest;
 import com.android.tradefed.targetprep.DeviceActionTargetPreparerTest;
 import com.android.tradefed.targetprep.DeviceFlashPreparerTest;
@@ -477,6 +480,7 @@ import com.android.tradefed.util.PsParserTest;
 import com.android.tradefed.util.PythonVirtualenvHelperTest;
 import com.android.tradefed.util.QuotationAwareTokenizerTest;
 import com.android.tradefed.util.RegexTrieTest;
+import com.android.tradefed.util.RemoteFileUtilTest;
 import com.android.tradefed.util.RemoteZipTest;
 import com.android.tradefed.util.RequestUtilTest;
 import com.android.tradefed.util.ResourceUtilTest;
@@ -645,6 +649,7 @@ import org.junit.runners.Suite.SuiteClasses;
     DeviceStateMonitorTest.class,
     DumpsysPackageReceiverTest.class,
     FastbootHelperTest.class,
+    HsumHelperTest.class,
     LocalAndroidVirtualDeviceTest.class,
     ManagedDeviceListTest.class,
     ManagedTestDeviceFactoryTest.class,
@@ -667,7 +672,6 @@ import org.junit.runners.Suite.SuiteClasses;
     NestedRemoteDeviceTest.class,
     OxygenUtilTest.class,
     RemoteAndroidVirtualDeviceTest.class,
-    RemoteFileUtilTest.class,
 
     // device.connection
     AdbSshConnectionTest.class,
@@ -863,8 +867,11 @@ import org.junit.runners.Suite.SuiteClasses;
     AoaTargetPreparerTest.class,
     AppSetupTest.class,
     BaseTargetPreparerTest.class,
+    BaseSwitchUserTargetPreparerTest.class,
     CompileBootImageWithSpeedTargetPreparerTest.class,
     CreateUserPreparerTest.class,
+    CrosLsNexusPreparerTest.class,
+    CrosDutTopologyPreparerTest.class,
     DefaultTestsZipInstallerTest.class,
     DeviceActionTargetPreparerTest.class,
     DeviceFlashPreparerTest.class,
@@ -1125,6 +1132,7 @@ import org.junit.runners.Suite.SuiteClasses;
     PythonVirtualenvHelperTest.class,
     QuotationAwareTokenizerTest.class,
     RegexTrieTest.class,
+    RemoteFileUtilTest.class,
     RemoteZipTest.class,
     ResourceUtilTest.class,
     RestApiHelperTest.class,

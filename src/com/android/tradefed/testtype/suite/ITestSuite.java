@@ -940,21 +940,7 @@ public abstract class ITestSuite
                         }
                         stageTestArtifacts(mDevice, moduleNames);
                     }
-                    // Populate the module context with devices and builds
-                    for (String deviceName : mContext.getDeviceConfigNames()) {
-                        module.getModuleInvocationContext()
-                                .addAllocatedDevice(deviceName, mContext.getDevice(deviceName));
-                        module.getModuleInvocationContext()
-                                .addDeviceBuildInfo(deviceName, mContext.getBuildInfo(deviceName));
-                    }
-                    // Add isolation status before module start for reporting
-                    if (!IsolationGrade.NOT_ISOLATED.equals(
-                            CurrentInvocation.moduleCurrentIsolation())) {
-                        module.getModuleInvocationContext()
-                                .addInvocationAttribute(
-                                        ModuleDefinition.MODULE_ISOLATED,
-                                        CurrentInvocation.moduleCurrentIsolation().toString());
-                    }
+                    populateModuleContextWithDeviceBuildAndIsolation(module);
                     // Unify invocation level listeners, module listeners and module post-processors
                     ITestInvocationListener allListenersWithoutLogSaver =
                             listenerWithPostProcessors(module, listener, moduleListeners);
@@ -1015,6 +1001,7 @@ public abstract class ITestSuite
                     }
                     if (!shouldSkipModule
                             && mMainConfiguration.getCommandOptions().shouldUploadCacheResults()
+                            && moduleConfig != null
                             && moduleDir != null
                             && mMainConfiguration.getCommandOptions().getRemoteCacheInstanceName()
                                     != null) {
@@ -1060,12 +1047,8 @@ public abstract class ITestSuite
                         // TODO(b/372243975): report logs even while applying caching
                         try (InputStreamSource source =
                                 new FileInputStreamSource(moduleConfig, deleteRightAway)) {
-                            if (mInLocalRetry) {
-                                CLog.v("Skip module-configuration logging in local retry.");
-                            } else {
-                                allListenersWithLogSaver.testLog(
-                                        "module-configuration", LogDataType.HARNESS_CONFIG, source);
-                            }
+                            allListenersWithLogSaver.testLog(
+                                    "module-configuration", LogDataType.HARNESS_CONFIG, source);
                         }
                     }
                     TestInformation moduleInfo =
@@ -1105,7 +1088,7 @@ public abstract class ITestSuite
                         if (mMainConfiguration.getCommandOptions().shouldUploadCacheResults()
                                 && moduleReporter != null) {
                             File protoResults = moduleReporter.getOutputFile();
-                            if (!moduleReporter.stopCaching()) {
+                            if (!moduleReporter.stopCaching() && moduleConfig != null) {
                                 SuiteResultCacheUtil.uploadModuleResults(
                                         mMainConfiguration,
                                         testInfo,
@@ -1228,6 +1211,10 @@ public abstract class ITestSuite
 
     /** Log the module configuration. */
     private File dumpModuleConfig(ModuleDefinition module) {
+        if (mInLocalRetry) {
+            CLog.v("Skip module-configuration dumping in local retry.");
+            return null;
+        }
         boolean restore = false;
         try {
             File configFile =
@@ -1243,12 +1230,10 @@ public abstract class ITestSuite
             }
             try (FileOutputStream stream = new FileOutputStream(configFile);
                     PrintWriter pw = new PrintWriter(stream, true)) {
-                module.getModuleConfiguration()
-                        .dumpXml(
-                                pw,
-                                new ArrayList<String>(Configuration.NON_MODULE_OBJECTS),
-                                true,
-                                false);
+                List<String> excludedObjects =
+                        new ArrayList<String>(Configuration.NON_MODULE_OBJECTS);
+                excludedObjects.add(Configuration.COVERAGE_OPTIONS_TYPE_NAME);
+                module.getModuleConfiguration().dumpXml(pw, excludedObjects, true, false);
                 pw.flush();
                 return configFile;
             } finally {
@@ -1323,7 +1308,6 @@ public abstract class ITestSuite
      * @param module The {@link ModuleDefinition} to be ran.
      * @param moduleInfo The {@link TestInformation} for the module.
      * @param allListeners The {@link ITestInvocationListener} where to report results
-     * @param failureListener special listener that we add to collect information on failures.
      * @throws DeviceNotAvailableException
      */
     private void runSingleModule(
@@ -1620,6 +1604,7 @@ public abstract class ITestSuite
                 suite.mIsSharded = true;
                 suite.mDirectModule = m;
                 suite.setSkipContext(skipContext);
+                suite.setInvocationContext(testInfo.getContext());
                 splitTests.add(suite);
             }
             // return the list of ITestSuite with their ModuleDefinition assigned
@@ -1792,7 +1777,25 @@ public abstract class ITestSuite
 
         while (!runModules.isEmpty()) {
             ModuleDefinition module = runModules.remove(0);
+            populateModuleContextWithDeviceBuildAndIsolation(module);
             module.reportNotExecuted(listener, message);
+        }
+    }
+
+    private void populateModuleContextWithDeviceBuildAndIsolation(ModuleDefinition module) {
+        // Populate the module context with devices and builds
+        for (String deviceName : mContext.getDeviceConfigNames()) {
+            module.getModuleInvocationContext()
+                    .addAllocatedDevice(deviceName, mContext.getDevice(deviceName));
+            module.getModuleInvocationContext()
+                    .addDeviceBuildInfo(deviceName, mContext.getBuildInfo(deviceName));
+        }
+        // Add isolation status before module start for reporting
+        if (!IsolationGrade.NOT_ISOLATED.equals(CurrentInvocation.moduleCurrentIsolation())) {
+            module.getModuleInvocationContext()
+                    .addInvocationAttribute(
+                            ModuleDefinition.MODULE_ISOLATED,
+                            CurrentInvocation.moduleCurrentIsolation().toString());
         }
     }
 
