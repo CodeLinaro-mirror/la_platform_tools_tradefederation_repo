@@ -77,6 +77,7 @@ import com.android.tradefed.util.KeyguardControllerState;
 import com.android.tradefed.util.MultiMap;
 import com.android.tradefed.util.ProcessInfo;
 import com.android.tradefed.util.QuotationAwareTokenizer;
+import com.android.tradefed.util.RunInterruptedException;
 import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.ShellOutputReceiverStream;
 import com.android.tradefed.util.SizeLimitedOutputStream;
@@ -226,11 +227,13 @@ public class NativeDevice
      */
     private static final String EXIT_STATUS_DELIMITER = "x";
 
+    private static final String RE_EMULATOR_SN = "emulator-(\\d+)"; // $NON-NLS-1$
     private IConfiguration mConfiguration;
     private IDevice mIDevice;
     private IDeviceRecovery mRecovery = new WaitDeviceRecovery();
     protected final IDeviceStateMonitor mStateMonitor;
     private TestDeviceState mState = TestDeviceState.ONLINE;
+    private String mSerialNumber;
     private final ReentrantLock mFastbootLock = new ReentrantLock();
     private LogcatReceiver mLogcatReceiver;
     private boolean mFastbootEnabled = true;
@@ -398,6 +401,8 @@ public class NativeDevice
         private File mPipeAsInput; // Used in pushFile, uses local file as input to "content write"
         private OutputStream mPipeToOutput; // Used in pullFile, to pipe content from "content read"
         private OutputStream mPipeToError;
+        private IShellOutputReceiver mReceiver;
+        private boolean mIsCancelByReceiver;
 
         AdbShellAction(
                 String[] cmd,
@@ -411,6 +416,8 @@ public class NativeDevice
             mPipeToError = pipeToError;
             mTimeout = timeout;
             mOutputResponseTimeout = 0;
+            mReceiver = null;
+            mIsCancelByReceiver = false;
         }
 
         AdbShellAction(
@@ -426,9 +433,30 @@ public class NativeDevice
             mPipeToError = pipeToError;
             mTimeout = timeout;
             mOutputResponseTimeout = outputTimeout;
+            mReceiver = null;
+            mIsCancelByReceiver = false;
+        }
+
+        AdbShellAction(
+                String[] cmd,
+                File pipeAsInput,
+                OutputStream pipeToOutput,
+                OutputStream pipeToError,
+                long timeout,
+                long outputTimeout,
+                IShellOutputReceiver receiver) {
+            mCmd = cmd;
+            mPipeAsInput = pipeAsInput;
+            mPipeToOutput = pipeToOutput;
+            mPipeToError = pipeToError;
+            mTimeout = timeout;
+            mOutputResponseTimeout = outputTimeout;
+            mReceiver = receiver;
+            mIsCancelByReceiver = false;
         }
 
         private void logExceptionAndOutput(CommandResult result) {
+            CLog.w("Adb Shell Command : %s", String.join(" ", mCmd));
             CLog.w("Adb Shell Command exited with status: %s", result.getStatus().toString());
             CLog.w("Adb Shell Command shell stdout:\n%s\n", result.getStdout());
             CLog.w("Adb Shell Command shell stderr:\n%s\n", result.getStderr());
@@ -436,20 +464,74 @@ public class NativeDevice
 
         @Override
         public boolean run() throws TimeoutException, IOException, DeviceNotAvailableException {
-            if (mPipeAsInput != null) {
-                mResult = getRunUtil().runTimedCmdWithInputRedirect(mTimeout, mPipeAsInput, mCmd);
-            } else if (mOutputResponseTimeout != 0) {
-                mResult =
-                        getRunUtil()
-                                .runTimedCmdWithOutputMonitor(
-                                        mTimeout,
-                                        mOutputResponseTimeout,
-                                        mPipeToOutput,
-                                        mPipeToError,
-                                        mCmd);
-            } else {
-                mResult = getRunUtil().runTimedCmd(mTimeout, mPipeToOutput, mPipeToError, mCmd);
+            final Thread commandThread = Thread.currentThread();
+
+            Thread watcher = null;
+            if (mReceiver != null) {
+                // Create a watcher to monite if receiver.cancel() is called.
+                watcher =
+                        new Thread(
+                                () -> {
+                                    try {
+                                        // Poll the receiver's cancellation status.
+                                        while (!mReceiver.isCancelled()) {
+                                            // If the main command thread dies for any reason, the
+                                            // watcher can exit.
+                                            if (!commandThread.isAlive()) {
+                                                return;
+                                            }
+                                            Thread.sleep(250); // Poll every 250ms
+                                        }
+                                        // If we get here, the receiver was cancelled.
+                                        CLog.i(
+                                                "Watcher: Receiver was cancelled. Interrupting"
+                                                        + " command thread.");
+                                        RunUtil.getDefault()
+                                                .interrupt(
+                                                        commandThread,
+                                                        "Cancelled by receiver watcher");
+                                        mIsCancelByReceiver = true;
+                                    } catch (InterruptedException e) {
+                                        // The watcher itself was interrupted, which is fine. Just
+                                        // exit.
+                                        Thread.currentThread().interrupt();
+                                    }
+                                });
+                watcher.setName("AdbShellAction-Watcher");
+                watcher.setDaemon(true); // Ensure it doesn't block JVM exit
+                watcher.start();
             }
+            try {
+                if (mPipeAsInput != null) {
+                    mResult =
+                            getRunUtil().runTimedCmdWithInputRedirect(mTimeout, mPipeAsInput, mCmd);
+                } else if (mOutputResponseTimeout != 0) {
+                    mResult =
+                            getRunUtil()
+                                    .runTimedCmdWithOutputMonitor(
+                                            mTimeout,
+                                            mOutputResponseTimeout,
+                                            mPipeToOutput,
+                                            mPipeToError,
+                                            mCmd);
+                } else {
+                    mResult = getRunUtil().runTimedCmd(mTimeout, mPipeToOutput, mPipeToError, mCmd);
+                }
+            } catch (RunInterruptedException e) {
+                // CATCH THE FRAMEWORK-SPECIFIC EXCEPTION!
+                // This is the expected outcome when our watcher interrupts the thread.
+                CLog.w("RunUtil call was interrupted as expected by watcher: %s", e.getMessage());
+                // We must create a result object since the RunUtil call did not complete.
+                // The status doesn't matter much here because we'll check the
+                // mWasCancelledByReceiver flag.
+                if (mIsCancelByReceiver) {
+                    mResult = new CommandResult(CommandStatus.SUCCESS);
+                } else {
+                    mResult = new CommandResult(CommandStatus.EXCEPTION);
+                    mResult.setStderr(e.getMessage());
+                }
+            }
+
             if (mResult.getStatus() == CommandStatus.EXCEPTION) {
                 logExceptionAndOutput(mResult);
                 throw new IOException(mResult.getStderr());
@@ -520,6 +602,7 @@ public class NativeDevice
         throwIfNull(device);
         throwIfNull(stateMonitor);
         mIDevice = device;
+        mSerialNumber = device.getSerialNumber();
         mStateMonitor = stateMonitor;
         mAllocationMonitor = allocationMonitor;
         // Keep a short timeout to expire key in case of large state changes
@@ -671,6 +754,7 @@ public class NativeDevice
         if (!getIDevice().equals(newDevice)) {
             synchronized (currentDevice) {
                 mIDevice = newDevice;
+                mSerialNumber = newDevice.getSerialNumber();
             }
             mStateMonitor.setIDevice(mIDevice);
         }
@@ -681,7 +765,7 @@ public class NativeDevice
      */
     @Override
     public String getSerialNumber() {
-        return getIDevice().getSerialNumber();
+        return mSerialNumber;
     }
 
     @Override
@@ -1085,16 +1169,14 @@ public class NativeDevice
     @Override
     public void executeShellCommand(final String command, final IShellOutputReceiver receiver)
             throws DeviceNotAvailableException {
-        DeviceAction action = new DeviceAction() {
-            @Override
-            public boolean run() throws TimeoutException, IOException,
-                    AdbCommandRejectedException, ShellCommandUnresponsiveException {
-                getIDevice().executeShellCommand(command, receiver,
-                        getCommandTimeout(), TimeUnit.MILLISECONDS);
-                return true;
-            }
-        };
-        performDeviceAction(String.format("shell %s", command), action, MAX_RETRY_ATTEMPTS);
+        executeShellCommand(
+                command,
+                receiver,
+                0,
+                getCommandTimeout(),
+                TimeUnit.MILLISECONDS,
+                MAX_RETRY_ATTEMPTS,
+                true);
     }
 
     /**
@@ -1126,6 +1208,25 @@ public class NativeDevice
             final TimeUnit timeUnit,
             final int retryAttempts)
             throws DeviceNotAvailableException {
+        executeShellCommand(
+                command,
+                receiver,
+                maxTimeoutForCommand,
+                maxTimeToOutputShellResponse,
+                timeUnit,
+                retryAttempts,
+                false);
+    }
+
+    private void executeShellCommand(
+            final String command,
+            final IShellOutputReceiver receiver,
+            final long maxTimeoutForCommand,
+            final long maxTimeToOutputShellResponse,
+            final TimeUnit timeUnit,
+            final int retryAttempts,
+            final boolean skipReceiverWatcher)
+            throws DeviceNotAvailableException {
         CLog.i("ExecuteShellCommand: %s", command);
         ShellOutputReceiverStream outputReceiverStream = new ShellOutputReceiverStream(receiver);
         boolean parseExitStatus = !isShellV2Support() && getOptions().useExitStatusWorkaround();
@@ -1138,7 +1239,8 @@ public class NativeDevice
                         outputReceiverStream,
                         outputReceiverStream,
                         timeUnit.toMillis(maxTimeoutForCommand),
-                        timeUnit.toMillis(maxTimeToOutputShellResponse));
+                        timeUnit.toMillis(maxTimeToOutputShellResponse),
+                        skipReceiverWatcher ? null : receiver);
         try {
             performDeviceAction(String.format("shell %s", fullCmd[4]), adbAction, retryAttempts);
         } catch (DeviceNotAvailableException e) {
@@ -1151,13 +1253,11 @@ public class NativeDevice
             postProcessExitStatus(adbAction.mResult);
         }
         if (!CommandStatus.SUCCESS.equals(adbAction.mResult.getStatus())) {
-            CLog.e("Execute Shell Command (%s) failed.");
+            CLog.e("Execute Shell Command (%s) failed.", command);
         }
     }
 
-    /**
-     * {@inheritDoc}
-     */
+    /** {@inheritDoc} */
     @Override
     public String executeShellCommand(String command) throws DeviceNotAvailableException {
         CollectingOutputReceiver receiver = new CollectingOutputReceiver();
@@ -1294,6 +1394,29 @@ public class NativeDevice
             final TimeUnit timeUnit,
             int retryAttempts)
             throws DeviceNotAvailableException {
+        return executeShellV2Command(
+                cmd,
+                pipeAsInput,
+                pipeToOutput,
+                pipeToError,
+                maxTimeoutForCommand,
+                0,
+                timeUnit,
+                retryAttempts);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public CommandResult executeShellV2Command(
+            String cmd,
+            File pipeAsInput,
+            OutputStream pipeToOutput,
+            OutputStream pipeToError,
+            final long maxTimeoutForCommand,
+            final long maxTimeToOutputShellResponse,
+            final TimeUnit timeUnit,
+            int retryAttempts)
+            throws DeviceNotAvailableException {
         // If the device does not support the v2 shell features. Exit status will not be propagated
         // and stdout/stderr will be merged in stdout.
         //
@@ -1311,7 +1434,8 @@ public class NativeDevice
                         pipeAsInput,
                         pipeToOutput,
                         pipeToError,
-                        timeUnit.toMillis(maxTimeoutForCommand));
+                        timeUnit.toMillis(maxTimeoutForCommand),
+                        timeUnit.toMillis(maxTimeToOutputShellResponse));
         performDeviceAction(String.format("adb %s", fullCmd[4]), adbActionV2, retryAttempts);
         if (parseExitStatus) {
             postProcessExitStatus(adbActionV2.mResult);
@@ -1320,10 +1444,6 @@ public class NativeDevice
     }
 
     public boolean isShellV2Support() throws DeviceNotAvailableException {
-        // TODO(b/443068212): Remove the special case after bug is fixed.
-        if (mOptions.useOxygenationDevice()) {
-            return getDeviceSupportedFeatures().contains("shell_v2");
-        }
         return getHostAdbMajorVersion() >= 29 && getDeviceSupportedFeatures().contains("shell_v2");
     }
 
@@ -1371,8 +1491,17 @@ public class NativeDevice
         return mHostAdbMajorVersion.intValue();
     }
 
+    private boolean isNullDevice() {
+        return getIDevice() instanceof NullDevice || getIDevice() instanceof StubDevice;
+    }
+
     private Set<String> getDeviceSupportedFeatures() throws DeviceNotAvailableException {
         if (mDeviceSupportedFeatures != null) {
+            return mDeviceSupportedFeatures;
+        }
+        // Skip the features call for null-device
+        if (isNullDevice()) {
+            mDeviceSupportedFeatures = new LinkedHashSet<>();
             return mDeviceSupportedFeatures;
         }
         CommandResult res = executeAdbV2Command("features");
@@ -1631,6 +1760,22 @@ public class NativeDevice
         throw new UnsupportedOperationException("No support for Package Manager's features");
     }
 
+    /** {@inheritDoc} */
+    @Override
+    public String adbInstallPackage(
+            final File packageFile, final boolean reinstall, final String... extraArgs)
+            throws DeviceNotAvailableException {
+        throw new UnsupportedOperationException("No support for Package Manager's features");
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public String adbInstallPackage(
+            File packageFile, boolean reinstall, boolean grantPermissions, String... extraArgs)
+            throws DeviceNotAvailableException {
+        throw new UnsupportedOperationException("No support for Package Manager's features");
+    }
+
     /**
      * {@inheritDoc}
      */
@@ -1743,11 +1888,11 @@ public class NativeDevice
 
     protected boolean pullFileWithAdbCommand(String remoteFilePath, File localFile, long timeout)
             throws DeviceNotAvailableException {
-        List<String> adbPushFileCmd = new ArrayList<>();
-        adbPushFileCmd.add("pull");
-        adbPushFileCmd.add(interpolatePathVariables(remoteFilePath));
-        adbPushFileCmd.add(localFile.getAbsolutePath());
-        CommandResult res = executeAdbV2Command(timeout, adbPushFileCmd.toArray(new String[0]));
+        List<String> adbPullFileCmd = new ArrayList<>();
+        adbPullFileCmd.add("pull");
+        adbPullFileCmd.add(interpolatePathVariables(remoteFilePath));
+        adbPullFileCmd.add(localFile.getAbsolutePath());
+        CommandResult res = executeAdbV2Command(timeout, adbPullFileCmd.toArray(new String[0]));
         if (CommandStatus.SUCCESS.equals(res.getStatus())) {
             return true;
         } else if (CommandStatus.TIMED_OUT.equals(res.getStatus())
@@ -2598,7 +2743,7 @@ public class NativeDevice
     @Override
     public CommandResult executeAdbV2Command(long timeout, String... cmdArgs)
             throws DeviceNotAvailableException {
-        return executeAdbV2Command(getCommandTimeout(), new HashMap<>(), cmdArgs);
+        return executeAdbV2Command(timeout, new HashMap<>(), cmdArgs);
     }
 
     /** {@inheritDoc} */
@@ -4951,7 +5096,7 @@ public class NativeDevice
      */
     @Override
     public InputStreamSource getEmulatorOutput() {
-        if (getIDevice().isEmulator()) {
+        if (isEmulator()) {
             if (mEmulatorOutput == null) {
                 CLog.w("Emulator output for %s was not captured in background",
                         getSerialNumber());
@@ -4966,6 +5111,11 @@ public class NativeDevice
             }
         }
         return new ByteArrayInputStreamSource(new byte[0]);
+    }
+
+    /** Returns <code>true</code> if the device is an emulator. */
+    private boolean isEmulator() {
+        return mSerialNumber.matches(RE_EMULATOR_SN);
     }
 
     /**
@@ -5830,7 +5980,7 @@ public class NativeDevice
                         getSerialNumber(),
                         null,
                         idevice instanceof StubDevice,
-                        idevice.getState(),
+                        getDeviceState().getDdmsState(),
                         getAllocationState(),
                         getDeviceState(),
                         null,
@@ -5864,7 +6014,7 @@ public class NativeDevice
                             ? getSerialNumber() + "[" + mTrackingSerialNumber + "]"
                             : null,
                     idevice instanceof StubDevice,
-                    idevice.getState(),
+                    getDeviceState().getDdmsState(),
                     getAllocationState(),
                     getDeviceState(),
                     getDisplayString(selector.getDeviceProductType(idevice)),

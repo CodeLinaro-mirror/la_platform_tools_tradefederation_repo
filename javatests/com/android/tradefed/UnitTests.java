@@ -34,6 +34,7 @@ import com.android.tradefed.build.content.ArtifactDetailsTest;
 import com.android.tradefed.build.content.ContentAnalysisResultsTest;
 import com.android.tradefed.build.content.DeviceImagePartitionTest;
 import com.android.tradefed.build.content.DeviceMerkleTreeTest;
+import com.android.tradefed.build.content.ImageContentAnalyzerTest;
 import com.android.tradefed.build.content.TestContentAnalyzerTest;
 import com.android.tradefed.cache.MerkleTreeTest;
 import com.android.tradefed.cache.UploadManifestTest;
@@ -292,6 +293,7 @@ import com.android.tradefed.targetprep.DeviceOwnerTargetPreparerTest;
 import com.android.tradefed.targetprep.DeviceSetupTest;
 import com.android.tradefed.targetprep.DeviceStorageFillerTest;
 import com.android.tradefed.targetprep.DeviceStringPusherTest;
+import com.android.tradefed.targetprep.DexMetadataExtractorTest;
 import com.android.tradefed.targetprep.DisableSELinuxTargetPreparerTest;
 import com.android.tradefed.targetprep.DynamicSystemPreparerTest;
 import com.android.tradefed.targetprep.FastbootCommandPreparerTest;
@@ -528,6 +530,9 @@ import com.android.tradefed.util.testmapping.TestMappingTest;
 import com.android.tradefed.util.zip.CentralDirectoryInfoTest;
 import com.android.tradefed.util.zip.MergedZipEntryCollectionTest;
 
+import com.google.android.tradefed.build.AndroidBuildArtifactHelperTest;
+import com.google.android.tradefed.result.CoverageMetadataCollectorTest;
+
 import org.junit.runner.RunWith;
 import org.junit.runners.Suite;
 import org.junit.runners.Suite.SuiteClasses;
@@ -544,6 +549,7 @@ import org.junit.runners.Suite.SuiteClasses;
     ServiceAccountKeyCredentialFactoryTest.class,
 
     // build
+    AndroidBuildArtifactHelperTest.class,
     AppDeviceBuildInfoTest.class,
     BootstrapBuildProviderTest.class,
     BuildInfoTest.class,
@@ -565,6 +571,7 @@ import org.junit.runners.Suite.SuiteClasses;
     ContentAnalysisResultsTest.class,
     DeviceImagePartitionTest.class,
     DeviceMerkleTreeTest.class,
+    ImageContentAnalyzerTest.class,
     TestContentAnalyzerTest.class,
 
     // cache
@@ -808,6 +815,7 @@ import org.junit.runners.Suite.SuiteClasses;
     CollectingTestListenerTest.class,
     ConsoleResultReporterTest.class,
     CountingTestResultListenerTest.class,
+    CoverageMetadataCollectorTest.class,
     DeviceFileReporterTest.class,
     FailureDescriptionTest.class,
     FileSystemLogSaverTest.class,
@@ -879,6 +887,7 @@ import org.junit.runners.Suite.SuiteClasses;
     DeviceSetupTest.class,
     DeviceStorageFillerTest.class,
     DeviceStringPusherTest.class,
+    DexMetadataExtractorTest.class,
     DisableSELinuxTargetPreparerTest.class,
     DynamicSystemPreparerTest.class,
     FastbootCommandPreparerTest.class,

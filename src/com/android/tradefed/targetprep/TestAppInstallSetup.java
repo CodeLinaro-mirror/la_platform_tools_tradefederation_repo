@@ -222,7 +222,12 @@ public class TestAppInstallSetup extends BaseTargetPreparer
     private IAbi mAbi = null;
     private Integer mUserId = null;
     private Integer mSetterUserId = null;
+
+    @Option(
+            name = "grant-permissions",
+            description = "Whether or not to auto-grant all requested permissions")
     private Boolean mGrantPermission = null;
+
     // TODO: b/367468564 - Remove this flag once we have fixed the tests so that installation
     // for the system user is no longer required when conducting tests for
     // the secondary_user_on_secondary_display user type.
@@ -576,7 +581,7 @@ public class TestAppInstallSetup extends BaseTargetPreparer
         String result = installPackage(testDevice, apkFiles);
 
         if (result != null) {
-            if (result.startsWith(INSTALL_FAILED_UPDATE_INCOMPATIBLE)) {
+            if (result.contains(INSTALL_FAILED_UPDATE_INCOMPATIBLE)) {
                 // Try to uninstall package and reinstall.
                 uninstallPackage(testDevice, packageName);
                 result = installPackage(testDevice, apkFiles);
@@ -584,7 +589,7 @@ public class TestAppInstallSetup extends BaseTargetPreparer
         }
 
         if (result != null) {
-            if (result.startsWith(INSTALL_FAILED_CONFLICTING_PROVIDER)) {
+            if (result.contains(INSTALL_FAILED_CONFLICTING_PROVIDER)) {
                 // Try to uninstall the conflicting package and reinstall this package.
                 Matcher matcher = CONFLICTING_PROVIDER_PATTERN.matcher(result);
                 if (matcher.find()) {

@@ -44,6 +44,7 @@ import com.android.tradefed.result.ITestSummaryListener;
 import com.android.tradefed.result.LogFile;
 import com.android.tradefed.result.TestDescription;
 import com.android.tradefed.result.TestSummary;
+import com.android.tradefed.result.error.InfraErrorIdentifier;
 import com.android.tradefed.result.resultdb.ResultDBReporter;
 import com.android.tradefed.result.retry.ISupportGranularResults;
 import com.android.tradefed.result.skipped.SkipReason;
@@ -210,6 +211,8 @@ public class ResultReporter
 
     private static final ImmutableSet<String> TEST_PROPERTIES_MIGRATION =
             ImmutableSet.of("board", "model", "sku", "account_id");
+
+    private static final String ACCOUNT_ID = "account_id";
 
     @Option(name = "disable", description = "Set to true if reporter is disabled")
     private boolean mDisable = false;
@@ -701,6 +704,9 @@ public class ResultReporter
                 errorDebug += String.format("code: %s", failure.getErrorIdentifier().code());
                 mFailureInfo.setErrorName(failure.getErrorIdentifier().name());
                 errorDebug += String.format(",name: %s", failure.getErrorIdentifier().name());
+            } else {
+                mFailureInfo.setErrorCode(InfraErrorIdentifier.UNDETERMINED.code());
+                mFailureInfo.setErrorName(InfraErrorIdentifier.UNDETERMINED.name());
             }
             if (failure.getOrigin() != null) {
                 mFailureInfo.setErrorOrigin(failure.getOrigin());
@@ -1962,7 +1968,9 @@ public class ResultReporter
             }
         }
         for (Property migrationProperty : mMigrationTestProperties) {
-            result.add(migrationProperty);
+            if (!ACCOUNT_ID.equals(migrationProperty.getName())) {
+                result.add(migrationProperty);
+            }
         }
         return result;
     }
