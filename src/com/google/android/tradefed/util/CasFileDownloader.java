@@ -33,6 +33,7 @@ import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.IRunUtil;
+import com.android.tradefed.util.ResourceUtil;
 import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.TimeUtil;
 import com.google.android.tradefed.build.LCUtil;
@@ -92,6 +93,7 @@ public class CasFileDownloader implements IFileDownloader {
     private static final String STATS_CHUNK_RESTORE_KEY = "chunk_restore_time_ms";
     private static final String STATS_DOWNLOAD_ERROR_KEY = "download_error";
     private static final String STATS_E2E_TIME_KEY = "e2e_time_ms";
+    private static final String STATS_NOTES_KEY = "notes";
 
     // Keys of environment variables to set local cache options.
     // Will read from the environment variables if set for easiler experiment, will move to
@@ -134,6 +136,9 @@ public class CasFileDownloader implements IFileDownloader {
     private boolean mCanFuseMountArtifact = false; // Overrules mCasKeepChunks and mCasChunksOnly.
     private boolean mCasKeepChunks = false; // Keep chunks around for chunked artifacts.
     private boolean mCasChunksOnly = false; // Download chunks only for chunked artifacts.
+
+    private static final String ADC_CREDENTIALS_RES = "/util/adc_credentials.sh";
+    private boolean mAdcCredentialsLogged = false;
 
     public void setCasRpcTimeout(
             long casRpcTimeout,
@@ -329,8 +334,7 @@ public class CasFileDownloader implements IFileDownloader {
                                 + " downloader.\n"
                                 + "Error: %s",
                         remoteFilePath, e.getMessage());
-                InvocationMetricLogger.addInvocationMetrics(
-                        InvocationMetricKey.CAS_DOWNLOAD_FILE_FAIL_COUNT, 1);
+                recordFileFailCountMetric(e);
             } catch (CasDigestConfigurationException e) {
                 CLog.w(
                         "Failed to download file %s from CAS, fallback to the original"
@@ -346,6 +350,15 @@ public class CasFileDownloader implements IFileDownloader {
         } catch (BuildRetrievalError e) {
             FileUtil.recursiveDelete(destFile);
             throw e;
+        }
+    }
+
+    private void recordFileFailCountMetric(CasDownloadException e) {
+        InvocationMetricLogger.addInvocationMetrics(
+                InvocationMetricKey.CAS_DOWNLOAD_FILE_FAIL_COUNT, 1);
+        if (e.getMessage().contains("rpc error: code = NotFound")) {
+            InvocationMetricLogger.addInvocationMetrics(
+                    InvocationMetricKey.CAS_DOWNLOAD_FILE_NOT_FOUND_COUNT, 1);
         }
     }
 
@@ -366,8 +379,7 @@ public class CasFileDownloader implements IFileDownloader {
                         "Failed to download file %s from CAS, fallback to the original"
                                 + " downloader. Error: %s",
                         relativeRemotePath, e.getMessage());
-                InvocationMetricLogger.addInvocationMetrics(
-                        InvocationMetricKey.CAS_DOWNLOAD_FILE_FAIL_COUNT, 1);
+                recordFileFailCountMetric(e);
             } catch (CasDigestConfigurationException e) {
                 CLog.w(
                         "Failed to download file %s from CAS, fallback to the original"
@@ -422,8 +434,7 @@ public class CasFileDownloader implements IFileDownloader {
                         "Failed to download file %s with include/exclude filters from CAS, "
                                 + "fallback to the original downloader. Error: %s",
                         remoteFilePath, e.getMessage());
-                InvocationMetricLogger.addInvocationMetrics(
-                        InvocationMetricKey.CAS_DOWNLOAD_FILE_FAIL_COUNT, 1);
+                recordFileFailCountMetric(e);
             } catch (CasDigestConfigurationException e) {
                 CLog.w(
                         "Failed to download file %s with include/exclude filters from CAS, "
@@ -583,11 +594,16 @@ public class CasFileDownloader implements IFileDownloader {
             }
         }
         try {
-            if (result.getStderr() != null
-                    && result.getStderr().contains("no space left on device")) {
-                throw new BuildRetrievalError(
-                        String.format("No space left on device.\n%s", result.getStderr()),
-                        InfraErrorIdentifier.NO_DISK_SPACE);
+            if (result.getStderr() != null) {
+                if (result.getStderr().contains("no space left on device")) {
+                    throw new BuildRetrievalError(
+                            String.format("No space left on device.\n%s", result.getStderr()),
+                            InfraErrorIdentifier.NO_DISK_SPACE);
+                }
+                if (result.getStderr().contains("rpc error: code = PermissionDenied")) {
+                    // Log the ADC credentials for troubleshooting.
+                    logAdcCredentials();
+                }
             }
             if (CommandStatus.TIMED_OUT.equals(result.getStatus())) {
                 InvocationMetricLogger.addInvocationMetrics(
@@ -699,6 +715,27 @@ public class CasFileDownloader implements IFileDownloader {
             InvocationMetricLogger.addInvocationMetrics(
                     InvocationMetricKey.CAS_DOWNLOAD_LOCAL_CACHE_TYPE, mCasLocalCacheType);
         }
+    }
+
+    private void logAdcCredentials() {
+        if (mAdcCredentialsLogged) {
+            return;
+        }
+        mAdcCredentialsLogged = true;
+
+        String scriptPath = "";
+        try {
+            // This script is used to check the ADC credentials inside the VM.
+            File scriptFile = FileUtil.createTempFile("adc_credentials", ".sh");
+            scriptPath = scriptFile.getAbsolutePath();
+            ResourceUtil.extractResourceToFile(ADC_CREDENTIALS_RES, scriptFile);
+            FileUtil.ensureGroupRWX(scriptFile);
+        } catch (IOException e) {
+            CLog.e(e);
+            return;
+        }
+        CommandResult result = mRunUtil.runTimedCmd(10000, scriptPath);
+        CLog.i("ADC credentials inside VM. %s", result.toString());
     }
 
     private String getInvocationId(String remoteFilePath) {
@@ -917,6 +954,11 @@ public class CasFileDownloader implements IFileDownloader {
         InvocationMetricLogger.addInvocationMetrics(
                 InvocationMetricKey.CAS_DOWNLOAD_E2E_TIME,
                 statsObject.optString(STATS_E2E_TIME_KEY, "0"));
+        if (statsObject.has(STATS_NOTES_KEY) && !statsObject.optString(STATS_NOTES_KEY).isEmpty()) {
+            InvocationMetricLogger.addInvocationMetrics(
+                    InvocationMetricKey.CAS_DOWNLOAD_NOTES,
+                    statsObject.getString(STATS_NOTES_KEY));
+        }
     }
 
     private void loadDigests(Path digestPath) throws JSONException, IOException {
