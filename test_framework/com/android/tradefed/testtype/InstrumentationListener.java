@@ -57,7 +57,7 @@ final class InstrumentationListener extends LogcatCrashResultForwarder {
     // Message from ddmlib when there is a mismatch of test cases count
     private static final String DDMLIB_UNEXPECTED_COUNT = "Instrumentation reported numtests=";
 
-    private Set<TestDescription> mTests = new HashSet<>();
+    private Set<TestDescription> mTests = new LinkedHashSet<>();
     private Map<String, String> mClassAssumptionFailure = new HashMap<>();
     private Set<TestDescription> mDuplicateTests = new HashSet<>();
     private final Collection<TestDescription> mExpectedTests;
@@ -195,8 +195,10 @@ final class InstrumentationListener extends LogcatCrashResultForwarder {
         } else if (error.getErrorMessage().startsWith(DDMLIB_SHELL_UNRESPONSIVE)) {
             String wrapMessage = "Instrumentation ran for longer than the configured timeout.";
             if (mLastStartedTest != null) {
-                wrapMessage += String.format(" The last started but unfinished test was: %s.",
-                    mLastStartedTest.toString());
+                wrapMessage +=
+                        String.format(
+                                " The last started but unfinished test was: %s.",
+                                mLastStartedTest.toString());
             }
             CLog.w("ddmlib reported error: %s.", error.getErrorMessage());
             error.setErrorMessage(wrapMessage);
@@ -252,8 +254,13 @@ final class InstrumentationListener extends LogcatCrashResultForwarder {
                     .setRetriable(false);
             super.testRunFailed(error);
         } else {
-            String runLevelError = "Method was expected to run but didn't.";
-            reportUnexecutedTestsIfNeeded(runLevelError);
+            if (mExpectedTests != null && mTests.size() < mExpectedTests.size()) {
+                String runLevelError =
+                        String.format(
+                                "Expected %d tests, but only %d ran.",
+                                mExpectedTests.size(), mTests.size());
+                reportUnexecutedTestsIfNeeded(runLevelError);
+            }
             mUnexecutedTestsReported = true;
         }
         mClassAssumptionFailure = new HashMap<String, String>();
@@ -261,12 +268,12 @@ final class InstrumentationListener extends LogcatCrashResultForwarder {
     }
 
     private void reportUnexecutedTestsIfNeeded(String runLevelError) {
-        if (mReportUnexecutedTests
-                && !mUnexecutedTestsReported
-                && mExpectedTests != null
-                && (mExpectedTests.size() > mTests.size() || !mExpectedTests.isEmpty())) {
+        if (mReportUnexecutedTests && !mUnexecutedTestsReported && mExpectedTests != null) {
             Set<TestDescription> missingTests = new LinkedHashSet<>(mExpectedTests);
             missingTests.removeAll(mTests);
+              if (missingTests.isEmpty()) {
+                return;
+              }
 
             TestDescription lastTest = mLastTest;
             String lastExecutedLog = "";
