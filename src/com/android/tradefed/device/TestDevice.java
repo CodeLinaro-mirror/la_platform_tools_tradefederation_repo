@@ -2231,6 +2231,30 @@ public class TestDevice extends NativeDevice {
                 "cmd user is-user-visible --display %d %d", displayId, userId);
     }
 
+    @Override
+    public int getUserVisibleOnDisplay(int displayId) throws DeviceNotAvailableException {
+        checkApiLevelAgainstNextRelease("getUserVisibleOnDisplay", 34);
+
+        if (!isVisibleBackgroundUsersSupported()) {
+            CLog.e("Visible background users are not supported on this device");
+            return INVALID_USER_ID;
+        }
+
+        // Note: Utilize this car specific cmd for now only because this cmd is not in Core and we
+        // need to accommodate Automotive OEMs adopting past releases.
+        // TODO(b/443148169): Move this cmd to Core so that future releases can stop relying on car
+        // specifc cmd.
+        String command = String.format("cmd car_service get-user-by-display %d", displayId);
+        String commandOutput = executeShellCommand(command);
+        try {
+            int visibleUserId = Integer.parseInt(commandOutput.trim());
+            return visibleUserId;
+        } catch (NumberFormatException e) {
+            CLog.e("Failed to parse result: %s", commandOutput);
+        }
+        return INVALID_USER_ID;
+    }
+
     private Matcher findUserInfo(String pmListUsersOutput) {
         Pattern pattern = Pattern.compile(USER_PATTERN);
         Matcher matcher = pattern.matcher(pmListUsersOutput);
@@ -2922,7 +2946,7 @@ public class TestDevice extends NativeDevice {
      * @param protectedVm true if microdroid is intended to run on protected VM.
      * @return returns true if the preconditions are satisfied, false otherwise.
      */
-    public boolean supportsMicrodroid(boolean protectedVm) throws Exception {
+    public boolean supportsMicrodroid(boolean protectedVm) throws DeviceNotAvailableException {
         CommandResult result = executeShellV2Command("getprop ro.product.cpu.abi");
         if (result.getStatus() != CommandStatus.SUCCESS) {
             return false;
@@ -3105,8 +3129,6 @@ public class TestDevice extends NativeDevice {
                                 builder.mApkPath,
                                 outApkIdsigPath,
                                 builder.mInstanceImg,
-                                "--config-path",
-                                builder.mConfigPath,
                                 dumpDt));
         if (isVirtFeatureEnabled("com.android.kvm.LLPVM_CHANGES")) {
             args.add("--instance-id-file");
@@ -3123,7 +3145,14 @@ public class TestDevice extends NativeDevice {
             args.add("--devices");
             args.add(path);
         }
-
+        if (builder.mConfigPath != null) {
+            args.add("--config-path");
+            args.add(builder.mConfigPath);
+        }
+        if (builder.mPayloadBinaryName != null) {
+            args.add("--payload-binary-name");
+            args.add(builder.mPayloadBinaryName);
+        }
         // Run the VM
         String cid = null;
         Process process = null;
@@ -3445,6 +3474,7 @@ public class TestDevice extends NativeDevice {
         private File mApkFile;
         private String mApkPath;
         private String mConfigPath;
+        private String mPayloadBinaryName;
         private String mDebugLevel;
         private int mMemoryMib;
         private Integer mNumCpus;
@@ -3464,11 +3494,21 @@ public class TestDevice extends NativeDevice {
         private String mName;
         private String mDumpDt;
 
-        /** Creates a builder for the given APK/apkPath and the payload config file in APK. */
-        private MicrodroidBuilder(File apkFile, String apkPath, @Nonnull String configPath) {
+        /** Creates a builder for the given APK/apkPath. */
+        private MicrodroidBuilder(
+                File apkFile, String apkPath, String configPath, String payloadBinaryName) {
+            if (configPath == null && payloadBinaryName == null) {
+                throw new IllegalArgumentException("Either configPath or payloadBinaryName must be"
+                        + " specified");
+            }
+            if (configPath != null && payloadBinaryName != null) {
+                throw new IllegalArgumentException("Only one of configPath or payloadBinaryName"
+                        + " can be specified");
+            }
             mApkFile = apkFile;
             mApkPath = apkPath;
             mConfigPath = configPath;
+            mPayloadBinaryName = payloadBinaryName;
             mDebugLevel = null;
             mMemoryMib = 0;
             mNumCpus = null;
@@ -3488,7 +3528,7 @@ public class TestDevice extends NativeDevice {
         /** Creates a Microdroid builder for the given APK and the payload config file in APK. */
         public static MicrodroidBuilder fromFile(
                 @Nonnull File apkFile, @Nonnull String configPath) {
-            return new MicrodroidBuilder(apkFile, null, configPath);
+            return new MicrodroidBuilder(apkFile, null, configPath, null);
         }
 
         /**
@@ -3496,7 +3536,15 @@ public class TestDevice extends NativeDevice {
          */
         public static MicrodroidBuilder fromDevicePath(
                 @Nonnull String apkPath, @Nonnull String configPath) {
-            return new MicrodroidBuilder(null, apkPath, configPath);
+            return new MicrodroidBuilder(null, apkPath, configPath, null);
+        }
+
+        /**
+         * Creates a Microdroid builder for the given apkPath and the payload binary name in APK.
+         */
+        public static MicrodroidBuilder fromDevicePathWithPayloadBinaryName(
+                @Nonnull String apkPath, @Nonnull String payloadBinaryName) {
+            return new MicrodroidBuilder(null, apkPath, null, payloadBinaryName);
         }
 
         /**

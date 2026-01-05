@@ -16,50 +16,70 @@
 package com.android.tradefed.result.resultdb;
 
 import com.android.resultdb.proto.Artifact;
-import com.android.resultdb.proto.Invocation;
 import com.android.resultdb.proto.TestResult;
-import com.android.resultdb.proto.UpdateInvocationRequest;
+import com.android.resultdb.proto.WorkUnit;
+
+import com.google.protobuf.FieldMask;
 
 /**
  * Interface for communicating with ResultDB recorder backend. The interface contains methods to
- * create and update invocations and upload test results.
+ * create and update work units and upload test results under work unit.
  */
 public interface IRecorderClient {
 
-    public Invocation updateInvocation(UpdateInvocationRequest request);
-
     /**
-     * Finalize the invocation. This method should be called after all test results and artifacts
-     * have been uploaded.
-     */
-    public Invocation finalizeInvocation();
-
-    /**
-     * Enqueue a test result to upload to ResultDB.
+     * Enqueue a work unit to report to ResultDB.
      *
-     * @param result The test result to upload.
+     * @param parentId The parent ID of the work unit.
+     * @param id The ID of the work unit.
+     * @param workUnit The work unit to upload in the CreateWorkUnitRequest.
      */
-    public void enqueueTestResult(TestResult result);
+    public void enqueueWorkUnit(String parentId, String id, WorkUnit workUnit);
 
     /**
-     * Enqueue an artifact to upload to ResultDB.
+     * Enqueue a work unit update to report to ResultDB.
      *
-     * @param artifact The artifact to upload.
+     * @param workUnit The work unit to update in the UpdateWorkUnitRequest.
+     * @param updateMask The field mask for the update.
      */
-    public void enqueueArtifact(Artifact artifact);
+    public void enqueueWorkUnitUpdate(WorkUnit workUnit, FieldMask updateMask);
 
     /**
-     * Upload an artifact to ResultDB. This is a blocking call. Prefer to use {@link
-     * #enqueueArtifact(Artifact)} if possible.
+     * Update a work unit in ResultDB.
      *
-     * @param artifact The artifact to upload.
+     * @param workUnit The work unit to update in the UpdateWorkUnitRequest.
+     * @param updateMask The field mask for the update.
      */
-    public void uploadArtifact(Artifact artifact);
+    public void updateWorkUnit(WorkUnit workUnit, FieldMask updateMask);
 
     /**
-     * Finalize the upload of test results and artifacts. This method should be called after all
-     * test results and artifacts have been enqueued. Any enqueueTestResult and enqueueArtifact
-     * calls after this method will be ignored.
+     * Enqueue a test result to report to ResultDB.
+     *
+     * @param workUnitId The work unit ID of the test result.
+     * @param result The test result to upload in the CreateTestResultRequest.
+     */
+    public void enqueueTestResult(String workUnitId, TestResult result);
+
+    /**
+     * Enqueue an artifact to report to ResultDB.
+     *
+     * @param workUnitId The work unit ID of the artifact.
+     * @param artifact The artifact to upload in the CreateArtifactRequest.
+     */
+    public void enqueueArtifact(String workUnitId, Artifact artifact);
+
+    /**
+     * Upload an artifact to ResultDB.
+     *
+     * @param workUnitId The work unit ID of the artifact.
+     * @param artifact The artifact to upload in the CreateArtifactRequest.
+     */
+    public void uploadArtifact(String workUnitId, Artifact artifact);
+
+    /**
+     * Finalize the upload of test results, artifacts and work units. This method should be called
+     * after all resources have been enqueued. Any enqueueXXX calls after this method will be
+     * ignored.
      */
     public void finalizeUpload();
 }

@@ -26,6 +26,7 @@ public enum LogDataType {
     MP4("mp4", "video/mp4", true, false),
     EAR("ear", "application/octet-stream", true, false),
     ZIP("zip", "application/zip", true, false),
+    H264("h264", "video/h264", true, false),
     SEVEN_Z("7z", "application/x-7z-compressed", true, false),
     BITS("bits", "application/octet-stream", true, false),
     JPEG("jpeg", "image/jpeg", true, false),
@@ -112,6 +113,7 @@ public enum LogDataType {
     BT_SNOOP_LOG("log", "application/octet-stream", false, false), // Bluetooth HCI snoop logs
     WINSCOPE("winscope", "application/octet-stream", true, false),
     BMP("bmp", "image/bmp", true, false),
+    WAV("wav", "audio/wav", true /* do not compress */, false),
     /* Unknown file type */
     UNKNOWN("dat", "text/plain", false, false);
 
