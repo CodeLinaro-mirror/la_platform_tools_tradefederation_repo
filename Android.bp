@@ -314,8 +314,8 @@ java_library_host {
         "auto_value_annotations",
         "google-api-services-compute",
         "google-api-services-storage",
-        "google-auth-library-credentials-1.23.0",
-        "google-auth-library-oauth2-http-1.23.0",
+        "google-auth-library-java-credentials",
+        "google-auth-library-java-oauth2_http",
         "google-http-client-jackson2-1.28.0",
         "gson",
         "jackson-core",
@@ -328,6 +328,7 @@ java_library_host {
         // TODO(b/1859290570: Delete platform-test-annotations dep
         "platform-test-annotations",
         "snakeyaml",
+        "test_configs_proto_java",
         "tf-remote-client",
         "tradefed-protos",
         "tradefed-isolation-protos",
