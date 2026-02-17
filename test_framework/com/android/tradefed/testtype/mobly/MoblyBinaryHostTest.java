@@ -83,7 +83,6 @@ public class MoblyBinaryHostTest
     private static final String ANDROID_SERIAL_VAR = "ANDROID_SERIAL";
     private static final String MOBLY_TEST_SUMMARY = "test_summary.yaml";
 
-    // TODO(b/159366744): merge this and next options.
     @Option(
             name = "mobly-par-file-name",
             description = "The binary names inside the build info to run.")
@@ -141,6 +140,14 @@ public class MoblyBinaryHostTest
                     "Use the list-tests feature to obtain the expected tests. This is necessary for"
                             + " sharding.")
     private boolean mListTests = true;
+
+    // Mobly scripts are not expected to handle "--" in command line, but wrappers are.
+    @Option(
+            name = "no-double-dash",
+            description =
+                    "If true, skip inserting '--' to the command, which allows use of existing"
+                        + " mobly scripts as-is.")
+    private boolean mNoDoubleDash = false;
 
     private ITestDevice mDevice;
     private IBuildInfo mBuildInfo;
@@ -428,8 +435,8 @@ public class MoblyBinaryHostTest
         List<String> includedTests = Collections.emptyList();
         long startTime = System.currentTimeMillis();
         if (mListTests) {
-            CommandResult list_result =
-                    getRunUtil().runTimedCmd(60000, parFilePath, "--", "--list_tests");
+            String[] command = buildCommandLineForListTests(parFilePath);
+            CommandResult list_result = getRunUtil().runTimedCmd(60000, command);
             if (!CommandStatus.SUCCESS.equals(list_result.getStatus())) {
                 String message;
                 if (CommandStatus.TIMED_OUT.equals(list_result.getStatus())) {
@@ -765,9 +772,9 @@ public class MoblyBinaryHostTest
             String filePath, String configPath, List<String> tests) {
         List<String> commandLine = new ArrayList<>();
         commandLine.add(filePath);
-        // TODO(b/166468397): some test binaries are actually a wrapper of Mobly runner and need --
-        //  to separate Python options.
-        commandLine.add("--");
+        if (!mNoDoubleDash) {
+            commandLine.add("--");
+        }
         if (configPath != null) {
             commandLine.add("--config=" + configPath);
         }
@@ -784,6 +791,17 @@ public class MoblyBinaryHostTest
         }
         // Add all the other options
         commandLine.addAll(getTestOptions());
+        return commandLine.toArray(new String[0]);
+    }
+
+    @VisibleForTesting
+    protected String[] buildCommandLineForListTests(String filePath) {
+        List<String> commandLine = new ArrayList<>();
+        commandLine.add(filePath);
+        if (!mNoDoubleDash) {
+            commandLine.add("--");
+        }
+        commandLine.add("--list_tests");
         return commandLine.toArray(new String[0]);
     }
 

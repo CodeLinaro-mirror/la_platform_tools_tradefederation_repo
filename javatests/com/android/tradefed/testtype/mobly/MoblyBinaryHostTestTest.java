@@ -519,6 +519,24 @@ public class MoblyBinaryHostTestTest {
     }
 
     @Test
+    public void testBuildCommandLineArray_withNoDoubleDash() throws Exception {
+        OptionSetter setter = new OptionSetter(mSpyTest);
+        setter.setOptionValue("no-double-dash", "true");
+        Mockito.doReturn(DEVICE_SERIAL).when(mMockDevice).getSerialNumber();
+        Mockito.doReturn(LOG_PATH).when(mSpyTest).getLogDirAbsolutePath();
+
+        String[] cmdArray = mSpyTest.buildCommandLineArray(BINARY_PATH, null);
+
+        Truth.assertThat(cmdArray)
+                .isEqualTo(
+                        new String[] {
+                            BINARY_PATH,
+                            "--device_serial=" + DEVICE_SERIAL,
+                            "--log_path=" + LOG_PATH,
+                        });
+    }
+
+    @Test
     public void testBuildCommandLineArrayWithOutConfigWithWildcardOn() throws Exception {
         OptionSetter setter = new OptionSetter(mSpyTest);
         setter.setOptionValue("mobly-par-file-name", mMoblyBinary2.getName());
@@ -1328,5 +1346,27 @@ public class MoblyBinaryHostTestTest {
         assertThat(updatedConfigString).contains(DEVICE_SERIAL_2);
         // Check if original still exists.
         assertThat(updatedConfigString).contains(LOG_PATH);
+    }
+
+    @Test
+    public void testBuildCommandLineForListTests() throws Exception {
+        String[] cmdArray = mSpyTest.buildCommandLineForListTests(BINARY_PATH);
+        Truth.assertThat(cmdArray)
+                .isEqualTo(
+                        new String[] {
+                            BINARY_PATH, "--", "--list_tests",
+                        });
+    }
+
+    @Test
+    public void testBuildCommandLineForListTests_noDoubleDash() throws Exception {
+        OptionSetter setter = new OptionSetter(mSpyTest);
+        setter.setOptionValue("no-double-dash", "true");
+        String[] cmdArray = mSpyTest.buildCommandLineForListTests(BINARY_PATH);
+        Truth.assertThat(cmdArray)
+                .isEqualTo(
+                        new String[] {
+                            BINARY_PATH, "--list_tests",
+                        });
     }
 }

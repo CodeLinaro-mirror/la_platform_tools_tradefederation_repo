@@ -168,6 +168,7 @@ public class TestInvocation implements ITestInvocation {
 
     public static final String TRADEFED_LOG_NAME = "host_log";
     public static final String TRADEFED_END_HOST_LOG = "end_host_log";
+    public static final String TRADEFED_EVENT_LOG = "event-logs";
     public static final String TRADEFED_INVOC_COMPLETE_HOST_LOG = "invoc_complete_host_log";
     private static final String TRADEFED_DELEGATED_LOG_NAME = "delegated_parent_log";
     public static final String TRADEFED_CONFIG_NAME = "tradefed-expanded-config";
@@ -223,6 +224,8 @@ public class TestInvocation implements ITestInvocation {
     private boolean mForcedStopRequestedAfterTest = false;
     private boolean mIsRemoteInvocation = false;
 
+    // True if the InvocationExecution tear down is not called yet.
+    private boolean mInvocationExecutionTearDownPending = true;
     private boolean mInvocationFailed = false;
     private boolean mDelegatedInvocation = false;
     private List<IScheduledInvocationListener> mSchedulerListeners = new ArrayList<>();
@@ -488,6 +491,7 @@ public class TestInvocation implements ITestInvocation {
             try (CloseableTraceScope ignore =
                     new CloseableTraceScope(InvocationMetricKey.test_teardown.name())) {
                 invocationPath.doTeardown(testInfo, config, listener, exception);
+                mInvocationExecutionTearDownPending = false;
             } catch (Throwable e) {
                 tearDownException = e;
                 CLog.e("Exception when tearing down invocation: %s", tearDownException.toString());
@@ -1373,7 +1377,7 @@ public class TestInvocation implements ITestInvocation {
                     InvocationMetricLogger.addInvocationPairMetrics(
                             InvocationMetricKey.TEST_TEARDOWN_PAIR, timestamp, timestamp);
                     listener.invocationSkipped(new SkipReason(skipReason, ""));
-                    reportModuleSkip(config, listener);
+                    reportModuleSkip(config, listener, skipReason);
                     reportHostLog(listener, config);
                     reportInvocationEnded(config, info.getContext(), listener, 0L);
                     // Still upload results for caching
@@ -1536,6 +1540,11 @@ public class TestInvocation implements ITestInvocation {
             // Ensure build infos are always cleaned up at the end of invocation.
             CLog.i("Cleaning up builds");
             invocationPath.cleanUpBuilds(context, config);
+            // If invocation is ended before performInvocation is called, IInvocationExecution
+            // doTeardown is not called yet. Force to call here to do proper cleanup.
+            if (mInvocationExecutionTearDownPending) {
+                invocationPath.doTeardown(info, config, listener, null);
+            }
             if (!sharding) {
                 // If we are the parent shard, we do not delete the test information
                 deleteInvocationFiles(info, config);
@@ -1643,7 +1652,7 @@ public class TestInvocation implements ITestInvocation {
 
     protected void applyDeviceAutomatedSetup(IInvocationContext context, IConfiguration config) {
         if (!config.getCommandOptions().shouldEnableDeviceSpecificSetup()) {
-            CLog.i("Skipping device automated setup due to --no-device-specific-setup");
+            CLog.i("Skipping device automated setup due to --no-enable-device-specific-setup");
             return;
         }
         CLog.i("Applying device automated setup");
@@ -1661,7 +1670,7 @@ public class TestInvocation implements ITestInvocation {
                 continue;
             }
             try {
-                if (device.isHeadlessSystemUserMode()) {
+                if (device.getApiLevel() >= 29 && device.isHeadlessSystemUserMode()) {
                     CLog.d("Applying HSUM setup for device %s", device.getSerialNumber());
                     String deviceName = context.getDeviceName(device);
                     if (deviceName == null) {
@@ -1711,7 +1720,7 @@ public class TestInvocation implements ITestInvocation {
     private void logEventsFile(File eventsLog, ITestLogger logger) {
         if (eventsLog != null && eventsLog.length() > 0) {
             try (FileInputStreamSource source = new FileInputStreamSource(eventsLog, true)) {
-                logger.testLog("event-logs", LogDataType.TF_EVENTS, source);
+                logger.testLog(TRADEFED_EVENT_LOG, LogDataType.TF_EVENTS, source);
             }
         }
         FileUtil.deleteFile(eventsLog);
@@ -2061,7 +2070,8 @@ public class TestInvocation implements ITestInvocation {
         return dnae;
     }
 
-    private void reportModuleSkip(IConfiguration config, ITestInvocationListener listener) {
+    private void reportModuleSkip(
+            IConfiguration config, ITestInvocationListener listener, String skipReason) {
         if (!config.getSkipManager().reportInvocationSkippedModule()) {
             return;
         }
@@ -2090,9 +2100,7 @@ public class TestInvocation implements ITestInvocation {
             moduleContext.addInvocationAttribute(ModuleDefinition.MODULE_NAME, moduleName);
             moduleContext.addInvocationAttribute(
                     ModuleDefinition.MODULE_ID, abi + " " + moduleName);
-            moduleContext.addInvocationAttribute(
-                    ModuleDefinition.MODULE_SKIPPED,
-                    config.getSkipManager().getInvocationSkipReason());
+            moduleContext.addInvocationAttribute(ModuleDefinition.MODULE_SKIPPED, skipReason);
             moduleContext.addInvocationAttribute(
                     ModuleDefinition.SPARSE_MODULE,
                     "true");

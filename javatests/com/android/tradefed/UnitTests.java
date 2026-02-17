@@ -402,6 +402,7 @@ import com.android.tradefed.testtype.rust.RustTestBaseTest;
 import com.android.tradefed.testtype.rust.RustTestResultParserTest;
 import com.android.tradefed.testtype.suite.AtestRunnerTest;
 import com.android.tradefed.testtype.suite.BaseTestSuiteTest;
+import com.android.tradefed.testtype.suite.ExecutionPlanSuiteRunnerTest;
 import com.android.tradefed.testtype.suite.GranularRetriableTestWrapperTest;
 import com.android.tradefed.testtype.suite.ITestSuiteIntegrationTest;
 import com.android.tradefed.testtype.suite.ITestSuiteMultiTest;
@@ -492,6 +493,7 @@ import com.android.tradefed.util.RequestUtilTest;
 import com.android.tradefed.util.ResourceUtilTest;
 import com.android.tradefed.util.RestApiHelperTest;
 import com.android.tradefed.util.RunUtilTest;
+import com.android.tradefed.util.SdkVersionUtilTest;
 import com.android.tradefed.util.SearchArtifactUtilTest;
 import com.android.tradefed.util.SerializationUtilTest;
 import com.android.tradefed.util.ShellOutputReceiverStreamTest;
@@ -1058,6 +1060,7 @@ import org.junit.runners.Suite.SuiteClasses;
     // testtype/suite
     AtestRunnerTest.class,
     BaseTestSuiteTest.class,
+    ExecutionPlanSuiteRunnerTest.class,
     GranularRetriableTestWrapperTest.class,
     ITestSuiteIntegrationTest.class,
     ITestSuiteMultiTest.class,
@@ -1157,6 +1160,7 @@ import org.junit.runners.Suite.SuiteClasses;
     RestApiHelperTest.class,
     RequestUtilTest.class,
     RunUtilTest.class,
+    SdkVersionUtilTest.class,
     SearchArtifactUtilTest.class,
     SerializationUtilTest.class,
     ShellOutputReceiverStreamTest.class,
@@ -1214,6 +1218,8 @@ import org.junit.runners.Suite.SuiteClasses;
     // util/testmapping
     TestInfoTest.class,
     TestMappingTest.class,
+
+    // isolation
 
     // monitoring
     LabResourceDeviceMonitorTest.class,

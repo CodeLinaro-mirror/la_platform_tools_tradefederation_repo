@@ -46,11 +46,13 @@ java_library {
     name: "dimensional_metrics_proto",
     srcs: ["proto/crystalball/dimensional_metrics.proto"],
     static_libs: [
-        "libprotobuf-java-lite",
+        "libprotobuf-java-full",
     ],
     proto: {
-        type: "lite",
+        type: "full",
     },
+    host_supported: true,
+    device_supported: false,
 }
 
 java_library_host {
@@ -340,6 +342,7 @@ java_library_host {
         "opencensus-java-contrib-grpc-metrics",
         "libandroid_build_v2beta1_java",
         "libandroid_build_v3_java",
+        "libandroid_build_v4_java",
     ],
     libs: [
         "loganalysis",
@@ -463,6 +466,7 @@ java_genrule_host {
         ":tradefed",
         ":tradefed-avd-util-tests",
         ":tradefed-contrib",
+        ":tradefed-isolation-tests",
         ":tradefed-tests",
         "script_help.sh",
         "tools/content_uploader.py",
@@ -506,6 +510,7 @@ phony_rule {
         "compatibility-tradefed",
         "tradefed-avd-util-tests",
         "tradefed-core",
+        "tradefed-isolation-tests",
         "tradefed-tests",
         "tradefed_win",
     ],

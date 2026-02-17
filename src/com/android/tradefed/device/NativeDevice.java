@@ -79,6 +79,7 @@ import com.android.tradefed.util.ProcessInfo;
 import com.android.tradefed.util.QuotationAwareTokenizer;
 import com.android.tradefed.util.RunInterruptedException;
 import com.android.tradefed.util.RunUtil;
+import com.android.tradefed.util.SdkVersionUtil;
 import com.android.tradefed.util.ShellOutputReceiverStream;
 import com.android.tradefed.util.SizeLimitedOutputStream;
 import com.android.tradefed.util.StringEscapeUtils;
@@ -1022,10 +1023,16 @@ public class NativeDevice
      *        device's product type cannot be found.
      */
     private String internalGetProductType(int retryAttempts) throws DeviceNotAvailableException {
-        String productType = internalGetProperty(DeviceProperties.BOARD, "product", "Product type");
-        // fallback to ro.hardware for legacy devices
-        if (Strings.isNullOrEmpty(productType)) {
-            productType = internalGetProperty(DeviceProperties.HARDWARE, "product", "Product type");
+        String productType = null;
+        try {
+            productType = internalGetProperty(DeviceProperties.BOARD, "product", "Product type");
+            // fallback to ro.hardware for legacy devices
+            if (Strings.isNullOrEmpty(productType)) {
+                productType =
+                        internalGetProperty(DeviceProperties.HARDWARE, "product", "Product type");
+            }
+        } catch (DeviceNotAvailableException e) {
+            CLog.e("Failed to get product type for %s, error: %s", getSerialNumber(), e);
         }
 
         // Things will likely break if we don't have a valid product type.  Try recovery (in case
@@ -1962,6 +1969,9 @@ public class NativeDevice
         long startTime = System.currentTimeMillis();
         InvocationMetricLogger.addInvocationMetrics(InvocationMetricKey.PUSH_FILE_COUNT, 1);
         try {
+            CLog.d(
+                    "Push file %s with size of %d bytes to the device.",
+                    localFile, localFile.length());
             if (!skipContentProvider) {
                 // Skip Content provider for user 0
                 if (isSdcardOrEmulated(remoteFilePath) && userId != 0) {
@@ -2092,7 +2102,7 @@ public class NativeDevice
             String path = StringEscapeUtils.escapeShell(deviceFilePath);
             // Escape spaces to handle filename with spaces
             path = path.replaceAll(" ", "\\ ");
-            executeShellCommand(String.format("rm -rf %s", StringEscapeUtils.escapeShell(path)));
+            executeShellCommand(String.format("rm -rf %s", path));
         } finally {
             InvocationMetricLogger.addInvocationMetrics(
                     InvocationMetricKey.DELETE_DEVICE_FILE_TIME,
@@ -2888,6 +2898,16 @@ public class NativeDevice
         } else {
             return executeLongFastbootCommand("format", partition);
         }
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public CommandResult fastbootOemRamdumpNow() {
+        return simpleFastbootCommand(
+            mOptions.getFastbootOutputTimeout(),
+            buildFastbootCommand("oem", "ramdump", "now"));
     }
 
     /**
@@ -5209,6 +5229,16 @@ public class NativeDevice
             // ignore, return unknown instead
         }
         return apiLevel;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public int getApiLevelFull() throws DeviceNotAvailableException {
+        String sdkFull = getProperty(DeviceProperties.SDK_FULL_VERSION);
+        if (sdkFull != null) {
+            return SdkVersionUtil.parseFullVersion(sdkFull);
+        }
+        return UNKNOWN_API_LEVEL;
     }
 
     /** {@inheritDoc} */
