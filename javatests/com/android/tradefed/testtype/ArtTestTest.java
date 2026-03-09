@@ -65,10 +65,13 @@ public class ArtTestTest {
     @Mock TestInformation mTestInfo;
 
     static class ArtTestForTesting extends ArtTest {
+        public static final List<String> TAGS = Arrays.asList("root", "no-root");
+
         Test[] mockInput() {
             return new Test[] {
                 new Test(
                         "001-HelloWorld#1f5cdb07",
+                        TAGS,
                         Arrays.asList("setup#compile-boot-image"),
                         new Command(
                                 "push",
@@ -79,10 +82,11 @@ public class ArtTestTest {
                                 "001-HelloWorld/1f5cdb07.sh",
                                 "/data/local/tmp/art/test/1f5cdb07/run.sh"),
                         new Command("shell", "sh", "/data/local/tmp/art/test/1f5cdb07/run.sh")),
-                new Test("002-Foo#1f5cdb08", new ArrayList<>()),
-                new Test("003-Bar#1f5cdb09", new ArrayList<>()),
+                new Test("002-Foo#1f5cdb08", TAGS, new ArrayList<>()),
+                new Test("003-Bar#1f5cdb09", TAGS, new ArrayList<>()),
                 new Test(
                         "setup#compile-boot-image",
+                        TAGS,
                         new ArrayList<>(),
                         new Command("push", "setup.sh", "/data/local/tmp/art/setup.sh"),
                         new Command("shell", "rm", "-rf", "/data/local/tmp/art/test"),
@@ -117,6 +121,7 @@ public class ArtTestTest {
 
         // Implement mocked methods by just always returning SUCCESS (no device is needed).
         CommandResult success = new CommandResult(CommandStatus.SUCCESS);
+        when(mDevice.executeShellCommand(eq("cat /proc/cpuinfo"))).thenReturn("processor: 8\n");
         when(mDevice.pushFile(any(), any())).thenReturn(true);
         when(mDevice.pushDir(any(), any())).thenReturn(true);
         when(mDevice.executeShellV2Command(any(), anyLong(), any(), anyInt())).thenReturn(success);
@@ -124,6 +129,10 @@ public class ArtTestTest {
 
         // Run the test.
         mTest.run(info, mListener);
+        for (ArtTest.Test test : mTest.mTests) {
+            assertTrue(test.mResult.isPresent());
+            assertTrue(test.mResult.get());
+        }
 
         // Check the recorded behaviour of test.  We expected the following commands to be executed:
         verify(mDevice)

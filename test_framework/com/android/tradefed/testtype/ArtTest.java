@@ -103,16 +103,22 @@ import java.util.zip.ZipFile;
 public class ArtTest implements IShardableTest, IAbiReceiver, ITestFilterReceiver {
     private static final int ADB_TIMEOUT = 900;
     private static final int ADB_RETRIES = 3;
+    private static final int ADB_PUSH_RETRIES = 7;
 
     protected TestInformation mTestInfo;
+    protected ITestDevice mDevice;
     protected File mRunnerDir;
     protected List<Test> mTests = new ArrayList<>();
     protected int mShardIndex = 0;
     protected int mShardCount = 1;
 
     private IAbi mAbi;
+    private boolean mIsRoot = false;
     private Set<String> mIncludeFilters = new TreeSet<>();
     private Set<String> mExcludeFilters = new TreeSet<>();
+
+    @Option(name = "include-tags", description = "Run tests with these JSON test tags only")
+    private Set<String> mIncludeTags = new TreeSet<>();
 
     @Option(name = "testJobs", description = "The number of parallel adb shell commands")
     private int mTestJobs = 0;
@@ -197,9 +203,12 @@ public class ArtTest implements IShardableTest, IAbiReceiver, ITestFilterReceive
     public void run(TestInformation testInfo, ITestInvocationListener listener)
             throws DeviceNotAvailableException {
         mTestInfo = testInfo;
+        mDevice = testInfo.getDevice();
         File tmp_dir = null;
         ExecutorService executor = null;
         try {
+            init();
+
             try {
                 tmp_dir = FileUtil.createTempDir("art-tf-");
                 mRunnerDir = extractTarBall(tmp_dir);
@@ -211,7 +220,6 @@ public class ArtTest implements IShardableTest, IAbiReceiver, ITestFilterReceive
 
             long startTime = System.currentTimeMillis();
             try {
-                init();
                 clean();
                 int jobs = mTestJobs + mPushJobs;
                 CLog.i("Using %s threads (testJobs:%s, pushJobs:%s)", jobs, mTestJobs, mPushJobs);
@@ -254,6 +262,7 @@ public class ArtTest implements IShardableTest, IAbiReceiver, ITestFilterReceive
     }
 
     void init() throws DeviceNotAvailableException {
+        mIsRoot = mDevice.enableAdbRoot();
         if (mTestJobs == 0) {
             mTestJobs = (int) getDeviceCpuCount();
         }
@@ -307,10 +316,15 @@ public class ArtTest implements IShardableTest, IAbiReceiver, ITestFilterReceive
         // Filter tests by name and abi.
         List<Test> tests =
                 allTests.values().stream()
-                        .sorted(Comparator.comparing(a -> a.mName))
                         .filter(test -> shouldIncludeTest(test.mName))
+                        .filter(test -> test.mTags.containsAll(mIncludeTags))
                         .filter(test -> mAbi == null || test.mTags.contains(mAbi.getName()))
+                        .filter(test -> test.mTags.contains(mIsRoot ? "root" : "no-root"))
+                        .sorted(Comparator.comparing(a -> a.mName))
                         .collect(Collectors.toList());
+        if (tests.isEmpty()) {
+            throw new RuntimeException("No tests found that match filters");
+        }
 
         // Shuffle tests in a deterministic and well-distributed way.
         // This will uniformly spread expensive tests over time and over shards.
@@ -379,40 +393,39 @@ public class ArtTest implements IShardableTest, IAbiReceiver, ITestFilterReceive
 
         Test() {}
 
-        Test(String name, List<String> deps, Command... commands) {
+        Test(String name, List<String> tags, List<String> deps, Command... commands) {
             mName = name;
+            mTags.addAll(tags);
             mDependencies.addAll(deps);
             mCommands.addAll(Arrays.asList(commands));
         }
     }
 
-    Boolean run(Test test, ITestInvocationListener listener) throws DeviceNotAvailableException {
+    boolean run(Test test, ITestInvocationListener listener) throws DeviceNotAvailableException {
         synchronized (test) {
             // Check if the test has already completed (e.g., as a dependency of another test)
             if (test.mResult.isPresent()) {
                 return test.mResult.get();
             }
 
-            String error = null;
+            TestDescription testId = TestDescription.fromString(test.mName);
             for (Test dep : test.mResolvedDependencies) {
                 if (!run(dep, listener)) {
-                    error = "Dependency '" + dep + "' failed";
-                    break;
+                    synchronized (listener) {
+                        listener.testIgnored(testId);
+                    }
+                    return false;
                 }
             }
 
-            TestDescription testId = TestDescription.fromString(test.mName);
+            String error = null;
             long startTime = System.currentTimeMillis();
             try {
-                if (error == null) {
-                    CLog.i("Running ART test %s", test.mName);
-                }
-                if (error == null) {
-                    try {
-                        error = executeCommands(test.mCommands);
-                    } catch (InterruptedException e) {
-                        throw new RuntimeException(e);
-                    }
+                CLog.i("Running ART test %s", test.mName);
+                try {
+                    error = executeCommands(test.mCommands);
+                } catch (InterruptedException e) {
+                    throw new RuntimeException(e);
                 }
             } catch (DeviceNotAvailableException e) {
                 error = e.toString();
@@ -450,7 +463,6 @@ public class ArtTest implements IShardableTest, IAbiReceiver, ITestFilterReceive
 
     String executeCommands(List<Command> commands)
             throws DeviceNotAvailableException, InterruptedException {
-        ITestDevice device = mTestInfo.getDevice();
         for (Command cmd : commands) {
             if (cmd.mKind.equals("push")) {
                 if (cmd.mArgs.size() != 2) {
@@ -461,14 +473,8 @@ public class ArtTest implements IShardableTest, IAbiReceiver, ITestFilterReceive
 
                 mPushSemaphore.acquire();
                 try {
-                    if (src.isDirectory()) {
-                        if (!device.pushDir(src, dst)) {
-                            return "Failed to push directory '" + src + "'";
-                        }
-                    } else {
-                        if (!device.pushFile(src, dst)) {
-                            return "Failed to push file '" + src + "'";
-                        }
+                    if (!adbPush(src, dst)) {
+                        return "Failed to push '" + src + "'";
                     }
                 } finally {
                     mPushSemaphore.release();
@@ -478,7 +484,7 @@ public class ArtTest implements IShardableTest, IAbiReceiver, ITestFilterReceive
                 try {
                     String shellCmd = String.join(" ", cmd.mArgs);
                     CommandResult res =
-                            device.executeShellV2Command(
+                            mDevice.executeShellV2Command(
                                     shellCmd, ADB_TIMEOUT, TimeUnit.SECONDS, ADB_RETRIES);
                     if (res.getStatus() != CommandStatus.SUCCESS) {
                         return String.format(
@@ -495,13 +501,26 @@ public class ArtTest implements IShardableTest, IAbiReceiver, ITestFilterReceive
     }
 
     void clean() throws DeviceNotAvailableException {
-        ITestDevice device = mTestInfo.getDevice();
-        device.enableAdbRoot(); // Ensure we have the rights to delete everything.
-        device.deleteFile("/data/local/tmp/art");
+        mDevice.deleteFile("/data/local/tmp/art");
+    }
+
+    boolean adbPush(File src, String dst) throws DeviceNotAvailableException {
+        for (int i = 0; i < ADB_PUSH_RETRIES; i++) {
+            if (src.isDirectory() ? mDevice.pushDir(src, dst) : mDevice.pushFile(src, dst)) {
+                return true;
+            }
+            CLog.e("Retry push %s -> %s", src, dst);
+            try {
+                TimeUnit.SECONDS.sleep(1 << i); // Explonential increase.
+            } catch (InterruptedException e) {
+                throw new RuntimeException(e);
+            }
+        }
+        return false;
     }
 
     // Check device health by executing trivial shell command.
-    Boolean adbPing() {
+    boolean adbPing() {
         try {
             String cmd = "echo ping";
             CommandResult res = mTestInfo.getDevice().executeShellV2Command(cmd);

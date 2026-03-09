@@ -1023,10 +1023,16 @@ public class NativeDevice
      *        device's product type cannot be found.
      */
     private String internalGetProductType(int retryAttempts) throws DeviceNotAvailableException {
-        String productType = internalGetProperty(DeviceProperties.BOARD, "product", "Product type");
-        // fallback to ro.hardware for legacy devices
-        if (Strings.isNullOrEmpty(productType)) {
-            productType = internalGetProperty(DeviceProperties.HARDWARE, "product", "Product type");
+        String productType = null;
+        try {
+            productType = internalGetProperty(DeviceProperties.BOARD, "product", "Product type");
+            // fallback to ro.hardware for legacy devices
+            if (Strings.isNullOrEmpty(productType)) {
+                productType =
+                        internalGetProperty(DeviceProperties.HARDWARE, "product", "Product type");
+            }
+        } catch (DeviceNotAvailableException e) {
+            CLog.e("Failed to get product type for %s, error: %s", getSerialNumber(), e);
         }
 
         // Things will likely break if we don't have a valid product type.  Try recovery (in case
@@ -2895,6 +2901,16 @@ public class NativeDevice
     }
 
     /**
+     * {@inheritDoc}
+     */
+    @Override
+    public CommandResult fastbootOemRamdumpNow() {
+        return simpleFastbootCommand(
+            mOptions.getFastbootOutputTimeout(),
+            buildFastbootCommand("oem", "ramdump", "now"));
+    }
+
+    /**
      * Evaluate the given fastboot result to determine if recovery mode needs to be entered
      *
      * @param fastbootResult the {@link CommandResult} from a fastboot command
@@ -4347,14 +4363,10 @@ public class NativeDevice
         @Nullable
         String formatRebootCommand(@Nullable String reason) {
             if (this == REBOOT_FULL) {
-                return Strings.isNullOrEmpty(reason) ? null : reason;
+                return Strings.isNullOrEmpty(reason) ? "" : reason;
             } else {
                 return Strings.isNullOrEmpty(reason) ? mRebootTarget : mRebootTarget + "," + reason;
             }
-        }
-
-        String getAdbRebootCommand(@Nullable String reason) {
-            return Strings.isNullOrEmpty(reason) ? mRebootTarget : mRebootTarget + "," + reason;
         }
 
         @Override
@@ -4440,7 +4452,7 @@ public class NativeDevice
      */
     protected RebootDeviceAction createRebootDeviceAction(
             RebootMode rebootMode, @Nullable final String reason) {
-        String mode = rebootMode.getAdbRebootCommand(reason);
+        String mode = rebootMode.formatRebootCommand(reason);
         String adbRebootCommand = String.format("reboot %s", mode);
         adbRebootCommand = adbRebootCommand.trim();
         final String[] fullCmd = buildAdbShellCommand(adbRebootCommand, false, false);

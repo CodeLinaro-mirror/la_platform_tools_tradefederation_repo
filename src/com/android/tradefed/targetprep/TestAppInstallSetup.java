@@ -76,6 +76,13 @@ import java.util.stream.Stream;
 public class TestAppInstallSetup extends BaseTargetPreparer
         implements IAbiReceiver, IDiscoverDependencies, IIncrementalSetup {
 
+    /**
+     * The key for a {@link TestInformation} property that contains a comma-separated list of
+     * package names of installed APKs. This is used to communicate the list of installed packages
+     * to other preparers, such as {@link RunOnSecondaryUserTargetPreparer}.
+     */
+    public static final String INSTALLED_PACKAGES_KEY = "INSTALLED_PACKAGES_KEY";
+
     /** The mode the apk should be install in. */
     private enum InstallMode {
         FULL,
@@ -94,6 +101,16 @@ public class TestAppInstallSetup extends BaseTargetPreparer
             "INSTALL_FAILED_CONFLICTING_PROVIDER";
     private static final Pattern CONFLICTING_PROVIDER_PATTERN =
         Pattern.compile("is already used by (?<packageName>[A-Za-z0-9\\.]+)");
+
+    // An error message that occurs when the install type is incompatible with some other
+    // installation flags supplied for the operation; or other circumstances such as trying to
+    // upgrade a system app via an Incremental or instant app install. When this occurs, the package
+    // is removed from the device so that installation can continue like normal.
+    private static final String INSTALL_FAILED_SESSION_INVALID = "INSTALL_FAILED_SESSION_INVALID";
+    private static final Pattern REPLACE_FULL_WITH_INSTANT_PATTERN =
+            Pattern.compile(
+                    "Can't replace full app with instant app: (?<packageName>[A-Za-z0-9\\.]+) for"
+                        + " user");
 
     @VisibleForTesting static final String TEST_FILE_NAME_OPTION = "test-file-name";
 
@@ -456,6 +473,20 @@ public class TestAppInstallSetup extends BaseTargetPreparer
             Map<File, String> appFilesAndPackages = resolveApkFiles(testInfo, apkFileNames);
             installer(testInfo, appFilesAndPackages);
         }
+
+        // Record the package names of all installed APKs. This allows other preparers to know
+        // which packages to make available for other users.
+        for (String packageName : mPackagesInstalled) {
+            String currentPackages = testInfo.properties().get(INSTALLED_PACKAGES_KEY);
+            if (currentPackages == null) {
+                currentPackages = "";
+            }
+            if (!currentPackages.isEmpty()) {
+                currentPackages += ",";
+            }
+            currentPackages += packageName;
+            testInfo.properties().put(INSTALLED_PACKAGES_KEY, currentPackages);
+        }
     }
 
     /**
@@ -592,6 +623,18 @@ public class TestAppInstallSetup extends BaseTargetPreparer
             if (result.contains(INSTALL_FAILED_CONFLICTING_PROVIDER)) {
                 // Try to uninstall the conflicting package and reinstall this package.
                 Matcher matcher = CONFLICTING_PROVIDER_PATTERN.matcher(result);
+                if (matcher.find()) {
+                    String oldPackageName = matcher.group("packageName");
+                    uninstallPackage(testDevice, oldPackageName);
+                    result = installPackage(testDevice, apkFiles);
+                }
+            }
+        }
+
+        if (result != null) {
+            if (result.contains(INSTALL_FAILED_SESSION_INVALID)) {
+                // Try to uninstall the package in full mode and reinstall in instant mode.
+                Matcher matcher =  REPLACE_FULL_WITH_INSTANT_PATTERN.matcher(result);
                 if (matcher.find()) {
                     String oldPackageName = matcher.group("packageName");
                     uninstallPackage(testDevice, oldPackageName);
