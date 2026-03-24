@@ -233,6 +233,8 @@ public class InvocationMetricLogger {
         FLASHSTATION_DOWNLOAD_SIZE("flashstation_download_size_bytes", true),
         FLASHSTATION_VERSION("flashstation_version", false),
         DOWNLOAD_PERMIT_LATENCY("download_permit_latency_ms", true),
+        // A pair of "wait_time:hold_time" for a download permit.
+        DOWNLOAD_PERMIT_LATENCY_PAIR("download_permit_latency_pair", true),
         // Unzipping metrics
         UNZIP_TESTS_DIR_TIME("unzip_tests_dir_time_ms", true),
         UNZIP_TESTS_DIR_COUNT("unzip_tests_dir_count", true),
@@ -365,6 +367,7 @@ public class InvocationMetricLogger {
         TEST_ARTIFACT_NOT_CHANGED("test_artifact_not_changed", true),
         PURE_DEVICE_IMAGE_UNCHANGED("pure_device_image_unchanged", true),
         TEST_ARTIFACT_CHANGE_ONLY("test_artifact_change_only", true),
+        TEST_ARTIFACT_USED_HEURISTIC("test_artifact_used_heuristic", true),
         PARTIAL_SKIP_MODULE_UNCHANGED_COUNT("partial_skip_module_unchanged_count", true),
         WORKDIR_DIFFS_IN_COMMON("workdir_diffs_in_common", true),
         WOKRDIR_MODULE_WITH_DIFFS("workdir_module_with_diffs", true),
