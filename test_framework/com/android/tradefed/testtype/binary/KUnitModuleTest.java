@@ -123,19 +123,13 @@ public class KUnitModuleTest extends ExecutableTargetTest {
                         KernelModuleUtils.installModule(
                                 getDevice(), modulePath, "", getTimeoutPerBinaryMs());
             } catch (TargetSetupError e) {
-                String errorMessage =
-                        String.format(
-                                "KUnit module installation failed for %s: %s",
-                                kunitModule, e.toString());
-                CLog.e(errorMessage);
-                // Report a module-level failure
-                FailureDescription failure =
+                String errorMessage = e.toString();
+                listener.testStarted(description);
+                listener.testFailed(
+                        description,
                         FailureDescription.create(errorMessage)
-                                .setFailureStatus(FailureStatus.TEST_FAILURE)
-                                .setErrorIdentifier(e.getErrorId())
-                                .setOrigin(e.getOrigin())
-                                .setCause(e);
-                listener.testRunFailed(failure);
+                                .setFailureStatus(FailureStatus.TEST_FAILURE));
+                listener.testEnded(description, new HashMap<String, Metric>());
                 return;
             }
 
@@ -151,11 +145,12 @@ public class KUnitModuleTest extends ExecutableTargetTest {
                                 "No KTAP results generated in '%s' for module '%s'",
                                 KUNIT_DEBUGFS_PATH, kunitModule);
                 CLog.e(errorMessage);
-                // Report a module-level failure
-                FailureDescription failure =
+                listener.testStarted(description);
+                listener.testFailed(
+                        description,
                         FailureDescription.create(errorMessage)
-                                .setFailureStatus(FailureStatus.TEST_FAILURE);
-                listener.testRunFailed(failure);
+                                .setFailureStatus(FailureStatus.TEST_FAILURE));
+                listener.testEnded(description, new HashMap<String, Metric>());
             }
 
             List<String> ktapResultsList = new ArrayList<>();
