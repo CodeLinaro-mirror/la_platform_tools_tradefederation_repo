@@ -762,7 +762,7 @@ public class PerfettoGenericPostProcessor extends BasePostProcessor {
                                         entry.getKey().getName(),
                                         String.valueOf(i + 1));
                     } else {
-                        metricKeyRoot = String.join(METRIC_SEP, entry.getKey().getName());
+                        metricKeyRoot = entry.getKey().getName();
                     }
                     if (listMetrics.get(i) instanceof Message) {
                         Map<String, Metric.Builder> messageMetrics =
