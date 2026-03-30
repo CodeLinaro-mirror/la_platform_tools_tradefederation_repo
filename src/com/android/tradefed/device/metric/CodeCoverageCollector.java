@@ -167,6 +167,10 @@ public final class CodeCoverageCollector extends BaseDeviceMetricCollector
 
         for (ITestDevice device : getRealDevices()) {
             try (AdbRootElevator adbRoot = new AdbRootElevator(device)) {
+                if (isJavaCoverageEnabled()) {
+                    getJavaCoverageFlusher(device).forceCoverageFlushSystemServer();
+                }
+
                 if (mConfiguration.getCoverageOptions().isCoverageFlushEnabled()) {
                     if (isJavaCoverageEnabled()) {
                         getJavaCoverageFlusher(device).forceCoverageFlush();
@@ -387,7 +391,8 @@ public final class CodeCoverageCollector extends BaseDeviceMetricCollector
             // Remaining bytes for arguments:
             // ARG_MAX - env_bytes - (num_env_vars * pointer_size) - safety_margin
             // safety_margin is 4KB, which is the typical memory page size on Android.
-            String cmd = "echo $(( $(getconf ARG_MAX) - $(env | wc -c) - $(env | wc -l) * 8 - 4096 ))";
+            String cmd =
+                    "echo $(( $(getconf ARG_MAX) - $(env | wc -c) - $(env | wc -l) * 8 - 4096 ))";
             String result = device.executeShellCommand(cmd);
             return Long.parseLong(result);
         } catch (Exception e) {

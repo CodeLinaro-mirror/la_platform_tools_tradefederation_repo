@@ -118,6 +118,15 @@ public class JavaCodeCoverageFlusher {
     }
 
     /**
+     * Forces a flush of Java coverage data from system_server.
+     *
+     * @throws DeviceNotAvailableException
+     */
+    public void forceCoverageFlushSystemServer() throws DeviceNotAvailableException {
+        mDevice.executeShellCommand("cmd coverage dump /data/misc/trace/system_server.ec");
+    }
+
+    /**
      * Forces a flush of Java coverage data from processes running on the device.
      *
      * @return a list of the coverage files generated on the device.
@@ -145,10 +154,6 @@ public class JavaCodeCoverageFlusher {
                 coverageFiles.add(outputPath);
             }
         }
-
-        // Flush coverage for system_server.
-        mDevice.executeShellCommand("cmd coverage dump /data/misc/trace/system_server.ec");
-        coverageFiles.add("/data/misc/trace/system_server.ec");
 
         // Allow time for the system to fully write coverage to disk before pulling measurements.
         // This reduces the rate of incomplete coverage measurements received.
