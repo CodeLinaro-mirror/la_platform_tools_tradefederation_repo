@@ -300,9 +300,11 @@ public class ArtTest implements IShardableTest, IAbiReceiver, ITestFilterReceive
         Map<String, Test> allTests = new TreeMap<>();
         for (File jsonFile : mRunnerDir.listFiles((d, n) -> n.endsWith(".json"))) {
             Gson gson = new Gson();
-            for (Test test : gson.fromJson(FileUtil.readStringFromFile(jsonFile), Test[].class)) {
+            Test[] tests = gson.fromJson(FileUtil.readStringFromFile(jsonFile), Test[].class);
+            for (Test test : tests) {
                 allTests.put(test.mName, test);
             }
+            CLog.i("Loaded %s tests from %s", tests.length, jsonFile);
         }
 
         // Finish object initialization.
@@ -314,8 +316,15 @@ public class ArtTest implements IShardableTest, IAbiReceiver, ITestFilterReceive
         }
 
         // Filter tests by name and abi.
+        CLog.i("Shard %s/%s", mShardIndex, mShardCount);
+        CLog.i("Include filter: %s", mIncludeFilters);
+        CLog.i("Exclude filter: %s", mExcludeFilters);
+        CLog.i("Include tags: %s", mIncludeTags);
+        CLog.i("Abi: %s", mAbi);
+        CLog.i("Is root: %s", mIsRoot);
         List<Test> tests =
                 allTests.values().stream()
+                        .filter(t -> Math.floorMod(t.mName.hashCode(), mShardCount) == mShardIndex)
                         .filter(test -> shouldIncludeTest(test.mName))
                         .filter(test -> test.mTags.containsAll(mIncludeTags))
                         .filter(test -> mAbi == null || test.mTags.contains(mAbi.getName()))
@@ -325,6 +334,7 @@ public class ArtTest implements IShardableTest, IAbiReceiver, ITestFilterReceive
         if (tests.isEmpty()) {
             throw new RuntimeException("No tests found that match filters");
         }
+        CLog.i("Collected %s tests", tests.size());
 
         // Shuffle tests in a deterministic and well-distributed way.
         // This will uniformly spread expensive tests over time and over shards.
@@ -334,14 +344,6 @@ public class ArtTest implements IShardableTest, IAbiReceiver, ITestFilterReceive
             Stream<Integer> permutation = indices.sorted(Comparator.comparingInt(hash));
             final List<Test> testsCopy = tests; // Effectively final copy for lambda
             tests = permutation.map(i -> testsCopy.get(i)).collect(Collectors.toList());
-        }
-
-        // Filter tests for this shard.
-        if (mShardCount > 1) {
-            Stream<Integer> indices = IntStream.range(0, tests.size()).boxed();
-            Stream<Integer> shard = indices.filter(i -> i % mShardCount == mShardIndex);
-            final List<Test> testsCopy = tests; // Effectively final copy for lambda
-            tests = shard.map(i -> testsCopy.get(i)).collect(Collectors.toList());
         }
 
         // Also include all dependencies recursively.
@@ -408,26 +410,24 @@ public class ArtTest implements IShardableTest, IAbiReceiver, ITestFilterReceive
                 return test.mResult.get();
             }
 
-            String error = null;
+            TestDescription testId = TestDescription.fromString(test.mName);
             for (Test dep : test.mResolvedDependencies) {
                 if (!run(dep, listener)) {
-                    error = "Dependency '" + dep + "' failed";
-                    break;
+                    synchronized (listener) {
+                        listener.testIgnored(testId);
+                    }
+                    return false;
                 }
             }
 
-            TestDescription testId = TestDescription.fromString(test.mName);
+            String error = null;
             long startTime = System.currentTimeMillis();
             try {
-                if (error == null) {
-                    CLog.i("Running ART test %s", test.mName);
-                }
-                if (error == null) {
-                    try {
-                        error = executeCommands(test.mCommands);
-                    } catch (InterruptedException e) {
-                        throw new RuntimeException(e);
-                    }
+                CLog.i("Running ART test %s", test.mName);
+                try {
+                    error = executeCommands(test.mCommands);
+                } catch (InterruptedException e) {
+                    throw new RuntimeException(e);
                 }
             } catch (DeviceNotAvailableException e) {
                 error = e.toString();

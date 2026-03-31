@@ -219,6 +219,8 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
     private boolean mUseModuleResultsForwarder = false;
 
     private boolean mRemoveModuleBuffering = false;
+
+    private boolean mCollectKernelLog = false;
     private boolean mHasFailures = false;
 
     @VisibleForTesting
@@ -852,6 +854,7 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
                         maxRunLimit,
                         mUseModuleResultsForwarder,
                         mRemoveModuleBuffering,
+                        mCollectKernelLog,
                         mTargetPreparerRetryCount);
         retriableTest.setModuleId(getId());
         retriableTest.setMarkTestsSkipped(skipTestCases);
@@ -958,10 +961,11 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
 
         // Only report the mismatch if there were no error during the run.
         if (runFailureMessages.isEmpty() && totalExpectedTests != numResults) {
+            String qualifier = (numResults < totalExpectedTests) ? "only" : "somehow";
             String error =
                     String.format(
-                            "Module %s only ran %d out of %d expected tests.",
-                            getId(), numResults, totalExpectedTests);
+                            "Module %s %s ran %d out of %d expected tests.",
+                            getId(), qualifier, numResults, totalExpectedTests);
             FailureDescription mismatch =
                     FailureDescription.create(error)
                             .setFailureStatus(FailureStatus.TEST_FAILURE)
@@ -1698,5 +1702,9 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
 
     public void setRemoveModuleBuffering(boolean removeModuleBuffering) {
         mRemoveModuleBuffering = removeModuleBuffering;
+    }
+
+    public void setCollectKernelLog(boolean collectKernelLog) {
+        mCollectKernelLog = collectKernelLog;
     }
 }
