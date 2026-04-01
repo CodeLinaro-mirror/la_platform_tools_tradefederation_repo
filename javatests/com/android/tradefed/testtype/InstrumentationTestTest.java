@@ -417,10 +417,10 @@ public class InstrumentationTestTest {
                         any(IRemoteAndroidTestRunner.class), any(ITestLifeCycleReceiver.class));
         doNothing()
                 .when(mInstrumentationTest)
-                .installOrchestratorHelperApks(any(TestInformation.class));
+                .SetupDeviceForOrchestrator(any(TestInformation.class));
         doNothing()
                 .when(mInstrumentationTest)
-                .cleanUpOrchestratorHelperApks(any(TestInformation.class));
+                .CleanupOrchestratorFromDevice(any(TestInformation.class));
 
         mInstrumentationTest.run(mTestInfo, mMockListener);
         verify(mMockListener, atLeastOnce()).testRunFailed(any(FailureDescription.class));

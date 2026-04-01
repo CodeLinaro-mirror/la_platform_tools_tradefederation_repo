@@ -28,7 +28,7 @@ import java.util.List;
  */
 public class AndroidTestOrchestratorRemoteTestRunner extends RemoteAndroidTestRunner {
     private static final String SERVICES_APK_PACKAGE = "androidx.test.services";
-    private static final String SHELL_MAIN_CLASS = "androidx.test.services.shellexecutor.ShellMain";
+    private static final String SHELL_MAIN_CLASS = "androidx.test.services.shellexecutor.LocalSocketShellMain";
     private static final String ORCHESTRATOR_PACKAGE = "androidx.test.orchestrator";
     private static final String ORCHESTRATOR_CLASS =
             "androidx.test.orchestrator.AndroidTestOrchestrator";
