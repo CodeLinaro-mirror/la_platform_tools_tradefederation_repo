@@ -59,7 +59,6 @@ import com.android.tradefed.result.proto.TestRecordProto.FailureStatus;
 import com.android.tradefed.retry.IRetryDecision;
 import com.android.tradefed.retry.RetryStrategy;
 import com.android.tradefed.targetprep.BuildError;
-import com.android.tradefed.targetprep.ITargetPreparer;
 import com.android.tradefed.targetprep.TargetSetupError;
 import com.android.tradefed.targetprep.TestAppInstallSetup;
 import com.android.tradefed.util.AbiFormatter;
@@ -68,7 +67,6 @@ import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.ListInstrumentationParser;
 import com.android.tradefed.util.ListInstrumentationParser.InstrumentationTarget;
 import com.android.tradefed.util.ResourceUtil;
-import com.android.tradefed.targetprep.DisableSELinuxTargetPreparer;
 import com.android.tradefed.util.StringEscapeUtils;
 
 import com.google.common.annotations.VisibleForTesting;
@@ -403,9 +401,6 @@ public class InstrumentationTest
 
     private IConfiguration mConfiguration = null;
     private List<IMetricCollector> mCollectors = new ArrayList<>();
-    // Used only if orchestrator is requested as the orchestrator requires opening a local
-    // socket between processes.
-    private ITargetPreparer mSELinuxTargetPreparer = new DisableSELinuxTargetPreparer();
 
     /** {@inheritDoc} */
     @Override
@@ -866,9 +861,8 @@ public class InstrumentationTest
     }
 
     @VisibleForTesting
-    void SetupDeviceForOrchestrator(TestInformation testInfo) {
+    void installOrchestratorHelperApks(TestInformation testInfo) {
         try {
-            mSELinuxTargetPreparer.setUp(testInfo);
             mOrchestratorSetup = installApk("test-orchestrator-normalized.apk", testInfo);
             mTestServicesSetup = installApk("test-services-normalized.apk", testInfo);
         } catch (IOException | BuildError | TargetSetupError | DeviceNotAvailableException e) {
@@ -914,7 +908,7 @@ public class InstrumentationTest
             mOrchestrator = false;
         }
         if (mOrchestrator) {
-            SetupDeviceForOrchestrator(testInfo);
+            installOrchestratorHelperApks(testInfo);
         }
         mRunner =
                 createRemoteAndroidTestRunner(
@@ -930,14 +924,13 @@ public class InstrumentationTest
             mDevice.uninstallPackage(mPackageName);
         }
         if (mOrchestrator) {
-            CleanupOrchestratorFromDevice(testInfo);
+            cleanUpOrchestratorHelperApks(testInfo);
         }
     }
 
     @VisibleForTesting
-    void CleanupOrchestratorFromDevice(TestInformation testInfo)
+    void cleanUpOrchestratorHelperApks(TestInformation testInfo)
             throws DeviceNotAvailableException {
-        mSELinuxTargetPreparer.tearDown(testInfo, null);
         mOrchestratorSetup.tearDown(testInfo, null);
         mTestServicesSetup.tearDown(testInfo, null);
     }
