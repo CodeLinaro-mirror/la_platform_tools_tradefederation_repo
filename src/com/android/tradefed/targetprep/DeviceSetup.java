@@ -449,18 +449,10 @@ public class DeviceSetup extends BaseTargetPreparer implements IExternalDependen
     private Map<String, String> mPreviousSecureSettings = new HashMap<>();
     private Map<String, String> mPreviousGlobalSettings = new HashMap<>();
 
-    @Option(
-            name = "run-command-before-settings",
-            description =
-                    "Run an adb shell command before settings are applied. Option may be repeated")
     protected List<String> mRunCommandBeforeSettings = new ArrayList<>();
 
-    private List<String> mBuiltInCommandBeforeSettings = new ArrayList<>();
-
-    @Option(
-            name = "run-command",
-            description =
-                    "Run an adb shell command after settings are applied. Option may be repeated")
+    @Option(name = "run-command",
+            description = "Run an adb shell command. Option may be repeated")
     protected List<String> mRunCommandAfterSettings = new ArrayList<>();
 
     @Option(name = "disconnect-wifi-after-test",
@@ -603,7 +595,6 @@ public class DeviceSetup extends BaseTargetPreparer implements IExternalDependen
         // Change system props (will reboot device)
         changeSystemProps(device);
         // Run commands designated to be run before changing settings
-        runCommands(device, mBuiltInCommandBeforeSettings);
         runCommands(device, mRunCommandBeforeSettings);
         List<Callable<Boolean>> callableTasks = new ArrayList<>();
 
@@ -873,14 +864,11 @@ public class DeviceSetup extends BaseTargetPreparer implements IExternalDependen
         setSettingForBinaryState(mAutoRotate, mSystemSettings, "accelerometer_rotation", "1", "0");
 
         if (device.getApiLevel() < 22) {
-            setCommandForBinaryState(
-                    mBatterySaver,
-                    mBuiltInCommandBeforeSettings,
-                    "dumpsys battery set usb 0",
-                    null);
+            setCommandForBinaryState(mBatterySaver, mRunCommandBeforeSettings,
+                "dumpsys battery set usb 0", null);
         } else {
-            setCommandForBinaryState(
-                    mBatterySaver, mBuiltInCommandBeforeSettings, "dumpsys battery unplug", null);
+            setCommandForBinaryState(mBatterySaver, mRunCommandBeforeSettings,
+                "dumpsys battery unplug", null);
         }
         setSettingForBinaryState(mBatterySaver, mGlobalSettings, "low_power", "1", "0");
 
@@ -952,8 +940,7 @@ public class DeviceSetup extends BaseTargetPreparer implements IExternalDependen
         }
 
         if (mDisableDeviceConfigSync) {
-            mBuiltInCommandBeforeSettings.add(
-                    "device_config set_sync_disabled_for_tests persistent");
+            mRunCommandBeforeSettings.add("device_config set_sync_disabled_for_tests persistent");
         }
     }
 
