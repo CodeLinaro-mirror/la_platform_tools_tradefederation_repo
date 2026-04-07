@@ -320,6 +320,7 @@ public class InvocationMetricLogger {
         CAS_CONVERTER_FAILURE_COUNT("cas_converter_failure_count", true),
         CAS_CLIENT_NOT_EXECUTABLE_COUNT("cas_client_not_executable_count", true),
         CAS_CACHE_DIR_NOT_IN_TEMP_DIR("cas_cache_dir_not_in_temp_dir", false),
+        CAS_PARTIAL_DOWNLOAD_FALLBACK_METRICS("cas_partial_download_fallback_metrics", true),
 
         // Download Cache
         CACHE_HIT_COUNT("cache_hit_count", true),
@@ -332,6 +333,7 @@ public class InvocationMetricLogger {
         // Ab downloader metrics
         AB_BUILD_GET_API_TIME("ab_build_get_api_time", true),
         AB_DOWNLOAD_SIZE_ELAPSED_TIME("ab_download_size_elapsed_time", true),
+        AB_DOWNLOAD_METRICS("ab_download_metrics", true),
         ZIP_PARTIAL_DOWNLOAD_CACHE_HIT("zip_partial_download_cache_hit", true),
         DOWNLOAD_BOTH_ZIPS_AND_TS("download_both_zips_and_ts", true),
         AB_LIST_API_TIME_PAIR("ab_list_api_time_pair", true),
