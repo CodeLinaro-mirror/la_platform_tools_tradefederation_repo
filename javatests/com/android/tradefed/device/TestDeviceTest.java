@@ -42,7 +42,6 @@ import com.android.ddmlib.AdbCommandRejectedException;
 import com.android.ddmlib.IDevice;
 import com.android.ddmlib.IDevice.DeviceState;
 import com.android.ddmlib.IShellOutputReceiver;
-import com.android.ddmlib.InstallReceiver;
 import com.android.ddmlib.RawImage;
 import com.android.ddmlib.ShellCommandUnresponsiveException;
 import com.android.ddmlib.TimeoutException;
@@ -1776,59 +1775,40 @@ public class TestDeviceTest {
      */
     @Test
     public void testInstallPackage_grant_runtimePermissionSupported() throws Exception {
-        mTestDevice =
-                new TestableTestDevice() {
-                    @Override
-                    InstallReceiver createInstallReceiver() {
-                        InstallReceiver receiver = new InstallReceiver();
-                        receiver.processNewLines(new String[] {"Success"});
-                        return receiver;
-                    }
-                };
         final String apkFile = "foo.apk";
         setMockIDeviceRuntimePermissionSupported();
         setMockIDeviceAppOpsToPersist();
+        CommandResult adbSuccessResult = new CommandResult(CommandStatus.SUCCESS);
+        setAdbInstallCommandExepectations(adbSuccessResult);
 
         assertNull(mTestDevice.installPackage(new File(apkFile), true, true));
-        verify(mMockIDevice, times(1))
-                .installPackage(
-                        Mockito.contains(apkFile),
-                        Mockito.eq(true),
-                        Mockito.any(),
-                        Mockito.eq(TestDevice.INSTALL_TIMEOUT_MINUTES),
-                        Mockito.eq(TestDevice.INSTALL_TIMEOUT_TO_OUTPUT_MINUTES),
-                        Mockito.eq(TimeUnit.MINUTES),
-                        Mockito.eq("-g"));
+        verify(mMockRunUtil, times(1))
+                .runTimedCmd(
+                        Mockito.anyLong(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq(MOCK_DEVICE_SERIAL),
+                        Mockito.eq("install"),
+                        Mockito.eq("-r"),
+                        Mockito.eq("-g"),
+                        Mockito.anyString());
     }
 
     /** Test installing an apk that times out without any messages. */
     @Test
     public void testInstallPackage_timeout() throws Exception {
-        mTestDevice =
-                new TestableTestDevice() {
-                    @Override
-                    InstallReceiver createInstallReceiver() {
-                        InstallReceiver receiver = new InstallReceiver();
-                        receiver.processNewLines(new String[] {});
-                        return receiver;
-                    }
-                };
         final String apkFile = "foo.apk";
         setMockIDeviceRuntimePermissionSupported();
         setMockIDeviceAppOpsToPersist();
+        CommandResult adbResult = new CommandResult(CommandStatus.TIMED_OUT);
+        adbResult.setStderr(
+                String.format("Installation of %s timed out", new File(apkFile).getAbsolutePath()));
+        setAdbInstallCommandExepectations(adbResult);
 
-        assertEquals(
-                String.format("Installation of %s timed out", new File(apkFile).getAbsolutePath()),
-                mTestDevice.installPackage(new File(apkFile), true, true));
-        verify(mMockIDevice, times(1))
-                .installPackage(
-                        Mockito.contains(apkFile),
-                        Mockito.eq(true),
-                        Mockito.any(),
-                        Mockito.eq(TestDevice.INSTALL_TIMEOUT_MINUTES),
-                        Mockito.eq(TestDevice.INSTALL_TIMEOUT_TO_OUTPUT_MINUTES),
-                        Mockito.eq(TimeUnit.MINUTES),
-                        Mockito.eq("-g"));
+        assertTrue(
+                mTestDevice
+                        .installPackage(new File(apkFile), true, true)
+                        .contains("without communication success"));
     }
 
     /**
@@ -1839,28 +1819,22 @@ public class TestDeviceTest {
      */
     @Test
     public void testInstallPackage_noGrant_runtimePermissionSupported() throws Exception {
-        mTestDevice =
-                new TestableTestDevice() {
-                    @Override
-                    InstallReceiver createInstallReceiver() {
-                        InstallReceiver receiver = new InstallReceiver();
-                        receiver.processNewLines(new String[] {"Success"});
-                        return receiver;
-                    }
-                };
         final String apkFile = "foo.apk";
         setMockIDeviceRuntimePermissionSupported();
         setMockIDeviceAppOpsToPersist();
+        CommandResult adbSuccessResult = new CommandResult(CommandStatus.SUCCESS);
+        setAdbInstallCommandExepectations(adbSuccessResult);
 
         assertNull(mTestDevice.installPackage(new File(apkFile), true, false));
-        verify(mMockIDevice, times(1))
-                .installPackage(
-                        Mockito.contains(apkFile),
-                        Mockito.eq(true),
-                        Mockito.any(),
-                        Mockito.eq(TestDevice.INSTALL_TIMEOUT_MINUTES),
-                        Mockito.eq(TestDevice.INSTALL_TIMEOUT_TO_OUTPUT_MINUTES),
-                        Mockito.eq(TimeUnit.MINUTES));
+        verify(mMockRunUtil, times(1))
+                .runTimedCmd(
+                        Mockito.anyLong(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq(MOCK_DEVICE_SERIAL),
+                        Mockito.eq("install"),
+                        Mockito.eq("-r"),
+                        Mockito.anyString());
     }
 
     /**
