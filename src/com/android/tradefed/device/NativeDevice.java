@@ -553,6 +553,10 @@ public class NativeDevice
                     mResult = new CommandResult(CommandStatus.EXCEPTION);
                     mResult.setStderr(e.getMessage());
                 }
+            } finally {
+                if (watcher != null && watcher.isAlive()) {
+                    watcher.interrupt();
+                }
             }
 
             if (mResult.getStatus() == CommandStatus.EXCEPTION) {
@@ -1260,13 +1264,15 @@ public class NativeDevice
         performDeviceAction(String.format("shell %s", command), action, MAX_RETRY_ATTEMPTS);
     }
 
-    /**
-     * {@inheritDoc}
-     */
+    /** {@inheritDoc} */
     @Override
-    public void executeShellCommand(final String command, final IShellOutputReceiver receiver,
-            final long maxTimeToOutputShellResponse, final TimeUnit timeUnit,
-            final int retryAttempts) throws DeviceNotAvailableException {
+    public void executeShellCommand(
+            final String command,
+            final IShellOutputReceiver receiver,
+            final long maxTimeToOutputShellResponse,
+            final TimeUnit timeUnit,
+            final int retryAttempts)
+            throws DeviceNotAvailableException {
         DeviceAction action =
                 new DeviceAction() {
                     @Override
@@ -1283,7 +1289,6 @@ public class NativeDevice
                 };
         performDeviceAction(String.format("shell %s", command), action, retryAttempts);
     }
-
     /** {@inheritDoc} */
     @Override
     public void executeShellCommand(
@@ -1313,25 +1318,34 @@ public class NativeDevice
             final int retryAttempts,
             final boolean skipReceiverWatcher)
             throws DeviceNotAvailableException {
-        DeviceAction action =
-                new DeviceAction() {
-                    @Override
-                    public boolean run()
-                            throws TimeoutException,
-                                    IOException,
-                                    AdbCommandRejectedException,
-                                    ShellCommandUnresponsiveException {
-                        getIDevice()
-                                .executeShellCommand(
-                                        command,
-                                        receiver,
-                                        maxTimeoutForCommand,
-                                        maxTimeToOutputShellResponse,
-                                        timeUnit);
-                        return true;
-                    }
-                };
-        performDeviceAction(String.format("shell %s", command), action, retryAttempts);
+        CLog.i("ExecuteShellCommand: %s", command);
+        ShellOutputReceiverStream outputReceiverStream = new ShellOutputReceiverStream(receiver);
+        boolean parseExitStatus = !isShellV2Support() && getOptions().useExitStatusWorkaround();
+
+        final String[] fullCmd = buildAdbShellCommand(command, parseExitStatus, true);
+        AdbShellAction adbAction =
+                new AdbShellAction(
+                        fullCmd,
+                        null,
+                        outputReceiverStream,
+                        outputReceiverStream,
+                        timeUnit.toMillis(maxTimeoutForCommand),
+                        timeUnit.toMillis(maxTimeToOutputShellResponse),
+                        skipReceiverWatcher ? null : receiver);
+        try {
+            performDeviceAction(String.format("shell %s", fullCmd[4]), adbAction, retryAttempts);
+        } catch (DeviceNotAvailableException e) {
+            throw e;
+        } finally {
+            receiver.flush();
+        }
+
+        if (parseExitStatus) {
+            postProcessExitStatus(adbAction.mResult);
+        }
+        if (!CommandStatus.SUCCESS.equals(adbAction.mResult.getStatus())) {
+            CLog.e("Execute Shell Command (%s) failed.", command);
+        }
     }
 
     /** {@inheritDoc} */
