@@ -29,6 +29,7 @@ import com.android.tradefed.device.IDeviceMonitor.DeviceLister;
 import com.android.tradefed.device.IManagedTestDevice.DeviceEventResponse;
 import com.android.tradefed.device.cloud.VmRemoteDevice;
 import com.android.tradefed.device.server.AndroidDebugBridge.IDeviceChangeListener;
+import com.android.tradefed.device.server.DeviceImpl;
 import com.android.tradefed.host.IHostOptions;
 import com.android.tradefed.invoker.tracing.CloseableTraceScope;
 import com.android.tradefed.log.ILogRegistry.EventType;
@@ -321,7 +322,7 @@ public class DeviceManager implements IDeviceManager {
         mManagedDeviceListener = new ManagedDeviceListener();
         if (mEnableAdbDeviceTracker) {
             CLog.i("Using new AdbDeviceTracker for device event detection.");
-            mAdbDeviceTracker = new AdbDeviceTracker();
+            mAdbDeviceTracker = new AdbDeviceTracker(mAdbPath);
             mAdbDeviceTracker.addListener(mManagedDeviceListener);
             mAdbDeviceTrackerThread = new Thread(mAdbDeviceTracker, "AdbDeviceTrackerThread");
             mAdbDeviceTrackerThread.setDaemon(true);
@@ -1394,32 +1395,22 @@ public class DeviceManager implements IDeviceManager {
         @Override
         public void deviceConnected(String serial, String state) {
             CLog.d("Tracker reported CONNECTED for %s", serial);
-            // Look up the full ddmlib IDevice object from the still-running bridge.
-            IDevice device = findDeviceBySerial(serial);
-            if (device != null) {
-                // Delegate to the common handler logic.
-                handleDeviceConnected(device);
-            } else {
-                CLog.w(
-                        "AdbDeviceTracker reported serial %s, but it was not found in"
-                                + " AndroidDebugBridge.",
-                        serial);
-            }
+            DeviceState deviceState = mapAdbState(state);
+            IDevice device = new DeviceImpl(serial, deviceState);
+            handleDeviceConnected(device);
         }
 
         /** {@inheritDoc} */
         @Override
         public void deviceChanged(String serial, String newState) {
             CLog.d("Tracker reported CHANGED for %s", serial);
-            IDevice device = findDeviceBySerial(serial);
-            if (device != null) {
-                handleDeviceChanged(device);
-            } else {
-                CLog.w(
-                        "AdbDeviceTracker reported change for %s, but it was not found in"
-                                + " AndroidDebugBridge.",
-                        serial);
+            DeviceState deviceState = mapAdbState(newState);
+            IDevice device = new DeviceImpl(serial, deviceState);
+            IManagedTestDevice testDevice = mManagedDeviceList.find(serial);
+            if (testDevice != null) {
+                testDevice.setIDevice(device);
             }
+            handleDeviceChanged(device);
         }
 
         /** {@inheritDoc} */
@@ -1438,35 +1429,27 @@ public class DeviceManager implements IDeviceManager {
             }
         }
 
-        /** Helper to find a live ddmlib IDevice object from the bridge using its serial. */
-        private IDevice findDeviceBySerial(String serial) {
-            if (mAdbBridge == null) {
-                return null;
+        private DeviceState mapAdbState(String state) {
+            if (state != null) {
+                state = state.toLowerCase();
             }
-
-            final long timeout = 5000; // Wait up to 5 seconds
-            final long pollInterval = 200; // Check every 200ms
-            long startTime = System.currentTimeMillis();
-
-            while (System.currentTimeMillis() - startTime < timeout) {
-                for (IDevice d : mAdbBridge.getDevices()) {
-                    if (serial.equals(d.getSerialNumber())) {
-                        CLog.d(
-                                "Found IDevice for serial %s after %d ms.",
-                                serial, (System.currentTimeMillis() - startTime));
-                        return d;
-                    }
-                }
-                // Device not found yet, sleep and retry
-                RunUtil.getDefault().sleep(pollInterval);
+            if ("device".equals(state)) {
+                return DeviceState.ONLINE;
+            } else if ("offline".equals(state)) {
+                return DeviceState.OFFLINE;
+            } else if ("bootloader".equals(state)) {
+                return DeviceState.BOOTLOADER;
+            } else if ("recovery".equals(state)) {
+                return DeviceState.RECOVERY;
+            } else if ("unauthorized".equals(state)) {
+                return DeviceState.UNAUTHORIZED;
+            } else if ("sideload".equals(state)) {
+                return DeviceState.SIDELOAD;
             }
-
-            CLog.w(
-                    "Timed out waiting for AndroidDebugBridge to create an IDevice for serial %s.",
-                    serial);
-            return null;
+            return DeviceState.OFFLINE; // Fallback
         }
 
+        /** Helper to find a live ddmlib IDevice object from the bridge using its serial. */
         private void handleDeviceChanged(IDevice idevice) {
             IManagedTestDevice testDevice = mManagedDeviceList.findOrCreate(idevice);
             if (testDevice == null) {

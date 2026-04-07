@@ -41,14 +41,15 @@ import java.util.regex.Pattern;
  */
 public class AdbDeviceTracker implements Runnable {
 
-    // Regex to find a 'devices {' block in the output. The DOTALL flag allows '.' to match
+    // Regex to find a 'device {' block in the output. The DOTALL flag allows '.' to match
     // newlines.
     private static final Pattern DEVICE_BLOCK_PATTERN =
-            Pattern.compile("devices\\s*\\{\\s*([^}]+)\\}", Pattern.DOTALL);
+            Pattern.compile("device(?:s)?\\s*\\{\\s*([^}]+)\\}", Pattern.DOTALL);
     // Regex to extract a quoted value from a key, e.g., from 'serial: "12345"' it extracts '12345'.
     private static final Pattern SERIAL_PATTERN = Pattern.compile("serial:\\s*\"([^\"]+)\"");
-    private static final Pattern STATE_PATTERN = Pattern.compile("state:\\s*\"([^\"]+)\"");
+    private static final Pattern STATE_PATTERN = Pattern.compile("state:\\s*\"?([A-Z_]+)\"?");
     private final IRunUtil mRunUtil;
+    private final String mAdbPath;
     private volatile boolean mIsRunning = true;
 
     // Use a CopyOnWriteArrayList for thread-safe listener management. This is efficient
@@ -61,8 +62,9 @@ public class AdbDeviceTracker implements Runnable {
     private final Map<String, String> mKnownDeviceStates = new HashMap<>();
 
     /** Creates a new AdbDeviceTracker. */
-    public AdbDeviceTracker() {
+    public AdbDeviceTracker(String adbPath) {
         mRunUtil = RunUtil.getDefault();
+        mAdbPath = adbPath;
     }
 
     /**
@@ -101,7 +103,7 @@ public class AdbDeviceTracker implements Runnable {
                 // Use RunUtil to start the command in the background. This is a long-running
                 // command that streams output indefinitely.
                 adbTrackProcess =
-                        mRunUtil.runCmdInBackground("adb", "track-devices", "--proto-text");
+                        mRunUtil.runCmdInBackground(mAdbPath, "track-devices", "--proto-text");
 
                 // Use a try-with-resources block to ensure the reader is always closed.
                 try (BufferedReader reader =
@@ -109,13 +111,33 @@ public class AdbDeviceTracker implements Runnable {
                                 new InputStreamReader(adbTrackProcess.getInputStream()))) {
                     StringBuilder messageBuffer = new StringBuilder();
                     String line;
+                    int expectedLength = -1;
                     while ((line = reader.readLine()) != null && mIsRunning) {
+                        // If we haven't read the length prefix yet, try to read it from the first
+                        // line.
+                        if (expectedLength == -1) {
+                            if (line.length() >= 4) {
+                                String lengthStr = line.substring(0, 4);
+                                try {
+                                    // The first 4 bytes are hex length of the protobuf payload.
+                                    expectedLength = Integer.parseInt(lengthStr, 16);
+                                    // Strip the length prefix from the line for processing.
+                                    line = line.substring(4);
+                                } catch (NumberFormatException e) {
+                                    // Ignore or log at lower level
+                                }
+                            }
+                        }
+
+                        // Accumulate lines. readLine() strips newlines, so we add them back.
                         messageBuffer.append(line).append("\n");
-                        // A blank line signifies the end of a message burst from adb.
-                        if (line.trim().isEmpty() && messageBuffer.length() > 1) {
+
+                        // Check if we have read the full message based on the expected length.
+                        if (expectedLength != -1 && messageBuffer.length() >= expectedLength) {
                             processDeviceList(messageBuffer.toString());
-                            // Reset buffer for the next message.
+                            // Reset buffer and length for the next message burst.
                             messageBuffer.setLength(0);
+                            expectedLength = -1;
                         }
                     }
                 }
@@ -144,14 +166,12 @@ public class AdbDeviceTracker implements Runnable {
     private void processDeviceList(String protoText) {
         Map<String, String> newSnapshot = new HashMap<>();
         Matcher blockMatcher = DEVICE_BLOCK_PATTERN.matcher(protoText);
-
-        // Find each 'devices { ... }' block in the text
+        // Find each 'device { ... }' block in the text
         while (blockMatcher.find()) {
             String deviceBlock = blockMatcher.group(1);
 
             Matcher serialMatcher = SERIAL_PATTERN.matcher(deviceBlock);
             Matcher stateMatcher = STATE_PATTERN.matcher(deviceBlock);
-
             if (serialMatcher.find() && stateMatcher.find()) {
                 String serial = serialMatcher.group(1);
                 String state = stateMatcher.group(1);
