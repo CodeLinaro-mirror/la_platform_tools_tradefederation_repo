@@ -34,6 +34,7 @@ import com.android.tradefed.config.OptionDef;
 import com.android.tradefed.config.OptionSetter;
 import com.android.tradefed.config.filter.GetPreviousPassedHelper;
 import com.android.tradefed.device.DeviceNotAvailableException;
+import com.android.tradefed.device.IDeviceRecovery;
 import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.device.NativeDevice;
 import com.android.tradefed.device.SnapuserdWaitPhase;
@@ -82,6 +83,7 @@ import com.android.tradefed.testtype.IDeviceTest;
 import com.android.tradefed.testtype.IInvocationContextReceiver;
 import com.android.tradefed.testtype.IRemoteTest;
 import com.android.tradefed.testtype.ITestFilterReceiver;
+import com.android.tradefed.testtype.ITestInformationReceiver;
 import com.android.tradefed.testtype.retry.IAutoRetriableTest;
 import com.android.tradefed.testtype.suite.BaseTestSuite;
 import com.android.tradefed.testtype.suite.ITestSuite;
@@ -233,7 +235,11 @@ public class InvocationExecution implements IInvocationExecution {
                 if (info != null) {
                     info.setDeviceSerial(device.getSerialNumber());
                     testInfo.getContext().addDeviceBuildInfo(currentDeviceName, info);
-                    device.setRecovery(deviceConfig.getDeviceRecovery());
+                    IDeviceRecovery recovery = deviceConfig.getDeviceRecovery();
+                    if (recovery instanceof ITestInformationReceiver) {
+                        ((ITestInformationReceiver) recovery).setTestInformation(testInfo);
+                    }
+                    device.setRecovery(recovery);
                 } else {
                     CLog.logAndDisplay(
                             LogLevel.WARN,
