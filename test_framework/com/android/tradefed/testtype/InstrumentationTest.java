@@ -156,6 +156,13 @@ public class InstrumentationTest
                             + " androidx-orchestrator.")
     private boolean mOrchestrator = false;
 
+  @Option(
+      name = "local-socket-orchestrator",
+      description =
+          "Uses local socket architecture to improve orchestrator resiliency against the Low Memory"
+              + " Killer (LMK). Note: Requires disabling SELinux.")
+  private boolean mUseLocalSocketOrchestrator = false;
+
     /**
      * @deprecated use shell-timeout or test-timeout option instead.
      */
@@ -666,6 +673,11 @@ public class InstrumentationTest
         mOrchestrator = useOrchestrator;
     }
 
+    /** Sets the --orchestrator option */
+    public void useLocalSocketOrchestrator(boolean useLocalSocketOrchestrator) {
+        mUseLocalSocketOrchestrator = useLocalSocketOrchestrator;
+    }
+
     /** Sets the --rerun-from-file option. */
     public void setReRunUsingTestFile(boolean reRunUsingTestFile) {
         mReRunUsingTestFile = reRunUsingTestFile;
@@ -767,7 +779,7 @@ public class InstrumentationTest
             } else {
                 runner =
                         new AndroidTestOrchestratorRemoteTestRunner(
-                                packageName, runnerName, device);
+                                packageName, runnerName, device, mUseLocalSocketOrchestrator ? "LocalSocketShellMain" : "ShellMain");
             }
             if (!runOptions.isEmpty()) {
                 runner.setRunOptions(runOptions);
@@ -861,12 +873,22 @@ public class InstrumentationTest
     }
 
     @VisibleForTesting
-    void installOrchestratorHelperApks(TestInformation testInfo) {
+    void SetupDeviceForOrchestrator(TestInformation testInfo) {
         try {
+            if (mUseLocalSocketOrchestrator) {
+                // Ensure SELinux is disabled to prevent permission errors.
+                String result = getDevice().executeShellCommand("getenforce");
+                if (result != null && result.trim().equalsIgnoreCase("Enforcing")) {
+                    throw new TargetSetupError(
+                            "Local-socket orchestrator requires SELinux to be permissive.",
+                            getDevice().getDeviceDescriptor(),
+                            InfraErrorIdentifier.OPTION_CONFIGURATION_ERROR);
+                }
+            }
             mOrchestratorSetup = installApk("test-orchestrator-normalized.apk", testInfo);
             mTestServicesSetup = installApk("test-services-normalized.apk", testInfo);
         } catch (IOException | BuildError | TargetSetupError | DeviceNotAvailableException e) {
-            throw new IllegalStateException("Could not install test orchestrator", e);
+            throw new IllegalStateException("Could not setup the device for orchestrator", e);
         }
     }
 
@@ -907,8 +929,15 @@ public class InstrumentationTest
             // support the dry-mode, which means we need to switch over to the default mode.
             mOrchestrator = false;
         }
+        if (!mOrchestrator && mUseLocalSocketOrchestrator) {
+            // LocalSocketOrchestrator is a variation of the orchestrator. Having it enabled while
+            // not enabling the orchestrator is a no-op so throw an error to save the user time.
+            throw new HarnessRuntimeException(
+                    "Local-socket orchestrator can't be used without enabling the orchestrator.",
+                    InfraErrorIdentifier.OPTION_CONFIGURATION_ERROR);
+        }
         if (mOrchestrator) {
-            installOrchestratorHelperApks(testInfo);
+            SetupDeviceForOrchestrator(testInfo);
         }
         mRunner =
                 createRemoteAndroidTestRunner(
@@ -924,12 +953,12 @@ public class InstrumentationTest
             mDevice.uninstallPackage(mPackageName);
         }
         if (mOrchestrator) {
-            cleanUpOrchestratorHelperApks(testInfo);
+            CleanupOrchestratorFromDevice(testInfo);
         }
     }
 
     @VisibleForTesting
-    void cleanUpOrchestratorHelperApks(TestInformation testInfo)
+    void CleanupOrchestratorFromDevice(TestInformation testInfo)
             throws DeviceNotAvailableException {
         mOrchestratorSetup.tearDown(testInfo, null);
         mTestServicesSetup.tearDown(testInfo, null);

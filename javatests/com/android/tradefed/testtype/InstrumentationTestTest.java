@@ -53,6 +53,7 @@ import com.android.tradefed.invoker.IInvocationContext;
 import com.android.tradefed.invoker.InvocationContext;
 import com.android.tradefed.invoker.TestInformation;
 import com.android.tradefed.metrics.proto.MetricMeasurement.Metric;
+import com.android.tradefed.result.ddmlib.AndroidTestOrchestratorRemoteTestRunner;
 import com.android.tradefed.result.ByteArrayInputStreamSource;
 import com.android.tradefed.result.CollectingTestListener;
 import com.android.tradefed.result.FailureDescription;
@@ -396,6 +397,17 @@ public class InstrumentationTestTest {
         assertThat(mInstrumentationTest.isOrchestrator()).isFalse();
     }
 
+    @Test
+    public void testRun_LocalSocketOrchestratorHasCorrectClass() throws Exception {
+        mInstrumentationTest.setOrchestrator(true);
+        mInstrumentationTest.useLocalSocketOrchestrator(true);
+        AndroidTestOrchestratorRemoteTestRunner runner =
+                (AndroidTestOrchestratorRemoteTestRunner)
+                        mInstrumentationTest.createRemoteAndroidTestRunner(
+                                "", "", mMockIDevice, mTestInfo);
+        assertThat(runner.getAmInstrumentCommand()).contains("LocalSocketShellMain");
+    }
+
     /** Ensure test-suites fail when no tests are run in orchestrator mode */
     @Test
     public void testRun_runShouldFailIfNoTestExecutedInOrchestrator() throws Exception {
@@ -417,10 +429,10 @@ public class InstrumentationTestTest {
                         any(IRemoteAndroidTestRunner.class), any(ITestLifeCycleReceiver.class));
         doNothing()
                 .when(mInstrumentationTest)
-                .installOrchestratorHelperApks(any(TestInformation.class));
+                .SetupDeviceForOrchestrator(any(TestInformation.class));
         doNothing()
                 .when(mInstrumentationTest)
-                .cleanUpOrchestratorHelperApks(any(TestInformation.class));
+                .CleanupOrchestratorFromDevice(any(TestInformation.class));
 
         mInstrumentationTest.run(mTestInfo, mMockListener);
         verify(mMockListener, atLeastOnce()).testRunFailed(any(FailureDescription.class));
