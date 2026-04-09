@@ -61,6 +61,7 @@ public class LogcatOnFailureCollector extends BaseDeviceMetricCollector {
     private boolean runInitDone = false;
     private int mCurrentCount = 0;
     private boolean mFirstThrottle = true;
+    private long mCurrentTestStartTime = 0;
     private boolean mCurrentTestFailed = false;
     private boolean mCurrentTestRunFailed = false;
 
@@ -105,9 +106,7 @@ public class LogcatOnFailureCollector extends BaseDeviceMetricCollector {
 
     @Override
     public void onTestStart(DeviceMetricData testData) {
-        if (isDefaultMetricCollectionEnabled()) {
-            collectCurrentOffsets(MetricCollectionLevel.TEST_CASE);
-        }
+        mCurrentTestStartTime = System.currentTimeMillis();
         mCurrentTestFailed = false;
     }
 
@@ -171,6 +170,7 @@ public class LogcatOnFailureCollector extends BaseDeviceMetricCollector {
                 }
             }
         }
+        mCurrentTestStartTime = 0;
     }
 
     @Override
@@ -248,10 +248,21 @@ public class LogcatOnFailureCollector extends BaseDeviceMetricCollector {
                 continue;
             }
             // If supported get the logcat buffer, even if device is offline to get the buffer
-            saveLogcatSource(
-                    testName,
-                    receiver.getLogcatData(size, mOffset.get(device).getOffset(level)),
-                    device.getSerialNumber());
+            if (MetricCollectionLevel.TEST_CASE.equals(level)) {
+                // Do not use offset for test level since offsets always shift. use the test start
+                // time instead. Also add extra 2 seconds buffer to the start time to account for
+                // result reporting overhead.
+                saveLogcatSource(
+                        testName,
+                        receiver.getLogcatData(size, mCurrentTestStartTime - 2000L),
+                        device.getSerialNumber());
+
+            } else {
+                saveLogcatSource(
+                        testName,
+                        receiver.getLogcatData(size, mOffset.get(device).getOffset(level)),
+                        device.getSerialNumber());
+            }
         }
     }
 
