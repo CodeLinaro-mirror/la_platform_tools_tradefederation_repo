@@ -28,6 +28,7 @@ import com.android.tradefed.result.error.InfraErrorIdentifier;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.TimeUtil;
 
+import com.google.android.ci.build.shadow.api.gax.rpc.NotFoundException;
 import com.google.android.ci.build.v4.BuildArtifactServiceClient;
 import com.google.android.ci.build.v4.GetBuildArtifactRequest;
 import com.google.android.ci.build.v4.GetBuildArtifactResponse;
@@ -225,19 +226,26 @@ public class AndroidBuildFetcher {
                             outputFile.length(),
                             elapsedTime);
                     break;
-                } catch (IOException ioe) {
+                } catch (NotFoundException | IOException e) {
                     retry =
                             System.currentTimeMillis() - startTime
                                     < MAX_RETRY_CONSIDERED_MILLISECONDS;
                     if (!retry) {
-                        throw ioe;
+                        throw e;
                     }
                     InvocationMetricLogger.addInvocationMetrics(
                             InvocationMetricKey.DOWNLOAD_RETRY_COUNT, 1);
                 }
+
             } while (retry);
+        } catch (NotFoundException e) {
+            throw new BuildRetrievalError(
+                    String.format("Artifact not found: %s", resourceId),
+                    e,
+                    InfraErrorIdentifier.ARTIFACT_DOWNLOAD_ERROR);
         } catch (IOException e) {
             ErrorIdentifier errorIdentifier = InfraErrorIdentifier.ARTIFACT_DOWNLOAD_ERROR;
+
             if (e.getMessage().contains("No space left on device")) {
                 errorIdentifier = InfraErrorIdentifier.NO_DISK_SPACE;
             }
