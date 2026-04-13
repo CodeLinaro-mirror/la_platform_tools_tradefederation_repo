@@ -435,7 +435,7 @@ public abstract class ITestSuite
     @Option(
             name = "enable-default-logs",
             description = "Whether to collect debugging logs by default.")
-    private boolean mEnableDefaultLogs = true;
+    private boolean mEnableDefaultLogs = false;
 
     @Option(
             name = "log-level-on-failure",
