@@ -927,6 +927,13 @@ public class FastbootDeviceFlasherTest {
         }
     }
 
+    @Test
+    public void testStderrContainsFailed_skipTrustyVersionCheck() throws Exception {
+        String stdErr = "Checking 'version-trusty' FAILED\n";
+
+        assertFalse(FastbootDeviceFlasher.stderrContainsFailed(stdErr, false, true, false));
+    }
+
     /**
      * Set EasyMock expectations to simulate the response to some fastboot command
      *

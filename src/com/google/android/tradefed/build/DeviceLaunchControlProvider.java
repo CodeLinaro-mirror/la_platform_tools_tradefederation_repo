@@ -475,24 +475,27 @@ public class DeviceLaunchControlProvider extends LaunchControlProvider
                 }
             }
 
-            if (shouldDownload(BuildAttributeKey.TRUSTY) && trustyVersion != null) {
+            if (shouldDownload(BuildAttributeKey.TRUSTY)) {
                 final String trustyPath = getPathForPattern(remoteBuild, TRUSTY_FILTER);
                 if (trustyPath == null) {
                     CLog.d("There is no %s in the build artifacts", TRUSTY_FILTER);
-                    throw new BuildRetrievalError(
-                            String.format(
-                                    "%s is required but not found in the build artifacts",
-                                    TRUSTY_FILTER),
-                            InfraErrorIdentifier.ARTIFACT_NOT_FOUND);
+                    if (trustyVersion != null) {
+                        throw new BuildRetrievalError(
+                                String.format(
+                                        "%s is required but not found in the build artifacts",
+                                        TRUSTY_FILTER),
+                                InfraErrorIdentifier.ARTIFACT_NOT_FOUND);
+                    }
+                } else {
+                    DownloadFileDescriptor trusty =
+                            new DownloadFileDescriptor(
+                                    trustyPath,
+                                    BuildInfoFileKey.TRUSTY_IMAGE.getFileKey(),
+                                    true,
+                                    trustyVersion,
+                                    true);
+                    toBeDownloaded.add(trusty);
                 }
-                DownloadFileDescriptor trusty =
-                        new DownloadFileDescriptor(
-                                trustyPath,
-                                BuildInfoFileKey.TRUSTY_IMAGE.getFileKey(),
-                                true,
-                                trustyVersion,
-                                true);
-                toBeDownloaded.add(trusty);
             }
 
             if (shouldDownload(BuildAttributeKey.BASEBAND)) {

@@ -98,6 +98,7 @@ public class IncrementalImageUtil {
     private boolean mAllowSameBuildFlashing = false;
     private boolean mUpdateWasCompleted = false;
     private boolean mSkipBootloaderVersionCheck = false;
+    private boolean mSkipTrustyVersionCheck = false;
     private boolean mSkipBasebandVersionCheck = false;
     private File mSourceDirectory;
     private File mTargetDirectory; // Don't delete if same as mTargetImage.
@@ -282,6 +283,10 @@ public class IncrementalImageUtil {
 
     public void setSkipBootloaderVersionCheck(boolean skipBootloaderVersionCheck) {
         mSkipBootloaderVersionCheck = skipBootloaderVersionCheck;
+    }
+
+    public void setSkipTrustyVersionCheck(boolean skipTrustyVersionCheck) {
+        mSkipTrustyVersionCheck = skipTrustyVersionCheck;
     }
 
     public void setSkipBasebandVersionCheck(boolean skipBasebandVersionCheck) {
@@ -754,7 +759,7 @@ public class IncrementalImageUtil {
         ImmutableList.Builder<String> cmdArgsBuilder = new ImmutableList.Builder<>();
         cmdArgsBuilder.add(
                 "flashall", "--exclude-dynamic-partitions", "--disable-super-optimization");
-        if (mSkipBootloaderVersionCheck || mSkipBasebandVersionCheck) {
+        if (mSkipBootloaderVersionCheck || mSkipBasebandVersionCheck || mSkipTrustyVersionCheck) {
             cmdArgsBuilder.add("--force");
         }
         List<String> cmdArgs = cmdArgsBuilder.build();
@@ -769,6 +774,7 @@ public class IncrementalImageUtil {
                 && FastbootDeviceFlasher.stderrContainsFailed(
                         fastbootResult.getStderr(),
                         mSkipBootloaderVersionCheck,
+                        mSkipTrustyVersionCheck,
                         mSkipBasebandVersionCheck))) {
             return false;
         }
@@ -844,6 +850,10 @@ public class IncrementalImageUtil {
 
     private boolean shouldFlashTrusty(ITestDevice device, String trustyVersion)
             throws DeviceNotAvailableException, TargetSetupError {
+        if (mSkipTrustyVersionCheck) {
+            CLog.i("Skip trusty version check");
+            return true;
+        }
         String currentTrustyVersion =
                 FastbootDeviceFlasher.fetchImageVersion(mRunUtil, device, "trusty");
         if (trustyVersion != null && !trustyVersion.equals(currentTrustyVersion)) {

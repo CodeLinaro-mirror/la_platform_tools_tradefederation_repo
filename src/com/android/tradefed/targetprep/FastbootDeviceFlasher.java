@@ -84,6 +84,8 @@ public class FastbootDeviceFlasher implements IDeviceFlasher {
             ImmutableSet.of("No space left on device", "failed to create temporary file");
     private static final Pattern BOOTLOADER_VERSION_ERROR =
             Pattern.compile("Checking\\s+'version-bootloader'\\s+FAILED");
+    private static final Pattern TRUSTY_VERSION_ERROR =
+            Pattern.compile("Checking\\s+'version-trusty'\\s+FAILED");
     private static final Pattern BASEBAND_VERSION_ERROR =
             Pattern.compile("Checking\\s+'version-baseband'\\s+FAILED");
 
@@ -265,7 +267,7 @@ public class FastbootDeviceFlasher implements IDeviceFlasher {
         checkAndFlashSystem(device, mSystemBuildId, mSystemBuildFlavor, deviceBuild);
     }
 
-    private String[] buildFastbootCommand(String action, boolean skipReboot, String... args) {
+    protected String[] getFastbootCommandArgs(String action, boolean skipReboot, String... args) {
         List<String> cmdArgs = new ArrayList<>();
         boolean forceFlash = false;
         if ("flash".equals(action) || "update".equals(action) || "flashall".equals(action)) {
@@ -276,7 +278,6 @@ public class FastbootDeviceFlasher implements IDeviceFlasher {
             }
             cmdArgs.addAll(mFlashOptions);
         }
-
         // If the action is flash and the partition is bootloader or baseband, add --force to the
         // fastboot command to skip the version check.
         if ("flash".equals(action) && args.length >= 1) {
@@ -291,8 +292,7 @@ public class FastbootDeviceFlasher implements IDeviceFlasher {
             }
         }
         // If the action is flashall(system flash), add --force to the fastboot command to skip the
-        // version check
-        // for bootloader and baseband.
+        // version check for bootloader and baseband.
         if ("flashall".equals(action)
                 && (mSkipBootloaderVersionCheck || mSkipBasebandVersionCheck)) {
             CLog.d(
@@ -303,7 +303,13 @@ public class FastbootDeviceFlasher implements IDeviceFlasher {
         if (forceFlash) {
             cmdArgs.add(FORCE_FLASH_PARAM);
         }
+        return cmdArgs.toArray(new String[cmdArgs.size()]);
 
+    }
+
+    private String[] buildFastbootCommand(String action, boolean skipReboot, String... args) {
+        List<String> cmdArgs = new ArrayList<>();
+        cmdArgs.addAll(Arrays.asList(getFastbootCommandArgs(action, skipReboot, args)));
         cmdArgs.add(action);
         cmdArgs.addAll(Arrays.asList(args));
         return cmdArgs.toArray(new String[cmdArgs.size()]);
@@ -1099,12 +1105,14 @@ public class FastbootDeviceFlasher implements IDeviceFlasher {
             CLog.v("Executing short fastboot command 'getvar %s'", versionQuery);
             CommandResult result = device.executeFastbootCommand("getvar", versionQuery);
             boolean skipBootloaderVersionCheck = false; // Doesn't apply to "getvar"
+            boolean skipTrustyVersionCheck = false; // Doesn't apply to "getvar"
             boolean skipBasebandVersionCheck = false; // Doesn't apply to "getvar"
             String queryOutput =
                     internalHandleFastbootResult(
                             device,
                             result,
                             skipBootloaderVersionCheck,
+                            skipTrustyVersionCheck,
                             skipBasebandVersionCheck,
                             false,
                             "getvar",
@@ -1240,6 +1248,7 @@ public class FastbootDeviceFlasher implements IDeviceFlasher {
                             device,
                             result,
                             mSkipBootloaderVersionCheck,
+                            shouldSkipTrustyVersionCheck(),
                             mSkipBasebandVersionCheck,
                             mSkipFastbootFailedMessage,
                             cmdArgs);
@@ -1252,14 +1261,22 @@ public class FastbootDeviceFlasher implements IDeviceFlasher {
     }
 
     public static boolean stderrContainsFailed(
-            String stderr, boolean skipBootloaderVersionCheck, boolean skipBasebandVersionCheck) {
+            String stderr,
+            boolean skipBootloaderVersionCheck,
+            boolean skipTrustyVersionCheck,
+            boolean skipBasebandVersionCheck) {
         return stderrContainsFailed(
-                stderr, skipBootloaderVersionCheck, skipBasebandVersionCheck, false);
+                stderr,
+                skipBootloaderVersionCheck,
+                skipTrustyVersionCheck,
+                skipBasebandVersionCheck,
+                false);
     }
 
     public static boolean stderrContainsFailed(
             String stderr,
             boolean skipBootloaderVersionCheck,
+            boolean skipTrustyVersionCheck,
             boolean skipBasebandVersionCheck,
             boolean skipFastbootFailedMessage) {
         if (skipFastbootFailedMessage) {
@@ -1268,6 +1285,10 @@ public class FastbootDeviceFlasher implements IDeviceFlasher {
         if (skipBootloaderVersionCheck) {
             CLog.d("Ignore bootloader version check failures");
             stderr = BOOTLOADER_VERSION_ERROR.matcher(stderr).replaceAll("");
+        }
+        if (skipTrustyVersionCheck) {
+            CLog.d("Ignore trusty version check failures");
+            stderr = TRUSTY_VERSION_ERROR.matcher(stderr).replaceAll("");
         }
         if (skipBasebandVersionCheck) {
             CLog.d("Ignore baseband version check failures");
@@ -1280,6 +1301,7 @@ public class FastbootDeviceFlasher implements IDeviceFlasher {
             ITestDevice device,
             CommandResult result,
             boolean skipBootloaderVersionCheck,
+            boolean skipTrustyVersionCheck,
             boolean skipBasebandVersionCheck,
             boolean skipFastbootFailedMessage,
             String... cmdArgs)
@@ -1306,6 +1328,7 @@ public class FastbootDeviceFlasher implements IDeviceFlasher {
                 && stderrContainsFailed(
                         result.getStderr(),
                         skipBootloaderVersionCheck,
+                        skipTrustyVersionCheck,
                         skipBasebandVersionCheck,
                         skipFastbootFailedMessage)) {
             // if output contains "FAILED", just override to failure
@@ -1437,6 +1460,11 @@ public class FastbootDeviceFlasher implements IDeviceFlasher {
         mSkipBootloaderVersionCheck = skipBootloaderVersionCheck;
     }
 
+    protected void setSkipTrustyVersionCheck(boolean skipTrustyVersionCheck) {
+        // A hook for open source access (DeviceFlashPreparer). No-op by default. Overridden by
+        // child classes.
+    }
+
     protected void setSkipBasebandVersionCheck(boolean skipBasebandVersionCheck) {
         mSkipBasebandVersionCheck = skipBasebandVersionCheck;
     }
@@ -1459,5 +1487,9 @@ public class FastbootDeviceFlasher implements IDeviceFlasher {
 
     public boolean shouldCheckBasebandVersionAfterFlash() {
         return mCheckBasebandVersionAfterFlash;
+    }
+
+    public boolean shouldSkipTrustyVersionCheck() {
+        return false;
     }
 }

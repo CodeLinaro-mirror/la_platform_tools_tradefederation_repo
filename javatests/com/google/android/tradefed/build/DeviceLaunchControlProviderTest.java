@@ -708,28 +708,19 @@ public class DeviceLaunchControlProviderTest {
     }
 
     /**
-     * Verifies that {@link DeviceLaunchControlProvider#downloadBuildFiles} will skip to download
-     * trusty image if trusty version is not specified in the android-info.
+     * Verifies that {@link DeviceLaunchControlProvider#downloadBuildFiles} will still download
+     * trusty image when trusty version is not specified. This is to support mix-trusty testing,
+     * where device image download is skipped, but trusty image is still required.
      *
      * @throws Exception
      */
     @Test
     public void testDownloadTrusty_noTrustyVersion() throws Exception {
-        String androidInfoContent =
-                String.format(
-                        "require board=board1|board2\n"
-                                + "require version-bootloader=%s\n"
-                                + "require version-baseband=%s\n",
-                        BOOTLOADER_VERSION, BASEBAND_VERSION);
-        FileUtil.writeToFile(androidInfoContent, mAndroidInfo);
-        File imageFile = new File(mTempDir, "another_image.zip");
-        ZipOutputStream zipOutput = new ZipOutputStream(new FileOutputStream(imageFile));
-        ZipUtil.addToZip(zipOutput, mAndroidInfo, new LinkedList<String>());
-        StreamUtil.close(zipOutput);
-        mStubImageFile = imageFile;
+        setDownloadSuccessExpectations();
         RemoteBuildInfo remoteBuild =
                 RemoteBuildInfo.parseRemoteBuildInfo(makeLaunchControlResponse());
-        setDownloadSuccessExpectations();
+        // Skips device image download will make the android-info absent thus no trusty version.
+        mLaunchControlProvider.skipDownload(BuildAttributeKey.DEVICE_IMAGE);
 
         IDeviceBuildInfo info =
                 (IDeviceBuildInfo)
@@ -737,7 +728,31 @@ public class DeviceLaunchControlProviderTest {
                                 remoteBuild, "target", "build", mMockDownloader);
 
         assertNotNull(info);
-        assertNull(info.getFile(BuildInfoFileKey.TRUSTY_IMAGE));
+        assertNotNull(info.getFile(BuildInfoFileKey.TRUSTY_IMAGE));
+    }
+
+    /**
+     * Verifies that {@link DeviceLaunchControlProvider#downloadBuildFiles} will ignore the absence
+     * of trusty image if no trusty version is specified in the android-info.
+     *
+     * @throws Exception
+     */
+    @Test
+    public void testDownloadTrusty_noTrustyVersion_noFile() throws Exception {
+        setDownloadSuccessExpectations();
+        mRemoteBuildFiles.remove("tzsw.img");
+        RemoteBuildInfo remoteBuild =
+                RemoteBuildInfo.parseRemoteBuildInfo(makeLaunchControlResponse());
+        // Skips device image download will make the android-info absent thus no trusty version.
+        mLaunchControlProvider.skipDownload(BuildAttributeKey.DEVICE_IMAGE);
+
+        IDeviceBuildInfo info =
+                (IDeviceBuildInfo)
+                        mLaunchControlProvider.downloadBuildFiles(
+                                remoteBuild, "target", "build", mMockDownloader);
+
+        assertNotNull(info);
+        assertNull(info.getVersion(BuildInfoFileKey.TRUSTY_IMAGE));
     }
 
     /**

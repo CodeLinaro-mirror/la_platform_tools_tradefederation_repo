@@ -123,6 +123,11 @@ public abstract class DeviceFlashPreparer extends BaseTargetPreparer
     private boolean mSkipBootloaderVersionCheck = false;
 
     @Option(
+            name = "skip-trusty-version-check",
+            description = "Allows to ignore Trusty version and force it installed.")
+    private boolean mSkipTrustyVersionCheck = false;
+
+    @Option(
             name = "skip-baseband-version-check",
             description = "Allows to ignore radio version and force it installed.")
     private boolean mSkipBasebandVersionCheck = false;
@@ -417,6 +422,7 @@ public abstract class DeviceFlashPreparer extends BaseTargetPreparer
                     mIncrementalImageUtil.setSkipBootloaderVersionCheck(
                             mSkipBootloaderVersionCheck);
                     mIncrementalImageUtil.setSkipBasebandVersionCheck(mSkipBasebandVersionCheck);
+                    mIncrementalImageUtil.setSkipTrustyVersionCheck(mSkipTrustyVersionCheck);
                     if (mAllowIncrementalOnSameBuild) {
                         mIncrementalImageUtil.allowSameBuildFlashing();
                     }
@@ -468,6 +474,8 @@ public abstract class DeviceFlashPreparer extends BaseTargetPreparer
                     ((FastbootDeviceFlasher) flasher)
                             .setSkipFastbootFailedMessage(mIgnoreFastbootFailedMessage);
                     ((FastbootDeviceFlasher) flasher).setFlashOptions(mFastbootFlashOptions);
+                    ((FastbootDeviceFlasher) flasher)
+                            .setSkipTrustyVersionCheck(mSkipTrustyVersionCheck);
                     if (reEntry) {
                        // Avoid using incremental during re-entry since it will just wipe
                        ((FastbootDeviceFlasher) flasher)
