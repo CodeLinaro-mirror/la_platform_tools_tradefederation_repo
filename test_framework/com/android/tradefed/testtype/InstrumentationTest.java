@@ -112,6 +112,10 @@ public class InstrumentationTest
 
     public static final String RUN_TESTS_AS_USER_KEY = "RUN_TESTS_AS_USER";
     public static final String RUN_TESTS_ON_SDK_SANDBOX = "RUN_TESTS_ON_SDK_SANDBOX";
+
+    /** Property used to mark that the tests should run in the pcc sandbox. */
+    public static final String RUN_TESTS_ON_PCC_SANDBOX = "RUN_TESTS_ON_PCC_SANDBOX";
+
     private static final String SKIP_TESTS_REASON_KEY = "skip-tests-reason";
     private static final String SAFE_PUNCTUATION = "@%-_+:,./";
     private static final String[] SAFE_PUNCTUATION_STRING = {" --"};
@@ -724,7 +728,7 @@ public class InstrumentationTest
             runOptions.add("--instrument-sdk-sandbox");
         }
 
-        if (mInstrumentInPcc) {
+        if (mInstrumentInPcc || testHasRunOnPccSandboxProperty(testInformation)) {
             runOptions.add("--instrument-in-pcc");
         }
 
@@ -762,6 +766,20 @@ public class InstrumentationTest
                 || testHasRunOnSdkSandboxProperty(testInfo);
     }
 
+    private boolean testHasRunOnPccSandboxProperty(TestInformation testInformation)
+            throws DeviceNotAvailableException {
+        return getDevice().checkApiLevelAgainstNextRelease(37)
+                && Optional.ofNullable(testInformation)
+                        .map(TestInformation::properties)
+                        .map(properties -> properties.get(RUN_TESTS_ON_PCC_SANDBOX))
+                        .map(value -> Boolean.TRUE.toString().equals(value))
+                        .orElse(false);
+    }
+
+    boolean isTestRunningOnPccSandbox(TestInformation testInfo) throws DeviceNotAvailableException {
+        return mInstrumentInPcc || testHasRunOnPccSandboxProperty(testInfo);
+    }
+
     /**
      * Configures the passed {@link RemoteAndroidTestRunner runner} with the run options that are
      * fetched from {@link InstrumentationTest#getRunOptions(TestInformation)}
@@ -779,7 +797,10 @@ public class InstrumentationTest
             } else {
                 runner =
                         new AndroidTestOrchestratorRemoteTestRunner(
-                                packageName, runnerName, device, mUseLocalSocketOrchestrator ? "LocalSocketShellMain" : "ShellMain");
+                                packageName,
+                                runnerName,
+                                device,
+                                mUseLocalSocketOrchestrator ? "LocalSocketShellMain" : "ShellMain");
             }
             if (!runOptions.isEmpty()) {
                 runner.setRunOptions(runOptions);

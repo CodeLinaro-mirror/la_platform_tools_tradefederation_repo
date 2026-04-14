@@ -17,6 +17,7 @@
 package com.android.tradefed.testtype;
 
 import static com.android.tradefed.testtype.InstrumentationTest.RUN_TESTS_AS_USER_KEY;
+import static com.android.tradefed.testtype.InstrumentationTest.RUN_TESTS_ON_PCC_SANDBOX;
 import static com.android.tradefed.testtype.InstrumentationTest.RUN_TESTS_ON_SDK_SANDBOX;
 
 import static com.google.common.truth.Truth.assertThat;
@@ -53,7 +54,6 @@ import com.android.tradefed.invoker.IInvocationContext;
 import com.android.tradefed.invoker.InvocationContext;
 import com.android.tradefed.invoker.TestInformation;
 import com.android.tradefed.metrics.proto.MetricMeasurement.Metric;
-import com.android.tradefed.result.ddmlib.AndroidTestOrchestratorRemoteTestRunner;
 import com.android.tradefed.result.ByteArrayInputStreamSource;
 import com.android.tradefed.result.CollectingTestListener;
 import com.android.tradefed.result.FailureDescription;
@@ -61,6 +61,7 @@ import com.android.tradefed.result.ITestInvocationListener;
 import com.android.tradefed.result.ITestLifeCycleReceiver;
 import com.android.tradefed.result.InputStreamSource;
 import com.android.tradefed.result.TestDescription;
+import com.android.tradefed.result.ddmlib.AndroidTestOrchestratorRemoteTestRunner;
 import com.android.tradefed.result.ddmlib.RemoteAndroidTestRunner;
 import com.android.tradefed.result.error.DeviceErrorIdentifier;
 import com.android.tradefed.result.proto.TestRecordProto.FailureStatus;
@@ -330,6 +331,18 @@ public class InstrumentationTestTest {
                         mInstrumentationTest.createRemoteAndroidTestRunner(
                                 "", "", mMockIDevice, mTestInfo);
         assertThat(runner.getRunOptions()).contains("--instrument-sdk-in-sandbox");
+    }
+
+    /** Test normal run scenario with --instrument-in-pcc specified via property */
+    @Test
+    public void testRun_runOnPccSandbox() throws Exception {
+        doReturn(true).when(mMockTestDevice).checkApiLevelAgainstNextRelease(37);
+        mTestInfo.properties().put(RUN_TESTS_ON_PCC_SANDBOX, Boolean.TRUE.toString());
+        RemoteAndroidTestRunner runner =
+                (RemoteAndroidTestRunner)
+                        mInstrumentationTest.createRemoteAndroidTestRunner(
+                                "", "", mMockIDevice, mTestInfo);
+        assertThat(runner.getRunOptions()).contains("--instrument-in-pcc");
     }
 
     /** Test normal run scenario with --user-id specified */

@@ -356,7 +356,7 @@ public class AndroidJUnitTest extends InstrumentationTest
                 // SDK sandboxes don't have access to the test ContentProvider.
                 mUseTestStorage = false;
                 CLog.d("Disable test storage for SDK sandbox instrumentation tests.");
-            } else if (mInstrumentInPcc) {
+            } else if (isTestRunningOnPccSandbox(testInfo)) {
                 // Pcc processes don't have access to the test ContentProvider.
                 mUseTestStorage = false;
                 CLog.d("Disable test storage for PCC instrumentation tests.");

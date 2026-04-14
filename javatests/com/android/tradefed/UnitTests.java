@@ -328,6 +328,7 @@ import com.android.tradefed.targetprep.RunCommandTargetPreparerTest;
 import com.android.tradefed.targetprep.RunHostCommandTargetPreparerTest;
 import com.android.tradefed.targetprep.RunHostScriptTargetPreparerTest;
 import com.android.tradefed.targetprep.RunOnCloneProfileTargetPreparerTest;
+import com.android.tradefed.targetprep.RunOnPccSandboxTargetPreparerTest;
 import com.android.tradefed.targetprep.RunOnPrivateProfileTargetPreparerTest;
 import com.android.tradefed.targetprep.RunOnSdkSandboxTargetPreparerTest;
 import com.android.tradefed.targetprep.RunOnSecondaryUserTargetPreparerTest;
@@ -436,6 +437,7 @@ import com.android.tradefed.testtype.suite.params.CompatHandlerTest;
 import com.android.tradefed.testtype.suite.params.InstantAppHandlerTest;
 import com.android.tradefed.testtype.suite.params.MainlineModuleHandlerTest;
 import com.android.tradefed.testtype.suite.params.ModuleParametersHelperTest;
+import com.android.tradefed.testtype.suite.params.RunOnPccSandboxHandlerTest;
 import com.android.tradefed.testtype.suite.params.RunOnSdkSandboxHandlerTest;
 import com.android.tradefed.testtype.suite.params.SecondaryUserHandlerTest;
 import com.android.tradefed.testtype.suite.params.SecondaryUserOnSecondaryDisplayHandlerTest;
@@ -956,6 +958,7 @@ import org.junit.runners.Suite.SuiteClasses;
     RunHostScriptTargetPreparerTest.class,
     RunOnCloneProfileTargetPreparerTest.class,
     RunOnPrivateProfileTargetPreparerTest.class,
+    RunOnPccSandboxTargetPreparerTest.class,
     RunOnSdkSandboxTargetPreparerTest.class,
     RunOnSecondaryUserTargetPreparerTest.class,
     RunOnSystemUserTargetPreparerTest.class,
@@ -1125,6 +1128,7 @@ import org.junit.runners.Suite.SuiteClasses;
     MainlineModuleHandlerTest.class,
     ModuleParametersHelperTest.class,
     RunOnSdkSandboxHandlerTest.class,
+    RunOnPccSandboxHandlerTest.class,
     RunOnSecondaryUserParameterHandlerTest.class,
     RunOnWorkProfileParameterHandlerTest.class,
     SecondaryUserHandlerTest.class,

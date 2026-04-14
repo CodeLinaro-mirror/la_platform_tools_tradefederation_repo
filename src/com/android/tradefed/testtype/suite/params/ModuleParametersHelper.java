@@ -23,12 +23,14 @@ import static com.android.tradefed.testtype.suite.params.ModuleParameters.MULTI_
 import static com.android.tradefed.testtype.suite.params.ModuleParameters.NOT_COMPATIBILITY_MODE;
 import static com.android.tradefed.testtype.suite.params.ModuleParameters.NOT_INSTANT_APP;
 import static com.android.tradefed.testtype.suite.params.ModuleParameters.NOT_MULTI_ABI;
+import static com.android.tradefed.testtype.suite.params.ModuleParameters.NOT_RUN_ON_PCC_SANDBOX;
 import static com.android.tradefed.testtype.suite.params.ModuleParameters.NOT_RUN_ON_SDK_SANDBOX;
 import static com.android.tradefed.testtype.suite.params.ModuleParameters.NOT_SECONDARY_USER;
 import static com.android.tradefed.testtype.suite.params.ModuleParameters.NOT_SECONDARY_USER_ON_DEFAULT_DISPLAY;
 import static com.android.tradefed.testtype.suite.params.ModuleParameters.NOT_SECONDARY_USER_ON_SECONDARY_DISPLAY;
 import static com.android.tradefed.testtype.suite.params.ModuleParameters.NO_FOLDABLE_STATES;
 import static com.android.tradefed.testtype.suite.params.ModuleParameters.RUN_ON_CLONE_PROFILE;
+import static com.android.tradefed.testtype.suite.params.ModuleParameters.RUN_ON_PCC_SANDBOX;
 import static com.android.tradefed.testtype.suite.params.ModuleParameters.RUN_ON_PRIVATE_PROFILE;
 import static com.android.tradefed.testtype.suite.params.ModuleParameters.RUN_ON_SDK_SANDBOX;
 import static com.android.tradefed.testtype.suite.params.ModuleParameters.RUN_ON_SECONDARY_USER;
@@ -114,6 +116,8 @@ public final class ModuleParametersHelper {
         sOptionalHandlerMap.put(NOT_SECONDARY_USER_ON_DEFAULT_DISPLAY, new NegativeHandler());
         sOptionalHandlerMap.put(RUN_ON_SDK_SANDBOX, new RunOnSdkSandboxHandler());
         sOptionalHandlerMap.put(NOT_RUN_ON_SDK_SANDBOX, new NegativeHandler());
+        sOptionalHandlerMap.put(RUN_ON_PCC_SANDBOX, new RunOnPccSandboxHandler());
+        sOptionalHandlerMap.put(NOT_RUN_ON_PCC_SANDBOX, new NegativeHandler());
 
         // Load additional optional handlers from classpath (e.g., from tradefed-contrib)
         loadHandlersFromServiceLoader();

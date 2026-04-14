@@ -59,6 +59,10 @@ public enum ModuleParameters {
     RUN_ON_SDK_SANDBOX("run_on_sdk_sandbox", ModuleParameters.RUN_ON_SDK_SANDBOX_FAMILY),
     NOT_RUN_ON_SDK_SANDBOX("not_run_on_sdk_sandbox", ModuleParameters.RUN_ON_SDK_SANDBOX_FAMILY),
 
+    // PCC sandbox mode
+    RUN_ON_PCC_SANDBOX("run_on_pcc_sandbox", ModuleParameters.RUN_ON_PCC_SANDBOX_FAMILY),
+    NOT_RUN_ON_PCC_SANDBOX("not_run_on_pcc_sandbox", ModuleParameters.RUN_ON_PCC_SANDBOX_FAMILY),
+
     CONCURRENT_FOREGROUND_AND_VISIBLE_BACKGROUND_USER(
             "concurrent_foreground_and_visible_background_user",
             ModuleParameters.CONCURRENT_FAMILY),
@@ -78,6 +82,8 @@ public enum ModuleParameters {
     public static final String FOLDABLE_STATES_FAMILY = "foldable_family";
     public static final String RUN_ON_SDK_SANDBOX_FAMILY = "run_on_sdk_sandbox_family";
     public static final String RUN_ON_WORK_PROFILE_FAMILY = "run_on_work_profile_family";
+    public static final String RUN_ON_PCC_SANDBOX_FAMILY = "run_on_pcc_sandbox_family";
+
     public static final String RUN_ON_SECONDARY_USER_FAMILY = "run_on_secondary_user_family";
     public static final String RUN_ON_CLONE_PROFILE_FAMILY = "run_on_clone_profile_family";
     public static final String RUN_ON_PRIVATE_PROFILE_FAMILY = "run_on_private_profile_family";
