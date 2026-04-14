@@ -1933,11 +1933,17 @@ public class NativeDevice
 
     protected boolean pullFileWithAdbCommand(String remoteFilePath, File localFile, long timeout)
             throws DeviceNotAvailableException {
-        List<String> adbPullFileCmd = new ArrayList<>();
-        adbPullFileCmd.add("pull");
-        adbPullFileCmd.add(interpolatePathVariables(remoteFilePath));
-        adbPullFileCmd.add(localFile.getAbsolutePath());
-        CommandResult res = executeAdbV2Command(timeout, adbPullFileCmd.toArray(new String[0]));
+        String remotePath = interpolatePathVariables(remoteFilePath);
+        CommandResult res =
+                executeAdbV2Command(
+                        /* actionName= */ String.format("adb pull %s", remotePath),
+                        /* timeout= */ timeout,
+                        /* envMap= */ new HashMap<>(),
+                        /* retryAttempts= */ MAX_RETRY_ATTEMPTS,
+                        /* cmdArgs...= */ "pull",
+                        remotePath,
+                        localFile.getAbsolutePath());
+
         if (CommandStatus.SUCCESS.equals(res.getStatus())) {
             return true;
         } else if (CommandStatus.TIMED_OUT.equals(res.getStatus())
@@ -2802,15 +2808,26 @@ public class NativeDevice
         return executeAdbV2Command(timeout, envMap, MAX_RETRY_ATTEMPTS, cmdArgs);
     }
 
+    private CommandResult executeAdbV2Command(
+            String actionName,
+            long timeout,
+            Map<String, String> envMap,
+            int retryAttempts,
+            String... cmdArgs)
+            throws DeviceNotAvailableException {
+        final String[] fullCmd = buildAdbCommand(cmdArgs);
+        AdbAction adbAction = new AdbAction(timeout, fullCmd, "shell".equals(cmdArgs[0]), envMap);
+        performDeviceAction(actionName, adbAction, retryAttempts);
+        return adbAction.mResult;
+    }
+
     /** {@inheritDoc} */
     @Override
     public CommandResult executeAdbV2Command(
             long timeout, Map<String, String> envMap, int retryAttempts, String... cmdArgs)
             throws DeviceNotAvailableException {
-        final String[] fullCmd = buildAdbCommand(cmdArgs);
-        AdbAction adbAction = new AdbAction(timeout, fullCmd, "shell".equals(cmdArgs[0]), envMap);
-        performDeviceAction(String.format("adb %s", cmdArgs[0]), adbAction, retryAttempts);
-        return adbAction.mResult;
+        return executeAdbV2Command(
+                String.format("adb %s", cmdArgs[0]), timeout, envMap, retryAttempts, cmdArgs);
     }
 
     /**
