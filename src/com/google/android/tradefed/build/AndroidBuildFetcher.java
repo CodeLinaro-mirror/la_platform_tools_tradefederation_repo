@@ -37,7 +37,6 @@ import com.google.android.ci.build.v4.GetDownloadUrlResponse;
 import com.google.android.tradefed.util.androidbuildapi.AndroidBuildAPIHelper;
 import com.google.api.client.googleapis.media.MediaHttpDownloader;
 import com.google.api.client.googleapis.media.MediaHttpDownloaderProgressListener;
-import com.google.api.client.http.HttpHeaders;
 import com.google.api.services.androidbuildinternal.v3.Androidbuildinternal;
 import com.google.api.services.androidbuildinternal.v3.model.BuildArtifactMetadata;
 import com.google.common.annotations.VisibleForTesting;
@@ -394,12 +393,10 @@ public class AndroidBuildFetcher {
                         resourceId,
                         TimeUtil.formatElapsedTime(System.currentTimeMillis() - startTime));
             } else {
-                getObject.setRequestHeaders(
-                        new HttpHeaders()
-                                .setRange(
-                                        String.format(
-                                                "bytes=%d-%d",
-                                                startOffset, startOffset + size - 1)));
+                getObject
+                        .getRequestHeaders()
+                        .setRange(
+                                String.format("bytes=%d-%d", startOffset, startOffset + size - 1));
                 getObject.getMediaHttpDownloader().setDirectDownloadEnabled(true);
                 getObject.executeMediaAndDownloadTo(outputStream);
             }
