@@ -181,6 +181,13 @@ public class TestDevice extends NativeDevice {
     /** Contains a set of Microdroid instances running in this TestDevice, and their resources. */
     private Map<Process, MicrodroidTracker> mStartedMicrodroids = new HashMap<>();
 
+    /**
+     * Tracks secondary users started on background displays during the test invocation. Maps userId
+     * -> displayId so they can be automatically restarted across device reboots (e.g. during module
+     * retries with REBOOT_ISOLATED).
+     */
+    private Map<Integer, Integer> mVisibleBackgroundUsers = new LinkedHashMap<>();
+
     private static final String TEST_ROOT = "/data/local/tmp/virt/tradefed/";
     private static final String VIRT_APEX = "/apex/com.android.virt/";
     private static final String INSTANCE_ID_FILE = "instance_id";
@@ -2055,6 +2062,7 @@ public class TestDevice extends NativeDevice {
             CLog.e("Failed to remove user %d on device %s: %s", userId, getSerialNumber(), output);
             return false;
         }
+        mVisibleBackgroundUsers.remove(userId);
         return true;
     }
 
@@ -2091,6 +2099,17 @@ public class TestDevice extends NativeDevice {
     }
 
     @Override
+    public void postBootSetup() throws DeviceNotAvailableException {
+        super.postBootSetup();
+        for (Map.Entry<Integer, Integer> entry : mVisibleBackgroundUsers.entrySet()) {
+            CLog.d(
+                    "Restarting visible background user %d on display %d after reboot",
+                    entry.getKey(), entry.getValue());
+            startVisibleBackgroundUser(entry.getKey(), entry.getValue(), /* waitFlag= */ true);
+        }
+    }
+
+    @Override
     public boolean startVisibleBackgroundUser(int userId, int displayId, boolean waitFlag)
             throws DeviceNotAvailableException {
         checkApiLevelAgainstNextRelease("startVisibleBackgroundUser", 34);
@@ -2105,7 +2124,11 @@ public class TestDevice extends NativeDevice {
                     "Command  '" + cmd + "' failed: " + res,
                     DeviceErrorIdentifier.SHELL_COMMAND_ERROR);
         }
-        return res.getStdout().trim().startsWith("Success");
+        boolean success = res.getStdout().trim().startsWith("Success");
+        if (success) {
+            mVisibleBackgroundUsers.put(userId, displayId);
+        }
+        return success;
     }
 
     /**
@@ -2153,6 +2176,7 @@ public class TestDevice extends NativeDevice {
             CLog.w("User Id: %s is still running after the stop-user command.", userId);
             return false;
         }
+        mVisibleBackgroundUsers.remove(userId);
         return true;
     }
 
@@ -2604,6 +2628,7 @@ public class TestDevice extends NativeDevice {
     @Override
     public void postInvocationTearDown(Throwable exception) {
         mFirstBootloaderReboot = false;
+        mVisibleBackgroundUsers.clear();
         super.postInvocationTearDown(exception);
         // If wifi was installed and it's a real device, attempt to clean it.
         if (mWasWifiHelperInstalled) {

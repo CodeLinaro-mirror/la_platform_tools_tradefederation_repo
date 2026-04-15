@@ -3507,6 +3507,47 @@ public class TestDeviceTest {
         assertThat(testDevice.startVisibleBackgroundUser(42, 108, false)).isTrue();
     }
 
+    @Test
+    public void testPostBootSetup_restartsVisibleBackgroundUsers() throws Exception {
+        TestDevice testDevice =
+                Mockito.spy(
+                        newTestDeviceForDevelopmentApiLevel(33)
+                                .injectShellV2Command(
+                                        "am start-user -w --display 108 42",
+                                        "Success: blah-blah-blah"));
+
+        OptionSetter setter = new OptionSetter(testDevice.getOptions());
+        setter.setOptionValue("disable-reboot", "true");
+
+        assertThat(testDevice.startVisibleBackgroundUser(42, 108, true)).isTrue();
+
+        testDevice.postBootSetup();
+
+        Mockito.verify(testDevice, Mockito.times(2)).startVisibleBackgroundUser(42, 108, true);
+    }
+
+    @Test
+    public void testRemoveUser_clearsVisibleBackgroundUsers() throws Exception {
+        TestDevice testDevice =
+                Mockito.spy(
+                        newTestDeviceForDevelopmentApiLevel(33)
+                                .injectShellV2Command(
+                                        "am start-user -w --display 108 42",
+                                        "Success: blah-blah-blah"));
+
+        OptionSetter setter = new OptionSetter(testDevice.getOptions());
+        setter.setOptionValue("disable-reboot", "true");
+
+        assertThat(testDevice.startVisibleBackgroundUser(42, 108, true)).isTrue();
+
+        Mockito.doReturn("Success").when(testDevice).executeShellCommand("pm remove-user 42");
+        testDevice.removeUser(42);
+
+        testDevice.postBootSetup();
+
+        Mockito.verify(testDevice, Mockito.times(1)).startVisibleBackgroundUser(42, 108, true);
+    }
+
     /**
      * Test that remount works as expected on a device not supporting dm verity
      *
