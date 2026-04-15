@@ -2411,16 +2411,16 @@ public class NativeDevice
      * @throws DeviceNotAvailableException if device communication is lost.
      */
     private FileEntry getRootFile() throws DeviceNotAvailableException {
-        CommandResult res = executeShellV2Command("ls /");
-        if (CommandStatus.SUCCESS.equals(res.getStatus())) {
-            return new FileEntry(
-                    null /* parent */,
-                    "" /* name */,
-                    FileListingService.TYPE_DIRECTORY,
-                    true /* isRoot */);
+        if (isNullDevice()) {
+            throw new DeviceNotAvailableException(
+                    "Could not get the file listing service and entry root file.",
+                    getSerialNumber());
         }
-        throw new DeviceNotAvailableException(
-                "Could not get the file listing service and entry root file.", getSerialNumber());
+        return new FileEntry(
+                null /* parent */,
+                "" /* name */,
+                FileListingService.TYPE_DIRECTORY,
+                true /* isRoot */);
     }
 
     /**
