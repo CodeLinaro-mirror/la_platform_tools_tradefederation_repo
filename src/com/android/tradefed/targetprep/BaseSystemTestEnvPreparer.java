@@ -40,6 +40,7 @@ public class BaseSystemTestEnvPreparer extends BaseTargetPreparer {
     @Override
     public void setUp(TestInformation testInfo)
             throws TargetSetupError, BuildError, DeviceNotAvailableException {
+        long startTime = System.currentTimeMillis();
 
         ITestDevice device = testInfo.getDevice();
 
@@ -93,12 +94,20 @@ public class BaseSystemTestEnvPreparer extends BaseTargetPreparer {
                 throw new TargetSetupError("Failed to mount /vendor_dlkm");
             }
         }
+
+        CLog.i(
+                "BaseSystemTestEnvPreparer setUp took %d ms.",
+                (System.currentTimeMillis() - startTime));
     }
 
     @Override
     public void tearDown(TestInformation testInfo, Throwable e) throws DeviceNotAvailableException {
+        long startTime = System.currentTimeMillis();
         ITestDevice device = testInfo.getDevice();
         device.reboot();
+        CLog.i(
+                "BaseSystemTestEnvPreparer tearDown took %d ms.",
+                (System.currentTimeMillis() - startTime));
     }
 }
 
