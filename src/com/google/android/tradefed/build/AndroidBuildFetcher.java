@@ -28,6 +28,7 @@ import com.android.tradefed.result.error.InfraErrorIdentifier;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.TimeUtil;
 
+import com.google.android.ci.build.shadow.api.gax.rpc.ApiException;
 import com.google.android.ci.build.shadow.api.gax.rpc.NotFoundException;
 import com.google.android.ci.build.v4.BuildArtifactServiceClient;
 import com.google.android.ci.build.v4.GetBuildArtifactRequest;
@@ -242,7 +243,7 @@ public class AndroidBuildFetcher {
                     String.format("Artifact not found: %s", resourceId),
                     e,
                     InfraErrorIdentifier.ARTIFACT_DOWNLOAD_ERROR);
-        } catch (IOException e) {
+        } catch (IOException | ApiException e) {
             ErrorIdentifier errorIdentifier = InfraErrorIdentifier.ARTIFACT_DOWNLOAD_ERROR;
 
             if (e.getMessage().contains("No space left on device")) {
