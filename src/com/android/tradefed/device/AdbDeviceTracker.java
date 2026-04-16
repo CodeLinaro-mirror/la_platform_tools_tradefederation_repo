@@ -151,7 +151,7 @@ public class AdbDeviceTracker implements Runnable {
                 // If the loop exits but we are supposed to keep running (e.g., adb server died),
                 // wait for a bit before trying to restart the process to avoid spamming errors.
                 if (mIsRunning) {
-                    mRunUtil.sleep(5000);
+                    mRunUtil.sleep(100);
                 }
             }
         }
@@ -194,18 +194,7 @@ public class AdbDeviceTracker implements Runnable {
      * @param newSnapshot A map of serials to states for all devices seen in the latest update.
      */
     private synchronized void processDeviceSnapshot(Map<String, String> newSnapshot) {
-        // 1. Find newly connected devices: Present in the new snapshot but not in our known list.
-        Set<String> newSerials = Sets.difference(newSnapshot.keySet(), mKnownDeviceStates.keySet());
-        for (String serial : newSerials) {
-            String state = newSnapshot.get(serial);
-            CLog.d("Tracker detected new device: %s in state %s", serial, state);
-            for (IAdbDeviceChangeListener listener : mListeners) {
-                listener.deviceConnected(serial, state);
-            }
-            mKnownDeviceStates.put(serial, state);
-        }
-
-        // 2. Find disconnected devices: Present in our known list but not in the new snapshot.
+        // 1. Find disconnected devices and fire events
         Set<String> disconnectedSerials =
                 Sets.difference(mKnownDeviceStates.keySet(), newSnapshot.keySet());
         for (String serial : disconnectedSerials) {
@@ -213,24 +202,28 @@ public class AdbDeviceTracker implements Runnable {
             for (IAdbDeviceChangeListener listener : mListeners) {
                 listener.deviceDisconnected(serial);
             }
-            mKnownDeviceStates.remove(serial);
         }
 
-        // 3. Find devices whose state changed: Present in both lists but with a different state.
-        Set<String> potentiallyChangedSerials =
-                Sets.intersection(mKnownDeviceStates.keySet(), newSnapshot.keySet());
-        for (String serial : potentiallyChangedSerials) {
-            String newState = newSnapshot.get(serial);
-            String oldState = mKnownDeviceStates.get(serial);
-            if (!newState.equals(oldState)) {
-                CLog.d(
-                        "Tracker detected state change for %s: %s -> %s",
-                        serial, oldState, newState);
-                for (IAdbDeviceChangeListener listener : mListeners) {
-                    listener.deviceChanged(serial, newState);
+        // 2. Fire events for present devices (preserving connect vs change distinction)
+        for (Map.Entry<String, String> entry : newSnapshot.entrySet()) {
+            String serial = entry.getKey();
+            String state = entry.getValue();
+
+            for (IAdbDeviceChangeListener listener : mListeners) {
+                if (!mKnownDeviceStates.containsKey(serial)) {
+                    CLog.d("Tracker reported CONNECTED for %s with state %s", serial, state);
+                    listener.deviceConnected(serial, state);
+                } else {
+                    // We ALWAYS fire deviceChanged for existing devices so DeviceManager stays
+                    // synced
+                    CLog.d("Tracker reported CHANGED for %s with state %s", serial, state);
+                    listener.deviceChanged(serial, state);
                 }
-                mKnownDeviceStates.put(serial, newState);
             }
         }
+
+        // 3. Update known states for next time
+        mKnownDeviceStates.clear();
+        mKnownDeviceStates.putAll(newSnapshot);
     }
 }

@@ -615,6 +615,13 @@ public class NativeDeviceStateMonitor implements IDeviceStateMonitor {
             addDeviceStateListener(listener);
             synchronized (listener) {
                 try {
+                    // Check state again inside synchronized block to close the race window
+                    if (getDeviceState().equals(state)) {
+                        CLog.i(
+                                "Device %s is already in %s after adding listener",
+                                deviceSerial, state);
+                        return true;
+                    }
                     listener.wait(time);
                 } catch (InterruptedException e) {
                     CLog.w("wait for device state interrupted");
@@ -625,6 +632,9 @@ public class NativeDeviceStateMonitor implements IDeviceStateMonitor {
                     removeDeviceStateListener(listener);
                 }
             }
+            CLog.i(
+                    "Device %s finished waiting for state %s. Current state: %s",
+                    deviceSerial, state, getDeviceState());
             return getDeviceState().equals(state);
         } finally {
             mFinalState = null;
