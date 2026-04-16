@@ -34,6 +34,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
@@ -150,6 +151,7 @@ public class TarUtil {
                                     outputFile.getAbsolutePath()));
                         }
                     }
+                    applyPermission(outputFile, entry);
                 } else {
                     final File parent = outputFile.getParentFile();
                     if (parent != null && !parent.exists()) {
@@ -171,6 +173,7 @@ public class TarUtil {
                         try (OutputStream outputFileStream = new FileOutputStream(outputFile)) {
                             IOUtils.copy(debInputStream, outputFileStream);
                         }
+                        applyPermission(outputFile, entry);
                     }
                 }
                 untaredFiles.add(outputFile);
@@ -183,6 +186,13 @@ public class TarUtil {
             StreamUtil.close(is);
         }
         return untaredFiles;
+    }
+
+    private static void applyPermission(File targetFile, TarArchiveEntry entry) throws IOException {
+        if (entry.getMode() != 0) {
+            Files.setPosixFilePermissions(
+                    targetFile.toPath(), FileUtil.unixModeToPosix(entry.getMode()));
+        }
     }
 
     /**
