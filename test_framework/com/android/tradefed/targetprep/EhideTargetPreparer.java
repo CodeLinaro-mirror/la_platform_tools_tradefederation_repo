@@ -16,6 +16,7 @@
 
 package com.android.tradefed.targetprep;
 
+import com.android.tradefed.config.OptionClass;
 import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.DeviceRuntimeException;
 import com.android.tradefed.device.ITestDevice;
@@ -35,6 +36,7 @@ import java.util.concurrent.TimeUnit;
  *
  * <p>Requires adb root.
  */
+@OptionClass(alias = "ehide-target-preparer")
 public class EhideTargetPreparer extends BaseTargetPreparer {
 
     private static final Duration POLLING_TIMEOUT = Duration.ofSeconds(90);
