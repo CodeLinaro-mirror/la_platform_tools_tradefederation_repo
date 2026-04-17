@@ -221,12 +221,14 @@ public class HostGTest extends GTestBase implements IBuildReceiver {
             if (isClangCoverageEnabled()) {
                 File profdata = null;
                 File profileTool = null;
+                boolean deleteProfileTool = false;
                 try {
                     Set<String> profraws = FileUtil.findFiles(coverageDir, ".*\\.profraw");
                     profileTool = getConfiguration().getCoverageOptions().getLlvmProfdataPath();
                     if (profileTool == null && mBuildInfo.getFile("llvm-profdata.zip") != null) {
                         File profileToolZip = mBuildInfo.getFile("llvm-profdata.zip");
                         profileTool = ZipUtil.extractZipToTemp(profileToolZip, "llvm-profdata");
+                        deleteProfileTool = true;
                     }
                     ClangProfileIndexer indexer = new ClangProfileIndexer(profileTool);
                     profdata = FileUtil.createTempFile(gtestFile.getName(), ".profdata");
@@ -240,7 +242,9 @@ public class HostGTest extends GTestBase implements IBuildReceiver {
                 } finally {
                     FileUtil.deleteFile(profdata);
                     FileUtil.recursiveDelete(coverageDir);
-                    FileUtil.recursiveDelete(profileTool);
+                    if (deleteProfileTool) {
+                        FileUtil.recursiveDelete(profileTool);
+                    }
                 }
             }
         }
