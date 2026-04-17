@@ -233,6 +233,8 @@ public class InvocationMetricLogger {
         FLASHSTATION_DOWNLOAD_SIZE("flashstation_download_size_bytes", true),
         FLASHSTATION_VERSION("flashstation_version", false),
         DOWNLOAD_PERMIT_LATENCY("download_permit_latency_ms", true),
+        // A pair of "wait_time:hold_time" for a download permit.
+        DOWNLOAD_PERMIT_LATENCY_PAIR("download_permit_latency_pair", true),
         // Unzipping metrics
         UNZIP_TESTS_DIR_TIME("unzip_tests_dir_time_ms", true),
         UNZIP_TESTS_DIR_COUNT("unzip_tests_dir_count", true),
@@ -318,6 +320,7 @@ public class InvocationMetricLogger {
         CAS_CONVERTER_FAILURE_COUNT("cas_converter_failure_count", true),
         CAS_CLIENT_NOT_EXECUTABLE_COUNT("cas_client_not_executable_count", true),
         CAS_CACHE_DIR_NOT_IN_TEMP_DIR("cas_cache_dir_not_in_temp_dir", false),
+        CAS_PARTIAL_DOWNLOAD_FALLBACK_METRICS("cas_partial_download_fallback_metrics", true),
 
         // Download Cache
         CACHE_HIT_COUNT("cache_hit_count", true),
@@ -330,6 +333,7 @@ public class InvocationMetricLogger {
         // Ab downloader metrics
         AB_BUILD_GET_API_TIME("ab_build_get_api_time", true),
         AB_DOWNLOAD_SIZE_ELAPSED_TIME("ab_download_size_elapsed_time", true),
+        AB_DOWNLOAD_METRICS("ab_download_metrics", true),
         ZIP_PARTIAL_DOWNLOAD_CACHE_HIT("zip_partial_download_cache_hit", true),
         DOWNLOAD_BOTH_ZIPS_AND_TS("download_both_zips_and_ts", true),
         AB_LIST_API_TIME_PAIR("ab_list_api_time_pair", true),
@@ -365,6 +369,7 @@ public class InvocationMetricLogger {
         TEST_ARTIFACT_NOT_CHANGED("test_artifact_not_changed", true),
         PURE_DEVICE_IMAGE_UNCHANGED("pure_device_image_unchanged", true),
         TEST_ARTIFACT_CHANGE_ONLY("test_artifact_change_only", true),
+        TEST_ARTIFACT_USED_HEURISTIC("test_artifact_used_heuristic", true),
         PARTIAL_SKIP_MODULE_UNCHANGED_COUNT("partial_skip_module_unchanged_count", true),
         WORKDIR_DIFFS_IN_COMMON("workdir_diffs_in_common", true),
         WOKRDIR_MODULE_WITH_DIFFS("workdir_module_with_diffs", true),

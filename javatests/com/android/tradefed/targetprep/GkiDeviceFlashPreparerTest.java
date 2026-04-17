@@ -16,12 +16,18 @@
 
 package com.android.tradefed.targetprep;
 
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.matches;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -33,7 +39,9 @@ import com.android.tradefed.device.DeviceAllocationState;
 import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.device.ITestDevice.RecoveryMode;
+import com.android.tradefed.device.SnapuserdWaitPhase;
 import com.android.tradefed.device.TestDeviceOptions;
+import com.android.tradefed.device.TestDeviceState;
 import com.android.tradefed.host.HostOptions;
 import com.android.tradefed.host.IHostOptions;
 import com.android.tradefed.invoker.IInvocationContext;
@@ -100,6 +108,15 @@ public class GkiDeviceFlashPreparerTest {
         when(mMockDevice.getDeviceDescriptor()).thenReturn(mDeviceDescriptor);
         when(mMockDevice.getOptions()).thenReturn(new TestDeviceOptions());
 
+        doAnswer(
+                        invocation -> {
+                            when(mMockDevice.getDeviceState())
+                                    .thenReturn(TestDeviceState.FASTBOOTD);
+                            return null;
+                        })
+                .when(mMockDevice)
+                .rebootIntoFastbootd();
+
         mPreparer =
                 new GkiDeviceFlashPreparer() {
                     @Override
@@ -110,6 +127,16 @@ public class GkiDeviceFlashPreparerTest {
                     @Override
                     protected IHostOptions getHostOptions() {
                         return new HostOptions();
+                    }
+
+                    @Override
+                    public String[] getKernelVersionFromImage(File image) {
+                        return new String[] {"android16-6.12", "63", "16k"};
+                    }
+
+                    @Override
+                    public String[] getDeviceKernelVersion(ITestDevice device) {
+                        return new String[] {"android16-6.12", "63", "16k"};
                     }
 
                     /**
@@ -191,6 +218,202 @@ public class GkiDeviceFlashPreparerTest {
     @After
     public void tearDown() throws Exception {
         FileUtil.recursiveDelete(mTmpDir);
+    }
+
+    /* Test parseKernelVersion with android image */
+    @Test
+    public void testParseKernelVersion_Android() {
+        String kernelString = "6.12.63-android16-6-gf2758f0da7bc-ab14892992-4k";
+        String[] version = mPreparer.parseKernelVersion("source", kernelString);
+        assertNotNull(version);
+        assertArrayEquals(new String[] {"android16-6.12", "63", "4k"}, version);
+    }
+
+    /* Test parseKernelVersion with mainline image */
+    @Test
+    public void testParseKernelVersion_Mainline() {
+        String kernelString = "6.19.0-mainline-g6cea65971bdc-ab14931105-16k";
+        String[] version = mPreparer.parseKernelVersion("source", kernelString);
+        assertNotNull(version);
+        assertArrayEquals(new String[] {"android-mainline", "0", "16k"}, version);
+    }
+
+    /* Test parseKernelVersion with an old android image */
+    @Test
+    public void testParseKernelVersion_old_Version() {
+        String kernelString = "5.15.180-android14-11-gf55c0c36ffcd-ab13512086";
+        String[] version = mPreparer.parseKernelVersion("source", kernelString);
+        assertNotNull(version);
+        assertArrayEquals(new String[] {"android14-5.15", "180", "4k"}, version);
+    }
+
+    @Test
+    public void testParseKernelVersion_Android13() {
+        String kernelString = "5.10.150-android13-1-ab12345678";
+        String[] version = mPreparer.parseKernelVersion("source", kernelString);
+        assertNotNull(version);
+        assertArrayEquals(new String[] {"android13-5.10", "150", "4k"}, version);
+    }
+
+    @Test
+    public void testParseKernelVersion_Android12() {
+        String kernelString = "5.10.100-android12-9-ab1234567-4k";
+        String[] version = mPreparer.parseKernelVersion("source", kernelString);
+        assertNotNull(version);
+        assertArrayEquals(new String[] {"android12-5.10", "100", "4k"}, version);
+    }
+
+    @Test
+    public void testParseKernelVersion_Android15_16k() {
+        String kernelString = "6.6.10-android15-1-ab12345678";
+        String[] version = mPreparer.parseKernelVersion("source", kernelString);
+        assertNotNull(version);
+        assertArrayEquals(new String[] {"android15-6.6", "10", "16k"}, version);
+    }
+
+    @Test
+    public void testParseKernelVersion_Android15_4k() {
+        String kernelString = "6.6.10-android15-1-ab12345678-4k";
+        String[] version = mPreparer.parseKernelVersion("source", kernelString);
+        assertNotNull(version);
+        assertArrayEquals(new String[] {"android15-6.6", "10", "4k"}, version);
+    }
+
+    /* Test parseKernelVersion failure */
+    @Test
+    public void testParseKernelVersion_Failure() {
+        String kernelString = "invalid-kernel-string";
+        String[] version = mPreparer.parseKernelVersion("source", kernelString);
+        assertNull(version);
+    }
+
+    /* Test getKernelVersionFromImage */
+    @Test
+    public void testGetKernelVersionFromImage() throws Exception {
+        GkiDeviceFlashPreparer preparer =
+                new GkiDeviceFlashPreparer() {
+                    @Override
+                    protected IRunUtil getRunUtil() {
+                        return mMockRunUtil;
+                    }
+                };
+        File image = new File(mTmpDir, "Image");
+        FileUtil.writeToFile("some content", image);
+        CommandResult result = new CommandResult(CommandStatus.SUCCESS);
+        result.setStdout("Linux version 6.12.63-android16-6-gf2758f0da7bc-ab14892992-4k\n");
+        when(mMockRunUtil.runTimedCmd(
+                        anyLong(),
+                        eq("/bin/bash"),
+                        eq("-c"),
+                        eq(
+                                String.format(
+                                        "strings %s | grep -E -o -m 1 \"Linux version"
+                                            + " [0-9]+.[0-9]+.[0-9]+-(android|mainline).*-ab.*\"",
+                                        image.getAbsolutePath()))))
+                .thenReturn(result);
+
+        String[] version = preparer.getKernelVersionFromImage(image);
+        assertNotNull(version);
+        assertArrayEquals(new String[] {"android16-6.12", "63", "4k"}, version);
+    }
+
+    @Test
+    public void testGetKernelVersionFromImage_Fallback() throws Exception {
+        GkiDeviceFlashPreparer preparer =
+                new GkiDeviceFlashPreparer() {
+                    @Override
+                    protected IRunUtil getRunUtil() {
+                        return mMockRunUtil;
+                    }
+                };
+        File image = new File(mTmpDir, "Image");
+        FileUtil.writeToFile("some content", image);
+
+        // First attempt fails
+        CommandResult result1 = new CommandResult(CommandStatus.FAILED);
+        when(mMockRunUtil.runTimedCmd(
+                        anyLong(),
+                        eq("/bin/bash"),
+                        eq("-c"),
+                        eq(
+                                String.format(
+                                        "strings %s | grep -E -o -m 1 \"Linux version"
+                                            + " [0-9]+.[0-9]+.[0-9]+-(android|mainline).*-ab.*\"",
+                                        image.getAbsolutePath()))))
+                .thenReturn(result1);
+
+        // Second attempt succeeds
+        CommandResult result2 = new CommandResult(CommandStatus.SUCCESS);
+        result2.setStdout("6.12.63-android16-6-gf2758f0da7bc-ab14892992-4k\n");
+        when(mMockRunUtil.runTimedCmd(
+                        anyLong(),
+                        eq("/bin/bash"),
+                        eq("-c"),
+                        eq(
+                                String.format(
+                                        "strings %s | grep -E -o -m 1 \""
+                                            + "[0-9]+.[0-9]+.[0-9]+-(android|mainline).*-ab.*\"",
+                                        image.getAbsolutePath()))))
+                .thenReturn(result2);
+
+        String[] version = preparer.getKernelVersionFromImage(image);
+        assertNotNull(version);
+        assertArrayEquals(new String[] {"android16-6.12", "63", "4k"}, version);
+    }
+
+    @Test
+    public void testGetKernelVersionFromImage_Failure() throws Exception {
+        GkiDeviceFlashPreparer preparer =
+                new GkiDeviceFlashPreparer() {
+                    @Override
+                    protected IRunUtil getRunUtil() {
+                        return mMockRunUtil;
+                    }
+                };
+        File image = new File(mTmpDir, "Image");
+        FileUtil.writeToFile("some content", image);
+
+        // Both attempts fail
+        CommandResult result = new CommandResult(CommandStatus.FAILED);
+        when(mMockRunUtil.runTimedCmd(anyLong(), eq("/bin/bash"), eq("-c"), anyString()))
+                .thenReturn(result);
+
+        String[] version = preparer.getKernelVersionFromImage(image);
+        assertNull(version);
+    }
+
+    /* Test validateKernelCompatibility success */
+    @Test
+    public void testValidateKernelCompatibility_Success() throws Exception {
+        String[] bootVersion = {"android16-6.12", "63", "16k"};
+        String[] imageVersion = {"android16-6.12", "60", "16k"};
+        mPreparer.validateKernelCompatibility("Image", imageVersion, bootVersion, mMockDevice);
+    }
+
+    /* Test validateKernelCompatibility mismatch */
+    @Test
+    public void testValidateKernelCompatibility_Mismatch() throws Exception {
+        String[] bootVersion = {"android16-6.12", "63", "16k"};
+        String[] imageVersion = {"android15-6.6", "60", "16k"};
+        try {
+            mPreparer.validateKernelCompatibility("Image", imageVersion, bootVersion, mMockDevice);
+            fail("TargetSetupError is expected");
+        } catch (TargetSetupError e) {
+            assertTrue(e.getMessage().contains("doesn't match"));
+        }
+    }
+
+    /* Test validateKernelCompatibility lower patch level */
+    @Test
+    public void testValidateKernelCompatibility_LowerPatchLevel() throws Exception {
+        String[] bootVersion = {"android16-6.12", "60", "16k"};
+        String[] imageVersion = {"android16-6.12", "63", "16k"};
+        try {
+            mPreparer.validateKernelCompatibility("Image", imageVersion, bootVersion, mMockDevice);
+            fail("TargetSetupError is expected");
+        } catch (TargetSetupError e) {
+            assertTrue(e.getMessage().contains("less than"));
+        }
     }
 
     /* Verifies that validateGkiBootImg will throw TargetSetupError if there is no BuildInfo files */
@@ -388,6 +611,7 @@ public class GkiDeviceFlashPreparerTest {
         FileUtil.writeToFile("ddd", bootImg);
         mBuildInfo.setFile("gki_boot.img", bootImg, "0");
 
+        when(mMockDevice.getDeviceState()).thenReturn(TestDeviceState.ONLINE);
         when(mMockDevice.executeLongFastbootCommand(
                         "flash", "boot", mBuildInfo.getFile("gki_boot.img").getAbsolutePath()))
                 .thenReturn(mSuccessResult);
@@ -398,6 +622,7 @@ public class GkiDeviceFlashPreparerTest {
         mPreparer.tearDown(mTestInfo, null);
 
         verify(mMockDevice).rebootIntoBootloader();
+        verify(mMockDevice).waitForSnapuserd(eq(SnapuserdWaitPhase.BLOCK_BEFORE_RELEASING));
         verify(mMockRunUtil).allowInterrupt(false);
         verify(mMockRunUtil).allowInterrupt(true);
         verify(mMockRunUtil).sleep(anyLong());
@@ -415,10 +640,11 @@ public class GkiDeviceFlashPreparerTest {
         bootImg.renameTo(new File(mTmpDir, "boot.img"));
         FileUtil.writeToFile("ddd", bootImg);
         mBuildInfo.setFile("gki_boot.img", bootImg, "0");
-        mOptionSetter.setOptionValue("fastboot-flash-option", "--disable-verity");
+        mOptionSetter.setOptionValue("fastboot-flash-option", "--disable-verification");
 
+        when(mMockDevice.getDeviceState()).thenReturn(TestDeviceState.ONLINE);
         when(mMockDevice.executeLongFastbootCommand(
-                        "--disable-verity",
+                        "--disable-verification",
                         "flash",
                         "boot",
                         mBuildInfo.getFile("gki_boot.img").getAbsolutePath()))
@@ -430,6 +656,7 @@ public class GkiDeviceFlashPreparerTest {
         mPreparer.tearDown(mTestInfo, null);
 
         verify(mMockDevice).rebootIntoBootloader();
+        verify(mMockDevice).waitForSnapuserd(eq(SnapuserdWaitPhase.BLOCK_BEFORE_RELEASING));
         verify(mMockRunUtil).allowInterrupt(false);
         verify(mMockRunUtil).allowInterrupt(true);
         verify(mMockRunUtil).sleep(anyLong());
@@ -449,6 +676,7 @@ public class GkiDeviceFlashPreparerTest {
         mBuildInfo.setFile("gki_boot.img", bootImg, "0");
         mOptionSetter.setOptionValue("wipe-device-before-gki-flash", "true");
 
+        when(mMockDevice.getDeviceState()).thenReturn(TestDeviceState.ONLINE);
         when(mMockDevice.executeLongFastbootCommand("-w")).thenReturn(mSuccessResult);
         when(mMockDevice.executeLongFastbootCommand(
                         "flash",
@@ -461,6 +689,7 @@ public class GkiDeviceFlashPreparerTest {
         mPreparer.tearDown(mTestInfo, null);
 
         verify(mMockDevice).rebootIntoBootloader();
+        verify(mMockDevice).waitForSnapuserd(eq(SnapuserdWaitPhase.BLOCK_BEFORE_RELEASING));
         verify(mMockRunUtil).allowInterrupt(false);
         verify(mMockRunUtil).allowInterrupt(true);
         verify(mMockRunUtil).sleep(anyLong());
@@ -481,6 +710,7 @@ public class GkiDeviceFlashPreparerTest {
         mOptionSetter.setOptionValue("additional-fastboot-command", "erase misc");
         mOptionSetter.setOptionValue("additional-fastboot-command", "erase devinfo");
 
+        when(mMockDevice.getDeviceState()).thenReturn(TestDeviceState.ONLINE);
         when(mMockDevice.executeLongFastbootCommand(
                         "flash", "boot", mBuildInfo.getFile("gki_boot.img").getAbsolutePath()))
                 .thenReturn(mSuccessResult);
@@ -493,6 +723,7 @@ public class GkiDeviceFlashPreparerTest {
         mPreparer.tearDown(mTestInfo, null);
 
         verify(mMockDevice).rebootIntoBootloader();
+        verify(mMockDevice).waitForSnapuserd(eq(SnapuserdWaitPhase.BLOCK_BEFORE_RELEASING));
         verify(mMockRunUtil).allowInterrupt(false);
         verify(mMockRunUtil).allowInterrupt(true);
         verify(mMockRunUtil).sleep(anyLong());
@@ -511,12 +742,13 @@ public class GkiDeviceFlashPreparerTest {
         FileUtil.writeToFile("ddd", bootImg);
         mBuildInfo.setFile("gki_boot.img", bootImg, "0");
         mOptionSetter.setOptionValue("disable-verity", "true");
-        mOptionSetter.setOptionValue("fastboot-flash-option", "--disable-verity");
+        mOptionSetter.setOptionValue("fastboot-flash-option", "--disable-verification");
 
+        when(mMockDevice.getDeviceState()).thenReturn(TestDeviceState.ONLINE);
         when(mMockDevice.isAdbRoot()).thenReturn(true);
         when(mMockDevice.executeAdbCommand("disable-verity")).thenReturn("disabled");
         when(mMockDevice.executeLongFastbootCommand(
-                        "--disable-verity",
+                        "--disable-verification",
                         "flash",
                         "boot",
                         mBuildInfo.getFile("gki_boot.img").getAbsolutePath()))
@@ -527,8 +759,8 @@ public class GkiDeviceFlashPreparerTest {
         mPreparer.setUp(mTestInfo);
         mPreparer.tearDown(mTestInfo, null);
 
-        verify(mMockDevice).reboot();
         verify(mMockDevice).rebootIntoBootloader();
+        verify(mMockDevice).waitForSnapuserd(eq(SnapuserdWaitPhase.BLOCK_BEFORE_RELEASING));
         verify(mMockRunUtil).allowInterrupt(false);
         verify(mMockRunUtil).allowInterrupt(true);
         verify(mMockRunUtil).sleep(anyLong());
@@ -549,17 +781,24 @@ public class GkiDeviceFlashPreparerTest {
         File vendorKernelBootImg = new File(imgDir, "vendor_kernel_boot.img");
         File dtboImg = new File(imgDir, "dtbo.img");
         File vendorDlkmImg = new File(imgDir, "vendor_dlkm.img");
+        File vbmetaImg = new File(imgDir, "vbmeta.img");
+        File initramfsImg = new File(imgDir, "initramfs.img");
         FileUtil.writeToFile("ddd", bootImg);
         FileUtil.writeToFile("123", vendorBootImg);
         FileUtil.writeToFile("321", vendorKernelBootImg);
         FileUtil.writeToFile("456", dtboImg);
         FileUtil.writeToFile("789", vendorDlkmImg);
+        FileUtil.writeToFile("abc", vbmetaImg);
+        FileUtil.writeToFile("def", initramfsImg);
         mBuildInfo.setFile("gki_boot.img", bootImg, "0");
         mBuildInfo.setFile("vendor_boot.img", vendorBootImg, "0");
         mBuildInfo.setFile("vendor_kernel_boot.img", vendorKernelBootImg, "0");
         mBuildInfo.setFile("vendor_dlkm.img", vendorDlkmImg, "0");
         mBuildInfo.setFile("dtbo.img", dtboImg, "0");
+        mBuildInfo.setFile("vbmeta.img", vbmetaImg, "0");
+        mBuildInfo.setFile("initramfs.img", initramfsImg, "0");
 
+        when(mMockDevice.getDeviceState()).thenReturn(TestDeviceState.FASTBOOT);
         when(mMockDevice.executeLongFastbootCommand(
                         "flash", "boot", mBuildInfo.getFile("gki_boot.img").getAbsolutePath()))
                 .thenReturn(mSuccessResult);
@@ -581,13 +820,63 @@ public class GkiDeviceFlashPreparerTest {
         when(mMockDevice.executeLongFastbootCommand(
                         "flash", "dtbo", mBuildInfo.getFile("dtbo.img").getAbsolutePath()))
                 .thenReturn(mSuccessResult);
+        when(mMockDevice.executeLongFastbootCommand(
+                        "flash", "vbmeta", mBuildInfo.getFile("vbmeta.img").getAbsolutePath()))
+                .thenReturn(mSuccessResult);
+        when(mMockDevice.executeLongFastbootCommand(
+                        "flash",
+                        "vendor_boot:dlkm",
+                        mBuildInfo.getFile("initramfs.img").getAbsolutePath()))
+                .thenReturn(mSuccessResult);
 
         when(mMockDevice.enableAdbRoot()).thenReturn(Boolean.TRUE);
 
         mPreparer.setUp(mTestInfo);
         mPreparer.tearDown(mTestInfo, null);
 
-        verify(mMockDevice).rebootIntoBootloader();
+        verify(mMockDevice, times(2)).rebootIntoBootloader();
+        verify(mMockDevice).waitForSnapuserd(eq(SnapuserdWaitPhase.BLOCK_BEFORE_RELEASING));
+        verify(mMockRunUtil).allowInterrupt(false);
+        verify(mMockRunUtil).allowInterrupt(true);
+        verify(mMockDevice).rebootIntoFastbootd();
+        verify(mMockRunUtil).sleep(anyLong());
+        verify(mMockDevice).rebootUntilOnline();
+        verify(mMockDevice).setDate(null);
+        verify(mMockDevice).waitForDeviceAvailable(anyLong());
+        verify(mMockDevice).setRecoveryMode(RecoveryMode.AVAILABLE);
+        verify(mMockDevice).postBootSetup();
+    }
+
+    /* Verifies that preparer can flash GKI successfully with flash-logical-partition-first is false */
+    @Test
+    public void testSetup_force_flash_logical_partition_first_false_Success() throws Exception {
+        File imgDir = FileUtil.createTempDir("img_folder", mTmpDir);
+        File bootImg = new File(imgDir, "boot-5.4.img");
+        File vendorDlkmImg = new File(imgDir, "vendor_dlkm.img");
+        FileUtil.writeToFile("ddd", bootImg);
+        FileUtil.writeToFile("789", vendorDlkmImg);
+        mBuildInfo.setFile("gki_boot.img", bootImg, "0");
+        mBuildInfo.setFile("vendor_dlkm.img", vendorDlkmImg, "0");
+        mOptionSetter.setOptionValue("flash-logical-partition-first", "false");
+
+        when(mMockDevice.getDeviceState()).thenReturn(TestDeviceState.ONLINE);
+        when(mMockDevice.executeLongFastbootCommand(
+                        "flash", "boot", mBuildInfo.getFile("gki_boot.img").getAbsolutePath()))
+                .thenReturn(mSuccessResult);
+        when(mMockDevice.getDeviceState()).thenReturn(TestDeviceState.FASTBOOT);
+        when(mMockDevice.executeLongFastbootCommand(
+                        "flash",
+                        "vendor_dlkm",
+                        mBuildInfo.getFile("vendor_dlkm.img").getAbsolutePath()))
+                .thenReturn(mSuccessResult);
+
+        when(mMockDevice.enableAdbRoot()).thenReturn(Boolean.TRUE);
+
+        mPreparer.setUp(mTestInfo);
+        mPreparer.tearDown(mTestInfo, null);
+
+        verify(mMockDevice, times(2)).rebootIntoBootloader();
+        verify(mMockDevice).waitForSnapuserd(eq(SnapuserdWaitPhase.BLOCK_BEFORE_RELEASING));
         verify(mMockRunUtil).allowInterrupt(false);
         verify(mMockRunUtil).allowInterrupt(true);
         verify(mMockDevice).rebootIntoFastbootd();
@@ -617,6 +906,7 @@ public class GkiDeviceFlashPreparerTest {
         mBuildInfo.setFile("vendor_boot.img", imgZip, "0");
         mBuildInfo.setFile("dtbo.img", imgZip, "0");
 
+        when(mMockDevice.getDeviceState()).thenReturn(TestDeviceState.FASTBOOT);
         when(mMockDevice.executeLongFastbootCommand(
                         eq("flash"), eq("boot"), matches(".*boot-5.4.img")))
                 .thenReturn(mSuccessResult);
@@ -635,6 +925,7 @@ public class GkiDeviceFlashPreparerTest {
         mPreparer.tearDown(mTestInfo, null);
 
         verify(mMockDevice).rebootIntoBootloader();
+        verify(mMockDevice).waitForSnapuserd(eq(SnapuserdWaitPhase.BLOCK_BEFORE_RELEASING));
         verify(mMockRunUtil).allowInterrupt(false);
         verify(mMockRunUtil).allowInterrupt(true);
         verify(mMockRunUtil).sleep(anyLong());
@@ -656,6 +947,7 @@ public class GkiDeviceFlashPreparerTest {
         FileUtil.writeToFile("not an empty file", deviceImg);
         mBuildInfo.setDeviceImageFile(deviceImg, "0");
 
+        when(mMockDevice.getDeviceState()).thenReturn(TestDeviceState.ONLINE);
         when(mMockDevice.executeLongFastbootCommand(
                         "flash", "boot", mBuildInfo.getFile("gki_boot.img").getAbsolutePath()))
                 .thenReturn(mFailureResult);
@@ -683,6 +975,7 @@ public class GkiDeviceFlashPreparerTest {
         FileUtil.writeToFile("not an empty file", deviceImg);
         mBuildInfo.setDeviceImageFile(deviceImg, "0");
 
+        when(mMockDevice.getDeviceState()).thenReturn(TestDeviceState.ONLINE);
         when(mMockDevice.executeLongFastbootCommand(
                         "flash", "boot", mBuildInfo.getFile("gki_boot.img").getAbsolutePath()))
                 .thenReturn(mSuccessResult);
@@ -809,5 +1102,96 @@ public class GkiDeviceFlashPreparerTest {
                 throw e;
             }
         }
+    }
+
+    /* Verifies that preparer can flash GKI boot image with additional fastbootd commands */
+    @Test
+    public void testSetup_Success_with_fastbootd_commands() throws Exception {
+        File bootImg = FileUtil.createTempFile("boot", ".img", mTmpDir);
+        bootImg.renameTo(new File(mTmpDir, "boot.img"));
+        FileUtil.writeToFile("ddd", bootImg);
+        mBuildInfo.setFile("gki_boot.img", bootImg, "0");
+        mOptionSetter.setOptionValue("additional-fastbootd-command", "getvar all");
+
+        when(mMockDevice.getDeviceState()).thenReturn(TestDeviceState.ONLINE);
+        when(mMockDevice.executeLongFastbootCommand(
+                        "flash", "boot", mBuildInfo.getFile("gki_boot.img").getAbsolutePath()))
+                .thenReturn(mSuccessResult);
+        when(mMockDevice.executeLongFastbootCommand("getvar all")).thenReturn(mSuccessResult);
+
+        when(mMockDevice.enableAdbRoot()).thenReturn(Boolean.TRUE);
+
+        mPreparer.setUp(mTestInfo);
+
+        verify(mMockDevice).rebootIntoFastbootd();
+        verify(mMockDevice).executeLongFastbootCommand("getvar all");
+    }
+
+    /* Verifies that preparer does not reboot device if post-reboot-device-into-user-space is false */
+    @Test
+    public void testSetup_Success_no_reboot() throws Exception {
+        File bootImg = FileUtil.createTempFile("boot", ".img", mTmpDir);
+        bootImg.renameTo(new File(mTmpDir, "boot.img"));
+        FileUtil.writeToFile("ddd", bootImg);
+        mBuildInfo.setFile("gki_boot.img", bootImg, "0");
+        mOptionSetter.setOptionValue("post-reboot-device-into-user-space", "false");
+
+        when(mMockDevice.getDeviceState()).thenReturn(TestDeviceState.ONLINE);
+        when(mMockDevice.executeLongFastbootCommand(
+                        "flash", "boot", mBuildInfo.getFile("gki_boot.img").getAbsolutePath()))
+                .thenReturn(mSuccessResult);
+
+        when(mMockDevice.enableAdbRoot()).thenReturn(Boolean.TRUE);
+
+        mPreparer.setUp(mTestInfo);
+
+        verify(mMockDevice).rebootIntoBootloader();
+        verify(mMockDevice, times(0)).rebootUntilOnline();
+    }
+
+    /* Verifies that preparer can flash GKI boot image with oem-disable-verity options */
+    @Test
+    public void testSetup_Success_with_oem_disable_verity() throws Exception {
+        File bootImg = FileUtil.createTempFile("boot", ".img", mTmpDir);
+        bootImg.renameTo(new File(mTmpDir, "boot.img"));
+        FileUtil.writeToFile("ddd", bootImg);
+        mBuildInfo.setFile("gki_boot.img", bootImg, "0");
+        mOptionSetter.setOptionValue("oem-disable-verity", "true");
+
+        when(mMockDevice.getDeviceState()).thenReturn(TestDeviceState.ONLINE);
+        when(mMockDevice.executeLongFastbootCommand("oem disable-verity"))
+                .thenReturn(mSuccessResult);
+        when(mMockDevice.executeLongFastbootCommand(
+                        "flash", "boot", mBuildInfo.getFile("gki_boot.img").getAbsolutePath()))
+                .thenReturn(mSuccessResult);
+
+        when(mMockDevice.enableAdbRoot()).thenReturn(Boolean.TRUE);
+
+        mPreparer.setUp(mTestInfo);
+
+        verify(mMockDevice).executeLongFastbootCommand("oem disable-verity");
+    }
+
+    /* Verifies that preparer can flash GKI boot image with disable-verification options */
+    @Test
+    public void testSetup_Success_with_disable_verification() throws Exception {
+        File bootImg = FileUtil.createTempFile("boot", ".img", mTmpDir);
+        bootImg.renameTo(new File(mTmpDir, "boot.img"));
+        FileUtil.writeToFile("ddd", bootImg);
+        mBuildInfo.setFile("gki_boot.img", bootImg, "0");
+        mOptionSetter.setOptionValue("disable-verification", "true");
+
+        when(mMockDevice.getDeviceState()).thenReturn(TestDeviceState.ONLINE);
+        when(mMockDevice.executeLongFastbootCommand("oem disable-verification"))
+                .thenReturn(mSuccessResult);
+        when(mMockDevice.executeLongFastbootCommand(
+                        "flash", "boot", mBuildInfo.getFile("gki_boot.img").getAbsolutePath()))
+                .thenReturn(mSuccessResult);
+
+        when(mMockDevice.enableAdbRoot()).thenReturn(Boolean.TRUE);
+
+        mPreparer.setUp(mTestInfo);
+
+        verify(mMockDevice).executeLongFastbootCommand("oem disable-verification");
     }
 }

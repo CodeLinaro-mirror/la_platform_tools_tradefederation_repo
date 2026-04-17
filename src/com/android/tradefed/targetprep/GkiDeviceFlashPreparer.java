@@ -59,6 +59,7 @@ import java.util.Collection;
 import java.util.Enumeration;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -224,6 +225,11 @@ public class GkiDeviceFlashPreparer extends BaseTargetPreparer implements ILabPr
     private Collection<String> mFastbootCommands = new ArrayList<>();
 
     @Option(
+            name = "additional-fastbootd-command",
+            description = "additional fastbootd command to run.")
+    private Collection<String> mFastbootdCommands = new ArrayList<>();
+
+    @Option(
             name = "boot-header-version",
             description = "The version of the boot.img header. Set to 3 by default.")
     private int mBootHeaderVersion = 3;
@@ -258,6 +264,21 @@ public class GkiDeviceFlashPreparer extends BaseTargetPreparer implements ILabPr
     @Option(name = "support-fastbootd", description = "Whether the device supports fastbootd mode")
     private boolean mSupportFastbootd = true;
 
+    @Option(
+            name = "validate-device-kernel-version",
+            description = "whether to validate device kernel version.")
+    private boolean mValidateDeviceKernelVersion = true;
+
+    @Option(
+            name = "validate-kernel-version-patch-level",
+            description = "whether to validate kernel version at patch level.")
+    private boolean mValidateKernelVersionPatchLevel = true;
+
+    @Option(
+            name = "flash-logical-partition-first",
+            description = "Whether to flash logical-partition-first")
+    private boolean mFlashLogicalPartitionFirst = true;
+
     private File mBootImg = null;
     private File mSystemDlkmImg = null;
     private Collection<String> mFlashOptions = new ArrayList<>();
@@ -282,6 +303,7 @@ public class GkiDeviceFlashPreparer extends BaseTargetPreparer implements ILabPr
                 addHashFooter(device, buildInfo, tmpDir);
             }
             buildGkiSystemDlkmImg(device, buildInfo, tmpDir);
+            validateKernelVersion(device, buildInfo, tmpDir);
             flashGki(device, buildInfo, tmpDir);
         } catch (IOException ioe) {
             throw new TargetSetupError(ioe.getMessage(), ioe, device.getDeviceDescriptor());
@@ -344,10 +366,15 @@ public class GkiDeviceFlashPreparer extends BaseTargetPreparer implements ILabPr
      */
     private void flashGki(ITestDevice device, IBuildInfo buildInfo, File tmpDir)
             throws TargetSetupError, DeviceNotAvailableException {
-        if (mShouldDisableVerity) {
-            device.enableAdbRoot();
-            device.executeAdbCommand("disable-verity");
-            device.reboot();
+        if (TestDeviceState.ONLINE.equals(device.getDeviceState())) {
+            if (mShouldDisableVerity) {
+                device.enableAdbRoot();
+                device.executeAdbCommand("disable-verity");
+            }
+        } else {
+            // Only flash logical partition first if the device boot up in user space properly
+            // before we start
+            mFlashLogicalPartitionFirst = false;
         }
         device.rebootIntoBootloader();
         if (mShouldWipeDeviceBeforeFlash) {
@@ -384,6 +411,21 @@ public class GkiDeviceFlashPreparer extends BaseTargetPreparer implements ILabPr
         // Don't allow interruptions during flashing operations.
         getRunUtil().allowInterrupt(false);
         try {
+            if (mFlashLogicalPartitionFirst) {
+                flashLogicalPartitions(device, buildInfo, tmpDir);
+            }
+
+            // Run additional fastboot command
+            for (String cmd : mFastbootCommands) {
+                try {
+                    executeFastbootCmd(device, cmd);
+                } catch (TargetSetupError e) {
+                    CLog.w("fastboot command %s is not supported", cmd);
+                }
+            }
+
+            executeFastbootCmd(device, "flash", "boot", mBootImg.getAbsolutePath());
+
             if (buildInfo.getFile(mVendorBootImageName) != null) {
                 File vendorBootImg =
                         getRequestedFile(
@@ -426,36 +468,6 @@ public class GkiDeviceFlashPreparer extends BaseTargetPreparer implements ILabPr
                 executeFastbootCmd(device, "flash", "dtbo", dtboImg.getAbsolutePath());
             }
 
-            executeFastbootCmd(device, "flash", "boot", mBootImg.getAbsolutePath());
-
-            if (buildInfo.getFile(mVendorDlkmImageName) != null) {
-                File vendorDlkmImg =
-                        getRequestedFile(
-                                device,
-                                mVendorDlkmImageFileName,
-                                buildInfo.getFile(mVendorDlkmImageName),
-                                tmpDir);
-                if (mSupportFastbootd
-                        && !TestDeviceState.FASTBOOTD.equals(device.getDeviceState())) {
-                    device.rebootIntoFastbootd();
-                }
-                executeFastbootCmd(device, "flash", "vendor_dlkm", vendorDlkmImg.getAbsolutePath());
-            }
-
-            if (buildInfo.getFile(mSystemDlkmImageName) != null) {
-                File systemDlkmImg =
-                        getRequestedFile(
-                                device,
-                                mSystemDlkmImageFileName,
-                                buildInfo.getFile(mSystemDlkmImageName),
-                                tmpDir);
-                if (mSupportFastbootd
-                        && !TestDeviceState.FASTBOOTD.equals(device.getDeviceState())) {
-                    device.rebootIntoFastbootd();
-                }
-                executeFastbootCmd(device, "flash", "system_dlkm", systemDlkmImg.getAbsolutePath());
-            }
-
             if (buildInfo.getFile(mVbmetaImageName) != null) {
                 File vbmetaImg =
                         getRequestedFile(
@@ -463,16 +475,12 @@ public class GkiDeviceFlashPreparer extends BaseTargetPreparer implements ILabPr
                                 mVbmetaImageFileName,
                                 buildInfo.getFile(mVbmetaImageName),
                                 tmpDir);
-                if (mSupportFastbootd
-                        && !TestDeviceState.FASTBOOTD.equals(device.getDeviceState())) {
-                    device.rebootIntoFastbootd();
-                }
                 executeFastbootCmd(device, "flash", "vbmeta", vbmetaImg.getAbsolutePath());
             }
 
-            // Run additional fastboot command
-            for (String cmd : mFastbootCommands) {
-                executeFastbootCmd(device, cmd);
+
+            if (!mFlashLogicalPartitionFirst) {
+                flashLogicalPartitions(device, buildInfo, tmpDir);
             }
         } finally {
             getHostOptions().returnPermit(PermitLimitType.CONCURRENT_FLASHER);
@@ -482,6 +490,61 @@ public class GkiDeviceFlashPreparer extends BaseTargetPreparer implements ILabPr
                     "Flashing permit returned after %ds",
                     TimeUnit.MILLISECONDS.toSeconds((System.currentTimeMillis() - start)));
         }
+    }
+
+    /**
+     * Flash logical partitions.
+     *
+     * @param device the {@link ITestDevice}
+     * @param buildInfo the {@link IBuildInfo} the build info
+     * @param tmpDir the temporary directory {@link File}
+     */
+    private void flashLogicalPartitions(ITestDevice device, IBuildInfo buildInfo, File tmpDir)
+            throws TargetSetupError, DeviceNotAvailableException {
+        if (buildInfo.getFile(mSystemDlkmImageName) == null
+                && buildInfo.getFile(mVendorDlkmImageName) == null
+                && mFastbootdCommands.size() == 0) {
+            return;
+        }
+        if (buildInfo.getFile(mSystemDlkmImageName) != null) {
+            File systemDlkmImg =
+                    getRequestedFile(
+                            device,
+                            mSystemDlkmImageFileName,
+                            buildInfo.getFile(mSystemDlkmImageName),
+                            tmpDir);
+            if (mSupportFastbootd && !TestDeviceState.FASTBOOTD.equals(device.getDeviceState())) {
+                device.rebootIntoFastbootd();
+            }
+            executeFastbootCmd(device, "flash", "system_dlkm", systemDlkmImg.getAbsolutePath());
+        }
+
+        if (buildInfo.getFile(mVendorDlkmImageName) != null) {
+            File vendorDlkmImg =
+                    getRequestedFile(
+                            device,
+                            mVendorDlkmImageFileName,
+                            buildInfo.getFile(mVendorDlkmImageName),
+                            tmpDir);
+            if (mSupportFastbootd && !TestDeviceState.FASTBOOTD.equals(device.getDeviceState())) {
+                device.rebootIntoFastbootd();
+            }
+            executeFastbootCmd(device, "flash", "vendor_dlkm", vendorDlkmImg.getAbsolutePath());
+        }
+
+        if (mSupportFastbootd && !TestDeviceState.FASTBOOTD.equals(device.getDeviceState())) {
+            device.rebootIntoFastbootd();
+            // Run additional fastbootd command
+            for (String cmd : mFastbootdCommands) {
+                try {
+                    executeFastbootCmd(device, cmd);
+                } catch (TargetSetupError e) {
+                    CLog.w("fastbootd command %s is not supported", cmd);
+                }
+            }
+        }
+
+        device.rebootIntoBootloader();
     }
 
     /**
@@ -559,6 +622,189 @@ public class GkiDeviceFlashPreparer extends BaseTargetPreparer implements ILabPr
             throw new TargetSetupError(
                     "Fail to generate GKI boot.img.", e, device.getDeviceDescriptor());
         }
+    }
+
+    /**
+     * Validate kernel versions in the images are expected. Throw exception if not valid.
+     *
+     * @param device the {@link ITestDevice}
+     * @param buildInfo the {@link IBuildInfo} the build info
+     * @param tmpDir the temporary directory {@link File}
+     * @throws TargetSetupError if there is no valid gki boot.img
+     */
+    @VisibleForTesting
+    protected void validateKernelVersion(ITestDevice device, IBuildInfo buildInfo, File tmpDir)
+            throws TargetSetupError, DeviceNotAvailableException {
+        String[] bootImgKernelVersion = getKernelVersionFromImage(mBootImg);
+        if (bootImgKernelVersion == null) {
+            throw new TargetSetupError(
+                    "Could not extract kernel version from " + mBootImg.getName(),
+                    device.getDeviceDescriptor());
+        }
+
+        if (buildInfo.getFile(mVendorBootImageName) == null
+                && buildInfo.getFile(mVendorKernelBootImageName) == null
+                && buildInfo.getFile(mInitramfsImageName) == null) {
+            String[] deviceKernelVersion = getDeviceKernelVersion(device);
+            if (deviceKernelVersion != null) {
+                validateKernelCompatibility(
+                        "Device", deviceKernelVersion, bootImgKernelVersion, device);
+            } else {
+                // Some device has non-compatible kernel version string
+                if (mValidateDeviceKernelVersion) {
+                    throw new TargetSetupError(
+                            "Could not get kernel version from " + device.getSerialNumber(),
+                            device.getDeviceDescriptor());
+                }
+            }
+        }
+
+        // Define images to validate: {BuildInfo name, requested file name}
+        String[][] imagesToValidate = {
+            {mVendorBootImageName, mVendorBootImageFileName},
+            {mVendorKernelBootImageName, mVendorKernelBootImageFileName},
+            {mInitramfsImageName, mInitramfsImageName},
+            {mVendorDlkmImageName, mVendorDlkmImageFileName},
+            {mSystemDlkmImageName, mSystemDlkmImageFileName}
+        };
+
+        for (String[] imageInfo : imagesToValidate) {
+            String buildInfoName = imageInfo[0];
+            String requestedFileName = imageInfo[1];
+            if (buildInfo.getFile(buildInfoName) != null) {
+                File img =
+                        getRequestedFile(
+                                device,
+                                requestedFileName,
+                                buildInfo.getFile(buildInfoName),
+                                tmpDir);
+                String[] imgKernelVersion = getKernelVersionFromImage(img);
+                if (imgKernelVersion == null) {
+                    throw new TargetSetupError(
+                            "Could not extract kernel version from " + img.getName(),
+                            device.getDeviceDescriptor());
+                }
+                validateKernelCompatibility(
+                        img.getName(), imgKernelVersion, bootImgKernelVersion, device);
+            }
+        }
+    }
+
+    @VisibleForTesting
+    protected void validateKernelCompatibility(
+            String imageName, String[] imageVersion, String[] bootVersion, ITestDevice device)
+            throws TargetSetupError {
+        if (!bootVersion[0].equals(imageVersion[0]) || !bootVersion[2].equals(imageVersion[2])) {
+            throw new TargetSetupError(
+                    String.format(
+                            "Boot image kernel version %s doesn't match %s kernel version %s",
+                            Arrays.toString(bootVersion), imageName, Arrays.toString(imageVersion)),
+                    device.getDeviceDescriptor());
+        }
+        if (!mValidateKernelVersionPatchLevel) {
+            return;
+        }
+        try {
+            int bootPatchLevel = Integer.parseInt(bootVersion[1]);
+            int imagePatchLevel = Integer.parseInt(imageVersion[1]);
+            if (bootPatchLevel < imagePatchLevel) {
+                throw new TargetSetupError(
+                        String.format(
+                                "Boot image kernel patch level %d is less than %s kernel patch"
+                                        + " level %d",
+                                bootPatchLevel, imageName, imagePatchLevel),
+                        device.getDeviceDescriptor());
+            }
+        } catch (NumberFormatException e) {
+            CLog.w("Could not parse patch level: %s or %s", bootVersion[1], imageVersion[1]);
+        }
+    }
+
+    /**
+     * Extracts the kernel version from a boot/vendor_boot/system_dlkm/vendor_dlkm image files. This
+     * method reads the boot/vendor_boot/system_dlkm/vendor_dlkm image file and searches for a
+     * specific pattern in Android kernel version strings. It then parses the found string to
+     * extract the kernel version in a standardized format.
+     *
+     * @param image The {@link File} to the boot image file (e.g., boot.img).
+     * @return A {@link String[]} containing the parsed kernel version info: [kernelVersion,
+     *     patchLevel, pageSize]. Returns null if the version string cannot be parsed.
+     */
+    @VisibleForTesting
+    protected String[] getKernelVersionFromImage(File image) {
+        // Android kernel version pattern in the boot/vendor_boot/system_dlkm/vendor_dlkm image
+        // files
+        // For example: 6.12.63-android16-6-gf2758f0da7bc-ab14892992-4k
+        String cmd =
+                String.format(
+                        "strings %s | grep -E -o -m 1 \"Linux version"
+                                + " [0-9]+.[0-9]+.[0-9]+-(android|mainline).*-ab.*\"",
+                        image.getAbsolutePath());
+        CommandResult result = getRunUtil().runTimedCmd(300000L, "/bin/bash", "-c", cmd);
+        if (!CommandStatus.SUCCESS.equals(result.getStatus())
+                || Strings.isNullOrEmpty(result.getStdout())) {
+            cmd =
+                    String.format(
+                            "strings %s | grep -E -o -m 1 \""
+                                    + "[0-9]+.[0-9]+.[0-9]+-(android|mainline).*-ab.*\"",
+                            image.getAbsolutePath());
+            result = getRunUtil().runTimedCmd(300000L, "/bin/bash", "-c", cmd);
+            if (!CommandStatus.SUCCESS.equals(result.getStatus())
+                    || Strings.isNullOrEmpty(result.getStdout())) {
+                CLog.w("Could not extract kernel version from %s", image.getAbsolutePath());
+                return null;
+            }
+        }
+
+        return parseKernelVersion(image.getAbsolutePath(), result.getStdout().trim());
+    }
+
+    /**
+     * Get device kernel version from the device before flashing.
+     *
+     * @param device The {@link ITestDevice} to get kernel version from.
+     * @return A {@link String[]} containing the parsed kernel version info: [kernelVersion,
+     *     patchLevel, pageSize]. Returns null if the version string cannot be parsed.2
+     */
+    @VisibleForTesting
+    protected String[] getDeviceKernelVersion(ITestDevice device)
+            throws DeviceNotAvailableException {
+        CommandResult result = device.executeShellV2Command("uname -a");
+        if (result == null || !CommandStatus.SUCCESS.equals(result.getStatus())) {
+            return null;
+        }
+        return parseKernelVersion(device.getSerialNumber(), result.getStdout().trim());
+    }
+
+    @VisibleForTesting
+    protected String[] parseKernelVersion(String source, String kernelVersionString) {
+        CLog.i("%s has kernel version string: %s", source, kernelVersionString);
+        Pattern pattern =
+                Pattern.compile("(\\d+\\.\\d+)\\.(\\d+)-(android\\d+|mainline)-.*-ab(\\w+)");
+        Matcher matcher = pattern.matcher(kernelVersionString);
+        if (matcher.find()) {
+            String kernelVersion = matcher.group(3);
+            if (!kernelVersion.equals("mainline")) {
+                kernelVersion += "-" + matcher.group(1);
+            } else {
+                kernelVersion = "android-mainline";
+            }
+            String patchLevel = matcher.group(2);
+            String buildID = matcher.group(4);
+            String pageSize = "16k";
+            if (kernelVersionString.contains("-4k")
+                    || kernelVersion.startsWith("android12-")
+                    || kernelVersion.startsWith("android13-")
+                    || kernelVersion.startsWith("android14-")) {
+                pageSize = "4k";
+            }
+            CLog.i(
+                    "%s has kernel version: %s, patchLevel: %s, buildID: %s, pageSize: %s",
+                    source, kernelVersion, patchLevel, buildID, pageSize);
+            return new String[] {kernelVersion, patchLevel, pageSize};
+        }
+        CLog.w("%s has invalid kernel version string: %s", source, kernelVersionString);
+        return null;
     }
 
     /**

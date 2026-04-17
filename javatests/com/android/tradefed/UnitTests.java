@@ -449,6 +449,7 @@ import com.android.tradefed.util.AbiFormatterTest;
 import com.android.tradefed.util.AbiUtilsTest;
 import com.android.tradefed.util.AdbRootElevatorTest;
 import com.android.tradefed.util.AppVersionFetcherTest;
+import com.android.tradefed.util.ArgUtilTest;
 import com.android.tradefed.util.ArrayUtilTest;
 import com.android.tradefed.util.BluetoothUtilsTest;
 import com.android.tradefed.util.BugreportTest;
@@ -467,6 +468,7 @@ import com.android.tradefed.util.FileIdleMonitorTest;
 import com.android.tradefed.util.FileUtilTest;
 import com.android.tradefed.util.FixedByteArrayOutputStreamTest;
 import com.android.tradefed.util.FuseUtilTest;
+import com.android.tradefed.util.gcs.GCSFileDownloaderBaseTest;
 import com.android.tradefed.util.GCSFileDownloaderTest;
 import com.android.tradefed.util.GceRemoteCmdFormatterTest;
 import com.android.tradefed.util.GoogleApiClientUtilTest;
@@ -1117,6 +1119,7 @@ import org.junit.runners.Suite.SuiteClasses;
     AbiUtilsTest.class,
     AdbRootElevatorTest.class,
     AppVersionFetcherTest.class,
+    ArgUtilTest.class,
     ArrayUtilTest.class,
     BluetoothUtilsTest.class,
     BugreportTest.class,
@@ -1137,6 +1140,7 @@ import org.junit.runners.Suite.SuiteClasses;
     FixedByteArrayOutputStreamTest.class,
     FuseUtilTest.class,
     GceRemoteCmdFormatterTest.class,
+    GCSFileDownloaderBaseTest.class,
     GCSFileDownloaderTest.class,
     GoogleApiClientUtilTest.class,
     HprofAllocSiteParserTest.class,
