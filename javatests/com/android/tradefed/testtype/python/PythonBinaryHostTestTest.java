@@ -768,7 +768,8 @@ public final class PythonBinaryHostTestTest {
                             Mockito.eq(mPythonBinary.getName() + "-stderr"),
                             Mockito.eq(LogDataType.TEXT),
                             Mockito.any());
-            verify(mMockListener).testRunStarted(mPythonBinary.getName(), 0);
+            verify(mMockListener)
+                    .testRunStarted(Mockito.eq(mPythonBinary.getName()), Mockito.eq(0));
             verify(mMockListener).testRunFailed(failure);
             verify(mMockListener)
                     .testRunEnded(Mockito.anyLong(), Mockito.<HashMap<String, Metric>>any());
