@@ -36,7 +36,6 @@ import com.android.tradefed.command.remote.DeviceDescriptor;
 import com.android.tradefed.config.IGlobalConfiguration;
 import com.android.tradefed.config.OptionSetter;
 import com.android.tradefed.device.IManagedTestDevice.DeviceEventResponse;
-import com.android.tradefed.device.server.AndroidDebugBridge.IDeviceChangeListener;
 import com.android.tradefed.host.HostOptions;
 import com.android.tradefed.host.IHostOptions;
 import com.android.tradefed.log.ILogRegistry.EventType;
@@ -75,6 +74,7 @@ public class DeviceManagerTest {
     private static final String SIM_OPERATOR = "operator";
 
     @Mock IAndroidDebugBridge mMockAdbBridge;
+    @Mock AdbDeviceTracker mMockAdbDeviceTracker;
     @Mock IDevice mMockIDevice;
     @Mock IDeviceStateMonitor mMockStateMonitor;
     @Mock IRunUtil mMockRunUtil;
@@ -88,7 +88,7 @@ public class DeviceManagerTest {
      * a reference to the DeviceManager's IDeviceChangeListener. Used for triggering device
      * connection events
      */
-    private IDeviceChangeListener mDeviceListener;
+    private DeviceManager.ManagedDeviceListener mDeviceListener;
 
     static class MockProcess extends Process {
         /** {@inheritDoc} */
@@ -134,12 +134,21 @@ public class DeviceManagerTest {
 
         doAnswer(
                         invocation -> {
-                            Object arg0 = invocation.getArgument(0);
-                            mDeviceListener = (IDeviceChangeListener) arg0;
+                            mDeviceListener =
+                                    (DeviceManager.ManagedDeviceListener) invocation.getArgument(0);
                             return null;
                         })
                 .when(mMockAdbBridge)
-                .addDeviceChangeListener((IDeviceChangeListener) Mockito.any());
+                .addDeviceChangeListener(Mockito.any());
+
+        doAnswer(
+                        invocation -> {
+                            mDeviceListener =
+                                    (DeviceManager.ManagedDeviceListener) invocation.getArgument(0);
+                            return null;
+                        })
+                .when(mMockAdbDeviceTracker)
+                .addListener(Mockito.any());
 
         mMockDeviceFactory =
                 new ManagedTestDeviceFactory(false, null, null) {
@@ -227,6 +236,11 @@ public class DeviceManagerTest {
                     @Override
                     IAndroidDebugBridge createAdbBridge() {
                         return mMockAdbBridge;
+                    }
+
+                    @Override
+                    protected AdbDeviceTracker createAdbDeviceTracker() {
+                        return mMockAdbDeviceTracker;
                     }
 
                     @Override

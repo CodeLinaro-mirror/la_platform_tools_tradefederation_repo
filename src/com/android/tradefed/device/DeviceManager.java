@@ -322,7 +322,7 @@ public class DeviceManager implements IDeviceManager {
         mManagedDeviceListener = new ManagedDeviceListener();
         if (mEnableAdbDeviceTracker) {
             CLog.i("Using new AdbDeviceTracker for device event detection.");
-            mAdbDeviceTracker = new AdbDeviceTracker(mAdbPath);
+            mAdbDeviceTracker = createAdbDeviceTracker();
             mAdbDeviceTracker.addListener(mManagedDeviceListener);
             mAdbDeviceTrackerThread = new Thread(mAdbDeviceTracker, "AdbDeviceTrackerThread");
             mAdbDeviceTrackerThread.setDaemon(true);
@@ -755,6 +755,18 @@ public class DeviceManager implements IDeviceManager {
      */
     synchronized IAndroidDebugBridge createAdbBridge() {
         return new AndroidDebugBridgeWrapper();
+    }
+
+    /**
+     * Creates the {@link AdbDeviceTracker} to use.
+     *
+     * <p>Exposed so tests can mock this.
+     *
+     * @return the {@link AdbDeviceTracker}
+     */
+    @VisibleForTesting
+    protected AdbDeviceTracker createAdbDeviceTracker() {
+        return new AdbDeviceTracker(mAdbPath);
     }
 
     /**
@@ -1361,7 +1373,8 @@ public class DeviceManager implements IDeviceManager {
     }
 
     /** A class to listen for and act on device presence updates from ddmlib */
-    private class ManagedDeviceListener implements IDeviceChangeListener, IAdbDeviceChangeListener {
+    @VisibleForTesting
+    class ManagedDeviceListener implements IDeviceChangeListener, IAdbDeviceChangeListener {
         // Method from IDeviceChangeListener
         // These will be called when the feature flag is OFF.
         /** {@inheritDoc} */
