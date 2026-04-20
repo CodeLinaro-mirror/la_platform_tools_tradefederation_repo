@@ -113,7 +113,7 @@ public class GcovCodeCoverageCollectorTest {
         doReturn(PS_OUTPUT).when(mMockDevice).executeShellCommand("ps -e");
 
         CommandResult result = new CommandResult(CommandStatus.SUCCESS);
-        result.setStdout("ffffffffffff\n");
+        result.setStdout("/proc/123/status ffffffffffff\n");
         result.setExitCode(0);
         when(mMockDevice.executeShellV2Command(anyString())).thenReturn(result);
 

@@ -24,8 +24,12 @@ import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.testtype.coverage.CoverageOptions;
 
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableSet;
+import com.google.common.collect.Lists;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.StringJoiner;
 
 /**
@@ -34,8 +38,8 @@ import java.util.StringJoiner;
  */
 public final class NativeCodeCoverageFlusher {
 
-    private static final String EXTRACT_SIGCGT_FORMAT =
-            "cat /proc/%d/status | grep SigCgt | awk '{ print $2 }'";
+    private static final String BULK_EXTRACT_SIGCGT_FORMAT =
+            "ls /proc/%s/status 2>/dev/null | xargs -r awk '/^SigCgt/ {print FILENAME \" \" $2}'";
     private static final long SIGNAL_37_BIT = 1L << (37 - 1);
     private static final String COVERAGE_FLUSH_COMMAND_FORMAT = "kill -37 %s";
     private static final String CLEAR_CLANG_COVERAGE_FILES_FORMAT =
@@ -91,7 +95,8 @@ public final class NativeCodeCoverageFlusher {
         checkState(mDevice.isAdbRoot(), "adb root is required to flush native coverage data.");
 
         List<Integer> signalHandlingPids =
-                findSignalHandlingPids(mCoverageOptions.getCoverageProcesses());
+                findSignalHandlingPids(
+                        ImmutableSet.copyOf(mCoverageOptions.getCoverageProcesses()));
         StringJoiner pidString = new StringJoiner(" ");
 
         CLog.d("Signal handling pids: %s", signalHandlingPids.toString());
@@ -111,36 +116,73 @@ public final class NativeCodeCoverageFlusher {
     }
 
     /** Finds processes that handle the native coverage flush signal (37). */
-    private List<Integer> findSignalHandlingPids(List<String> processNames)
+    private List<Integer> findSignalHandlingPids(Set<String> processNames)
             throws DeviceNotAvailableException {
         // Get a list of all running pids.
         List<ProcessInfo> allProcessInfo =
                 PsParser.getProcesses(mDevice.executeShellCommand("ps -e"));
         ImmutableList.Builder<Integer> signalHandlingPids = ImmutableList.builder();
 
-        // Check SigCgt from /proc/<pid>/status to see if the bit for signal 37 is set.
+        List<Integer> matchingPids = new ArrayList<>();
         for (ProcessInfo processInfo : allProcessInfo) {
-            CommandResult result =
-                    mDevice.executeShellV2Command(
-                            String.format(EXTRACT_SIGCGT_FORMAT, processInfo.getPid()));
+            if (processNames.isEmpty() || processNames.contains(processInfo.getName())) {
+                matchingPids.add(processInfo.getPid());
+            }
+        }
+
+        if (matchingPids.isEmpty()) {
+            return signalHandlingPids.build();
+        }
+
+        // Avoid E2BIG (Argument list too long) and brace expansion limits by processing in batches
+        // of 500. 500 pids (each around 18 bytes, e.g., /proc/xxxxx/status) create a single command
+        // of ~9KB, which is well below the ARG_MAX of modern Android devices (2 MB) or older ones
+        // (can be as low as 128 KB).
+        List<List<Integer>> batches = Lists.partition(matchingPids, 500);
+        for (List<Integer> batch : batches) {
+            StringJoiner pids = new StringJoiner(",");
+            for (Integer pid : batch) {
+                pids.add(pid.toString());
+            }
+
+            // Brace expansion is only needed for more than one pid.
+            String pidsArg = batch.size() == 1 ? pids.toString() : "{" + pids.toString() + "}";
+            String command = String.format(BULK_EXTRACT_SIGCGT_FORMAT, pidsArg);
+            CommandResult result = mDevice.executeShellV2Command(command);
 
             if (!result.getStatus().equals(CommandStatus.SUCCESS) || (result.getExitCode() != 0)) {
-                CLog.w(
-                        "Failed to read /proc/%d/status for %s",
-                        processInfo.getPid(), processInfo.getName());
-            } else if (result.getStdout().trim().isEmpty()) {
-                CLog.w(
-                        "Empty string when retrieving SigCgt for %s (pid %d)",
-                        processInfo.getName(), processInfo.getPid());
-            } else {
-                long sigCgt = Long.parseUnsignedLong(result.getStdout().trim(), 16);
+                CLog.w("%s failed: %s", command, result.getStderr());
+                continue;
+            }
 
-                // Check the signal bit is set and either no processes are set, or this specific
-                // process is in the process list.
-                if ((sigCgt & SIGNAL_37_BIT) == SIGNAL_37_BIT
-                        && (processNames.isEmpty()
-                                || processNames.contains(processInfo.getName()))) {
-                    signalHandlingPids.add(processInfo.getPid());
+            // The result of the awk command is a list of lines with the format "/proc/PID/status
+            // SIGCGT". Example:
+            // /proc/1/status 00000000000004ec
+            // /proc/2/status 0000000000000000
+            for (String line : result.getStdout().split("\n")) {
+                line = line.trim();
+                if (line.isEmpty()) {
+                    continue;
+                }
+
+                String[] parts = line.split("\\s+");
+                if (parts.length != 2) {
+                    CLog.w("Unexpected SigCgt output: %s", line);
+                    continue;
+                }
+
+                String path = parts[0];
+                String sigCgtStr = parts[1];
+
+                try {
+                    int pid = Integer.parseInt(path.split("/")[2]);
+                    long sigCgt = Long.parseUnsignedLong(sigCgtStr, 16);
+
+                    if ((sigCgt & SIGNAL_37_BIT) == SIGNAL_37_BIT) {
+                        signalHandlingPids.add(pid);
+                    }
+                } catch (NumberFormatException | ArrayIndexOutOfBoundsException e) {
+                    CLog.w("Failed to parse SigCgt output: %s", line);
                 }
             }
         }

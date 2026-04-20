@@ -71,10 +71,13 @@ public final class NativeCodeCoverageFlusherTest {
         doReturn(true).when(mMockDevice).isAdbRoot();
 
         CommandResult result = new CommandResult(CommandStatus.SUCCESS);
-        result.setStdout("1000000000\n");
+        result.setStdout(
+                "/proc/123/status 1000000000\n"
+                    + "/proc/234/status 1000000000\n"
+                    + "/proc/456/status 1000000000\n");
         result.setExitCode(0);
 
-        when(mMockDevice.executeShellV2Command(anyString())).thenReturn(result);
+        when(mMockDevice.executeShellV2Command(contains("awk"))).thenReturn(result);
 
         mFlusher = new NativeCodeCoverageFlusher(mMockDevice, mCoverageOptions);
         mFlusher.setRunUtil(mMockRunUtil);
@@ -110,10 +113,13 @@ public final class NativeCodeCoverageFlusherTest {
         doReturn(true).when(mMockDevice).isAdbRoot();
 
         CommandResult result = new CommandResult(CommandStatus.SUCCESS);
-        result.setStdout("1000000000\n");
+        result.setStdout(
+                "/proc/123/status 1000000000\n"
+                    + "/proc/234/status 1000000000\n"
+                    + "/proc/456/status 1000000000\n");
         result.setExitCode(0);
 
-        when(mMockDevice.executeShellV2Command(anyString())).thenReturn(result);
+        when(mMockDevice.executeShellV2Command(contains("awk"))).thenReturn(result);
 
         mFlusher = new NativeCodeCoverageFlusher(mMockDevice, mCoverageOptions);
         mFlusher.setRunUtil(mMockRunUtil);
@@ -121,6 +127,10 @@ public final class NativeCodeCoverageFlusherTest {
 
         // Verify that the flush command for all individual processes was called.
         verify(mMockDevice).executeShellCommand("kill -37 123 234 456");
+        verify(mMockDevice)
+                .executeShellV2Command(
+                        "ls /proc/{123,234,456}/status 2>/dev/null |"
+                                + " xargs -r awk '/^SigCgt/ {print FILENAME \" \" $2}'");
     }
 
     @Test
@@ -133,10 +143,10 @@ public final class NativeCodeCoverageFlusherTest {
         doReturn(true).when(mMockDevice).isAdbRoot();
 
         CommandResult result = new CommandResult(CommandStatus.SUCCESS);
-        result.setStdout("1000000000\n");
+        result.setStdout("/proc/123/status 1000000000\n/proc/234/status 1000000000\n");
         result.setExitCode(0);
 
-        when(mMockDevice.executeShellV2Command(anyString())).thenReturn(result);
+        when(mMockDevice.executeShellV2Command(contains("awk"))).thenReturn(result);
 
         mFlusher = new NativeCodeCoverageFlusher(mMockDevice, mCoverageOptions);
         mFlusher.setRunUtil(mMockRunUtil);
@@ -153,10 +163,10 @@ public final class NativeCodeCoverageFlusherTest {
         doReturn(true).when(mMockDevice).isAdbRoot();
 
         CommandResult result = new CommandResult(CommandStatus.SUCCESS);
-        result.setStdout("0000000000\n");
+        result.setStdout("/proc/123/status 0000000000\n");
         result.setExitCode(0);
 
-        when(mMockDevice.executeShellV2Command(anyString())).thenReturn(result);
+        when(mMockDevice.executeShellV2Command(contains("awk"))).thenReturn(result);
 
         mFlusher = new NativeCodeCoverageFlusher(mMockDevice, mCoverageOptions);
         mFlusher.setRunUtil(mMockRunUtil);
@@ -175,7 +185,7 @@ public final class NativeCodeCoverageFlusherTest {
         CommandResult result = new CommandResult(CommandStatus.SUCCESS);
         result.setExitCode(-1);
 
-        when(mMockDevice.executeShellV2Command(anyString())).thenReturn(result);
+        when(mMockDevice.executeShellV2Command(contains("awk"))).thenReturn(result);
 
         mFlusher = new NativeCodeCoverageFlusher(mMockDevice, mCoverageOptions);
         mFlusher.setRunUtil(mMockRunUtil);
@@ -195,7 +205,7 @@ public final class NativeCodeCoverageFlusherTest {
         result.setStdout("");
         result.setExitCode(0);
 
-        when(mMockDevice.executeShellV2Command(anyString())).thenReturn(result);
+        when(mMockDevice.executeShellV2Command(contains("awk"))).thenReturn(result);
 
         mFlusher = new NativeCodeCoverageFlusher(mMockDevice, mCoverageOptions);
         mFlusher.setRunUtil(mMockRunUtil);
@@ -206,24 +216,18 @@ public final class NativeCodeCoverageFlusherTest {
     }
 
     @Test
-    public void testFlushOnlySigCgt_flushSpecificProcesses() throws DeviceNotAvailableException {
+    public void testFlushOnlySigCgt_flushProcessesThatHandleSignal37()
+            throws DeviceNotAvailableException {
         doReturn(true).when(mMockDevice).isAdbRoot();
 
-        CommandResult resultNotHandled = new CommandResult(CommandStatus.SUCCESS);
-        resultNotHandled.setStdout("8000000000000000\n");
-        resultNotHandled.setExitCode(0);
+        CommandResult result = new CommandResult(CommandStatus.SUCCESS);
+        result.setStdout(
+                "/proc/123/status 8000000000000000\n"
+                    + "/proc/234/status 1000000000\n"
+                    + "/proc/456/status \n");
+        result.setExitCode(0);
 
-        CommandResult resultHandled = new CommandResult(CommandStatus.SUCCESS);
-        resultHandled.setStdout("1000000000\n");
-        resultHandled.setExitCode(0);
-
-        CommandResult resultEmpty = new CommandResult(CommandStatus.SUCCESS);
-        resultEmpty.setStdout("\n");
-        resultEmpty.setExitCode(0);
-
-        when(mMockDevice.executeShellV2Command(contains("123"))).thenReturn(resultNotHandled);
-        when(mMockDevice.executeShellV2Command(contains("234"))).thenReturn(resultHandled);
-        when(mMockDevice.executeShellV2Command(contains("456"))).thenReturn(resultEmpty);
+        when(mMockDevice.executeShellV2Command(contains("awk"))).thenReturn(result);
 
         mFlusher = new NativeCodeCoverageFlusher(mMockDevice, mCoverageOptions);
         mFlusher.setRunUtil(mMockRunUtil);
