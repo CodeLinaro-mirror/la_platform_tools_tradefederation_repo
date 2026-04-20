@@ -637,6 +637,9 @@ public class NativeDevice
         mIDevice = device;
         mSerialNumber = device.getSerialNumber();
         mStateMonitor = stateMonitor;
+        if (mStateMonitor instanceof NativeDeviceStateMonitor) {
+            ((NativeDeviceStateMonitor) mStateMonitor).setTestDevice(this);
+        }
         mAllocationMonitor = allocationMonitor;
         // Keep a short timeout to expire key in case of large state changes
         // such as flashing
@@ -1332,6 +1335,89 @@ public class NativeDevice
             CLog.v("%s on %s returned %s", command, getSerialNumber(), output);
         }
         return output;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void executeShellV2CommandNoRecovery(
+            String command,
+            IShellOutputReceiver receiver,
+            long maxTimeToOutputResponse,
+            TimeUnit timeUnit)
+            throws TimeoutException, IOException, DeviceNotAvailableException {
+        ShellOutputReceiverStream outputReceiverStream = new ShellOutputReceiverStream(receiver);
+        boolean parseExitStatus = !isShellV2Support() && getOptions().useExitStatusWorkaround();
+        String[] fullCmd = buildAdbShellCommand(command, parseExitStatus, true);
+        AdbShellAction adbAction =
+                new AdbShellAction(
+                        fullCmd,
+                        null,
+                        outputReceiverStream,
+                        outputReceiverStream,
+                        0,
+                        timeUnit.toMillis(maxTimeToOutputResponse));
+        try {
+            adbAction.run();
+        } catch (TimeoutException | IOException e) {
+            // In ddmlib, the "device offline" error used to be catch by AdbCommandRejectedException
+            // and now its catch by IOException, convert it to DeviceNotAvailableException for
+            // backward compatibility.
+            String errMessage = e.getMessage();
+            if (errMessage != null && errMessage.contains("device offline")) {
+                throw new DeviceNotAvailableException(errMessage, getSerialNumber());
+            }
+            throw e;
+        } finally {
+            receiver.flush();
+        }
+
+        // if exit code is non-zero or status is not SUCCESS, throw exception.
+        if (adbAction.mResult.getStatus() != CommandStatus.SUCCESS
+                || adbAction.mResult.getExitCode() != 0) {
+            throw new DeviceNotAvailableException(
+                    String.format(
+                            "Failed to execute shell command %s. with error: %s",
+                            command, adbAction.mResult.getStderr().toString()));
+        }
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public CommandResult executeShellV2CommandNoRecovery(
+            String command, long maxTimeToOutputResponse, TimeUnit timeUnit)
+            throws TimeoutException, IOException, DeviceNotAvailableException {
+        boolean parseExitStatus = !isShellV2Support() && getOptions().useExitStatusWorkaround();
+        String[] fullCmd = buildAdbShellCommand(command, parseExitStatus, true);
+        AdbShellAction adbAction =
+                new AdbShellAction(
+                        fullCmd, null, null, null, 0, timeUnit.toMillis(maxTimeToOutputResponse));
+        try {
+            adbAction.run();
+        } catch (TimeoutException | IOException e) {
+            // In ddmlib, the "device offline" error used to be catch by AdbCommandRejectedException
+            // and now its catch by IOException, convert it to DeviceNotAvailableException for
+            // backward compatibility.
+            String errMessage = e.getMessage();
+            if (errMessage != null && errMessage.contains("device offline")) {
+                throw new DeviceNotAvailableException(errMessage, getSerialNumber());
+            }
+            throw e;
+        }
+
+        if (parseExitStatus) {
+            postProcessExitStatus(adbAction.mResult);
+        }
+
+        // if exit code is non-zero or status is not SUCCESS, throw exception.
+        if (adbAction.mResult.getStatus() != CommandStatus.SUCCESS
+                || adbAction.mResult.getExitCode() != 0) {
+            throw new DeviceNotAvailableException(
+                    String.format(
+                            "Failed to execute shell command %s. with error: %s",
+                            command, adbAction.mResult.getStderr().toString()));
+        }
+
+        return adbAction.mResult;
     }
 
     /** {@inheritDoc} */

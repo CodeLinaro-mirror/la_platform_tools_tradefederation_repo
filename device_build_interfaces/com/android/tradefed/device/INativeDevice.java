@@ -18,6 +18,7 @@ package com.android.tradefed.device;
 import com.android.ddmlib.IDevice;
 import com.android.ddmlib.IShellOutputReceiver;
 import com.android.ddmlib.Log.LogLevel;
+import com.android.ddmlib.TimeoutException;
 import com.android.ddmlib.testrunner.IRemoteAndroidTestRunner;
 import com.android.tradefed.build.IBuildInfo;
 import com.android.tradefed.command.remote.DeviceDescriptor;
@@ -36,6 +37,7 @@ import com.android.tradefed.util.TimeUtil;
 import com.google.errorprone.annotations.MustBeClosed;
 
 import java.io.File;
+import java.io.IOException;
 import java.io.OutputStream;
 import java.util.Collection;
 import java.util.Date;
@@ -312,6 +314,48 @@ public interface INativeDevice {
             TimeUnit timeUnit,
             int retryAttempts)
             throws DeviceNotAvailableException;
+
+    /**
+     * Executes an adb shell command directly, without wrapping it in performDeviceAction. This is
+     * primarily used by the BackgroundDeviceAction to avoid triggering recursive recovery loops.
+     *
+     * @param command the adb shell command to run
+     * @param receiver the {@link IShellOutputReceiver} to direct shell output to.
+     * @param maxTimeToOutputResponse the maximum timeout for the command to complete; unit as
+     *     specified in <code>timeUnit</code>
+     * @param timeUnit unit for <code>maxTimeout</code>
+     * @throws TimeoutException if command fails to output anything
+     * @throws IOException if an I/O error occurs
+     * @throws DeviceNotAvailableException if connection with device is lost
+     */
+    public default void executeShellV2CommandNoRecovery(
+            String command,
+            IShellOutputReceiver receiver,
+            long maxTimeToOutputResponse,
+            TimeUnit timeUnit)
+            throws TimeoutException, IOException, DeviceNotAvailableException {
+        throw new UnsupportedOperationException("NOT IMPLEMENTED");
+    }
+
+    /**
+     * Executes an adb shell command directly, without wrapping it in performDeviceAction. This is
+     * primarily used by the StateMonitor and NativeDeviceStateMonitor to avoid triggering recursive
+     * recovery loops.
+     *
+     * @param command the adb shell command to run
+     * @param maxTimeToOutputResponse the maximum timeout for the command to complete; unit as
+     *     specified in <code>timeUnit</code>
+     * @param timeUnit unit for <code>maxTimeout</code>
+     * @return The result in {@link CommandResult}.
+     * @throws TimeoutException if command fails to output anything
+     * @throws IOException if an I/O error occurs
+     * @throws DeviceNotAvailableException if connection with device is lost
+     */
+    public default CommandResult executeShellV2CommandNoRecovery(
+            String command, long maxTimeToOutputResponse, TimeUnit timeUnit)
+            throws TimeoutException, IOException, DeviceNotAvailableException {
+        throw new UnsupportedOperationException("NOT IMPLEMENTED");
+    }
 
     /**
      * Helper method which executes a adb shell command and returns output as a {@link String}.

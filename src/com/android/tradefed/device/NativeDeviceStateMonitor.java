@@ -51,6 +51,7 @@ public class NativeDeviceStateMonitor implements IDeviceStateMonitor {
     static final String BOOTCOMPLETE_PROP = "dev.bootcomplete";
 
     private IDevice mDevice;
+    protected ITestDevice mTestDevice;
     private TestDeviceState mDeviceState;
 
     /** the time in ms to wait between 'poll for responsiveness' attempts */
@@ -95,6 +96,11 @@ public class NativeDeviceStateMonitor implements IDeviceStateMonitor {
     @Override
     public void attachFinalState(TestDeviceState finalState) {
         mFinalState = finalState;
+    }
+
+    /** Sets the ITestDevice instance associated with this monitor. */
+    public void setTestDevice(ITestDevice device) {
+        mTestDevice = device;
     }
 
     /**
