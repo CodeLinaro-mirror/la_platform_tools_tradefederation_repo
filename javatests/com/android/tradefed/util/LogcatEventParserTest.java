@@ -22,7 +22,6 @@ import static org.junit.Assert.assertNull;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.when;
 
-import com.android.ddmlib.IDevice;
 import com.android.ddmlib.IShellOutputReceiver;
 import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.device.TestDeviceState;
@@ -56,7 +55,6 @@ public class LogcatEventParserTest {
 
     private LogcatEventParser mParser;
     @Mock ITestDevice mTestDevice;
-    @Mock IDevice mNativeDevice;
     @Captor ArgumentCaptor<IShellOutputReceiver> mShellOutputReceiverCapture;
 
     @Before
@@ -163,7 +161,6 @@ public class LogcatEventParserTest {
         mParser.registerEventTrigger(
                 "update_engine", "Update successfully applied", LogcatEventType.UPDATE_COMPLETE);
         when(mTestDevice.getDeviceState()).thenReturn(TestDeviceState.ONLINE);
-        Mockito.lenient().when(mTestDevice.getIDevice()).thenReturn(mNativeDevice);
         doAnswer(
                         invocation -> {
                             IShellOutputReceiver receiver =
@@ -173,8 +170,8 @@ public class LogcatEventParserTest {
                             receiver.flush();
                             return null;
                         })
-                .when(mNativeDevice)
-                .executeShellCommand(
+                .when(mTestDevice)
+                .executeShellV2CommandNoRecovery(
                         Mockito.any(),
                         Mockito.any(),
                         Mockito.anyLong(),

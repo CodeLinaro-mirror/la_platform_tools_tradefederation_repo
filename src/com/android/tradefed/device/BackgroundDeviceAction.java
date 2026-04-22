@@ -17,9 +17,7 @@
 
 package com.android.tradefed.device;
 
-import com.android.ddmlib.AdbCommandRejectedException;
 import com.android.ddmlib.IShellOutputReceiver;
-import com.android.ddmlib.ShellCommandUnresponsiveException;
 import com.android.ddmlib.TimeoutException;
 import com.android.tradefed.invoker.tracing.CloseableTraceScope;
 import com.android.tradefed.log.LogUtil.CLog;
@@ -111,14 +109,13 @@ public class BackgroundDeviceAction extends Thread {
                     loggedStarting = true;
                 }
                 try {
-                    mTestDevice
-                            .getIDevice()
-                            .executeShellCommand(mCommand, mReceiver, 0, TimeUnit.MILLISECONDS);
-                } catch (AdbCommandRejectedException e) {
+                    mTestDevice.executeShellV2CommandNoRecovery(
+                            mCommand, mReceiver, 0, TimeUnit.MILLISECONDS);
+                } catch (IOException | TimeoutException e) {
+                    waitForDeviceRecovery(e.getClass().getName());
+                } catch (DeviceNotAvailableException e) {
                     // For command rejected wait a bit to let the device reach a stable state again.
                     getRunUtil().sleep(ONLINE_POLL_INTERVAL_MS);
-                    waitForDeviceRecovery(e.getClass().getName());
-                } catch (IOException | ShellCommandUnresponsiveException | TimeoutException e) {
                     waitForDeviceRecovery(e.getClass().getName());
                 }
             }

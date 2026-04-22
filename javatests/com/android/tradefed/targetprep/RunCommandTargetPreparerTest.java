@@ -17,16 +17,15 @@
 package com.android.tradefed.targetprep;
 
 import static com.android.tradefed.targetprep.UserHelper.RUN_TESTS_AS_USER_KEY;
+
 import static com.google.common.truth.Truth.assertThat;
 
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.android.ddmlib.IDevice;
 import com.android.ddmlib.IShellOutputReceiver;
 import com.android.tradefed.build.IBuildInfo;
 import com.android.tradefed.config.OptionSetter;
@@ -217,11 +216,6 @@ public class RunCommandTargetPreparerTest {
         setter.setOptionValue("run-bg-command", command);
         setter.setOptionValue("no-repetitive-logging", "true");
 
-        IDevice mMockIDevice = mock(IDevice.class);
-        when(mMockIDevice.getSerialNumber()).thenReturn("SERIAL");
-        IShellOutputReceiver mMockReceiver = mock(IShellOutputReceiver.class);
-        mMockReceiver.addOutput((byte[]) Mockito.any(), Mockito.anyInt(), Mockito.anyInt());
-        when(mMockDevice.getIDevice()).thenReturn(mMockIDevice);
         when(mMockDevice.getSerialNumber()).thenReturn("SERIAL");
 
         CountDownLatch latch = new CountDownLatch(1);
@@ -235,10 +229,10 @@ public class RunCommandTargetPreparerTest {
                             latch.countDown();
                             return null;
                         })
-                .when(mMockIDevice)
-                .executeShellCommand(
+                .when(mMockDevice)
+                .executeShellV2CommandNoRecovery(
                         Mockito.eq(command),
-                        Mockito.any(),
+                        Mockito.any(IShellOutputReceiver.class),
                         Mockito.anyLong(),
                         Mockito.eq(TimeUnit.MILLISECONDS));
         when(mMockDevice.getDeviceState()).thenReturn(ONLINE_STATE);
@@ -255,10 +249,10 @@ public class RunCommandTargetPreparerTest {
         verify(mMockDevice, atLeastOnce()).getSerialNumber();
         verify(mMockDevice, atLeastOnce()).getDeviceState();
 
-        verify(mMockIDevice, atLeastOnce())
-                .executeShellCommand(
+        verify(mMockDevice, atLeastOnce())
+                .executeShellV2CommandNoRecovery(
                         Mockito.eq(command),
-                        Mockito.any(),
+                        Mockito.any(IShellOutputReceiver.class),
                         Mockito.anyLong(),
                         Mockito.eq(TimeUnit.MILLISECONDS));
 
@@ -275,11 +269,6 @@ public class RunCommandTargetPreparerTest {
         setter.setOptionValue("no-repetitive-logging", "true");
         when(mMockDevice.getCurrentUser()).thenReturn(42);
 
-        IDevice mMockIDevice = mock(IDevice.class);
-        when(mMockIDevice.getSerialNumber()).thenReturn("SERIAL");
-        IShellOutputReceiver mMockReceiver = mock(IShellOutputReceiver.class);
-        mMockReceiver.addOutput((byte[]) Mockito.any(), Mockito.anyInt(), Mockito.anyInt());
-        when(mMockDevice.getIDevice()).thenReturn(mMockIDevice);
         when(mMockDevice.getSerialNumber()).thenReturn("SERIAL");
 
         CountDownLatch latch = new CountDownLatch(1);
@@ -293,10 +282,10 @@ public class RunCommandTargetPreparerTest {
                             latch.countDown();
                             return null;
                         })
-                .when(mMockIDevice)
-                .executeShellCommand(
+                .when(mMockDevice)
+                .executeShellV2CommandNoRecovery(
                         Mockito.eq(actualCommand),
-                        Mockito.any(),
+                        Mockito.any(IShellOutputReceiver.class),
                         Mockito.anyLong(),
                         Mockito.eq(TimeUnit.MILLISECONDS));
         when(mMockDevice.getDeviceState()).thenReturn(ONLINE_STATE);
@@ -313,10 +302,10 @@ public class RunCommandTargetPreparerTest {
         verify(mMockDevice, atLeastOnce()).getSerialNumber();
         verify(mMockDevice, atLeastOnce()).getDeviceState();
 
-        verify(mMockIDevice, atLeastOnce())
-                .executeShellCommand(
+        verify(mMockDevice, atLeastOnce())
+                .executeShellV2CommandNoRecovery(
                         Mockito.eq(actualCommand),
-                        Mockito.any(),
+                        Mockito.any(IShellOutputReceiver.class),
                         Mockito.anyLong(),
                         Mockito.eq(TimeUnit.MILLISECONDS));
 
@@ -333,11 +322,6 @@ public class RunCommandTargetPreparerTest {
         setter.setOptionValue("no-repetitive-logging", "true");
         mTestInfo.properties().put(RUN_TESTS_AS_USER_KEY, "abracadabra");
 
-        IDevice mMockIDevice = mock(IDevice.class);
-        when(mMockIDevice.getSerialNumber()).thenReturn("SERIAL");
-        IShellOutputReceiver mMockReceiver = mock(IShellOutputReceiver.class);
-        mMockReceiver.addOutput((byte[]) Mockito.any(), Mockito.anyInt(), Mockito.anyInt());
-        when(mMockDevice.getIDevice()).thenReturn(mMockIDevice);
         when(mMockDevice.getSerialNumber()).thenReturn("SERIAL");
 
         CountDownLatch latch = new CountDownLatch(1);
@@ -351,25 +335,30 @@ public class RunCommandTargetPreparerTest {
                             latch.countDown();
                             return null;
                         })
-                .when(mMockIDevice)
-                .executeShellCommand(
+                .when(mMockDevice)
+                .executeShellV2CommandNoRecovery(
                         Mockito.eq(actualCommand),
-                        Mockito.any(),
+                        Mockito.any(IShellOutputReceiver.class),
                         Mockito.anyLong(),
                         Mockito.eq(TimeUnit.MILLISECONDS));
         when(mMockDevice.getDeviceState()).thenReturn(ONLINE_STATE);
 
         mPreparer.setUp(mTestInfo);
         RunUtil.getDefault().sleep(LONG_WAIT_TIME_MS);
+
+        if (!latch.await(LONG_WAIT_TIME_MS, TimeUnit.MILLISECONDS)) {
+            throw new IllegalStateException("Timed out waiting for bg command: " + actualCommand);
+        }
+
         mPreparer.tearDown(mTestInfo, null);
         verify(mMockDevice, atLeastOnce()).getIDevice();
         verify(mMockDevice, atLeastOnce()).getSerialNumber();
         verify(mMockDevice, atLeastOnce()).getDeviceState();
 
-        verify(mMockIDevice, atLeastOnce())
-                .executeShellCommand(
+        verify(mMockDevice, atLeastOnce())
+                .executeShellV2CommandNoRecovery(
                         Mockito.eq(actualCommand),
-                        Mockito.any(),
+                        Mockito.any(IShellOutputReceiver.class),
                         Mockito.anyLong(),
                         Mockito.eq(TimeUnit.MILLISECONDS));
 
