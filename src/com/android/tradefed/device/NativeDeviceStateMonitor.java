@@ -15,16 +15,15 @@
  */
 package com.android.tradefed.device;
 
-import com.android.ddmlib.AdbCommandRejectedException;
 import com.android.ddmlib.CollectingOutputReceiver;
 import com.android.ddmlib.IDevice;
-import com.android.ddmlib.ShellCommandUnresponsiveException;
 import com.android.ddmlib.TimeoutException;
 import com.android.tradefed.device.IDeviceManager.IFastbootListener;
 import com.android.tradefed.invoker.tracing.CloseableTraceScope;
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.result.error.DeviceErrorIdentifier;
 import com.android.tradefed.result.error.InfraErrorIdentifier;
+import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.RunInterruptedException;
 import com.android.tradefed.util.RunUtil;
@@ -110,8 +109,8 @@ public class NativeDeviceStateMonitor implements IDeviceStateMonitor {
 
     /**
      * Get the {@link RunUtil} instance to use.
-     * <p/>
-     * Exposed for unit testing.
+     *
+     * <p>Exposed for unit testing.
      */
     IRunUtil getRunUtil() {
         return RunUtil.getDefault();
@@ -243,23 +242,20 @@ public class NativeDeviceStateMonitor implements IDeviceStateMonitor {
                 getSerialNumber());
         Callable<BUSY_WAIT_STATUS> bootComplete =
                 () -> {
-                    final CollectingOutputReceiver receiver = createOutputReceiver();
                     final String cmd = "id";
                     try {
-                        getIDevice()
-                                .executeShellCommand(
-                                        cmd,
-                                        receiver,
-                                        mMgr.getShellCheckCmdTime(),
-                                        TimeUnit.MILLISECONDS);
-                        String output = receiver.getOutput();
+                        CommandResult result =
+                                getTestDevice()
+                                        .executeShellV2CommandNoRecovery(
+                                                cmd,
+                                                mMgr.getShellCheckCmdTime(),
+                                                TimeUnit.MILLISECONDS);
+                        String output = result.getStdout();
                         if (output.contains("uid=")) {
                             CLog.i("shell ready. id output: %s", output);
                             return BUSY_WAIT_STATUS.SUCCESS;
                         }
-                    } catch (IOException
-                            | AdbCommandRejectedException
-                            | ShellCommandUnresponsiveException e) {
+                    } catch (IOException | DeviceNotAvailableException e) {
                         CLog.e("%s failed on: %s", cmd, getSerialNumber());
                         CLog.e(e);
                     } catch (TimeoutException e) {
@@ -351,14 +347,11 @@ public class NativeDeviceStateMonitor implements IDeviceStateMonitor {
                     () -> {
                         final String cmd = "getprop " + BOOTCOMPLETE_PROP;
                         try {
-                            CollectingOutputReceiver receiver = new CollectingOutputReceiver();
-                            getIDevice()
-                                    .executeShellCommand(
-                                            "getprop " + BOOTCOMPLETE_PROP,
-                                            receiver,
-                                            60000L,
-                                            TimeUnit.MILLISECONDS);
-                            String bootFlag = receiver.getOutput();
+                            CommandResult result =
+                                    getTestDevice()
+                                            .executeShellV2CommandNoRecovery(
+                                                    cmd, 60000L, TimeUnit.MILLISECONDS);
+                            String bootFlag = result.getStdout();
                             if (bootFlag != null) {
                                 // Workaround for microdroid: `adb shell` prints permission warnings
                                 bootFlag = bootFlag.lines().reduce((a, b) -> b).orElse(null);
@@ -366,16 +359,17 @@ public class NativeDeviceStateMonitor implements IDeviceStateMonitor {
                             if (bootFlag != null && "1".equals(bootFlag.trim())) {
                                 return BUSY_WAIT_STATUS.SUCCESS;
                             }
-                        } catch (IOException | ShellCommandUnresponsiveException e) {
+                        } catch (IOException e) {
                             CLog.e("%s failed on: %s", cmd, getSerialNumber());
                             CLog.e(e);
                         } catch (TimeoutException e) {
                             CLog.e("%s failed on %s: timeout", cmd, getSerialNumber());
                             CLog.e(e);
-                        } catch (AdbCommandRejectedException e) {
+                        } catch (DeviceNotAvailableException e) {
                             CLog.e("%s failed on: %s", cmd, getSerialNumber());
                             CLog.e(e);
-                            if (e.isDeviceOffline() || e.wasErrorDuringDeviceSelection()) {
+                            if (e.getMessage().contains("device offline")
+                                    || e.getMessage().contains("not found")) {
                                 offlineCount[0]--;
                                 if (offlineCount[0] <= 0) {
                                     return BUSY_WAIT_STATUS.ABORT;
@@ -462,19 +456,20 @@ public class NativeDeviceStateMonitor implements IDeviceStateMonitor {
 
             try {
                 cmd = writeCmd;
-                getIDevice()
-                        .executeShellCommand(
-                                writeCmd, bitBucket, MAX_OP_TIME, TimeUnit.MILLISECONDS);
+                getTestDevice()
+                        .executeShellV2CommandNoRecovery(
+                                writeCmd, MAX_OP_TIME, TimeUnit.MILLISECONDS);
                 cmd = checkCmd;
-                getIDevice()
-                        .executeShellCommand(
-                                checkCmd, receiver, MAX_OP_TIME, TimeUnit.MILLISECONDS);
+                CommandResult checkResult =
+                        getTestDevice()
+                                .executeShellV2CommandNoRecovery(
+                                        checkCmd, MAX_OP_TIME, TimeUnit.MILLISECONDS);
                 cmd = cleanupCmd;
-                getIDevice()
-                        .executeShellCommand(
-                                cleanupCmd, bitBucket, MAX_OP_TIME, TimeUnit.MILLISECONDS);
+                getTestDevice()
+                        .executeShellV2CommandNoRecovery(
+                                cleanupCmd, MAX_OP_TIME, TimeUnit.MILLISECONDS);
 
-                String output = receiver.getOutput();
+                String output = checkResult.getStdout();
                 CLog.v("%s returned %s", checkCmd, output);
                 if (output.contains(testString)) {
                     return true;
@@ -486,14 +481,13 @@ public class NativeDeviceStateMonitor implements IDeviceStateMonitor {
                             getSerialNumber());
                     return false;
                 }
-            } catch (IOException
-                    | ShellCommandUnresponsiveException e) {
+            } catch (IOException e) {
                 CLog.i("%s on device %s failed:", cmd, getSerialNumber());
                 CLog.e(e);
             } catch (TimeoutException e) {
                 CLog.i("%s on device %s failed: timeout", cmd, getSerialNumber());
                 CLog.e(e);
-            } catch (AdbCommandRejectedException e) {
+            } catch (DeviceNotAvailableException e) {
                 String message =
                         String.format("%s on device %s was rejected:", cmd, getSerialNumber());
                 CLog.i(message);
@@ -513,20 +507,18 @@ public class NativeDeviceStateMonitor implements IDeviceStateMonitor {
         if (mountPoint != null) {
             return mountPoint;
         }
-        // cached mount point is null - try querying directly
-        CollectingOutputReceiver receiver = createOutputReceiver();
         String command = "echo $" + mountName;
         try {
-            getIDevice().executeShellCommand(command, receiver);
-            return receiver.getOutput().trim();
+            CommandResult result =
+                    getTestDevice()
+                            .executeShellV2CommandNoRecovery(command, 0L, TimeUnit.MILLISECONDS);
+            return result.getStdout().trim();
         } catch (IOException e) {
             return null;
         } catch (TimeoutException e) {
             return null;
-        } catch (AdbCommandRejectedException e) {
+        } catch (DeviceNotAvailableException e) {
             rejectToUnavailable(command, e);
-            return null;
-        } catch (ShellCommandUnresponsiveException e) {
             return null;
         }
     }
@@ -779,19 +771,19 @@ public class NativeDeviceStateMonitor implements IDeviceStateMonitor {
     }
 
     private String getFileSystem(String externalStorePath) {
-        final CollectingOutputReceiver receiver = new CollectingOutputReceiver();
         String statCommand = "stat -f -c \"%t\" " + externalStorePath;
+        String output = null;
         try {
-            getIDevice().executeShellCommand(statCommand, receiver, 10000, TimeUnit.MILLISECONDS);
-        } catch (TimeoutException
-                | ShellCommandUnresponsiveException
-                | IOException
-                | AdbCommandRejectedException e) {
+            CommandResult result =
+                    getTestDevice()
+                            .executeShellV2CommandNoRecovery(
+                                    statCommand, 10000L, TimeUnit.MILLISECONDS);
+            output = result.getStdout().trim();
+        } catch (TimeoutException | IOException | DeviceNotAvailableException e) {
             CLog.e("Exception while attempting to read filesystem of '%s'", externalStorePath);
             CLog.e(e);
             return null;
         }
-        String output = receiver.getOutput().trim();
         CLog.v(
                 "'%s' returned %s on device %s",
                 statCommand, output, getIDevice().getSerialNumber());
@@ -840,9 +832,9 @@ public class NativeDeviceStateMonitor implements IDeviceStateMonitor {
     }
 
     /** Translate a reject adb command exception into DeviceNotAvailableException */
-    private void rejectToUnavailable(String command, AdbCommandRejectedException e)
+    private void rejectToUnavailable(String command, DeviceNotAvailableException e)
             throws DeviceNotAvailableException {
-        if (e.isDeviceOffline() || e.wasErrorDuringDeviceSelection()) {
+        if (e.getMessage().contains("device offline") || e.getMessage().contains("not found")) {
             throw new DeviceNotAvailableException(
                     String.format("%s: %s", command, e.getMessage()),
                     e,
