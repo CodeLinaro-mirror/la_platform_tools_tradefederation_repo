@@ -103,6 +103,11 @@ public class NativeDeviceStateMonitor implements IDeviceStateMonitor {
         mTestDevice = device;
     }
 
+    /** Gets the ITestDevice instance associated with this monitor. */
+    protected ITestDevice getTestDevice() {
+        return mTestDevice;
+    }
+
     /**
      * Get the {@link RunUtil} instance to use.
      * <p/>

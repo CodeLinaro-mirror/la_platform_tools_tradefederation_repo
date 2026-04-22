@@ -38,6 +38,8 @@ import com.android.ddmlib.IDevice.DeviceState;
 import com.android.ddmlib.IShellOutputReceiver;
 import com.android.ddmlib.ShellCommandUnresponsiveException;
 import com.android.ddmlib.TimeoutException;
+import com.android.tradefed.util.CommandResult;
+import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.RunUtil;
 
 import com.google.common.util.concurrent.ListenableFuture;
@@ -67,6 +69,7 @@ public class DeviceStateMonitorTest {
     @Mock IDevice mMockDevice;
     private DeviceStateMonitor mMonitor;
     @Mock IDeviceManager mMockMgr;
+    @Mock ITestDevice mMockTestDevice;
     private AtomicBoolean mAtomicBoolean = new AtomicBoolean(false);
     private String mStubValue = "not found";
 
@@ -84,6 +87,7 @@ public class DeviceStateMonitorTest {
         when(mMockDevice.getSerialNumber()).thenReturn(SERIAL_NUMBER);
 
         mMonitor = new DeviceStateMonitor(mMockMgr, mMockDevice, true);
+        mMonitor.setTestDevice(mMockTestDevice);
     }
 
     /** Test {@link DeviceStateMonitor#waitForDeviceOnline()} when device is already online */
@@ -422,26 +426,17 @@ public class DeviceStateMonitorTest {
         when(mMockDevice.getState()).thenReturn(DeviceState.ONLINE);
         when(mMockDevice.getSerialNumber()).thenReturn(SERIAL_NUMBER);
 
-        mMonitor =
-                new DeviceStateMonitor(mMockMgr, mMockDevice, true) {
-                    @Override
-                    protected CollectingOutputReceiver createOutputReceiver() {
-                        return new CollectingOutputReceiver() {
-                            @Override
-                            public String getOutput() {
-                                return "package:com.android.awesomeclass";
-                            }
-                        };
-                    }
-                };
+        CommandResult result = new CommandResult(CommandStatus.SUCCESS);
+        result.setStdout("package:com.android.awesomeclass");
+        when(mMockTestDevice.executeShellV2CommandNoRecovery(any(), anyLong(), any(TimeUnit.class)))
+                .thenReturn(result);
+
+        mMonitor.setTestDevice(mMockTestDevice);
         boolean res = mMonitor.waitForPmResponsive(WAIT_TIMEOUT_NOT_REACHED_MS);
         assertTrue(res);
-        verify(mMockDevice, times(1))
-                .executeShellCommand(
-                        (String) any(),
-                        (CollectingOutputReceiver) any(),
-                        anyLong(),
-                        eq(TimeUnit.MILLISECONDS));
+        verify(mMockTestDevice, times(1))
+                .executeShellV2CommandNoRecovery(
+                        (String) any(), anyLong(), eq(TimeUnit.MILLISECONDS));
     }
 
     /**
@@ -453,26 +448,22 @@ public class DeviceStateMonitorTest {
         when(mMockDevice.getState()).thenReturn(DeviceState.ONLINE);
         when(mMockDevice.getSerialNumber()).thenReturn(SERIAL_NUMBER);
 
-        mMonitor =
-                new DeviceStateMonitor(mMockMgr, mMockDevice, true) {
-                    @Override
-                    protected CollectingOutputReceiver createOutputReceiver() {
-                        return new CollectingOutputReceiver() {
-                            @Override
-                            public String getOutput() {
-                                if (mAtomicBoolean.get()) {
-                                    return "package:com.android.awesomeclass";
-                                }
-                                return "not found";
-                            }
-                        };
-                    }
+        CommandResult resultNotAvailable = new CommandResult(CommandStatus.SUCCESS);
+        resultNotAvailable.setStdout("not found");
+        CommandResult resultAvailable = new CommandResult(CommandStatus.SUCCESS);
+        resultAvailable.setStdout("package:com.android.awesomeclass");
 
-                    @Override
-                    protected long getCheckPollTime() {
-                        return POLL_TIME_MS;
-                    }
-                };
+        when(mMockTestDevice.executeShellV2CommandNoRecovery(any(), anyLong(), any(TimeUnit.class)))
+                .thenAnswer(
+                        invocation -> {
+                            if (mAtomicBoolean.get()) {
+                                return resultAvailable;
+                            }
+                            return resultNotAvailable;
+                        });
+
+        mMonitor.setTestDevice(mMockTestDevice);
+
         Thread test =
                 new Thread() {
                     @Override
@@ -497,23 +488,13 @@ public class DeviceStateMonitorTest {
         when(mMockDevice.getState()).thenReturn(DeviceState.ONLINE);
         when(mMockDevice.getSerialNumber()).thenReturn(SERIAL_NUMBER);
 
-        mMonitor =
-                new DeviceStateMonitor(mMockMgr, mMockDevice, true) {
-                    @Override
-                    protected CollectingOutputReceiver createOutputReceiver() {
-                        return new CollectingOutputReceiver() {
-                            @Override
-                            public String getOutput() {
-                                return mStubValue;
-                            }
-                        };
-                    }
+        CommandResult result = new CommandResult(CommandStatus.SUCCESS);
+        result.setStdout("not found");
+        when(mMockTestDevice.executeShellV2CommandNoRecovery(any(), anyLong(), any(TimeUnit.class)))
+                .thenReturn(result);
 
-                    @Override
-                    protected long getCheckPollTime() {
-                        return POLL_TIME_MS;
-                    }
-                };
+        mMonitor.setTestDevice(mMockTestDevice);
+
         boolean res = mMonitor.waitForPmResponsive(WAIT_TIMEOUT_REACHED_MS);
         assertFalse(res);
     }
