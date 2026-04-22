@@ -1,2 +1,6 @@
 per-file com/android/tradefed/targetprep/*User* = file:/MULTIUSER_OWNERS
-per-file com/android/tradefed/device/metric/CodeCoverageCollector.java = file:/COVERAGE_OWNERS
+per-file com/android/tradefed/device/metric/*CoverageCollector* = file:/COVERAGE_OWNERS
+# Coverage flushers.
+per-file com/android/tradefed/util/*Coverage* = file:/COVERAGE_OWNERS
+# CoverageOptions.java
+per-file com/android/tradefed/testtype/coverage/* = file:/COVERAGE_OWNERS
