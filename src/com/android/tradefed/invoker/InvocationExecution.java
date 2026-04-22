@@ -746,7 +746,8 @@ public class InvocationExecution implements IInvocationExecution {
                     // Basically, the rough processes to pull CF host logs are
                     // 1. establish the CURL connection via LHP or SSH.
                     // 2. Compose CURL command and execute it to pull CF logs.
-                } else {
+                } else if (context.getDevices().get(0).getOptions().useOxygen()
+                        || context.getDevices().get(0).getOptions().useOxygenationDevice()) {
                     OxygenUtil util = new OxygenUtil();
                     util.downloadLaunchFailureLogs(e, logger);
                 }
