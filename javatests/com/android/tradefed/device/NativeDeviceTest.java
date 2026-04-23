@@ -177,6 +177,32 @@ public class NativeDeviceTest {
         mTestDevice.setLogStartDelay(-1);
     }
 
+    @Test
+    public void testGetMountPoint_caching() throws Exception {
+        final int[] callCount = new int[1];
+        mTestDevice =
+                new TestableAndroidNativeDevice() {
+                    @Override
+                    public CommandResult executeShellV2Command(String cmd)
+                            throws DeviceNotAvailableException {
+                        callCount[0]++;
+                        CommandResult res = new CommandResult();
+                        res.setStatus(CommandStatus.SUCCESS);
+                        res.setStdout(" /sdcard\n");
+                        return res;
+                    }
+                };
+
+        String mnt = mTestDevice.getMountPoint("EXTERNAL_STORAGE");
+        assertEquals("/sdcard", mnt);
+        assertEquals(1, callCount[0]);
+
+        // Call again, should be cached
+        mnt = mTestDevice.getMountPoint("EXTERNAL_STORAGE");
+        assertEquals("/sdcard", mnt);
+        assertEquals(1, callCount[0]);
+    }
+
     /**
      * Test return exception for package installation {@link NativeDevice#installPackage(File,
      * boolean, String...)}.

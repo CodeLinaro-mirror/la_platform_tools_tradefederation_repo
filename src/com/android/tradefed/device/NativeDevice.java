@@ -121,6 +121,7 @@ import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
 import java.util.TimeZone;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.regex.Matcher;
@@ -294,6 +295,7 @@ public class NativeDevice
     private Process mMicrodroidProcess = null;
 
     private final LoadingCache<String, String> mPropertiesCache;
+    private final Map<String, String> mMountPoints = new ConcurrentHashMap<>();
 
     private Integer mBatteryLevel = null;
 
@@ -2394,12 +2396,23 @@ public class NativeDevice
      */
     @Override
     public String getMountPoint(String mountName) {
+        String mountPoint = mMountPoints.get(mountName);
+        if (mountPoint != null) {
+            return mountPoint;
+        }
         try {
-            return mStateMonitor.getMountPoint(mountName);
+            CommandResult result = executeShellV2Command("echo $" + mountName);
+            if (result.getStatus() == CommandStatus.SUCCESS) {
+                mountPoint = result.getStdout().trim();
+                if (!mountPoint.isEmpty()) {
+                    mMountPoints.put(mountName, mountPoint);
+                    return mountPoint;
+                }
+            }
         } catch (DeviceNotAvailableException e) {
             CLog.e(e);
-            return null;
         }
+        return null;
     }
 
     /**
@@ -4392,6 +4405,7 @@ public class NativeDevice
             waitForSnapuserd(SnapuserdWaitPhase.BLOCK_BEFORE_RELEASING);
             // Invalidate cache before reboots
             mPropertiesCache.invalidateAll();
+            mMountPoints.clear();
             String result = "";
             if (rebootAction == null) {
                 doReboot(RebootMode.REBOOT_FULL, reason);
@@ -7139,6 +7153,7 @@ public class NativeDevice
 
     public void invalidatePropertyCache() {
         mPropertiesCache.invalidateAll();
+        mMountPoints.clear();
     }
 
     @Override

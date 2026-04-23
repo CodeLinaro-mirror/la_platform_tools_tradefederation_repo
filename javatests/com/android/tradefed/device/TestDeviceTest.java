@@ -1170,7 +1170,19 @@ public class TestDeviceTest {
     public void testGetExternalStoreFreeSpace_emptyOutput() throws Exception {
         final String mntPoint = "/mnt/sdcard";
         final String expectedCmd = "df " + mntPoint;
-        when(mMockStateMonitor.getMountPoint(IDevice.MNT_EXTERNAL_STORAGE)).thenReturn(mntPoint);
+        CommandResult echoResult = new CommandResult(CommandStatus.SUCCESS);
+        echoResult.setStdout(mntPoint);
+        when(mMockRunUtil.runTimedCmd(
+                        Mockito.anyLong(),
+                        (OutputStream) Mockito.isNull(),
+                        (OutputStream) Mockito.isNull(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq(MOCK_DEVICE_SERIAL),
+                        Mockito.eq("shell"),
+                        Mockito.eq("echo"),
+                        Mockito.eq("$EXTERNAL_STORAGE")))
+                .thenReturn(echoResult);
         // expect shell command to be called, and return the empty df output
         mMockShellResponse = mock(IShellResponse.class);
         final String dfOutput =
@@ -1192,9 +1204,25 @@ public class TestDeviceTest {
             throws Exception {
         final String mntPoint = "/mnt/sdcard";
         final String expectedCmd = "df " + mntPoint;
-        when(mMockStateMonitor.getMountPoint(IDevice.MNT_EXTERNAL_STORAGE)).thenReturn(mntPoint);
+        mMockShellResponse = mock(IShellResponse.class);
+
+        when(mMockShellResponse.getResponse()).thenReturn(dfOutput);
+        injectShellResponse(expectedCmd, mMockShellResponse);
+
         // expect shell command to be called, and return the test df output
-        injectShellResponse(expectedCmd, dfOutput);
+        CommandResult echoResult = new CommandResult(CommandStatus.SUCCESS);
+        echoResult.setStdout(mntPoint);
+        when(mMockRunUtil.runTimedCmd(
+                        Mockito.anyLong(),
+                        (OutputStream) Mockito.isNull(),
+                        (OutputStream) Mockito.isNull(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq(MOCK_DEVICE_SERIAL),
+                        Mockito.eq("shell"),
+                        Mockito.eq("echo"),
+                        Mockito.eq("$EXTERNAL_STORAGE")))
+                .thenReturn(echoResult);
 
         assertEquals(expectedFreeSpaceKB, mTestDevice.getExternalStoreFreeSpace());
     }
