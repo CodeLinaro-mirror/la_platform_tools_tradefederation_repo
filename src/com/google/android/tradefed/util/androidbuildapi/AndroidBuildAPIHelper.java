@@ -36,6 +36,7 @@ import com.google.auth.Credentials;
 import com.google.auth.http.HttpCredentialsAdapter;
 import com.google.auth.oauth2.AccessToken;
 import com.google.auth.oauth2.GoogleCredentials;
+import com.google.common.base.Strings;
 
 import java.io.File;
 import java.io.FileNotFoundException;
@@ -218,6 +219,7 @@ public class AndroidBuildAPIHelper {
         com.google.android.ci.build.shadow.auth.oauth2.GoogleCredentials credentials =
                 createV4Credential();
         BuildServiceSettings.Builder builder = BuildServiceSettings.newHttpJsonBuilder();
+        builder.setEndpoint(getV4Endpoint(environment));
         if (credentials != null) {
             builder.setCredentialsProvider(FixedCredentialsProvider.create(credentials));
         }
@@ -229,6 +231,7 @@ public class AndroidBuildAPIHelper {
         com.google.android.ci.build.shadow.auth.oauth2.GoogleCredentials credentials =
                 createV4Credential();
         BranchServiceSettings.Builder builder = BranchServiceSettings.newHttpJsonBuilder();
+        builder.setEndpoint(getV4Endpoint(environment));
         if (credentials != null) {
             builder.setCredentialsProvider(FixedCredentialsProvider.create(credentials));
         }
@@ -241,10 +244,29 @@ public class AndroidBuildAPIHelper {
                 createV4Credential();
         BuildArtifactServiceSettings.Builder builder =
                 BuildArtifactServiceSettings.newHttpJsonBuilder();
+        builder.setEndpoint(getV4Endpoint(environment));
         if (credentials != null) {
             builder.setCredentialsProvider(FixedCredentialsProvider.create(credentials));
         }
         return BuildArtifactServiceClient.create(builder.build());
+    }
+
+    private static String getV4Endpoint(String environment) {
+        if (Strings.isNullOrEmpty(environment)) {
+            environment = getAndroidBuildAPIOptions().getEnvironment();
+            CLog.w(
+                    "No environment was specified. Defaulting to '%s' environment configuration.",
+                    environment);
+        }
+        if (environment.equals("atp")) {
+            return "atp-qa-androidbuild-pa.sandbox.googleapis.com";
+        } else if (environment.equals("build")) {
+            return "staging-androidbuild-pa.sandbox.googleapis.com";
+        } else if (environment.equals("treehugger")) {
+            return "treehugger-qa-androidbuild-pa.sandbox.googleapis.com";
+        } else {
+            return "androidbuild-pa.googleapis.com";
+        }
     }
 
     private static com.google.android.ci.build.shadow.auth.oauth2.GoogleCredentials
