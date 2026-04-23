@@ -103,7 +103,6 @@ import java.util.zip.ZipFile;
 public class ArtTest implements IShardableTest, IAbiReceiver, ITestFilterReceiver {
     private static final int ADB_TIMEOUT = 900;
     private static final int ADB_RETRIES = 3;
-    private static final int ADB_PUSH_RETRIES = 7;
 
     protected TestInformation mTestInfo;
     protected ITestDevice mDevice;
@@ -237,16 +236,18 @@ public class ArtTest implements IShardableTest, IAbiReceiver, ITestFilterReceive
                 for (Future<Boolean> future : futures) {
                     try {
                         future.get();
-                    } catch (InterruptedException | ExecutionException e) {
+                    } catch (InterruptedException e) {
+                        throw new RuntimeException(e);
+                    } catch (ExecutionException e) {
+                        if (e.getCause() instanceof DeviceNotAvailableException) {
+                            throw (DeviceNotAvailableException) e.getCause();
+                        }
                         throw new RuntimeException(e);
                     }
                 }
 
                 clean();
             } catch (RuntimeException e) {
-                listener.testRunFailed(e.toString());
-                throw e;
-            } catch (DeviceNotAvailableException e) {
                 listener.testRunFailed(e.toString());
                 throw e;
             } finally {
@@ -436,19 +437,7 @@ public class ArtTest implements IShardableTest, IAbiReceiver, ITestFilterReceive
                 long endTime = System.currentTimeMillis();
                 // Check if it might be an issue with the device.
                 if (error != null) {
-                    if (!adbPing()) {
-                        error = "Device unavailable\n---\n" + error;
-                        CLog.e("Device unavailable, sleep...");
-                        try {
-                            TimeUnit.SECONDS.sleep(100);
-                        } catch (InterruptedException e) {
-                            throw new RuntimeException(e);
-                        }
-                        if (!adbPing()) {
-                            // Still unavailable, give up on remaining tests.
-                            throw new DeviceNotAvailableException();
-                        }
-                    }
+                    adbHealthCheck();
                 }
                 synchronized (listener) {
                     listener.testStarted(testId, startTime);
@@ -507,11 +496,12 @@ public class ArtTest implements IShardableTest, IAbiReceiver, ITestFilterReceive
     }
 
     boolean adbPush(File src, String dst) throws DeviceNotAvailableException {
-        for (int i = 0; i < ADB_PUSH_RETRIES; i++) {
+        for (int i = 1; i <= ADB_RETRIES; i++) {
             if (src.isDirectory() ? mDevice.pushDir(src, dst) : mDevice.pushFile(src, dst)) {
                 return true;
             }
-            CLog.e("Retry push %s -> %s", src, dst);
+            adbHealthCheck();
+            CLog.e("Retry %s of push %s -> %s", i, src, dst);
             try {
                 TimeUnit.SECONDS.sleep(1 << i); // Explonential increase.
             } catch (InterruptedException e) {
@@ -522,14 +512,13 @@ public class ArtTest implements IShardableTest, IAbiReceiver, ITestFilterReceive
     }
 
     // Check device health by executing trivial shell command.
-    boolean adbPing() {
-        try {
-            String cmd = "echo ping";
-            CommandResult res = mTestInfo.getDevice().executeShellV2Command(cmd);
-            String stdout = res.getStdout().strip();
-            return res.getStatus() == CommandStatus.SUCCESS && stdout.equals("ping");
-        } catch (DeviceNotAvailableException e) {
-            return false;
+    void adbHealthCheck() throws DeviceNotAvailableException {
+        CLog.e("Device health check using 'adb shell echo ping'");
+        String cmd = "echo ping";
+        CommandResult res = mDevice.executeShellV2Command(cmd);
+        String stdout = res.getStdout().strip();
+        if (res.getStatus() != CommandStatus.SUCCESS || !stdout.equals("ping")) {
+            throw new DeviceNotAvailableException("ping failed", mDevice.getSerialNumber());
         }
     }
 
