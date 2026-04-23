@@ -51,8 +51,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Objects;
-import java.util.regex.Pattern;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -504,6 +504,16 @@ public class MetricUtility {
         }
         if (measurements.hasSingleInt()) {
             return String.valueOf(measurements.getSingleInt());
+        }
+        if (measurements.hasDoubleValues()) {
+            return measurements.getDoubleValues().getDoubleValueList().stream()
+                    .map(String::valueOf)
+                    .collect(Collectors.joining(","));
+        }
+        if (measurements.hasNumericValues()) {
+            return measurements.getNumericValues().getNumericValueList().stream()
+                    .map(String::valueOf)
+                    .collect(Collectors.joining(","));
         }
         return "";
     }
