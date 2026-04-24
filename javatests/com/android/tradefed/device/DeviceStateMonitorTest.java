@@ -477,11 +477,10 @@ public class DeviceStateMonitorTest {
     @Test
     public void testgetMountPoint() throws Exception {
         String expectedMountPoint = "NOT NULL";
-        when(mMockDevice.getState()).thenReturn(DeviceState.ONLINE);
-        when(mMockDevice.getSerialNumber()).thenReturn(SERIAL_NUMBER);
-        when(mMockDevice.getMountPoint((String) any())).thenReturn(expectedMountPoint);
+        when(mMockTestDevice.getMountPoint((String) any())).thenReturn(expectedMountPoint);
 
         mMonitor = new DeviceStateMonitor(mMockMgr, mMockDevice, true);
+        mMonitor.setTestDevice(mMockTestDevice);
         assertEquals(expectedMountPoint, mMonitor.getMountPoint(""));
     }
 
@@ -493,7 +492,7 @@ public class DeviceStateMonitorTest {
     public void testgetMountPoint_nonCached() throws Exception {
         when(mMockDevice.getState()).thenReturn(DeviceState.ONLINE);
         when(mMockDevice.getSerialNumber()).thenReturn(SERIAL_NUMBER);
-        when(mMockDevice.getMountPoint((String) any())).thenReturn(null);
+        when(mMockTestDevice.getMountPoint((String) any())).thenReturn(null);
         mMockDevice.executeShellCommand((String) any(), (CollectingOutputReceiver) any());
 
         mMonitor = new DeviceStateMonitor(mMockMgr, mMockDevice, true);
@@ -779,7 +778,7 @@ public class DeviceStateMonitorTest {
     public void testWaitForDeviceAvailable_mounted() throws Exception {
         when(mMockDevice.getState()).thenReturn(DeviceState.ONLINE);
         when(mMockDevice.getSerialNumber()).thenReturn(SERIAL_NUMBER);
-        when(mMockDevice.getMountPoint((String) any())).thenReturn("/sdcard");
+        when(mMockTestDevice.getMountPoint((String) any())).thenReturn("/sdcard");
         CommandResult statResult = new CommandResult(CommandStatus.SUCCESS);
         statResult.setStdout("65735546\n"); // Fuse magic number
         when(mMockTestDevice.executeShellV2CommandNoRecovery(

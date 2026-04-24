@@ -503,7 +503,7 @@ public class NativeDeviceStateMonitor implements IDeviceStateMonitor {
     /** {@inheritDoc} */
     @Override
     public String getMountPoint(String mountName) throws DeviceNotAvailableException {
-        String mountPoint = getIDevice().getMountPoint(mountName);
+        String mountPoint = getTestDevice().getMountPoint(mountName);
         if (mountPoint != null) {
             return mountPoint;
         }
