@@ -29,6 +29,7 @@ import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
@@ -343,6 +344,127 @@ public class InstrumentationTestTest {
                         mInstrumentationTest.createRemoteAndroidTestRunner(
                                 "", "", mMockIDevice, mTestInfo);
         assertThat(runner.getRunOptions()).contains("--instrument-in-pcc");
+    }
+
+    /** Test PCC sandbox setup for a separate APK (target != package). */
+    @Test
+    public void testPccSandboxSetup_separateApk() throws Exception {
+        doReturn(true).when(mMockTestDevice).checkApiLevelAgainstNextRelease(37);
+        mTestInfo.properties().put(RUN_TESTS_ON_PCC_SANDBOX, Boolean.TRUE.toString());
+        mInstrumentationTest.setPackageName("com.android.test");
+        mInstrumentationTest.setRunnerName("android.support.test.runner.AndroidJUnitRunner");
+
+        InstrumentationTarget target =
+                new InstrumentationTarget(
+                        "com.android.test",
+                        "android.support.test.runner.AndroidJUnitRunner",
+                        "com.android.app");
+        doReturn(ImmutableList.of(target))
+                .when(mMockListInstrumentationParser)
+                .getInstrumentationTargets();
+
+        // We need to mock the test run since setupPccSandbox is called during run()
+        doReturn(true)
+                .when(mMockTestDevice)
+                .runInstrumentationTests(
+                        any(IRemoteAndroidTestRunner.class), any(ITestInvocationListener.class));
+
+        mInstrumentationTest.run(mTestInfo, mMockListener);
+
+        // Verify setup commands
+        verify(mMockTestDevice)
+                .executeShellCommand("cmd pcc_sandbox add-allowed-package com.android.app");
+        verify(mMockTestDevice)
+                .executeShellCommand(
+                        "cmd pcc_sandbox enable-trust-instrumented-clients com.android.app");
+
+        // Verify cleanup commands
+        verify(mMockTestDevice)
+                .executeShellCommand("cmd pcc_sandbox remove-allowed-package com.android.app");
+        verify(mMockTestDevice)
+                .executeShellCommand(
+                        "cmd pcc_sandbox disable-trust-instrumented-clients com.android.app");
+    }
+
+    /** Test PCC sandbox setup for self-instrumenting APK (target == package). */
+    @Test
+    public void testPccSandboxSetup_selfInstrumenting() throws Exception {
+        doReturn(true).when(mMockTestDevice).checkApiLevelAgainstNextRelease(37);
+        mTestInfo.properties().put(RUN_TESTS_ON_PCC_SANDBOX, Boolean.TRUE.toString());
+        mInstrumentationTest.setPackageName("com.android.test");
+        mInstrumentationTest.setRunnerName("android.support.test.runner.AndroidJUnitRunner");
+
+        InstrumentationTarget target =
+                new InstrumentationTarget(
+                        "com.android.test",
+                        "android.support.test.runner.AndroidJUnitRunner",
+                        "com.android.test");
+        doReturn(ImmutableList.of(target))
+                .when(mMockListInstrumentationParser)
+                .getInstrumentationTargets();
+
+        doReturn(true)
+                .when(mMockTestDevice)
+                .runInstrumentationTests(
+                        any(IRemoteAndroidTestRunner.class), any(ITestInvocationListener.class));
+
+        mInstrumentationTest.run(mTestInfo, mMockListener);
+
+        // Verify setup/cleanup commands for self-instrumenting (only add/remove package)
+        verify(mMockTestDevice)
+                .executeShellCommand("cmd pcc_sandbox add-allowed-package com.android.test");
+        verify(mMockTestDevice)
+                .executeShellCommand("cmd pcc_sandbox remove-allowed-package com.android.test");
+
+        // Verify trust commands are NOT executed for self-instrumenting
+        verify(mMockTestDevice, times(0))
+                .executeShellCommand(contains("enable-trust-instrumented-clients"));
+        verify(mMockTestDevice, times(0))
+                .executeShellCommand(contains("disable-trust-instrumented-clients"));
+    }
+
+    @Test
+    public void testPccSandboxCleanup_onException() throws Exception {
+        doReturn(true).when(mMockTestDevice).checkApiLevelAgainstNextRelease(37);
+        mTestInfo.properties().put(RUN_TESTS_ON_PCC_SANDBOX, Boolean.TRUE.toString());
+        mInstrumentationTest.setPackageName("com.android.test");
+        mInstrumentationTest.setRunnerName("android.support.test.runner.AndroidJUnitRunner");
+
+        InstrumentationTarget target =
+                new InstrumentationTarget(
+                        "com.android.test",
+                        "android.support.test.runner.AndroidJUnitRunner",
+                        "com.android.app");
+        doReturn(ImmutableList.of(target))
+                .when(mMockListInstrumentationParser)
+                .getInstrumentationTargets();
+
+        // Mock runInstrumentationTests to throw DNAE
+        Mockito.doThrow(new DeviceNotAvailableException("mock exception", "serial"))
+                .when(mMockTestDevice)
+                .runInstrumentationTests(
+                        any(IRemoteAndroidTestRunner.class), any(ITestLifeCycleReceiver.class));
+
+        try {
+            mInstrumentationTest.run(mTestInfo, mMockListener);
+            fail("Should have thrown DeviceNotAvailableException");
+        } catch (DeviceNotAvailableException expected) {
+            // expected
+        }
+
+        // Verify setup commands were called
+        verify(mMockTestDevice)
+                .executeShellCommand("cmd pcc_sandbox add-allowed-package com.android.app");
+        verify(mMockTestDevice)
+                .executeShellCommand(
+                        "cmd pcc_sandbox enable-trust-instrumented-clients com.android.app");
+
+        // Verify cleanup commands were STILL called despite the exception
+        verify(mMockTestDevice)
+                .executeShellCommand("cmd pcc_sandbox remove-allowed-package com.android.app");
+        verify(mMockTestDevice)
+                .executeShellCommand(
+                        "cmd pcc_sandbox disable-trust-instrumented-clients com.android.app");
     }
 
     /** Test normal run scenario with --user-id specified */
@@ -723,6 +845,13 @@ public class InstrumentationTestTest {
         mInstrumentationTest.run(mTestInfo, mMockListener);
 
         InOrder inOrder = Mockito.inOrder(mMockListener, mMockTestDevice);
+        inOrder.verify(mMockTestDevice).checkApiLevelAgainstNextRelease(37);
+        inOrder.verify(mMockTestDevice).getIDevice();
+        inOrder.verify(mMockTestDevice).checkApiLevelAgainstNextRelease(33);
+        inOrder.verify(mMockTestDevice).checkApiLevelAgainstNextRelease(37);
+        inOrder.verify(mMockTestDevice, times(2))
+                .runInstrumentationTests(
+                        any(IRemoteAndroidTestRunner.class), any(ITestLifeCycleReceiver.class));
         inOrder.verify(mMockListener)
                 .testRunStarted(eq(TEST_PACKAGE_VALUE), eq(2), eq(0), anyLong());
         inOrder.verify(mMockListener).testStarted(eq(TEST1), anyLong());
@@ -737,6 +866,7 @@ public class InstrumentationTestTest {
         failure.setFailureStatus(FailureStatus.TEST_FAILURE);
         inOrder.verify(mMockListener).testRunFailed(failure);
         inOrder.verify(mMockListener).testRunEnded(1, EMPTY_STRING_MAP);
+        inOrder.verify(mMockTestDevice).checkApiLevelAgainstNextRelease(37);
         inOrder.verifyNoMoreInteractions();
     }
 
@@ -777,6 +907,13 @@ public class InstrumentationTestTest {
         mInstrumentationTest.run(mTestInfo, mMockListener);
 
         InOrder inOrder = Mockito.inOrder(mMockListener, mMockTestDevice);
+        inOrder.verify(mMockTestDevice).checkApiLevelAgainstNextRelease(37);
+        inOrder.verify(mMockTestDevice).getIDevice();
+        inOrder.verify(mMockTestDevice).checkApiLevelAgainstNextRelease(33);
+        inOrder.verify(mMockTestDevice).checkApiLevelAgainstNextRelease(37);
+        inOrder.verify(mMockTestDevice, times(2))
+                .runInstrumentationTests(
+                        any(IRemoteAndroidTestRunner.class), any(ITestLifeCycleReceiver.class));
         inOrder.verify(mMockListener)
                 .testRunStarted(eq(TEST_PACKAGE_VALUE), eq(2), eq(0), anyLong());
         inOrder.verify(mMockListener).testStarted(eq(TEST1), anyLong());
@@ -784,6 +921,7 @@ public class InstrumentationTestTest {
         inOrder.verify(mMockListener).testStarted(eq(TEST1), anyLong());
         inOrder.verify(mMockListener).testEnded(eq(TEST1), anyLong(), eq(EMPTY_STRING_MAP));
         inOrder.verify(mMockListener).testRunEnded(1, EMPTY_STRING_MAP);
+        inOrder.verify(mMockTestDevice).checkApiLevelAgainstNextRelease(37);
         inOrder.verifyNoMoreInteractions();
     }
 

@@ -728,8 +728,12 @@ public class InstrumentationTest
             runOptions.add("--instrument-sdk-sandbox");
         }
 
-        if (mInstrumentInPcc || testHasRunOnPccSandboxProperty(testInformation)) {
-            runOptions.add("--instrument-in-pcc");
+        if (isTestRunningOnPccSandbox(testInformation)) {
+            String targetPackage = getTargetPackage();
+            boolean isPccSeparateApk = targetPackage != null && !mPackageName.equals(targetPackage);
+            if (!isPccSeparateApk) {
+                runOptions.add("--instrument-in-pcc");
+            }
         }
 
         if (mUserId != USER_NULL) {
@@ -778,6 +782,65 @@ public class InstrumentationTest
 
     boolean isTestRunningOnPccSandbox(TestInformation testInfo) throws DeviceNotAvailableException {
         return mInstrumentInPcc || testHasRunOnPccSandboxProperty(testInfo);
+    }
+
+    private String getTargetPackage() throws DeviceNotAvailableException {
+        ListInstrumentationParser parser = getListInstrumentationParser();
+        if (parser.getInstrumentationTargets().isEmpty()) {
+            getDevice().executeShellCommand("pm list instrumentation", parser);
+        }
+
+        for (InstrumentationTarget target : parser.getInstrumentationTargets()) {
+            if (mPackageName.equals(target.packageName)
+                    && (mRunnerName == null || mRunnerName.equals(target.runnerName))) {
+                return target.targetName;
+            }
+        }
+        return null;
+    }
+
+    private void setupPccSandboxIfNeeded(TestInformation testInfo, String targetPackage)
+            throws DeviceNotAvailableException {
+        if (!isTestRunningOnPccSandbox(testInfo)) {
+            return;
+        }
+
+        if (targetPackage == null) {
+            CLog.w(
+                    "Could not find target package for %s. Skipping detailed PCC configuration.",
+                    mPackageName);
+            return;
+        }
+
+        if (!mPackageName.equals(targetPackage)) {
+            CLog.i("PCC Separate APK detected: %s instruments %s", mPackageName, targetPackage);
+            getDevice().executeShellCommand("cmd pcc_sandbox add-allowed-package " + targetPackage);
+            getDevice()
+                    .executeShellCommand(
+                            "cmd pcc_sandbox enable-trust-instrumented-clients " + targetPackage);
+        } else {
+            CLog.i("PCC Self-Instrumenting detected: %s", mPackageName);
+            getDevice().executeShellCommand("cmd pcc_sandbox add-allowed-package " + targetPackage);
+        }
+    }
+
+    private void cleanupPccSandboxIfNeeded(TestInformation testInfo, String targetPackage)
+            throws DeviceNotAvailableException {
+        if (!isTestRunningOnPccSandbox(testInfo)) {
+            return;
+        }
+
+        if (targetPackage == null) {
+            return;
+        }
+        CLog.i("Cleaning up PCC Separate APK configuration for %s", targetPackage);
+        getDevice().executeShellCommand("cmd pcc_sandbox remove-allowed-package " + targetPackage);
+        boolean isPccSeparateApk = !mPackageName.equals(targetPackage);
+        if (isPccSeparateApk) {
+            getDevice()
+                    .executeShellCommand(
+                            "cmd pcc_sandbox disable-trust-instrumented-clients " + targetPackage);
+        }
     }
 
     /**
@@ -960,18 +1023,24 @@ public class InstrumentationTest
         if (mOrchestrator) {
             SetupDeviceForOrchestrator(testInfo);
         }
-        mRunner =
-                createRemoteAndroidTestRunner(
-                        mPackageName, mRunnerName, mDevice.getIDevice(), testInfo);
-        setRunnerArgs(mRunner);
-        if (testInfo != null && testInfo.properties().containsKey(SKIP_TESTS_REASON_KEY)) {
-            mRunner.addInstrumentationArg(
-                    SKIP_TESTS_REASON_KEY, testInfo.properties().get(SKIP_TESTS_REASON_KEY));
-        }
+        String targetPackage = getTargetPackage();
+        setupPccSandboxIfNeeded(testInfo, targetPackage);
+        try {
+            mRunner =
+                    createRemoteAndroidTestRunner(
+                            mPackageName, mRunnerName, mDevice.getIDevice(), testInfo);
+            setRunnerArgs(mRunner);
+            if (testInfo != null && testInfo.properties().containsKey(SKIP_TESTS_REASON_KEY)) {
+                mRunner.addInstrumentationArg(
+                        SKIP_TESTS_REASON_KEY, testInfo.properties().get(SKIP_TESTS_REASON_KEY));
+            }
 
-        doTestRun(testInfo, listener);
-        if (mInstallFile != null) {
-            mDevice.uninstallPackage(mPackageName);
+            doTestRun(testInfo, listener);
+            if (mInstallFile != null) {
+                mDevice.uninstallPackage(mPackageName);
+            }
+        } finally {
+            cleanupPccSandboxIfNeeded(testInfo, targetPackage);
         }
         if (mOrchestrator) {
             CleanupOrchestratorFromDevice(testInfo);
