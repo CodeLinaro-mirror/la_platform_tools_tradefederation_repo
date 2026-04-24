@@ -79,10 +79,18 @@ public class EhideTargetPreparer extends BaseTargetPreparer {
             mSkipEhide = true;
             return;
         }
+        boolean wasRoot = device.isAdbRoot();
+        if (!wasRoot && !device.enableAdbRoot()) {
+            throw new TargetSetupError("Failed to adb root device", device.getDeviceDescriptor());
+        }
         try {
             enableEhide(device);
         } catch (Exception e) {
             throw new TargetSetupError(e.getMessage(), e, device.getDeviceDescriptor());
+        } finally {
+            if (!wasRoot) {
+                device.disableAdbRoot();
+            }
         }
     }
 
@@ -94,10 +102,18 @@ public class EhideTargetPreparer extends BaseTargetPreparer {
             return;
         }
 
+        boolean wasRoot = device.isAdbRoot();
+        if (!wasRoot) {
+            device.enableAdbRoot();
+        }
         try {
             disableEhide(device);
         } catch (Exception ex) {
             CLog.e("Failed to stop ehide", ex);
+        } finally {
+            if (!wasRoot) {
+                device.disableAdbRoot();
+            }
         }
     }
 

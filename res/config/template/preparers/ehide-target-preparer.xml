@@ -14,7 +14,6 @@
      limitations under the License.
 -->
 <configuration description="Preparers for Ehide." >
-  <target_preparer class="com.android.tradefed.targetprep.RootTargetPreparer"/>
   <!-- Hide any physical Ethernet from Android. -->
   <target_preparer class="com.android.tradefed.targetprep.EhideTargetPreparer"/>
 </configuration>
