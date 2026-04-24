@@ -15,17 +15,22 @@
  */
 package com.android.tradefed.util;
 
+import com.android.tradefed.error.HarnessIOException;
 import com.android.tradefed.invoker.tracing.CloseableTraceScope;
 import com.android.tradefed.log.LogUtil.CLog;
+import com.android.tradefed.result.error.InfraErrorIdentifier;
 import com.android.tradefed.util.zip.CentralDirectoryInfo;
 import com.android.tradefed.util.zip.EndCentralDirectoryInfo;
 import com.android.tradefed.util.zip.LocalFileHeader;
+
+import org.apache.commons.compress.archivers.zip.ZipArchiveEntry;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -35,8 +40,10 @@ import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Enumeration;
+import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Predicate;
 import java.util.zip.DataFormatException;
 import java.util.zip.GZIPOutputStream;
@@ -127,6 +134,106 @@ public class ZipUtil {
     }
 
     /**
+     * A util method to apply unix mode from {@link ZipArchiveEntry} to the created local file
+     * system entry if necessary
+     */
+    private static boolean applyUnixModeIfNecessary(ZipArchiveEntry entry, File localFile)
+            throws IOException {
+        if (entry.getPlatform() == ZipArchiveEntry.PLATFORM_UNIX) {
+            Files.setPosixFilePermissions(
+                    localFile.toPath(), FileUtil.unixModeToPosix(entry.getUnixMode()));
+            return true;
+        }
+        return false;
+    }
+
+    /** Utility method to extract a zip entry to a file. */
+    private static boolean extractZipEntry(
+            org.apache.commons.compress.archivers.zip.ZipFile zipFile,
+            ZipArchiveEntry entry,
+            File destFile)
+            throws IOException {
+        FileUtil.writeToFile(zipFile.getInputStream(entry), destFile);
+        return applyUnixModeIfNecessary(entry, destFile);
+    }
+
+    /** Utility method to extract entire contents of zip file into given directory */
+    public static void extractZip(
+            org.apache.commons.compress.archivers.zip.ZipFile zipFile, File destDir)
+            throws IOException {
+        Enumeration<? extends ZipArchiveEntry> entries = zipFile.getEntries();
+        Set<String> noPermissions = new HashSet<>();
+        while (entries.hasMoreElements()) {
+            ZipArchiveEntry entry = entries.nextElement();
+            File childFile = new File(destDir, entry.getName());
+            ZipUtil.validateDestinationDir(destDir, entry.getName());
+            childFile.getParentFile().mkdirs();
+            if (entry.isDirectory()) {
+                childFile.mkdirs();
+                if (!applyUnixModeIfNecessary(entry, childFile)) {
+                    noPermissions.add(entry.getName());
+                }
+                continue;
+            } else if (entry.isUnixSymlink()) {
+                String linkTarget = StreamUtil.getStringFromStream(zipFile.getInputStream(entry));
+                Files.createSymbolicLink(childFile.toPath(), Paths.get(linkTarget));
+            } else {
+                if (!extractZipEntry(zipFile, entry, childFile)) {
+                    noPermissions.add(entry.getName());
+                }
+            }
+        }
+        if (!noPermissions.isEmpty()) {
+            CLog.d(
+                    "Entries '%s' exist but do not contain Unix mode permission info. Files will "
+                            + "have default permission.",
+                    noPermissions);
+        }
+    }
+
+    /**
+     * Utility method to extract a zip file into a given directory. The zip file being presented as
+     * a {@link File}.
+     */
+    public static void extractZip(File toUnzip, File destDir) throws IOException {
+        // Extract fast
+        try (java.util.zip.ZipFile zipFile = new java.util.zip.ZipFile(toUnzip)) {
+            ZipUtil.extractZip(zipFile, destDir);
+        } catch (IOException e) {
+            if (e instanceof FileNotFoundException) {
+                throw new HarnessIOException(e, InfraErrorIdentifier.ARTIFACT_INVALID);
+            }
+            throw e;
+        }
+        // Then restore permissions
+        try (org.apache.commons.compress.archivers.zip.ZipFile zip =
+                new org.apache.commons.compress.archivers.zip.ZipFile(toUnzip)) {
+            restorePermissions(zip, destDir);
+        }
+    }
+
+    /** Match permission on an already extracted destination directory. */
+    private static void restorePermissions(
+            org.apache.commons.compress.archivers.zip.ZipFile zipFile, File destDir)
+            throws IOException {
+        Enumeration<? extends ZipArchiveEntry> entries = zipFile.getEntries();
+        Set<String> noPermissions = new HashSet<>();
+        while (entries.hasMoreElements()) {
+            ZipArchiveEntry entry = entries.nextElement();
+            File childFile = new File(destDir, entry.getName());
+            if (!applyUnixModeIfNecessary(entry, childFile)) {
+                noPermissions.add(entry.getName());
+            }
+        }
+        if (!noPermissions.isEmpty()) {
+            CLog.e(
+                    "Entries '%s' exist but do not contain Unix mode permission info. Files will "
+                            + "have default permission.",
+                    noPermissions);
+        }
+    }
+
+    /**
      * Utility method to extract contents of zip file into given directory
      *
      * @param zipFile the {@link ZipFile} to extract
@@ -164,6 +271,48 @@ public class ZipUtil {
         File createdFile = FileUtil.createTempFile("extracted",
                 FileUtil.getExtension(filePath));
         FileUtil.writeToFile(zipFile.getInputStream(entry), createdFile);
+        return createdFile;
+    }
+
+    /**
+     * Utility method to extract one specific file from zip file
+     *
+     * @param zipFile the {@link org.apache.commons.compress.archivers.zip.ZipFile} to extract
+     * @param filePath the file path in the zip
+     * @param destFile the {@link File} to extract to
+     * @return whether the file is found and extracted
+     * @throws IOException if failed to extract file
+     */
+    public static boolean extractFileFromZip(
+            org.apache.commons.compress.archivers.zip.ZipFile zipFile,
+            String filePath,
+            File destFile)
+            throws IOException {
+        ZipArchiveEntry entry = zipFile.getEntry(filePath);
+        if (entry == null) {
+            return false;
+        }
+        extractZipEntry(zipFile, entry, destFile);
+        return true;
+    }
+
+    /**
+     * Utility method to extract one specific file from zip file into a tmp file
+     *
+     * @param zipFile the {@link org.apache.commons.compress.archivers.zip.ZipFile} to extract
+     * @param filePath the filePath of to extract
+     * @throws IOException if failed to extract file
+     * @return the {@link File} or null if not found
+     */
+    public static File extractFileFromZip(
+            org.apache.commons.compress.archivers.zip.ZipFile zipFile, String filePath)
+            throws IOException {
+        ZipArchiveEntry entry = zipFile.getEntry(filePath);
+        if (entry == null) {
+            return null;
+        }
+        File createdFile = FileUtil.createTempFile("extracted", FileUtil.getExtension(filePath));
+        extractZipEntry(zipFile, entry, createdFile);
         return createdFile;
     }
 
@@ -321,6 +470,22 @@ public class ZipUtil {
     }
 
     /**
+     * Close an open {@link org.apache.commons.compress.archivers.zip.ZipFile}, ignoring any
+     * exceptions.
+     *
+     * @param zipFile the file to close
+     */
+    public static void closeZip(org.apache.commons.compress.archivers.zip.ZipFile zipFile) {
+        if (zipFile != null) {
+            try {
+                zipFile.close();
+            } catch (IOException e) {
+                // ignore
+            }
+        }
+    }
+
+    /**
      * Helper method to create a gzipped version of a single file.
      *
      * @param file the original file
@@ -383,11 +548,10 @@ public class ZipUtil {
      * @param nameHint a prefix for the temp directory
      * @return a {@link File} pointing to the temp directory
      */
-    public static File extractZipToTemp(File zipFile, String nameHint)
-            throws IOException, ZipException {
+    public static File extractZipToTemp(File zipFile, String nameHint) throws IOException {
         File localRootDir = FileUtil.createTempDir(nameHint);
-        try (ZipFile zip = new ZipFile(zipFile)) {
-            extractZip(zip, localRootDir);
+        try {
+            extractZip(zipFile, localRootDir);
             return localRootDir;
         } catch (IOException e) {
             // clean tmp file since we couldn't extract.
