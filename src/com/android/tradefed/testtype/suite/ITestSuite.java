@@ -194,6 +194,11 @@ public abstract class ITestSuite
     )
     private boolean mLogcatOnFailure = false;
 
+    @Option(
+            name = "skip-logcat-on-checker-failure",
+            description = "Skip capturing logcat if a test module passed but some checker failed.")
+    private boolean mSkipLogcatOnCheckerFailure = false;
+
     @Deprecated
     @Option(
             name = "logcat-on-failure-size",
@@ -1180,7 +1185,9 @@ public abstract class ITestSuite
                 if (moduleStartReported && !moduleEndReported) {
                     if (listenerWithCollectors != null) {
                         if (clonedDefaultCollectors != null
-                                && (module.hasModuleFailed() || mCurrentModuleFailedCheckers)) {
+                                && (module.hasModuleFailed()
+                                        || (mCurrentModuleFailedCheckers
+                                                && !mSkipLogcatOnCheckerFailure))) {
                             for (IMetricCollector logCollector : clonedDefaultCollectors) {
                                 logCollector.setModuleContainsFailure();
                             }
@@ -1197,7 +1204,8 @@ public abstract class ITestSuite
         }
     }
 
-    private List<IMetricCollector> populateDefaultLogCollectors() {
+    @VisibleForTesting
+    protected List<IMetricCollector> populateDefaultLogCollectors() {
         if (!mEnableDefaultLogs || SystemUtil.isLocalMode()) {
             return null;
         }
