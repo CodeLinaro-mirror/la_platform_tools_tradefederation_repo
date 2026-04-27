@@ -23,6 +23,7 @@ import com.android.ddmlib.ShellCommandUnresponsiveException;
 import com.android.ddmlib.TimeoutException;
 import com.android.tradefed.invoker.tracing.CloseableTraceScope;
 import com.android.tradefed.log.LogUtil.CLog;
+import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.RunUtil;
 
@@ -141,6 +142,30 @@ public class BackgroundDeviceAction extends Thread {
     public synchronized void cancel() {
         mIsCancelled = true;
         interrupt();
+    }
+
+    /**
+     * Cancels the background command by running another command to terminate it.
+     *
+     * <p>cancel() only sends a SIGINT to the process on the host, which does not propagate the
+     * signal to the device. To send a SIGINT/SIGTERM to the process on the device, a cmd (e.g.
+     * pkill) needs to be executed directly on the device.
+     *
+     * <p>This cancel method is meant to be used when the background command needs to terminate
+     * cleanly. If the background device command has a long or delayed signal-handling, it may be
+     * advantageous for the cmd provided here to wait for the background command to terminate (e.g.
+     * killall -w, or a custom command).
+     *
+     * <p>Throws exceptions if encountered to indicate that the host command already terminated
+     * which means the device command likely did as well (but probably not cleanly).
+     */
+    public synchronized CommandResult cancel(String cmd) throws DeviceNotAvailableException {
+        try {
+            mIsCancelled = true;
+            return mTestDevice.executeShellV2Command(cmd);
+        } finally {
+            interrupt();
+        }
     }
 
     /**
