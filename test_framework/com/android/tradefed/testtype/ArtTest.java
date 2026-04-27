@@ -218,6 +218,7 @@ public class ArtTest implements IShardableTest, IAbiReceiver, ITestFilterReceive
             }
 
             long startTime = System.currentTimeMillis();
+            List<Future<Boolean>> futures = null;
             try {
                 clean();
                 int jobs = mTestJobs + mPushJobs;
@@ -227,7 +228,7 @@ public class ArtTest implements IShardableTest, IAbiReceiver, ITestFilterReceive
                 listener.testRunStarted("ArtTest", mTests.size());
 
                 // Schedule all tests to run.
-                List<Future<Boolean>> futures =
+                futures =
                         mTests.stream()
                                 .map(test -> executorRef.submit(() -> run(test, listener)))
                                 .collect(Collectors.toList());
@@ -251,8 +252,18 @@ public class ArtTest implements IShardableTest, IAbiReceiver, ITestFilterReceive
                 listener.testRunFailed(e.toString());
                 throw e;
             } finally {
+                if (futures != null) {
+                    for (Future<Boolean> future : futures) {
+                        future.cancel(/* mayInterruptIfRunning= */ false);
+                    }
+                }
                 if (executor != null) {
                     executor.shutdown();
+                    try {
+                        executor.awaitTermination(Long.MAX_VALUE, TimeUnit.MILLISECONDS);
+                    } catch (InterruptedException e) {
+                        CLog.e(e);
+                    }
                 }
                 listener.testRunEnded(
                         System.currentTimeMillis() - startTime, Collections.emptyMap());
@@ -317,7 +328,7 @@ public class ArtTest implements IShardableTest, IAbiReceiver, ITestFilterReceive
         }
 
         // Filter tests by name and abi.
-        CLog.i("Shard %s/%s", mShardIndex, mShardCount);
+        CLog.i("Shard %s of %s", mShardIndex + 1, mShardCount);
         CLog.i("Include filter: %s", mIncludeFilters);
         CLog.i("Exclude filter: %s", mExcludeFilters);
         CLog.i("Include tags: %s", mIncludeTags);
@@ -518,7 +529,7 @@ public class ArtTest implements IShardableTest, IAbiReceiver, ITestFilterReceive
         CommandResult res = mDevice.executeShellV2Command(cmd);
         String stdout = res.getStdout().strip();
         if (res.getStatus() != CommandStatus.SUCCESS || !stdout.equals("ping")) {
-            throw new DeviceNotAvailableException("ping failed", mDevice.getSerialNumber());
+            throw new DeviceNotAvailableException("device unavailable", mDevice.getSerialNumber());
         }
     }
 
