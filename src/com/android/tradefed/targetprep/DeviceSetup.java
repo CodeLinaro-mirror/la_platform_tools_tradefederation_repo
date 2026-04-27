@@ -1331,7 +1331,7 @@ public class DeviceSetup extends BaseTargetPreparer implements IExternalDependen
                     "local-data-path %s is not a directory", mLocalDataFile.getAbsolutePath()),
                     device.getDeviceDescriptor());
         }
-        String fullRemotePath = device.getIDevice().getMountPoint(IDevice.MNT_EXTERNAL_STORAGE);
+        String fullRemotePath = device.getMountPoint(IDevice.MNT_EXTERNAL_STORAGE);
         if (fullRemotePath == null) {
             throw new TargetSetupError(String.format(
                     "failed to get external storage path on device %s", device.getSerialNumber()),

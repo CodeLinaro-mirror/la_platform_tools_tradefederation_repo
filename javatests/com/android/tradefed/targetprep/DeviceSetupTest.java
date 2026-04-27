@@ -1612,7 +1612,7 @@ public class DeviceSetupTest {
         mDeviceSetup.setLocalDataPath(mTmpDir);
         when(mMockDevice.getIDevice()).thenReturn(mMockIDevice);
         String mntPoint = "/sdcard";
-        when(mMockIDevice.getMountPoint(IDevice.MNT_EXTERNAL_STORAGE)).thenReturn(mntPoint);
+        when(mMockDevice.getMountPoint(IDevice.MNT_EXTERNAL_STORAGE)).thenReturn(mntPoint);
         when(mMockDevice.syncFiles(mTmpDir, mntPoint)).thenReturn(result);
     }
 
