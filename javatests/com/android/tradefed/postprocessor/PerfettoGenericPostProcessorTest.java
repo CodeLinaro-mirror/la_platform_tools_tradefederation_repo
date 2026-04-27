@@ -1673,4 +1673,242 @@ public class PerfettoGenericPostProcessorTest {
 
         return MetricReport.newBuilder().addTestMetricResults(testResult).build();
     }
+
+    @Test
+    public void testParsingWattsonSysuiPowerMetrics() throws ConfigurationException, IOException {
+        setupWattsonV2MetricFile(true);
+
+        mOptionSetter.setOptionValue(PREFIX_OPTION, PREFIX_OPTION_VALUE);
+        mOptionSetter.setOptionValue(ALL_METRICS_OPTION, "true");
+        mOptionSetter.setOptionValue(REGEX_OPTION_VALUE, "wattson_thread_sysui_cuj_.*");
+
+        Map<String, LogFile> testLogs = new HashMap<>();
+        testLogs.put(
+                PREFIX_OPTION_VALUE,
+                new LogFile(
+                        perfettoV2MetricProtoFile.getAbsolutePath(), "some.url", LogDataType.ZIP));
+        Map<String, Metric.Builder> parsedMetrics =
+                mProcessor.processRunMetricsAndLogs(new HashMap<>(), testLogs);
+
+        // NOTIFICATION_SHADE_EXPAND_COLLAPSE::Collapse (Index 1)
+        assertMetricsContainDouble(
+                parsedMetrics,
+                "perfetto_wattson_thread_sysui_cuj_period_dur-NOTIFICATION_SHADE_EXPAND_COLLAPSE::Collapse-1",
+                100.0);
+        assertMetricsContainDouble(
+                parsedMetrics,
+                "perfetto_wattson_thread_sysui_cuj_total_sysui_cpu_estimated_mws-NOTIFICATION_SHADE_EXPAND_COLLAPSE::Collapse-1",
+                110.0);
+        assertMetricsContainDouble(
+                parsedMetrics,
+                "perfetto_wattson_thread_sysui_cuj_total_sysui_cpu_estimated_mw-NOTIFICATION_SHADE_EXPAND_COLLAPSE::Collapse-1",
+                120.0);
+        assertMetricsContainDouble(
+                parsedMetrics,
+                "perfetto_wattson_thread_sysui_cuj_total_cpu_estimated_mws-NOTIFICATION_SHADE_EXPAND_COLLAPSE::Collapse-1",
+                130.0);
+        assertMetricsContainDouble(
+                parsedMetrics,
+                "perfetto_wattson_thread_sysui_cuj_total_cpu_estimated_mw-NOTIFICATION_SHADE_EXPAND_COLLAPSE::Collapse-1",
+                140.0);
+
+        // NOTIFICATION_SHADE_EXPAND_COLLAPSE::Collapse (Index 2)
+        assertMetricsContainDouble(
+                parsedMetrics,
+                "perfetto_wattson_thread_sysui_cuj_period_dur-NOTIFICATION_SHADE_EXPAND_COLLAPSE::Collapse-2",
+                200.0);
+        assertMetricsContainDouble(
+                parsedMetrics,
+                "perfetto_wattson_thread_sysui_cuj_total_sysui_cpu_estimated_mws-NOTIFICATION_SHADE_EXPAND_COLLAPSE::Collapse-2",
+                210.0);
+        assertMetricsContainDouble(
+                parsedMetrics,
+                "perfetto_wattson_thread_sysui_cuj_total_sysui_cpu_estimated_mw-NOTIFICATION_SHADE_EXPAND_COLLAPSE::Collapse-2",
+                220.0);
+        assertMetricsContainDouble(
+                parsedMetrics,
+                "perfetto_wattson_thread_sysui_cuj_total_cpu_estimated_mws-NOTIFICATION_SHADE_EXPAND_COLLAPSE::Collapse-2",
+                230.0);
+        assertMetricsContainDouble(
+                parsedMetrics,
+                "perfetto_wattson_thread_sysui_cuj_total_cpu_estimated_mw-NOTIFICATION_SHADE_EXPAND_COLLAPSE::Collapse-2",
+                240.0);
+
+        // NOTIFICATION_SHADE_EXPAND_COLLAPSE::Expand
+        assertMetricsContainDouble(
+                parsedMetrics,
+                "perfetto_wattson_thread_sysui_cuj_period_dur-NOTIFICATION_SHADE_EXPAND_COLLAPSE::Expand-1",
+                300.0);
+        assertMetricsContainDouble(
+                parsedMetrics,
+                "perfetto_wattson_thread_sysui_cuj_total_sysui_cpu_estimated_mws-NOTIFICATION_SHADE_EXPAND_COLLAPSE::Expand-1",
+                310.0);
+        assertMetricsContainDouble(
+                parsedMetrics,
+                "perfetto_wattson_thread_sysui_cuj_total_sysui_cpu_estimated_mw-NOTIFICATION_SHADE_EXPAND_COLLAPSE::Expand-1",
+                320.0);
+        assertMetricsContainDouble(
+                parsedMetrics,
+                "perfetto_wattson_thread_sysui_cuj_total_cpu_estimated_mws-NOTIFICATION_SHADE_EXPAND_COLLAPSE::Expand-1",
+                330.0);
+        assertMetricsContainDouble(
+                parsedMetrics,
+                "perfetto_wattson_thread_sysui_cuj_total_cpu_estimated_mw-NOTIFICATION_SHADE_EXPAND_COLLAPSE::Expand-1",
+                340.0);
+
+        // NOTIFICATION_SHADE_QS_EXPAND_COLLAPSE
+        assertMetricsContainDouble(
+                parsedMetrics,
+                "perfetto_wattson_thread_sysui_cuj_period_dur-NOTIFICATION_SHADE_QS_EXPAND_COLLAPSE-1",
+                400.0);
+        assertMetricsContainDouble(
+                parsedMetrics,
+                "perfetto_wattson_thread_sysui_cuj_total_sysui_cpu_estimated_mws-NOTIFICATION_SHADE_QS_EXPAND_COLLAPSE-1",
+                410.0);
+        assertMetricsContainDouble(
+                parsedMetrics,
+                "perfetto_wattson_thread_sysui_cuj_total_sysui_cpu_estimated_mw-NOTIFICATION_SHADE_QS_EXPAND_COLLAPSE-1",
+                420.0);
+        assertMetricsContainDouble(
+                parsedMetrics,
+                "perfetto_wattson_thread_sysui_cuj_total_cpu_estimated_mws-NOTIFICATION_SHADE_QS_EXPAND_COLLAPSE-1",
+                430.0);
+        assertMetricsContainDouble(
+                parsedMetrics,
+                "perfetto_wattson_thread_sysui_cuj_total_cpu_estimated_mw-NOTIFICATION_SHADE_QS_EXPAND_COLLAPSE-1",
+                440.0);
+    }
+
+    private File setupWattsonV2MetricFile(boolean isCompressed) throws IOException {
+        String perfettoTextContent =
+                "metric_bundles {\n"
+                        + "  specs {\n"
+                        + "    id: \"wattson_thread_sysui_cuj_period_dur\"\n"
+                        + "    dimensions: \"period_name\"\n"
+                        + "    dimensions: \"period_id\"\n"
+                        + "  }\n"
+                        + "  specs {\n"
+                        + "    id: \"wattson_thread_sysui_cuj_total_sysui_cpu_estimated_mws\"\n"
+                        + "    dimensions: \"period_name\"\n"
+                        + "    dimensions: \"period_id\"\n"
+                        + "  }\n"
+                        + "  specs {\n"
+                        + "    id: \"wattson_thread_sysui_cuj_total_sysui_cpu_estimated_mw\"\n"
+                        + "    dimensions: \"period_name\"\n"
+                        + "    dimensions: \"period_id\"\n"
+                        + "  }\n"
+                        + "  specs {\n"
+                        + "    id: \"wattson_thread_sysui_cuj_total_cpu_estimated_mws\"\n"
+                        + "    dimensions: \"period_name\"\n"
+                        + "    dimensions: \"period_id\"\n"
+                        + "  }\n"
+                        + "  specs {\n"
+                        + "    id: \"wattson_thread_sysui_cuj_total_cpu_estimated_mw\"\n"
+                        + "    dimensions: \"period_name\"\n"
+                        + "    dimensions: \"period_id\"\n"
+                        + "  }\n"
+                        + "  row {\n"
+                        + "    dimension {\n"
+                        + "      string_value: \"NOTIFICATION_SHADE_EXPAND_COLLAPSE::Collapse\"\n"
+                        + "    }\n"
+                        + "    dimension {\n"
+                        + "      int64_value: 1\n"
+                        + "    }\n"
+                        + "    values {\n"
+                        + "      double_value: 100.0\n"
+                        + "    }\n"
+                        + "    values {\n"
+                        + "      double_value: 110.0\n"
+                        + "    }\n"
+                        + "    values {\n"
+                        + "      double_value: 120.0\n"
+                        + "    }\n"
+                        + "    values {\n"
+                        + "      double_value: 130.0\n"
+                        + "    }\n"
+                        + "    values {\n"
+                        + "      double_value: 140.0\n"
+                        + "    }\n"
+                        + "  }\n"
+                        + "  row {\n"
+                        + "    dimension {\n"
+                        + "      string_value: \"NOTIFICATION_SHADE_EXPAND_COLLAPSE::Collapse\"\n"
+                        + "    }\n"
+                        + "    dimension {\n"
+                        + "      int64_value: 2\n"
+                        + "    }\n"
+                        + "    values {\n"
+                        + "      double_value: 200.0\n"
+                        + "    }\n"
+                        + "    values {\n"
+                        + "      double_value: 210.0\n"
+                        + "    }\n"
+                        + "    values {\n"
+                        + "      double_value: 220.0\n"
+                        + "    }\n"
+                        + "    values {\n"
+                        + "      double_value: 230.0\n"
+                        + "    }\n"
+                        + "    values {\n"
+                        + "      double_value: 240.0\n"
+                        + "    }\n"
+                        + "  }\n"
+                        + "  row {\n"
+                        + "    dimension {\n"
+                        + "      string_value: \"NOTIFICATION_SHADE_EXPAND_COLLAPSE::Expand\"\n"
+                        + "    }\n"
+                        + "    dimension {\n"
+                        + "      int64_value: 1\n"
+                        + "    }\n"
+                        + "    values {\n"
+                        + "      double_value: 300.0\n"
+                        + "    }\n"
+                        + "    values {\n"
+                        + "      double_value: 310.0\n"
+                        + "    }\n"
+                        + "    values {\n"
+                        + "      double_value: 320.0\n"
+                        + "    }\n"
+                        + "    values {\n"
+                        + "      double_value: 330.0\n"
+                        + "    }\n"
+                        + "    values {\n"
+                        + "      double_value: 340.0\n"
+                        + "    }\n"
+                        + "  }\n"
+                        + "  row {\n"
+                        + "    dimension {\n"
+                        + "      string_value: \"NOTIFICATION_SHADE_QS_EXPAND_COLLAPSE\"\n"
+                        + "    }\n"
+                        + "    dimension {\n"
+                        + "      int64_value: 1\n"
+                        + "    }\n"
+                        + "    values {\n"
+                        + "      double_value: 400.0\n"
+                        + "    }\n"
+                        + "    values {\n"
+                        + "      double_value: 410.0\n"
+                        + "    }\n"
+                        + "    values {\n"
+                        + "      double_value: 420.0\n"
+                        + "    }\n"
+                        + "    values {\n"
+                        + "      double_value: 430.0\n"
+                        + "    }\n"
+                        + "    values {\n"
+                        + "      double_value: 440.0\n"
+                        + "    }\n"
+                        + "  }\n"
+                        + "}";
+        perfettoV2MetricProtoFile = FileUtil.createTempFile("perfetto_wattson_metric_v2", ".pb");
+        if (isCompressed) {
+            File tempV2TextFile = FileUtil.createTempFile("perfetto_wattson_metric_v2", ".txt");
+            FileUtil.writeToFile(perfettoTextContent, tempV2TextFile);
+            ZipUtil.createZip(Arrays.asList(tempV2TextFile), perfettoV2MetricProtoFile);
+            FileUtil.deleteFile(tempV2TextFile);
+        } else {
+            FileUtil.writeToFile(perfettoTextContent, perfettoV2MetricProtoFile);
+        }
+        return perfettoV2MetricProtoFile;
+    }
 }
