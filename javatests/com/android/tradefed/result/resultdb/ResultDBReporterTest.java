@@ -368,6 +368,59 @@ public class ResultDBReporterTest {
     }
 
     @Test
+    public void createLocalInvocation_customRealm() throws Exception {
+        mOption.setOptionValue("create-local-invocation", "true");
+        mOption.setOptionValue("realm", "partner:custom-realm");
+
+        BuildInfo info = new BuildInfo("1", "target_1");
+        info.setBuildBranch("test-branch");
+        info.setBuildFlavor("test-flavor");
+        mSimulator
+                .withBuildInfo(info)
+                .withTest("com.google.ExampleClass", "testExampleMethod")
+                .simulateInvocation(mReporter);
+
+        assertThat(mReporter.isDisabled()).isFalse();
+        // Assert root invocation creation.
+        assertThat(mReporter.mRootInvocation).isNotNull();
+        assertThat(mReporter.mRootInvocation.getRealm()).isEqualTo("partner:custom-realm");
+        // Assert legacy invocation created.
+        assertThat(mReporter.mInvocation).isNotNull();
+        assertThat(mReporter.mInvocation.getRealm()).isEqualTo("partner:custom-realm");
+        // Assert work unit creation.
+        assertThat(mReporter.mRecorder.getWorkUnitItems()).hasSize(2);
+        ModuleIdentifier moduleId =
+                ModuleIdentifier.newBuilder()
+                        .setModuleName("example-module")
+                        .setModuleScheme("junit")
+                        .setModuleVariant(Variant.getDefaultInstance())
+                        .build();
+        String moduleWorkUnitId = mReporter.mRecorder.getWorkUnitItems().get(0).getWorkUnitId();
+        String testRunWorkUnitId = mReporter.mRecorder.getWorkUnitItems().get(1).getWorkUnitId();
+        assertThat(mReporter.mRecorder.getWorkUnitItems())
+                .containsExactly(
+                        // Module work unit.
+                        new RecorderClient.WorkUnitItem(
+                                "root",
+                                moduleWorkUnitId,
+                                WorkUnit.newBuilder()
+                                        .setState(WorkUnit.State.RUNNING)
+                                        .setKind("TF_MODULE")
+                                        .setRealm("partner:custom-realm")
+                                        .setModuleId(moduleId)
+                                        .build()),
+                        // Test run work unit.
+                        new RecorderClient.WorkUnitItem(
+                                moduleWorkUnitId,
+                                testRunWorkUnitId,
+                                WorkUnit.newBuilder()
+                                        .setState(WorkUnit.State.RUNNING)
+                                        .setKind("TF_TEST_RUN")
+                                        .setRealm("partner:custom-realm")
+                                        .build()));
+    }
+
+    @Test
     public void uploadToUpstreamRootInvocation_multipleModulesAndTestRuns() {
         BuildInfo info = new BuildInfo("1", "target_1");
         info.setBuildBranch("test-branch");

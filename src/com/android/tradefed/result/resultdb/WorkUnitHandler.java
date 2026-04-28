@@ -45,7 +45,7 @@ class WorkUnitHandler {
     private static final String MODULE_WORK_UNIT_TYPE = "TF_MODULE";
     private static final String TEST_RUN_WORK_UNIT_TYPE = "TF_TEST_RUN";
     public static final String TF_INVOCATION_WORK_UNIT_TYPE = "TF_INVOCATION";
-    private static final String WORK_UNIT_REALM = "android:ants-experiment";
+    private final String mRealm;
 
     private static final ImmutableSet<String> AL_TEST_VARIANT_ATTRIBUTE_KEYS =
             ImmutableSet.of("board", "model", "sku");
@@ -77,9 +77,11 @@ class WorkUnitHandler {
             String invTopWorkUnitId,
             IRecorderClient recorder,
             IInvocationContext context,
-            boolean enableAlTestProperties) {
+            boolean enableAlTestProperties,
+            String realm) {
         mInvTopWorkUnitId = invTopWorkUnitId;
         mRecorder = recorder;
+        mRealm = realm;
         mAlVariants = new HashMap<>();
         if (enableAlTestProperties) {
             for (String key : AL_TEST_VARIANT_ATTRIBUTE_KEYS) {
@@ -120,7 +122,7 @@ class WorkUnitHandler {
         // TODO(b/463830449): add more properties to the work unit according to the data mapping.
         WorkUnit moduleWorkUnit =
                 WorkUnit.newBuilder()
-                        .setRealm(WORK_UNIT_REALM)
+                        .setRealm(mRealm)
                         .setState(WorkUnit.State.RUNNING)
                         .setKind(MODULE_WORK_UNIT_TYPE)
                         .setModuleId(mCurrentModuleIdentifier)
@@ -176,7 +178,7 @@ class WorkUnitHandler {
                 String.format("%s:u-%s", mInvTopWorkUnitId, UUID.randomUUID().toString());
         WorkUnit.Builder workUnitBuilder =
                 WorkUnit.newBuilder()
-                        .setRealm(WORK_UNIT_REALM)
+                        .setRealm(mRealm)
                         .setState(WorkUnit.State.RUNNING)
                         .setKind(TEST_RUN_WORK_UNIT_TYPE);
         if (!parentWorkUnit.getKind().equals(MODULE_WORK_UNIT_TYPE)) {

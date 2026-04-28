@@ -78,6 +78,9 @@ public class ResultDBReporter
     @Option(name = "enable-al-test-properties")
     protected boolean mEnableAlTestProperties = false;
 
+    @Option(name = "realm", description = "The realm to use for ResultDB reporting")
+    private String mRealm = "android:ants-experiment";
+
     // Invocation context for the tradefed invocation.
     protected IInvocationContext mContext;
     private IConfiguration mConfiguration;
@@ -217,7 +220,8 @@ public class ResultDBReporter
         }
         mTestResultHandler = createTestResultHandler();
         mWorkUnitHandler =
-                new WorkUnitHandler(mTopWorkUnitId, mRecorder, context, mEnableAlTestProperties);
+                new WorkUnitHandler(
+                        mTopWorkUnitId, mRecorder, context, mEnableAlTestProperties, mRealm);
         if (mRecorder != null) {
             mWorkUnitHandler.setTopWorkUnitInfo(
                     mTopWorkUnitId, WorkUnitHandler.TF_INVOCATION_WORK_UNIT_TYPE);
@@ -319,7 +323,7 @@ public class ResultDBReporter
                                 .build();
                 RootInvocation rootInvocation =
                         RootInvocation.newBuilder()
-                                .setRealm("android:ants-experiment")
+                                .setRealm(mRealm)
                                 .setSources(sources)
                                 .setStreamingExportState(
                                         RootInvocation.StreamingExportState.WAIT_FOR_METADATA)
@@ -378,10 +382,7 @@ public class ResultDBReporter
                         createRecorderClientLegacy(invocationId, updateToken, isStaging(context));
             } else if (mCreateLocalInvocation) {
                 Invocation invocation =
-                        Invocation.newBuilder()
-                                .setRealm("android:ants-experiment")
-                                .setIsExportRoot(true)
-                                .build();
+                        Invocation.newBuilder().setRealm(mRealm).setIsExportRoot(true).build();
                 mInvocationId = "u-" + randomUUIDString().toString();
                 mRecorderLegacy =
                         createRecorderClientLegacy(mInvocationId, invocation, isStaging(context));
