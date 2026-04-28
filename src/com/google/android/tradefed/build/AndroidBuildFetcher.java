@@ -54,7 +54,7 @@ import java.security.GeneralSecurityException;
 import java.text.SimpleDateFormat;
 
 /** Helper class used for downloading files from Android Build API. */
-public class AndroidBuildFetcher {
+public class AndroidBuildFetcher implements AutoCloseable {
 
     private Androidbuildinternal mClient;
     private BuildArtifactServiceClient mV4Client;
@@ -72,6 +72,13 @@ public class AndroidBuildFetcher {
         mClient = AndroidBuildAPIHelper.getClient(buildEnv);
         if (getHostOptions().useAndroidBuildApiV4()) {
             mV4Client = AndroidBuildAPIHelper.getV4BuildArtifactClient(buildEnv);
+        }
+    }
+
+    @Override
+    public void close() {
+        if (mV4Client != null) {
+            mV4Client.close();
         }
     }
 

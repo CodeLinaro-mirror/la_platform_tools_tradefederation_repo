@@ -34,6 +34,7 @@ import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.result.error.InfraErrorIdentifier;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.VersionParser;
+
 import com.google.android.tradefed.build.AndroidBuildArtifactHelper;
 import com.google.android.tradefed.build.AndroidBuildDownloader;
 import com.google.android.tradefed.build.DeviceLaunchControlProvider;
@@ -47,6 +48,7 @@ import com.google.common.cache.CacheBuilder;
 import com.google.common.cache.CacheLoader;
 import com.google.common.cache.LoadingCache;
 import com.google.common.collect.ImmutableSet;
+
 import java.io.File;
 import java.io.IOException;
 import java.util.AbstractMap;
@@ -67,6 +69,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+
 import javax.annotation.Nonnull;
 
 /**
@@ -296,7 +299,8 @@ public class AndroidBuildRemoteFileResolver implements IRemoteFileResolver {
                 Entry<File, Future<BuildRetrievalError>> parallelDownload =
                         downloadZippedFileParallel(
                                 service,
-                                getAndroidBuildDownloader(info, useCas),
+                                getAndroidBuildDownloader(
+                                        new AndroidBuildDownloader(), info, useCas),
                                 destDir,
                                 remoteFilePath,
                                 args);
@@ -311,12 +315,14 @@ public class AndroidBuildRemoteFileResolver implements IRemoteFileResolver {
                 // Return the file with metadata
                 return new ResolvedFile(eFile);
             } else {
-                return new ResolvedFile(
-                        downloadZippedFiles(
-                                getAndroidBuildDownloader(info, useCas),
-                                destDir,
-                                args,
-                                remoteFilePath));
+                try (AndroidBuildDownloader abDownloader = new AndroidBuildDownloader()) {
+                    return new ResolvedFile(
+                            downloadZippedFiles(
+                                    getAndroidBuildDownloader(abDownloader, info, useCas),
+                                    destDir,
+                                    args,
+                                    remoteFilePath));
+                }
             }
         }
         try {
@@ -342,7 +348,10 @@ public class AndroidBuildRemoteFileResolver implements IRemoteFileResolver {
 
                 Entry<File, Future<BuildRetrievalError>> parallelDownload =
                         downloadFileParallel(
-                                service, remoteFilePath, getAndroidBuildDownloader(info, useCas));
+                                service,
+                                remoteFilePath,
+                                getAndroidBuildDownloader(
+                                        new AndroidBuildDownloader(), info, useCas));
                 ExtendedFile eFile =
                         new ExtendedFile(
                                 parallelDownload.getKey(),
@@ -354,8 +363,13 @@ public class AndroidBuildRemoteFileResolver implements IRemoteFileResolver {
                 // Return the file with metadata
                 return new ResolvedFile(eFile);
             } else {
-                File downloadedFile =
-                        downloadFile(remoteFilePath, getAndroidBuildDownloader(info, useCas));
+                File downloadedFile = null;
+                try (AndroidBuildDownloader abDownloader = new AndroidBuildDownloader()) {
+                    downloadedFile =
+                            downloadFile(
+                                    remoteFilePath,
+                                    getAndroidBuildDownloader(abDownloader, info, useCas));
+                }
                 File unzippedIfNeeded =
                         DynamicRemoteFileResolver.unzipIfRequired(downloadedFile, query);
                 // Return the file with metadata
@@ -451,23 +465,31 @@ public class AndroidBuildRemoteFileResolver implements IRemoteFileResolver {
     protected RemoteBuildInfo performBuildApiQuery(
             String buildId, String branch, String buildFlavor, String pattern)
             throws BuildRetrievalError {
-        AndroidBuildArtifactHelper helper =
-                new AndroidBuildArtifactHelper(mAndroidBuildEnv, false, true);
-        if (Strings.isNullOrEmpty(buildId) || "null".equals(buildId)) {
-            CLog.d("No build id specified, using latest for download.");
-            return helper.queryForLatestBuild(branch, buildFlavor, OS_STRING, pattern);
-        } else {
-            Set<String> downloadExclusionPatterns = new HashSet<>(
-                AndroidBuildAPIHelper.getAndroidBuildAPIOptions().getDownloadExclusionPatterns());
-            return helper.queryForBuildById(
-                    branch, buildId, buildFlavor, OS_STRING, pattern, downloadExclusionPatterns);
+        try (AndroidBuildArtifactHelper helper =
+                new AndroidBuildArtifactHelper(mAndroidBuildEnv, false, true)) {
+            if (Strings.isNullOrEmpty(buildId) || "null".equals(buildId)) {
+                CLog.d("No build id specified, using latest for download.");
+                return helper.queryForLatestBuild(branch, buildFlavor, OS_STRING, pattern);
+            } else {
+                Set<String> downloadExclusionPatterns =
+                        new HashSet<>(
+                                AndroidBuildAPIHelper.getAndroidBuildAPIOptions()
+                                        .getDownloadExclusionPatterns());
+                return helper.queryForBuildById(
+                        branch,
+                        buildId,
+                        buildFlavor,
+                        OS_STRING,
+                        pattern,
+                        downloadExclusionPatterns);
+            }
         }
     }
 
     @VisibleForTesting
-    protected IFileDownloader getAndroidBuildDownloader(RemoteBuildInfo info, boolean useCas) {
+    protected IFileDownloader getAndroidBuildDownloader(
+            AndroidBuildDownloader abDownloader, RemoteBuildInfo info, boolean useCas) {
         IFileDownloader downloader = null;
-        AndroidBuildDownloader abDownloader = new AndroidBuildDownloader();
         abDownloader.enablePartialDownloadCache(mUsePartialDownloadCache);
         abDownloader.setResolveSymlinks(mEnableResolveSymlinks);
         downloader =
@@ -540,6 +562,14 @@ public class AndroidBuildRemoteFileResolver implements IRemoteFileResolver {
                                 return null;
                             } catch (BuildRetrievalError e) {
                                 return e;
+                            } finally {
+                                if (downloader instanceof AutoCloseable) {
+                                    try {
+                                        ((AutoCloseable) downloader).close();
+                                    } catch (Exception e) {
+                                        CLog.e(e);
+                                    }
+                                }
                             }
                         },
                         service);
@@ -561,6 +591,14 @@ public class AndroidBuildRemoteFileResolver implements IRemoteFileResolver {
                                 return null;
                             } catch (BuildRetrievalError e) {
                                 return e;
+                            } finally {
+                                if (downloader instanceof AutoCloseable) {
+                                    try {
+                                        ((AutoCloseable) downloader).close();
+                                    } catch (Exception e) {
+                                        CLog.e(e);
+                                    }
+                                }
                             }
                         },
                         service);

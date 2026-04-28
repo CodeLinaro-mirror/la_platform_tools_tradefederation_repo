@@ -33,6 +33,7 @@ import com.android.tradefed.config.remote.IRemoteFileResolver.ResolvedFile;
 import com.android.tradefed.result.error.InfraErrorIdentifier;
 import com.android.tradefed.util.FileUtil;
 
+import com.google.android.tradefed.build.AndroidBuildDownloader;
 import com.google.android.tradefed.build.RemoteBuildInfo;
 import com.google.android.tradefed.build.RemoteBuildInfo.BuildAttributeKey;
 import com.google.common.base.Strings;
@@ -79,7 +80,10 @@ public class AndroidBuildRemoteFileResolverTest {
         mResolver =
                 new AndroidBuildRemoteFileResolver() {
                     @Override
-                    protected IFileDownloader getAndroidBuildDownloader(RemoteBuildInfo info, boolean useCas) {
+                    protected IFileDownloader getAndroidBuildDownloader(
+                            AndroidBuildDownloader abDownloader,
+                            RemoteBuildInfo info,
+                            boolean useCas) {
                         return mMockDownloader;
                     }
 
@@ -154,7 +158,10 @@ public class AndroidBuildRemoteFileResolverTest {
         mResolver =
                 new AndroidBuildRemoteFileResolver() {
                     @Override
-                    protected IFileDownloader getAndroidBuildDownloader(RemoteBuildInfo info, boolean useCas) {
+                    protected IFileDownloader getAndroidBuildDownloader(
+                            AndroidBuildDownloader abDownloader,
+                            RemoteBuildInfo info,
+                            boolean useCas) {
                         return mMockDownloader;
                     }
 
@@ -191,7 +198,10 @@ public class AndroidBuildRemoteFileResolverTest {
         mResolver =
                 new AndroidBuildRemoteFileResolver() {
                     @Override
-                    protected IFileDownloader getAndroidBuildDownloader(RemoteBuildInfo info, boolean useCas) {
+                    protected IFileDownloader getAndroidBuildDownloader(
+                            AndroidBuildDownloader abDownloader,
+                            RemoteBuildInfo info,
+                            boolean useCas) {
                         return mMockDownloader;
                     }
 

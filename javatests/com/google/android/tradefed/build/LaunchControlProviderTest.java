@@ -498,8 +498,13 @@ public class LaunchControlProviderTest {
         LaunchControlProvider lcp = new LaunchControlProvider();
 
         IFileDownloader downloader = lcp.createLaunchControlDownloader(null);
-
-        assertThat(downloader).isInstanceOf(CasFileDownloader.class);
+        try {
+            assertThat(downloader).isInstanceOf(CasFileDownloader.class);
+        } finally {
+            if (downloader instanceof AutoCloseable) {
+                ((AutoCloseable) downloader).close();
+            }
+        }
     }
 
     @Test
@@ -516,8 +521,13 @@ public class LaunchControlProviderTest {
         setter.setOptionValue("cas-manifest-file", "/path/to/manifest.json");
 
         IFileDownloader downloader = lcp.createLaunchControlDownloader(null);
-
-        assertThat(downloader).isInstanceOf(FileDownloadCacheWrapper.class);
+        try {
+            assertThat(downloader).isInstanceOf(FileDownloadCacheWrapper.class);
+        } finally {
+            if (downloader instanceof AutoCloseable) {
+                ((AutoCloseable) downloader).close();
+            }
+        }
     }
 
     @Test

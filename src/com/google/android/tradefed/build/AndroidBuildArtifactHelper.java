@@ -67,7 +67,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /** Helper class used for querying Android Build API for build artifacts. */
-public class AndroidBuildArtifactHelper {
+public class AndroidBuildArtifactHelper implements AutoCloseable {
 
     // the build attempt to query for a build, hard coded to "latest" per b/24497675
     public static final String BUILD_ATTEMPT_LATEST = "latest";
@@ -142,6 +142,16 @@ public class AndroidBuildArtifactHelper {
         }
         mStrictMode = strictMode;
         mThrowOnQueryFailure = throwOnQueryFailure;
+    }
+
+    @Override
+    public void close() {
+        if (mV4BuildClient != null) {
+            mV4BuildClient.close();
+        }
+        if (mV4ArtifactClient != null) {
+            mV4ArtifactClient.close();
+        }
     }
 
     /**

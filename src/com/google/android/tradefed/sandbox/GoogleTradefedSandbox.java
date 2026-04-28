@@ -569,10 +569,10 @@ public class GoogleTradefedSandbox extends TradefedSandbox {
                         mWorkingDir, remoteLink, includeFilters, new ArrayList<String>());
             } else {
                 File downloadDir = null;
+                IFileDownloader downloader = null;
                 try {
                     downloadDir = FileUtil.createTempDir("temp_sandbox_download");
-                    IFileDownloader downloader =
-                            originalProvider.createLaunchControlDownloader(null);
+                    downloader = originalProvider.createLaunchControlDownloader(null);
                     downloader.downloadZippedFiles(
                             downloadDir, remotePath, includeFilters, new ArrayList<String>());
                     FileUtil.recursiveHardlink(downloadDir, mWorkingDir, true);
@@ -583,6 +583,13 @@ public class GoogleTradefedSandbox extends TradefedSandbox {
                     throw new BuildRetrievalError(e.getMessage(), e);
                 } finally {
                     FileUtil.recursiveDelete(downloadDir);
+                    if (downloader instanceof AutoCloseable) {
+                        try {
+                            ((AutoCloseable) downloader).close();
+                        } catch (Exception e) {
+                            CLog.e(e);
+                        }
+                    }
                 }
             }
         }

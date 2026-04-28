@@ -51,7 +51,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /** A {@link IFileDownloader} that retrieves files from the Android Build API. */
-public class AndroidBuildDownloader implements IFileDownloader {
+public class AndroidBuildDownloader implements IFileDownloader, AutoCloseable {
 
     /** Standard platforms */
     private static final Set<String> STANDARD_PLATFORMS = new HashSet<String>();
@@ -508,6 +508,13 @@ public class AndroidBuildDownloader implements IFileDownloader {
         }
         for (String item : oldItems) {
             REMOTE_ZIP_CACHE.remove(item);
+        }
+    }
+
+    @Override
+    public void close() {
+        if (mBuildFetcher != null) {
+            mBuildFetcher.close();
         }
     }
 }

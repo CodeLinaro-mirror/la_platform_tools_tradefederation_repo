@@ -30,9 +30,11 @@ import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.observatory.IDiscoverDependencies;
 import com.android.tradefed.result.error.InfraErrorIdentifier;
 import com.android.tradefed.testtype.suite.ITestSuite;
+
 import com.google.android.tradefed.build.RemoteBuildInfo.BuildAttributeKey;
 import com.google.android.tradefed.config.remote.AndroidBuildRemoteFileResolver;
 import com.google.common.base.Strings;
+
 import java.io.File;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -404,6 +406,13 @@ public class CtsDeviceLaunchControlProvider extends DeviceLaunchControlProvider
         // Clean up extras if any
         if (mCtsLcProvider != null) {
             mCtsLcProvider.cleanExtra();
+        }
+        if (mCtsDownloader instanceof AutoCloseable) {
+            try {
+                ((AutoCloseable) mCtsDownloader).close();
+            } catch (Exception e) {
+                CLog.e(e);
+            }
         }
     }
 

@@ -175,6 +175,7 @@ public class GoogleDeviceFlashPreparer extends DeviceFlashPreparer
             "com.google.android.tradefed.targetprep.FlashstationDeviceFlasher";
 
     private String mBuildEnvironment = "prod";
+    private BuildApiFlashingResourcesRetriever mRetriever;
 
     public GoogleDeviceFlashPreparer() {
         super();
@@ -383,9 +384,17 @@ public class GoogleDeviceFlashPreparer extends DeviceFlashPreparer
 
     @VisibleForTesting
     protected FlashingResourcesRetrieverCacheWrapper createFlashingResources(String productType) {
+        mRetriever = new BuildApiFlashingResourcesRetriever(productType, mBuildEnvironment);
         return new FlashingResourcesRetrieverCacheWrapper(
-                getHostOptions().getDownloadCacheDir(),
-                new BuildApiFlashingResourcesRetriever(productType, mBuildEnvironment));
+                getHostOptions().getDownloadCacheDir(), mRetriever);
+    }
+
+    @Override
+    public void tearDown(TestInformation testInfo, Throwable e) throws DeviceNotAvailableException {
+        super.tearDown(testInfo, e);
+        if (mRetriever != null) {
+            mRetriever.close();
+        }
     }
 
     /** {@inheritDoc} */

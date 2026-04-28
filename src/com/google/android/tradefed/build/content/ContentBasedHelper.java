@@ -125,11 +125,11 @@ public class ContentBasedHelper {
             RemoteBuildInfo info, String branch, String buildFlavor, String buildId) {
         AndroidBuildDownloader downloader = new AndroidBuildDownloader();
         downloader.setUseMd5(false);
-        IFileDownloader cacheDownloader =
-                new FileDownloadCacheWrapper(getHostOptions().getDownloadCacheDir(), downloader);
-        File currentContent = null;
-        File lastContent = null;
-        try (CloseableTraceScope ignored = new CloseableTraceScope("getContentInformation")) {
+        try (FileDownloadCacheWrapper cacheDownloader =
+                new FileDownloadCacheWrapper(getHostOptions().getDownloadCacheDir(), downloader)) {
+            File currentContent = null;
+            File lastContent = null;
+            try (CloseableTraceScope ignored = new CloseableTraceScope("getContentInformation")) {
             ContentInformation cacheInfo =
                     ContentInformationCache.getDefaultCache()
                             .getContentInformation(branch, buildId, buildFlavor);
@@ -154,15 +154,18 @@ public class ContentBasedHelper {
                                 lastInfo.branch,
                                 lastInfo.buildFlavor,
                                 lastInfo.buildId);
-                RemoteBuildInfo lastRemoteBuild =
-                        new AndroidBuildArtifactHelper("prod")
-                                .queryForBuildById(
+                    RemoteBuildInfo lastRemoteBuild = null;
+                    try (AndroidBuildArtifactHelper helper =
+                            new AndroidBuildArtifactHelper("prod")) {
+                        lastRemoteBuild =
+                                helper.queryForBuildById(
                                         lastInfo.branch,
                                         lastInfo.buildId,
                                         lastInfo.buildFlavor,
                                         "linux",
                                         ".*" + CAS_DETAILS_JSON,
                                         null);
+                    }
                 if (lastRemoteBuild == null) {
                     CLog.e("no RemoteBuildInfo for %s", lastContentPath);
                 } else {
@@ -194,6 +197,7 @@ public class ContentBasedHelper {
             FileUtil.deleteFile(currentContent);
             FileUtil.deleteFile(lastContent);
             return null;
+        }
         }
     }
 
@@ -264,9 +268,8 @@ public class ContentBasedHelper {
         // TODO: Eventually support getting the content information for each and populate the entry
         // key properly
         if (hostPackageTarget != null && hostPackageBuildId != null) {
-            AndroidBuildArtifactHelper helper = new AndroidBuildArtifactHelper("prod");
             RemoteBuildInfo info = null;
-            try {
+            try (AndroidBuildArtifactHelper helper = new AndroidBuildArtifactHelper("prod")) {
                 // Do not throw exception if host package build info failed to be retrieved, as that
                 // will fail the whole test. hostPackageBuildId could be the name of the branch for
                 // cvd to use the LKGB.
@@ -353,15 +356,18 @@ public class ContentBasedHelper {
                     method = AnalysisMethod.FILE;
                 }
                 try {
-                    AndroidBuildArtifactHelper helper = new AndroidBuildArtifactHelper("prod");
-                    RemoteBuildInfo info =
-                            helper.queryForBuildById(
-                                    ef.getBranch(),
-                                    ef.getBuildId(),
-                                    ef.getBuildTarget(),
-                                    "linux",
-                                    CAS_DETAILS_JSON + "|" + LAST_BUILD_INFO + "|" + REF_BUILD,
-                                    null);
+                    RemoteBuildInfo info = null;
+                    try (AndroidBuildArtifactHelper helper =
+                            new AndroidBuildArtifactHelper("prod")) {
+                        info =
+                                helper.queryForBuildById(
+                                        ef.getBranch(),
+                                        ef.getBuildId(),
+                                        ef.getBuildTarget(),
+                                        "linux",
+                                        CAS_DETAILS_JSON + "|" + LAST_BUILD_INFO + "|" + REF_BUILD,
+                                        null);
+                    }
                     if (DeviceLaunchControlProvider.getPathForPattern(
                                     info, ".*/" + CAS_DETAILS_JSON)
                             != null) {

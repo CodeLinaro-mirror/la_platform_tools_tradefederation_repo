@@ -36,6 +36,7 @@ import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.ResourceUtil;
 import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.TimeUtil;
+
 import com.google.android.tradefed.build.LCUtil;
 import com.google.android.tradefed.util.cas.CasOptions;
 import com.google.common.annotations.VisibleForTesting;
@@ -45,6 +46,10 @@ import com.google.common.cache.CacheBuilder;
 import com.google.common.cache.CacheLoader;
 import com.google.common.cache.LoadingCache;
 import com.google.common.collect.ImmutableList;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -62,12 +67,11 @@ import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+
 import javax.annotation.Nullable;
-import org.json.JSONException;
-import org.json.JSONObject;
 
 /** File downloader to download files from RBE CAS. */
-public class CasFileDownloader implements IFileDownloader {
+public class CasFileDownloader implements IFileDownloader, AutoCloseable {
     /** This is the key for {@link HostOptions}'s service-account-json-key-file option. */
     // TODO(b/233963928) Use "gcs-json-key" for short-term verification. Use "cas-json-key" and
     // update lab host configurations once the E2E workflow is verified.
@@ -292,6 +296,17 @@ public class CasFileDownloader implements IFileDownloader {
         this.mCasServiceAccountJson = casServiceAccountJson;
         this.mTempFileRoot = tempFileRoot;
         this.mRunUtil = runUtil;
+    }
+
+    @Override
+    public void close() {
+        if (mFallbackDownloader instanceof AutoCloseable) {
+            try {
+                ((AutoCloseable) mFallbackDownloader).close();
+            } catch (Exception e) {
+                CLog.e(e);
+            }
+        }
     }
 
     /**

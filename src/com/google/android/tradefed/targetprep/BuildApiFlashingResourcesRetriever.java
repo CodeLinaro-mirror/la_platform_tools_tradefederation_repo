@@ -32,7 +32,8 @@ import java.security.GeneralSecurityException;
  * A {@link IFlashingResourcesRetriever} that retrieves auxiliary image files from android build
  * apiary, fallback to nfs if the apiary is not available.
  */
-public class BuildApiFlashingResourcesRetriever implements IFlashingResourcesRetriever {
+public class BuildApiFlashingResourcesRetriever
+        implements IFlashingResourcesRetriever, AutoCloseable {
     private final String mDeviceType;
     private final String mBuildEnvironment;
     private AndroidBuildFetcher mBuildFetcher;
@@ -84,5 +85,12 @@ public class BuildApiFlashingResourcesRetriever implements IFlashingResourcesRet
             mBuildFetcher = new AndroidBuildFetcher(mBuildEnvironment);
         }
         return mBuildFetcher;
+    }
+
+    @Override
+    public void close() {
+        if (mBuildFetcher != null) {
+            mBuildFetcher.close();
+        }
     }
 }

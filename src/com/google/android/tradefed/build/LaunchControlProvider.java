@@ -757,26 +757,28 @@ public class LaunchControlProvider
                         .getFileKey()
                         .equals(entry.getKey())) {
                     if (!extFile.isDoneDownloadingInParallel()) {
-                        AndroidBuildDownloader fileDownloader = new AndroidBuildDownloader();
-                        fileDownloader.setBuildEnvironment("prod");
-                        File androidInfo =
-                                fileDownloader.downloadFile(
-                                        String.format(
-                                                "%s-linux-%s/%s/android-info.txt",
-                                                extFile.getBranch(),
-                                                extFile.getBuildTarget(),
-                                                extFile.getBuildId()));
-                        try (BufferedReader reader =
-                                new BufferedReader(
-                                        new InputStreamReader(new FileInputStream(androidInfo)))) {
-                            flashingResourcesParser = new FlashingResourcesParser(reader);
-                        } catch (IOException e) {
-                            throw new BuildRetrievalError(
-                                    "Failed to get android-info.txt",
-                                    e,
-                                    InfraErrorIdentifier.ARTIFACT_DOWNLOAD_ERROR);
-                        } finally {
-                            FileUtil.deleteFile(androidInfo);
+                        try (AndroidBuildDownloader fileDownloader = new AndroidBuildDownloader()) {
+                            fileDownloader.setBuildEnvironment("prod");
+                            File androidInfo =
+                                    fileDownloader.downloadFile(
+                                            String.format(
+                                                    "%s-linux-%s/%s/android-info.txt",
+                                                    extFile.getBranch(),
+                                                    extFile.getBuildTarget(),
+                                                    extFile.getBuildId()));
+                            try (BufferedReader reader =
+                                    new BufferedReader(
+                                            new InputStreamReader(
+                                                    new FileInputStream(androidInfo)))) {
+                                flashingResourcesParser = new FlashingResourcesParser(reader);
+                            } catch (IOException e) {
+                                throw new BuildRetrievalError(
+                                        "Failed to get android-info.txt",
+                                        e,
+                                        InfraErrorIdentifier.ARTIFACT_DOWNLOAD_ERROR);
+                            } finally {
+                                FileUtil.deleteFile(androidInfo);
+                            }
                         }
                     } else {
                         try {
@@ -986,6 +988,13 @@ public class LaunchControlProvider
                 throw bre;
             }
         } finally {
+            if (downloader instanceof AutoCloseable) {
+                try {
+                    ((AutoCloseable) downloader).close();
+                } catch (Exception e) {
+                    CLog.e(e);
+                }
+            }
             if (permitAcquiredTime != -1) {
                 long permitHeldTime = System.currentTimeMillis() - permitAcquiredTime;
                 CLog.d("Download permit held for %s", TimeUtil.formatElapsedTime(permitHeldTime));
@@ -1229,12 +1238,18 @@ public class LaunchControlProvider
 
     protected RemoteBuildInfo performBuildApiQuery() throws BuildRetrievalError {
         mDownloadExclusionPatterns.addAll(getGlobalDownloadExclusionPatterns());
-        AndroidBuildArtifactHelper helper = getBuildArtifactHelper();
-        if (mBuildId == null) {
-            return helper.queryForLatestBuild(mBranch, mBuildFlavor, mOsPlatform);
-        } else {
-            return helper.queryForBuildById(
-                    mBranch, mBuildId, mBuildFlavor, mOsPlatform, null, mDownloadExclusionPatterns);
+        try (AndroidBuildArtifactHelper helper = getBuildArtifactHelper()) {
+            if (mBuildId == null) {
+                return helper.queryForLatestBuild(mBranch, mBuildFlavor, mOsPlatform);
+            } else {
+                return helper.queryForBuildById(
+                        mBranch,
+                        mBuildId,
+                        mBuildFlavor,
+                        mOsPlatform,
+                        null,
+                        mDownloadExclusionPatterns);
+            }
         }
     }
 
@@ -1482,6 +1497,8 @@ public class LaunchControlProvider
                 mCasChunksOnly && !mForceDisableCasFuseMount);
         return cas;
     }
+
+
 
     /**
      * Remove the file from the cache in case it is corrupted.
