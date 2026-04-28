@@ -16,14 +16,10 @@
 
 package com.android.tradefed.util;
 
-import com.android.ddmlib.AdbCommandRejectedException;
-import com.android.ddmlib.TimeoutException;
 import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.IManagedTestDevice;
 import com.android.tradefed.device.TestDeviceState;
 import com.android.tradefed.log.LogUtil.CLog;
-
-import java.io.IOException;
 
 public class DeviceRecoveryModeUtil {
 
@@ -61,10 +57,10 @@ public class DeviceRecoveryModeUtil {
             try {
                 // we don't want to enable root until the reboot is fully finished and
                 // the device is available, or it may get stuck in recovery and time out
-                managedDevice.getIDevice().reboot(null);
+                managedDevice.executeAdbCommand("reboot");
                 managedDevice.waitForDeviceAvailable(timeoutMs);
                 managedDevice.postBootSetup();
-            } catch (TimeoutException | AdbCommandRejectedException | IOException e) {
+            } catch (DeviceNotAvailableException e) {
                 CLog.e("Failed to reboot, trying last-ditch recovery");
                 CLog.e(e);
                 managedDevice.recoverDevice();
