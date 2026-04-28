@@ -30,6 +30,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Provides an reliable and slightly higher level API to a ddmlib {@link IDevice}.
@@ -244,6 +245,29 @@ public interface ITestDevice extends INativeDevice {
      */
     public String adbInstallPackage(File packageFile, boolean reinstall, String... extraArgs)
             throws DeviceNotAvailableException;
+
+    /**
+     * Install an Android package on device with adb command and a customized timeout value.
+     *
+     * @param packageFile the apk file to install
+     * @param reinstall <code>true</code> if a reinstall should be performed
+     * @param maxTimeout the timeout value
+     * @param maxTimeUnit the {@link TimeUnit} for the timeout value
+     * @param extraArgs optional extra arguments to pass. See 'adb shell pm -h' for available
+     *     options.
+     * @return a {@link String} with an error code, or <code>null</code> if success.
+     * @throws DeviceNotAvailableException if connection with device is lost and cannot be
+     *     recovered.
+     */
+    public default String adbInstallPackage(
+            File packageFile,
+            boolean reinstall,
+            long maxTimeout,
+            TimeUnit maxTimeUnit,
+            String... extraArgs)
+            throws DeviceNotAvailableException {
+        throw new UnsupportedOperationException("No support for Package Manager's features");
+    }
 
     /**
      * Install an Android package on device with adb command.

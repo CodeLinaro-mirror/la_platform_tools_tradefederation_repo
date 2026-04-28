@@ -252,11 +252,15 @@ public class TestDevice extends NativeDevice {
      * @param packageFile
      * @param reinstall
      * @param extraArgs
+     * @param maxTimeoutMs
      * @return the response from the installation
      * @throws DeviceNotAvailableException
      */
     private String adbInternalInstallPackage(
-            final File packageFile, final boolean reinstall, final List<String> extraArgs)
+            final File packageFile,
+            final boolean reinstall,
+            final List<String> extraArgs,
+            long maxTimeoutMs)
             throws DeviceNotAvailableException {
         long startTime = System.currentTimeMillis();
         File tmpAPKFile = null;
@@ -290,7 +294,6 @@ public class TestDevice extends NativeDevice {
             } else {
                 adbCmd.add(packageFile.getAbsolutePath());
             }
-            long maxTimeoutMs = TimeUnit.MINUTES.toMillis(INSTALL_TIMEOUT_MINUTES);
             final String[] response = new String[1];
             DeviceAction installAction =
                     new DeviceAction() {
@@ -626,7 +629,8 @@ public class TestDevice extends NativeDevice {
         if (runtimePermissionSupported) {
             args.add("-g");
         }
-        return adbInternalInstallPackage(packageFile, reinstall, args);
+        return adbInternalInstallPackage(
+                packageFile, reinstall, args, TimeUnit.MINUTES.toMillis(INSTALL_TIMEOUT_MINUTES));
     }
 
     /**
@@ -657,7 +661,8 @@ public class TestDevice extends NativeDevice {
         }
         args.add("--user");
         args.add(Integer.toString(userId));
-        return adbInternalInstallPackage(packageFile, reinstall, args);
+        return adbInternalInstallPackage(
+                packageFile, reinstall, args, TimeUnit.MINUTES.toMillis(INSTALL_TIMEOUT_MINUTES));
     }
 
     /**
@@ -674,7 +679,8 @@ public class TestDevice extends NativeDevice {
         }
         args.add("--user");
         args.add(Integer.toString(userId));
-        return adbInternalInstallPackage(packageFile, reinstall, args);
+        return adbInternalInstallPackage(
+                packageFile, reinstall, args, TimeUnit.MINUTES.toMillis(INSTALL_TIMEOUT_MINUTES));
     }
 
     /** {@inheritDoc} */
@@ -725,7 +731,27 @@ public class TestDevice extends NativeDevice {
         if (runtimePermissionSupported) {
             args.add("-g");
         }
-        return adbInternalInstallPackage(packageFile, reinstall, args);
+        return adbInternalInstallPackage(
+                packageFile, reinstall, args, TimeUnit.MINUTES.toMillis(INSTALL_TIMEOUT_MINUTES));
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public String adbInstallPackage(
+            final File packageFile,
+            final boolean reinstall,
+            long maxTimeout,
+            TimeUnit maxTimeUnit,
+            final String... extraArgs)
+            throws DeviceNotAvailableException {
+        boolean runtimePermissionSupported = isRuntimePermissionSupported();
+        List<String> args = new ArrayList<>(Arrays.asList(extraArgs));
+        // grant all permissions by default if feature is supported
+        if (runtimePermissionSupported) {
+            args.add("-g");
+        }
+        return adbInternalInstallPackage(
+                packageFile, reinstall, args, maxTimeUnit.toMillis(maxTimeout));
     }
 
     /** {@inheritDoc} */
@@ -738,7 +764,8 @@ public class TestDevice extends NativeDevice {
         if (grantPermissions) {
             args.add("-g");
         }
-        return adbInternalInstallPackage(packageFile, reinstall, args);
+        return adbInternalInstallPackage(
+                packageFile, reinstall, args, TimeUnit.MINUTES.toMillis(INSTALL_TIMEOUT_MINUTES));
     }
 
     /**

@@ -1664,6 +1664,32 @@ public class TestDeviceTest {
     }
 
     /**
+     * Test adbInstallPackage with a customized timeout value has expected list of args.
+     *
+     * @throws Exception
+     */
+    @Test
+    public void testAdbInstallPackage_withTimeout_success() throws Exception {
+        final String apkFile = "foo.apk";
+        setMockIDeviceRuntimePermissionSupported();
+        setMockIDeviceAppOpsToPersist();
+        CommandResult adbSuccessResult = new CommandResult(CommandStatus.SUCCESS);
+        setAdbInstallCommandExepectations(adbSuccessResult);
+
+        assertNull(mTestDevice.adbInstallPackage(new File(apkFile), true, 10, TimeUnit.SECONDS));
+        verify(mMockRunUtil, times(1))
+                .runTimedCmd(
+                        Mockito.eq(10000L),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq(MOCK_DEVICE_SERIAL),
+                        Mockito.eq("install"),
+                        Mockito.eq("-r"),
+                        Mockito.eq("-g"),
+                        Mockito.anyString());
+    }
+
+    /**
      * Test default installPackageForUser on device not supporting runtime permission has expected
      * list of args
      *

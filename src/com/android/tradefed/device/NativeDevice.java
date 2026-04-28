@@ -1914,6 +1914,18 @@ public class NativeDevice
     /** {@inheritDoc} */
     @Override
     public String adbInstallPackage(
+            File packageFile,
+            boolean reinstall,
+            long maxTimeout,
+            TimeUnit maxTimeUnits,
+            String... extraArgs)
+            throws DeviceNotAvailableException {
+        throw new UnsupportedOperationException("No support for Package Manager's features");
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public String adbInstallPackage(
             File packageFile, boolean reinstall, boolean grantPermissions, String... extraArgs)
             throws DeviceNotAvailableException {
         throw new UnsupportedOperationException("No support for Package Manager's features");
