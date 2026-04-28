@@ -53,7 +53,7 @@ import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.IDisableable;
 import com.android.tradefed.util.MultiMap;
 import com.android.tradefed.util.StaticDeviceInfoUtil;
-import com.android.tradefed.util.ZipUtil2;
+import com.android.tradefed.util.ZipUtil;
 
 import com.google.android.tradefed.build.RemoteBuildInfo.BuildAttributeKey;
 import com.google.android.tradefed.build.content.ContentBasedHelper;
@@ -359,7 +359,7 @@ public class DeviceLaunchControlProvider extends LaunchControlProvider
                     if (extraHostSharedLib != null) {
                         if (extraHostSharedLib.isFile()) {
                             CLog.i("Extracting extra host shared libraries to %s", testsDir);
-                            ZipUtil2.extractZip(extraHostSharedLib, testsDir);
+                            ZipUtil.extractZip(extraHostSharedLib, testsDir);
                         } else {
                             CLog.i("Linking extra host shared libraries directory to %s", testsDir);
                             FileUtil.recursiveHardlink(extraHostSharedLib, testsDir, false);

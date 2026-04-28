@@ -47,7 +47,7 @@ import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.SizeLimitedOutputStream;
 import com.android.tradefed.util.StreamUtil;
 import com.android.tradefed.util.TableFormatter;
-import com.android.tradefed.util.ZipUtil2;
+import com.android.tradefed.util.ZipUtil;
 import com.android.tradefed.util.hostmetric.IHostMonitor;
 
 import com.google.common.annotations.VisibleForTesting;
@@ -276,8 +276,7 @@ public class DeviceManager implements IDeviceManager {
         if (".zip".equals(FileUtil.getExtension(mFastbootFile.getName()))) {
             // Unzip the fastboot files
             try {
-                mUnpackedFastbootDir =
-                        ZipUtil2.extractZipToTemp(mFastbootFile, "unpacked-fastboot");
+                mUnpackedFastbootDir = ZipUtil.extractZipToTemp(mFastbootFile, "unpacked-fastboot");
                 mUnpackedFastboot = FileUtil.findFile(mUnpackedFastbootDir, "fastboot");
             } catch (IOException e) {
                 CLog.e("Failed to unpacked zipped fastboot.");

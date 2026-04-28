@@ -75,7 +75,7 @@ import com.android.tradefed.util.KeyguardControllerState;
 import com.android.tradefed.util.Pair;
 import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.StreamUtil;
-import com.android.tradefed.util.ZipUtil2;
+import com.android.tradefed.util.ZipUtil;
 
 import com.google.common.truth.Expect;
 
@@ -5455,7 +5455,7 @@ public class TestDeviceTest {
         File imageZipFile = FileUtil.createTempFile("rawImage", ".zip");
         try {
             FileUtil.writeToFile(imageZip, imageZipFile);
-            File dir = ZipUtil2.extractZipToTemp(imageZipFile, "test-raw-image");
+            File dir = ZipUtil.extractZipToTemp(imageZipFile, "test-raw-image");
             return new File(dir, "rawImageScreenshot.raw");
         } finally {
             FileUtil.deleteFile(imageZipFile);

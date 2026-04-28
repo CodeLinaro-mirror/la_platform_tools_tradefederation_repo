@@ -65,7 +65,7 @@ import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.MultiMap;
 import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.TimeUtil;
-import com.android.tradefed.util.ZipUtil2;
+import com.android.tradefed.util.ZipUtil;
 import com.android.tradefed.util.executor.ParallelDeviceExecutor;
 import com.android.tradefed.util.net.HttpHelper;
 import com.android.tradefed.util.net.IHttpHelper;
@@ -1555,7 +1555,7 @@ public class LaunchControlProvider
             // Extract inside the workfolder so everything is in one place.
             File extracted = FileUtil.createTempDir(prefix, getWorkFolder());
             try (ZipFile zip = new ZipFile(zippedFile)) {
-                ZipUtil2.extractZip(zip, extracted);
+                ZipUtil.extractZip(zip, extracted);
             } catch (IOException e) {
                 FileUtil.recursiveDelete(extracted);
                 throw e;

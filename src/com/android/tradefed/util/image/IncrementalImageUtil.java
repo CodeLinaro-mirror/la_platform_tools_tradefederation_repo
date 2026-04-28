@@ -46,7 +46,6 @@ import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.ZipUtil;
-import com.android.tradefed.util.ZipUtil2;
 import com.android.tradefed.util.executor.ParallelDeviceExecutor;
 import com.android.tradefed.util.image.DeviceImageTracker.FileCacheTracker;
 
@@ -226,7 +225,7 @@ public class IncrementalImageUtil {
             try {
                 if (createSnapshot.getName().endsWith(".zip")
                         && ZipUtil.isZipFileValid(createSnapshot, false)) {
-                    File destDir = ZipUtil2.extractZipToTemp(createSnapshot, "create_snapshot");
+                    File destDir = ZipUtil.extractZipToTemp(createSnapshot, "create_snapshot");
                     snapshot = FileUtil.findFile(destDir, "create_snapshot");
                 }
             } catch (IOException e) {
@@ -924,7 +923,7 @@ public class IncrementalImageUtil {
                                     if (mSetupTargetImage.isDirectory()) {
                                         CLog.d(
                                                 "Using setup target image (uncompressed) as target"
-                                                    + " image: %s",
+                                                        + " image: %s",
                                                 mSetupTargetImage);
                                         mTargetDirectory = mSetupTargetImage;
                                         return true;
@@ -933,7 +932,7 @@ public class IncrementalImageUtil {
                                             new CloseableTraceScope("unzip_target")) {
                                         mTargetDirectory =
                                                 FileUtil.createTempDir("incremental_target");
-                                        ZipUtil2.extractZip(mSetupTargetImage, mTargetDirectory);
+                                        ZipUtil.extractZip(mSetupTargetImage, mTargetDirectory);
                                         return true;
                                     } catch (IOException ioe) {
                                         throw new RuntimeException(ioe);

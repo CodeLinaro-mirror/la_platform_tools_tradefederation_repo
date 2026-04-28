@@ -55,7 +55,7 @@ import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.RunUtil;
-import com.android.tradefed.util.ZipUtil2;
+import com.android.tradefed.util.ZipUtil;
 import com.android.tradefed.util.avd.OxygenClient.LHPTunnelMode;
 
 import com.google.android_cuttlefish.base.cvd.cuttlefish.host.commands.cvd.cli.parser.CvdConfig.EnvironmentSpecification;
@@ -243,7 +243,7 @@ public class HostOrchestratorUtil {
                         curlRes.getStdout());
                 return null;
             }
-            cvdLogsDir = ZipUtil2.extractZipToTemp(cvdLogsZip, "cvd_logs");
+            cvdLogsDir = ZipUtil.extractZipToTemp(cvdLogsZip, "cvd_logs");
         } catch (IOException | InterruptedException | ErrorResponseException | TimeoutException e) {
             CLog.e("Failed pulling cvd host logs via Host Orchestrator: %s", e);
         } finally {

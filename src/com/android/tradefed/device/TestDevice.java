@@ -48,7 +48,7 @@ import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.ShellOutputReceiverStream;
 import com.android.tradefed.util.StreamUtil;
 import com.android.tradefed.util.TimeUtil;
-import com.android.tradefed.util.ZipUtil2;
+import com.android.tradefed.util.ZipUtil;
 
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Strings;
@@ -440,10 +440,10 @@ public class TestDevice extends NativeDevice {
             }
             try (ZipFile zip = new ZipFile(bugreportzFile)) {
                 // We get the main_entry.txt that contains the bugreport name.
-                mainEntry = ZipUtil2.extractFileFromZip(zip, "main_entry.txt");
+                mainEntry = ZipUtil.extractFileFromZip(zip, "main_entry.txt");
                 String bugreportName = FileUtil.readStringFromFile(mainEntry).trim();
                 CLog.d("bugreport name: '%s'", bugreportName);
-                File bugreport = ZipUtil2.extractFileFromZip(zip, bugreportName);
+                File bugreport = ZipUtil.extractFileFromZip(zip, bugreportName);
                 return new FileInputStreamSource(bugreport, true);
             }
         } catch (IOException e) {

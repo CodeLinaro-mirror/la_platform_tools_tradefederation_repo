@@ -36,7 +36,7 @@ import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.TarUtil;
-import com.android.tradefed.util.ZipUtil2;
+import com.android.tradefed.util.ZipUtil;
 import com.android.tradefed.util.image.DeviceImageTracker;
 
 import com.google.common.annotations.VisibleForTesting;
@@ -1152,7 +1152,7 @@ public class GkiDeviceFlashPreparer extends BaseTargetPreparer implements ILabPr
                     subdir = FileUtil.createNamedTempDir(destDir, subdirPathName);
                 }
                 requestedFile = new File(subdir != null ? subdir : destDir, baseFileName);
-                ZipUtil2.extractFileFromZip(sourceZipFile, requestedFileName, requestedFile);
+                ZipUtil.extractFileFromZip(sourceZipFile, requestedFileName, requestedFile);
                 if (!requestedFile.exists()) {
                     /* Let's search for the file within the zip archive in case of a regex
                      * filename before giving up. */

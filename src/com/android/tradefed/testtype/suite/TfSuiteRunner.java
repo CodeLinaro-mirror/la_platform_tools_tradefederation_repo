@@ -32,7 +32,7 @@ import com.android.tradefed.testtype.IAbiReceiver;
 import com.android.tradefed.testtype.IRemoteTest;
 import com.android.tradefed.util.DirectedGraph;
 import com.android.tradefed.util.StreamUtil;
-import com.android.tradefed.util.ZipUtil2;
+import com.android.tradefed.util.ZipUtil;
 
 import org.apache.commons.compress.archivers.zip.ZipFile;
 
@@ -107,7 +107,7 @@ public class TfSuiteRunner extends ITestSuite {
                     ZipFile zip = null;
                     try {
                         zip = new ZipFile(mAdditionalTestsZip);
-                        ZipUtil2.extractZip(zip, testsDir);
+                        ZipUtil.extractZip(zip, testsDir);
                     } catch (IOException e) {
                         RuntimeException runtimeException =
                                 new RuntimeException(

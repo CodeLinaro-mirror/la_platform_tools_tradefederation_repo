@@ -23,7 +23,7 @@ import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.observatory.TestDiscoveryInvoker;
 import com.android.tradefed.result.error.InfraErrorIdentifier;
 import com.android.tradefed.util.FileUtil;
-import com.android.tradefed.util.ZipUtil2;
+import com.android.tradefed.util.ZipUtil;
 
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Strings;
@@ -642,7 +642,7 @@ public class TestMapping {
     public static File extractTestMappingsZip(File testMappingsZip) {
         File testMappingsDir = null;
         try (CloseableTraceScope ignored = new CloseableTraceScope("extractTestMappingsZip")) {
-            testMappingsDir = ZipUtil2.extractZipToTemp(testMappingsZip, TEST_MAPPINGS_ZIP);
+            testMappingsDir = ZipUtil.extractZipToTemp(testMappingsZip, TEST_MAPPINGS_ZIP);
         } catch (IOException e) {
             throw new RuntimeException(
                     String.format(
@@ -704,7 +704,7 @@ public class TestMapping {
             if (zipFile.isDirectory()) {
                 FileUtil.recursiveHardlink(zipFile, baseDir);
             } else {
-                ZipUtil2.extractZip(zipFile, baseDir);
+                ZipUtil.extractZip(zipFile, baseDir);
             }
         }
     }
@@ -766,7 +766,7 @@ public class TestMapping {
                                 e.getMessage(), zipFile),
                         e);
             } finally {
-                ZipUtil2.closeZip(f);
+                ZipUtil.closeZip(f);
             }
             while (entries.hasMoreElements()) {
                 ZipArchiveEntry entry = entries.nextElement();

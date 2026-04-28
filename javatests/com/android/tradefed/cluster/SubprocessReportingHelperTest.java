@@ -18,7 +18,7 @@ package com.android.tradefed.cluster;
 import static org.junit.Assert.*;
 
 import com.android.tradefed.util.FileUtil;
-import com.android.tradefed.util.ZipUtil2;
+import com.android.tradefed.util.ZipUtil;
 
 import org.junit.After;
 import org.junit.Before;
@@ -52,7 +52,7 @@ public class SubprocessReportingHelperTest {
     public void testCreateSubprocessReporterJar() throws IOException {
         File jar = mHelper.buildSubprocessReporterJar();
         assertNotNull(jar);
-        File extractedJar = ZipUtil2.extractZipToTemp(jar, "tmp-jar");
+        File extractedJar = ZipUtil.extractZipToTemp(jar, "tmp-jar");
         try {
             assertNotNull(FileUtil.findFile(extractedJar, "LegacySubprocessResultsReporter.class"));
             assertNotNull(FileUtil.findFile(extractedJar, "SubprocessTestResultsParser.class"));

@@ -21,14 +21,14 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import com.android.tradefed.util.FileUtil;
-import com.android.tradefed.util.ZipUtil2;
+import com.android.tradefed.util.ZipUtil;
 
 import org.apache.commons.compress.archivers.zip.ZipFile;
-import org.junit.runner.RunWith;
-import org.junit.runners.JUnit4;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.junit.runners.JUnit4;
 
 import java.io.File;
 
@@ -122,7 +122,7 @@ public class LocalDeviceBuildProviderTest {
         File buildImageZip = mLocalDeviceBuildProvider.createBuildImageZip();
         try (ZipFile zip = new ZipFile(buildImageZip)) {
             assertNotNull(buildImageZip);
-            ZipUtil2.extractZip(zip, mTmpDir);
+            ZipUtil.extractZip(zip, mTmpDir);
             File extractedFile1 = new File(mTmpDir, mAndroidInfo.getName());
             File extractedFile2 = new File(mTmpDir, mBootImg.getName());
             File extractedFile3 = new File(mTmpDir, mSystemImg.getName());

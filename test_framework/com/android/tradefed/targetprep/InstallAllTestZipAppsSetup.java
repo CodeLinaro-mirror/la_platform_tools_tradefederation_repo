@@ -24,7 +24,7 @@ import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.util.AaptParser;
 import com.android.tradefed.util.FileUtil;
-import com.android.tradefed.util.ZipUtil2;
+import com.android.tradefed.util.ZipUtil;
 
 import org.apache.commons.compress.archivers.zip.ZipFile;
 
@@ -180,7 +180,7 @@ public class InstallAllTestZipAppsSetup extends BaseTargetPreparer {
         File testsDir = null;
         try (ZipFile zip = new ZipFile(testsZip)) {
             testsDir = FileUtil.createTempDir("tests-zip_");
-            ZipUtil2.extractZip(zip, testsDir);
+            ZipUtil.extractZip(zip, testsDir);
         } catch (IOException e) {
             FileUtil.recursiveDelete(testsDir);
             throw e;

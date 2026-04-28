@@ -43,7 +43,7 @@ import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.FuseUtil;
 import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.RunUtil;
-import com.android.tradefed.util.ZipUtil2;
+import com.android.tradefed.util.ZipUtil;
 import com.android.tradefed.util.image.DeviceImageTracker;
 import com.android.tradefed.util.image.DeviceImageTracker.FileCacheTracker;
 import com.android.tradefed.util.image.IncrementalImageUtil;
@@ -759,7 +759,7 @@ public class FastbootDeviceFlasher implements IDeviceFlasher {
         File userdataImg = null;
         try {
             try (ZipFile zip = new ZipFile(deviceBuild.getDeviceImageFile())) {
-                userdataImg = ZipUtil2.extractFileFromZip(zip, "userdata.img");
+                userdataImg = ZipUtil.extractFileFromZip(zip, "userdata.img");
             } catch (IOException ioe) {
                 throw new TargetSetupError("failed to extract userdata.img from image file", ioe,
                         device.getDeviceDescriptor());

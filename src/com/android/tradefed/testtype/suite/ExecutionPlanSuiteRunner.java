@@ -28,7 +28,7 @@ import com.android.tradefed.testtype.IAbi;
 import com.android.tradefed.testtype.IRemoteTest;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.Pair;
-import com.android.tradefed.util.ZipUtil2;
+import com.android.tradefed.util.ZipUtil;
 
 import org.apache.commons.compress.archivers.zip.ZipFile;
 
@@ -321,7 +321,7 @@ public class ExecutionPlanSuiteRunner extends BaseTestSuite {
             }
             File protoFile = null;
             try (ZipFile zf = new ZipFile(zipFile)) {
-                protoFile = ZipUtil2.extractFileFromZip(zf, TEST_CONFIGS_PROTO_PATH);
+                protoFile = ZipUtil.extractFileFromZip(zf, TEST_CONFIGS_PROTO_PATH);
                 if (protoFile != null) {
                     CLog.d("Extracted %s from zip %s", TEST_CONFIGS_PROTO_PATH, zipPath);
                     try (FileInputStream fis = new FileInputStream(protoFile)) {

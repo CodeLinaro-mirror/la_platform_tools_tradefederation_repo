@@ -30,7 +30,6 @@ import com.android.tradefed.result.LogFile;
 import com.android.tradefed.result.TestDescription;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.ZipUtil;
-import com.android.tradefed.util.ZipUtil2;
 import com.android.tradefed.util.proto.TfMetricProtoUtil;
 
 import com.google.common.annotations.VisibleForTesting;
@@ -276,7 +275,7 @@ public class PerfettoGenericPostProcessor extends BasePostProcessor {
                         && ZipUtil.isZipFileValid(perfettoMetricFile, true)) {
                     ZipFile perfettoZippedFile = new ZipFile(perfettoMetricFile);
                     uncompressedDir = FileUtil.createTempDir("uncompressed_perfetto_metric");
-                    ZipUtil2.extractZip(perfettoZippedFile, uncompressedDir);
+                    ZipUtil.extractZip(perfettoZippedFile, uncompressedDir);
                     perfettoMetricFile = uncompressedDir.listFiles()[0];
                     perfettoZippedFile.close();
                 }

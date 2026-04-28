@@ -85,7 +85,7 @@ import com.android.tradefed.util.SizeLimitedOutputStream;
 import com.android.tradefed.util.StringEscapeUtils;
 import com.android.tradefed.util.SystemUtil;
 import com.android.tradefed.util.TimeUtil;
-import com.android.tradefed.util.ZipUtil2;
+import com.android.tradefed.util.ZipUtil;
 
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Strings;
@@ -688,7 +688,7 @@ public class NativeDevice
                 // Unzip the fastboot files
                 try {
                     mUnpackedFastbootDir =
-                            ZipUtil2.extractZipToTemp(
+                            ZipUtil.extractZipToTemp(
                                     mOptions.getFastbootBinary(), "unpacked-fastboot");
                     File unpackedFastboot = FileUtil.findFile(mUnpackedFastbootDir, "fastboot");
                     if (unpackedFastboot == null) {
@@ -720,7 +720,7 @@ public class NativeDevice
                 // Unzip the fastboot files
                 try {
                     mUnpackedAdbDir =
-                            ZipUtil2.extractZipToTemp(mOptions.getAdbBinary(), "unpacked-adb");
+                            ZipUtil.extractZipToTemp(mOptions.getAdbBinary(), "unpacked-adb");
                     File unpackedAdb = FileUtil.findFile(mUnpackedAdbDir, "adb");
                     if (unpackedAdb == null) {
                         throw new HarnessRuntimeException(

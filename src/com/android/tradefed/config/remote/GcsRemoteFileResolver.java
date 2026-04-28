@@ -28,7 +28,7 @@ import com.android.tradefed.result.error.InfraErrorIdentifier;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.GCSFileDownloader;
 import com.android.tradefed.util.RunUtil;
-import com.android.tradefed.util.ZipUtil2;
+import com.android.tradefed.util.ZipUtil;
 
 import java.io.File;
 import java.io.IOException;
@@ -167,7 +167,7 @@ public class GcsRemoteFileResolver implements IRemoteFileResolver {
                             try {
                                 fetchResourceWithRetry(path, queryArgs, destFile);
                                 if (useDirectory) {
-                                    ZipUtil2.extractZip(destFile, destDir);
+                                    ZipUtil.extractZip(destFile, destDir);
                                     FileUtil.deleteFile(destFile);
                                 }
                                 return null;

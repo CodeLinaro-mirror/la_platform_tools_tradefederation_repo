@@ -18,7 +18,6 @@ import com.android.tradefed.observatory.TestDiscoveryInvoker;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.FuseUtil;
 import com.android.tradefed.util.ZipUtil;
-import com.android.tradefed.util.ZipUtil2;
 
 import com.google.android.tradefed.build.RemoteBuildInfo.BuildAttributeKey;
 
@@ -79,7 +78,7 @@ public class CtsLaunchControlProviderTest {
                             public Object answer(InvocationOnMock invocation) throws Throwable {
                                 File zipFile = (File) invocation.getArgument(0);
                                 File mountDir = (File) invocation.getArgument(1);
-                                ZipUtil2.extractZip(zipFile, mountDir);
+                                ZipUtil.extractZip(zipFile, mountDir);
                                 return null;
                             }
                         })

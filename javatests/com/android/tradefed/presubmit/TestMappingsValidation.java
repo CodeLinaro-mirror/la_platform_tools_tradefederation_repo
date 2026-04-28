@@ -40,7 +40,7 @@ import com.android.tradefed.testtype.IBuildReceiver;
 import com.android.tradefed.testtype.suite.ITestSuite;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.ModuleTestTypeUtil;
-import com.android.tradefed.util.ZipUtil2;
+import com.android.tradefed.util.ZipUtil;
 import com.android.tradefed.util.testmapping.TestInfo;
 import com.android.tradefed.util.testmapping.TestMapping;
 import com.android.tradefed.util.testmapping.TestOption;
@@ -65,8 +65,8 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map.Entry;
 import java.util.Map;
+import java.util.Map.Entry;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -327,7 +327,7 @@ public class TestMappingsValidation implements IBuildReceiver {
         if (configZip.isDirectory()) {
             testConfigDir = configZip;
         } else {
-            testConfigDir = ZipUtil2.extractZipToTemp(configZip, "general-tests_configs");
+            testConfigDir = ZipUtil.extractZipToTemp(configZip, "general-tests_configs");
         }
         testConfigs.addAll(
                 ConfigurationUtil.getConfigNamesFromDirs(null, Arrays.asList(testConfigDir)));
@@ -498,7 +498,7 @@ public class TestMappingsValidation implements IBuildReceiver {
             if (configZip.isDirectory()) {
                 testConfigDir = configZip;
             } else {
-                testConfigDir = ZipUtil2.extractZipToTemp(configZip, "general-tests_configs");
+                testConfigDir = ZipUtil.extractZipToTemp(configZip, "general-tests_configs");
                 deleteConfigDir = true;
             }
             dirToLoad.add(testConfigDir);
@@ -507,7 +507,7 @@ public class TestMappingsValidation implements IBuildReceiver {
                     deviceTestConfigDir = deviceConfigZip;
                 } else {
                     deviceTestConfigDir =
-                            ZipUtil2.extractZipToTemp(deviceConfigZip, "device-tests_configs");
+                            ZipUtil.extractZipToTemp(deviceConfigZip, "device-tests_configs");
                     deleteDeviceConfigDir = true;
                 }
                 dirToLoad.add(deviceTestConfigDir);
@@ -787,7 +787,7 @@ public class TestMappingsValidation implements IBuildReceiver {
         if (configZip.isDirectory()) {
             testConfigDir = configZip;
         } else {
-            testConfigDir = ZipUtil2.extractZipToTemp(configZip, "general-tests_configs");
+            testConfigDir = ZipUtil.extractZipToTemp(configZip, "general-tests_configs");
             deleteConfigDir = true;
         }
         dirToLoad.add(testConfigDir);
@@ -798,7 +798,7 @@ public class TestMappingsValidation implements IBuildReceiver {
                 deviceTestConfigDir = deviceConfigZip;
             } else {
                 deviceTestConfigDir =
-                        ZipUtil2.extractZipToTemp(deviceConfigZip, "device-tests_configs");
+                        ZipUtil.extractZipToTemp(deviceConfigZip, "device-tests_configs");
                 deleteDeviceConfigDir = true;
             }
             dirToLoad.add(deviceTestConfigDir);

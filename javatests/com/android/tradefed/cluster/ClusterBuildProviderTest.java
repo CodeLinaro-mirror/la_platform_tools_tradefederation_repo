@@ -17,6 +17,12 @@ package com.android.tradefed.cluster;
 
 import static org.junit.Assert.assertFalse;
 
+import com.android.tradefed.build.BuildRetrievalError;
+import com.android.tradefed.util.FileUtil;
+import com.android.tradefed.util.FuseUtil;
+import com.android.tradefed.util.StreamUtil;
+import com.android.tradefed.util.ZipUtil;
+
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
 import org.apache.commons.compress.archivers.zip.ZipFile;
@@ -30,13 +36,6 @@ import org.junit.runners.JUnit4;
 import org.mockito.Mockito;
 import org.mockito.invocation.InvocationOnMock;
 import org.mockito.stubbing.Answer;
-
-import com.android.tradefed.build.BuildRetrievalError;
-import com.android.tradefed.util.FileUtil;
-import com.android.tradefed.util.FuseUtil;
-import com.android.tradefed.util.StreamUtil;
-import com.android.tradefed.util.ZipUtil;
-import com.android.tradefed.util.ZipUtil2;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -158,7 +157,7 @@ public class ClusterBuildProviderTest {
                                 File mountDir = (File) invocation.getArgument(1);
                                 mountDirs.add(mountDir);
                                 try (ZipFile zip = new ZipFile(zipFile)) {
-                                    ZipUtil2.extractZip(zip, mountDir);
+                                    ZipUtil.extractZip(zip, mountDir);
                                 }
                                 return null;
                             }

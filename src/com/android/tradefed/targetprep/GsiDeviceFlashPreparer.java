@@ -33,7 +33,7 @@ import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.RunUtil;
-import com.android.tradefed.util.ZipUtil2;
+import com.android.tradefed.util.ZipUtil;
 
 import com.google.common.annotations.VisibleForTesting;
 
@@ -407,7 +407,7 @@ public class GsiDeviceFlashPreparer extends BaseTargetPreparer implements ILabPr
             try {
                 File destDir =
                         FileUtil.createTempDir(FileUtil.getBaseName(sourceFile.getName()), tmpDir);
-                ZipUtil2.extractZip(sourceFile, destDir);
+                ZipUtil.extractZip(sourceFile, destDir);
                 requestedFile = FileUtil.findFile(destDir, requestedFileName);
             } catch (IOException e) {
                 throw new TargetSetupError(

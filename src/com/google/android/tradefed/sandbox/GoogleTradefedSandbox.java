@@ -46,7 +46,7 @@ import com.android.tradefed.sandbox.TradefedSandbox;
 import com.android.tradefed.testtype.suite.ITestSuite;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.IRunUtil;
-import com.android.tradefed.util.ZipUtil2;
+import com.android.tradefed.util.ZipUtil;
 import com.android.tradefed.util.executor.ParallelDeviceExecutor;
 import com.android.tradefed.util.keystore.IKeyStoreClient;
 
@@ -784,7 +784,7 @@ public class GoogleTradefedSandbox extends TradefedSandbox {
                         long startTime = System.currentTimeMillis();
                         CLog.logAndDisplay(LogLevel.DEBUG, "extracting %s", extraTarget);
                         try (ZipFile zip = new ZipFile(target)) {
-                            ZipUtil2.extractZip(zip, workingDir);
+                            ZipUtil.extractZip(zip, workingDir);
                         }
                         long elapsedTime = System.currentTimeMillis() - startTime;
                         InvocationMetricLogger.addInvocationMetrics(
