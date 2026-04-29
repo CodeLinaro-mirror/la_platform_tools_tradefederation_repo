@@ -69,6 +69,7 @@ public enum LogDataType {
     BUGREPORTZ("zip", "application/zip", true, false),
     HOST_LOG("txt", "text/plain", true, true),
     LOGCAT("txt", "text/plain", true, true),
+    SELINUX_DENIALS_LOG("txt", "text/plain", true, true),
     GEMINI_PROMPT("txt", "text/plain", true, true),
     GEMINI_RESPONSE("txt", "text/plain", true, true),
     KERNEL_LOG("txt", "text/plain", true, true),
