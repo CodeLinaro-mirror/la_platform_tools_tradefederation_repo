@@ -499,10 +499,11 @@ public class CtsTestLauncher
     /**
      * Creates the java command line that will be run in a sub process.
      *
-     * @param classpath java classpath to the jar files requires for CTS/XTS to run
+     * @param testInfo the {@link TestInformation} for the invocation.
+     * @param classpath java classpath to the jar files required for CTS/XTS to run
      * @return An ArrayList<String> with the java command line and parameters.
      */
-    public List<String> buildJavaCmd(String classpath) throws DeviceNotAvailableException {
+    public List<String> buildJavaCmd(TestInformation testInfo, String classpath) throws DeviceNotAvailableException {
         List<String> args = new ArrayList<>();
         args.add(getJavaPath());
         createHeapDumpTmpDir(args);
@@ -700,6 +701,17 @@ public class CtsTestLauncher
                 args.add("--remote-files");
                 args.add(remoteFile.toString());
             }
+
+            // Pass property starting with invocation_data. to subprocess as invocation data
+            // e.g. "invocation_data.lsnexus_primary.host", "localhost" from CrosDutTopologyPreparer
+            // is passed to subprocess as "--invocation-data lsnexus_primary.host localhost"
+            for (String key : testInfo.properties().getAll().keySet()) {
+                if (key.startsWith("invocation_data.")) {
+                    args.add("--invocation-data");
+                    args.add(key.replaceFirst("invocation_data.", ""));
+                    args.add(testInfo.properties().get(key));
+                }
+            }
         }
         if (mInjectSkipDownloadFlag) {
             if (mBuildInfo.getBuildAttributes().get(ITestSuite.SKIP_STAGING_ARTIFACTS) != null) {
@@ -759,7 +771,7 @@ public class CtsTestLauncher
             CLog.e(e);
         }
 
-        List<String> args = buildJavaCmd(classpath);
+        List<String> args = buildJavaCmd(testInfo, classpath);
 
         getRunUtil().setLinuxInterruptProcess(true);
         // clear the TF_GLOBAL_CONFIG env, so another tradefed won't reuse the global config file
