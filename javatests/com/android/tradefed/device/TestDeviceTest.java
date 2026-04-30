@@ -732,6 +732,7 @@ public class TestDeviceTest {
                         return true;
                     }
                 };
+        testDevice.setDeviceState(TestDeviceState.NOT_AVAILABLE);
         testDevice.setRecovery(
                 new IDeviceRecovery() {
                     @Override
@@ -918,6 +919,7 @@ public class TestDeviceTest {
                             throws DeviceNotAvailableException, UnsupportedOperationException {}
                 };
         mTestDevice.setRecovery(mMockRecovery);
+        mTestDevice.setDeviceState(TestDeviceState.NOT_AVAILABLE);
         final String testCommand = "simple command";
         doAnswer(
                         invocation -> {
@@ -1000,6 +1002,7 @@ public class TestDeviceTest {
                             throws DeviceNotAvailableException, UnsupportedOperationException {}
                 };
         mTestDevice.setRecovery(mMockRecovery);
+        mTestDevice.setDeviceState(TestDeviceState.NOT_AVAILABLE);
         final String testCommand = "simple command";
         // expect shell command to be called - and never return from that call
         // then expect shellCommand to be executed again, and succeed
@@ -1069,6 +1072,7 @@ public class TestDeviceTest {
                             throws DeviceNotAvailableException, UnsupportedOperationException {}
                 };
         mTestDevice.setRecovery(mMockRecovery);
+        mTestDevice.setDeviceState(TestDeviceState.NOT_AVAILABLE);
         final String testCommand = "simple command";
         doThrow(new IOException())
                 .when(mMockIDevice)
@@ -1271,6 +1275,8 @@ public class TestDeviceTest {
         doThrow(new DeviceNotAvailableException("test", "serial"))
                 .when(mMockRecovery)
                 .recoverDevice(Mockito.eq(mMockStateMonitor), Mockito.eq(false));
+
+        mRecoveryTestDevice.setDeviceState(TestDeviceState.NOT_AVAILABLE);
 
         try {
             mRecoveryTestDevice.runInstrumentationTests(mockRunner, listeners);
@@ -2463,6 +2469,7 @@ public class TestDeviceTest {
         setGetPropertyExpectation("ro.crypto.state", "unsupported");
         when(mMockStateMonitor.waitForDeviceAvailable(Mockito.anyLong())).thenReturn(null);
 
+        mRecoveryTestDevice.setDeviceState(TestDeviceState.NOT_AVAILABLE);
         mRecoveryTestDevice.reboot();
 
         verifyShellResponse("id", 4);

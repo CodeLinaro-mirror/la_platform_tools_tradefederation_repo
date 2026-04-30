@@ -238,6 +238,7 @@ public class NativeDevice
     private TestDeviceState mState = TestDeviceState.ONLINE;
     private String mSerialNumber;
     private final ReentrantLock mFastbootLock = new ReentrantLock();
+    private final ReentrantLock mRecoveryLock = new ReentrantLock();
     private LogcatReceiver mLogcatReceiver;
     private boolean mFastbootEnabled = true;
     private String mFastbootPath = "fastboot";
@@ -3327,88 +3328,100 @@ public class NativeDevice
      */
     @Override
     public boolean recoverDevice() throws DeviceNotAvailableException {
-        getConnection().reconnectForRecovery(getSerialNumber());
-        if (mRecoveryMode.equals(RecoveryMode.NONE)) {
-            CLog.i("Skipping recovery on %s", getSerialNumber());
-            return false;
-        }
-        CLog.i("Attempting recovery on %s", getSerialNumber());
-        InvocationMetricLogger.addInvocationMetrics(InvocationMetricKey.RECOVERY_ROUTINE_COUNT, 1);
-        long startTime = System.currentTimeMillis();
+        mRecoveryLock.lock();
         try {
+            if (getDeviceState().equals(TestDeviceState.ONLINE)) {
+                CLog.i("Device %s is already online, skipping recovery.", getSerialNumber());
+                return true;
+            }
+            getConnection().reconnectForRecovery(getSerialNumber());
+            if (mRecoveryMode.equals(RecoveryMode.NONE)) {
+                CLog.i("Skipping recovery on %s", getSerialNumber());
+                return false;
+            }
+            CLog.i("Attempting recovery on %s", getSerialNumber());
+            InvocationMetricLogger.addInvocationMetrics(
+                    InvocationMetricKey.RECOVERY_ROUTINE_COUNT, 1);
+            long startTime = System.currentTimeMillis();
             try {
-                mRecovery.recoverDevice(mStateMonitor, mRecoveryMode.equals(RecoveryMode.ONLINE));
-            } catch (DeviceUnresponsiveException due) {
-                // Default error identifier to DEVICE_UNAVAILABLE
-                ErrorIdentifier errorIdentifier = DeviceErrorIdentifier.DEVICE_UNAVAILABLE;
-                DeviceInspectionResult inspectionResult = debugDeviceNotAvailable();
-                String extraErrorMessage = "";
-                if (inspectionResult != null && inspectionResult.getErrorIdentifier() != null) {
-                    errorIdentifier = inspectionResult.getErrorIdentifier();
-                    extraErrorMessage =
-                            String.format(" Extra details: %s", inspectionResult.getDetails());
-                }
-                RecoveryMode previousRecoveryMode = mRecoveryMode;
-                mRecoveryMode = RecoveryMode.NONE;
                 try {
-                    boolean enabled = enableAdbRoot();
-                    CLog.d(
-                            "Device Unresponsive during recovery, is root still enabled: %s",
-                            enabled);
-                } catch (DeviceUnresponsiveException e) {
-                    // Ignore exception thrown here to rethrow original exception.
-                    CLog.e("Exception occurred during recovery adb root:");
-                    CLog.e(e);
-                    Throwable cause = e.getCause();
-                    if (cause != null && cause instanceof AdbCommandRejectedException) {
-                        AdbCommandRejectedException adbException =
-                                (AdbCommandRejectedException) cause;
-                        if (adbException.isDeviceOffline()
-                                || adbException.wasErrorDuringDeviceSelection()) {
-                            // Upgrade exception to DNAE to reflect gravity
-                            throw new DeviceNotAvailableException(
-                                    String.format("%s%s", cause.getMessage(), extraErrorMessage),
-                                    adbException,
-                                    getSerialNumber(),
-                                    errorIdentifier);
+                    mRecovery.recoverDevice(
+                            mStateMonitor, mRecoveryMode.equals(RecoveryMode.ONLINE));
+                } catch (DeviceUnresponsiveException due) {
+                    // Default error identifier to DEVICE_UNAVAILABLE
+                    ErrorIdentifier errorIdentifier = DeviceErrorIdentifier.DEVICE_UNAVAILABLE;
+                    DeviceInspectionResult inspectionResult = debugDeviceNotAvailable();
+                    String extraErrorMessage = "";
+                    if (inspectionResult != null && inspectionResult.getErrorIdentifier() != null) {
+                        errorIdentifier = inspectionResult.getErrorIdentifier();
+                        extraErrorMessage =
+                                String.format(" Extra details: %s", inspectionResult.getDetails());
+                    }
+                    RecoveryMode previousRecoveryMode = mRecoveryMode;
+                    mRecoveryMode = RecoveryMode.NONE;
+                    try {
+                        boolean enabled = enableAdbRoot();
+                        CLog.d(
+                                "Device Unresponsive during recovery, is root still enabled: %s",
+                                enabled);
+                    } catch (DeviceUnresponsiveException e) {
+                        // Ignore exception thrown here to rethrow original exception.
+                        CLog.e("Exception occurred during recovery adb root:");
+                        CLog.e(e);
+                        Throwable cause = e.getCause();
+                        if (cause != null && cause instanceof AdbCommandRejectedException) {
+                            AdbCommandRejectedException adbException =
+                                    (AdbCommandRejectedException) cause;
+                            if (adbException.isDeviceOffline()
+                                    || adbException.wasErrorDuringDeviceSelection()) {
+                                // Upgrade exception to DNAE to reflect gravity
+                                throw new DeviceNotAvailableException(
+                                        String.format(
+                                                "%s%s", cause.getMessage(), extraErrorMessage),
+                                        adbException,
+                                        getSerialNumber(),
+                                        errorIdentifier);
+                            }
                         }
                     }
+                    mRecoveryMode = previousRecoveryMode;
+                    if (inspectionResult != null && inspectionResult.getErrorIdentifier() != null) {
+                        throw new DeviceNotAvailableException(
+                                String.format("%s%s", due.getMessage(), extraErrorMessage),
+                                due,
+                                getSerialNumber(),
+                                errorIdentifier);
+                    }
+                    throw due;
                 }
-                mRecoveryMode = previousRecoveryMode;
-                if (inspectionResult != null && inspectionResult.getErrorIdentifier() != null) {
-                    throw new DeviceNotAvailableException(
-                            String.format("%s%s", due.getMessage(), extraErrorMessage),
-                            due,
-                            getSerialNumber(),
-                            errorIdentifier);
+                if (mRecoveryMode.equals(RecoveryMode.AVAILABLE)) {
+                    // turn off recovery mode to prevent reentrant recovery
+                    // TODO: look for a better way to handle this, such as doing postBootUp steps in
+                    // recovery itself
+                    mRecoveryMode = RecoveryMode.NONE;
+                    // this might be a runtime reset - still need to run post boot setup steps
+                    if (isEncryptionSupported() && isDeviceEncrypted()) {
+                        unlockDevice();
+                    }
+                    postBootSetup();
+                    mRecoveryMode = RecoveryMode.AVAILABLE;
+                } else if (mRecoveryMode.equals(RecoveryMode.ONLINE)) {
+                    // turn off recovery mode to prevent reentrant recovery
+                    // TODO: look for a better way to handle this, such as doing postBootUp steps in
+                    // recovery itself
+                    mRecoveryMode = RecoveryMode.NONE;
+                    enableAdbRoot();
+                    mRecoveryMode = RecoveryMode.ONLINE;
                 }
-                throw due;
+            } finally {
+                InvocationMetricLogger.addInvocationMetrics(
+                        InvocationMetricKey.RECOVERY_TIME, System.currentTimeMillis() - startTime);
             }
-            if (mRecoveryMode.equals(RecoveryMode.AVAILABLE)) {
-                // turn off recovery mode to prevent reentrant recovery
-                // TODO: look for a better way to handle this, such as doing postBootUp steps in
-                // recovery itself
-                mRecoveryMode = RecoveryMode.NONE;
-                // this might be a runtime reset - still need to run post boot setup steps
-                if (isEncryptionSupported() && isDeviceEncrypted()) {
-                    unlockDevice();
-                }
-                postBootSetup();
-                mRecoveryMode = RecoveryMode.AVAILABLE;
-            } else if (mRecoveryMode.equals(RecoveryMode.ONLINE)) {
-                // turn off recovery mode to prevent reentrant recovery
-                // TODO: look for a better way to handle this, such as doing postBootUp steps in
-                // recovery itself
-                mRecoveryMode = RecoveryMode.NONE;
-                enableAdbRoot();
-                mRecoveryMode = RecoveryMode.ONLINE;
-            }
+            CLog.i("Recovery successful for %s", getSerialNumber());
+            return true;
         } finally {
-            InvocationMetricLogger.addInvocationMetrics(
-                    InvocationMetricKey.RECOVERY_TIME, System.currentTimeMillis() - startTime);
+            mRecoveryLock.unlock();
         }
-        CLog.i("Recovery successful for %s", getSerialNumber());
-        return true;
     }
 
     /**
