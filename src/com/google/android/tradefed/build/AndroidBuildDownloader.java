@@ -214,6 +214,9 @@ public class AndroidBuildDownloader implements IFileDownloader, AutoCloseable {
                 cleanupRemoteZipCache();
             }
         }
+        // RemoteZip is cached and may be reusing a closed downloader, update it with currently
+        // active downloader.
+        remoteZip.setDownloader(this);
         remoteZip.setLastAccess(System.currentTimeMillis());
         List<CentralDirectoryInfo> allEntries = remoteZip.getZipEntries();
 

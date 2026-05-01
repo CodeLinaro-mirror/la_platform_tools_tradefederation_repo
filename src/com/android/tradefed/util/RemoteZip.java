@@ -111,6 +111,15 @@ public class RemoteZip {
     }
 
     /**
+     * Set the downloader to use for the remote zip file.
+     *
+     * @param downloader {@link IFileDownloader} to use.
+     */
+    public void setDownloader(IFileDownloader downloader) {
+        mDownloader = downloader;
+    }
+
+    /**
      * Gets the zip file entries of a remote zip file.
      *
      * @throws BuildRetrievalError if file could not be downloaded.
