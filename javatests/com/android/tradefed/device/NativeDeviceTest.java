@@ -203,6 +203,35 @@ public class NativeDeviceTest {
         assertEquals(1, callCount[0]);
     }
 
+    @Test
+    public void testGetBattery_withFreshness() throws Exception {
+        final int[] callCount = new int[1];
+        mTestDevice =
+                new TestableAndroidNativeDevice() {
+                    @Override
+                    public CommandResult executeShellV2Command(String cmd)
+                            throws DeviceNotAvailableException {
+                        callCount[0]++;
+                        CommandResult res = new CommandResult();
+                        res.setStatus(CommandStatus.SUCCESS);
+                        res.setStdout("level: 88\n");
+                        return res;
+                    }
+                };
+
+        java.util.concurrent.Future<Integer> batteryFuture =
+                mTestDevice.getBattery(5, TimeUnit.MINUTES);
+        assertNotNull(batteryFuture);
+        assertEquals(Integer.valueOf(88), batteryFuture.get());
+        assertEquals(1, callCount[0]);
+
+        // Calling again within freshness time, should be cached and not increment callCount
+        batteryFuture = mTestDevice.getBattery(5, TimeUnit.MINUTES);
+        assertNotNull(batteryFuture);
+        assertEquals(Integer.valueOf(88), batteryFuture.get());
+        assertEquals(1, callCount[0]);
+    }
+
     /**
      * Test return exception for package installation {@link NativeDevice#installPackage(File,
      * boolean, String...)}.

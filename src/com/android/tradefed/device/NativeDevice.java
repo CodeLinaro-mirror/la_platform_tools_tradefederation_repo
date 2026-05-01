@@ -93,6 +93,8 @@ import com.google.common.cache.CacheBuilder;
 import com.google.common.cache.CacheLoader;
 import com.google.common.cache.LoadingCache;
 import com.google.common.collect.ImmutableSet;
+import com.google.common.util.concurrent.Futures;
+import com.google.common.util.concurrent.SettableFuture;
 import com.google.errorprone.annotations.FormatMethod;
 
 import java.io.File;
@@ -122,6 +124,7 @@ import java.util.Random;
 import java.util.Set;
 import java.util.TimeZone;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.regex.Matcher;
@@ -6779,18 +6782,17 @@ public class NativeDevice
             return null;
         }
         try {
-            return internalGetBattery();
+            return internalGetBattery(BATTERY_CACHE_DURATION_MS);
         } catch (DeviceNotAvailableException e) {
             CLog.w("Failed to query battery level for %s: %s", getSerialNumber(), e.toString());
         }
         return null;
     }
 
-    private Integer internalGetBattery() throws DeviceNotAvailableException {
+    private Integer internalGetBattery(long freshnessTime) throws DeviceNotAvailableException {
         synchronized (mBatteryCacheLock) {
             long now = System.currentTimeMillis();
-            if (mBatteryLevel != null
-                    && (now - mBatteryFetchTimestamp) < BATTERY_CACHE_DURATION_MS) {
+            if (mBatteryLevel != null && (now - mBatteryFetchTimestamp) < freshnessTime) {
                 return mBatteryLevel;
             }
             mBatteryLevel = null;
@@ -6812,6 +6814,25 @@ public class NativeDevice
             }
             return mBatteryLevel;
         }
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public Future<Integer> getBattery(long freshnessTime, TimeUnit timeUnit) {
+        SettableFuture<Integer> future = SettableFuture.create();
+        if (getIDevice() instanceof StubDevice) {
+            return Futures.immediateFuture(null);
+        }
+        if (isStateBootloaderOrFastbootd()) {
+            return Futures.immediateFuture(null);
+        }
+        try {
+            future.set(internalGetBattery(timeUnit.toMillis(freshnessTime)));
+        } catch (DeviceNotAvailableException e) {
+            CLog.w("Failed to query battery level for %s: %s", getSerialNumber(), e.toString());
+            return Futures.immediateFuture(null);
+        }
+        return future;
     }
 
     /** {@inheritDoc} */

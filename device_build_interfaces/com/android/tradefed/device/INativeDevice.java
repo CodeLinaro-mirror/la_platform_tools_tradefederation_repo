@@ -34,6 +34,7 @@ import com.android.tradefed.util.MultiMap;
 import com.android.tradefed.util.ProcessInfo;
 import com.android.tradefed.util.TimeUtil;
 
+import com.google.common.util.concurrent.Futures;
 import com.google.errorprone.annotations.MustBeClosed;
 
 import java.io.File;
@@ -44,6 +45,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import javax.annotation.Nullable;
@@ -1913,6 +1915,17 @@ public interface INativeDevice {
 
     /** Returns the current battery level of a device or Null if battery level unavailable. */
     public Integer getBattery();
+
+    /**
+     * Returns a {@link Future} to query the battery level of the device.
+     *
+     * @param freshnessTime the freshness time of the battery level
+     * @param timeUnit the {@link TimeUnit} of the freshness time
+     * @return a {@link Future} that resolves to the battery level, or {@code null} if unavailable.
+     */
+    public default Future<Integer> getBattery(long freshnessTime, TimeUnit timeUnit) {
+        return Futures.immediateFuture(null);
+    }
 
     /**
      * Returns the last time Tradefed APIs triggered a reboot in milliseconds since EPOCH as
