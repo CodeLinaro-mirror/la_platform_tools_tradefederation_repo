@@ -2580,7 +2580,7 @@ public class NativeDeviceTest {
             assertThrows(
                     DeviceNotAvailableException.class,
                     () -> mTestDevice.pullFile(fakeRemotePath, tmpFile));
-            verify(mMockRunUtil, times(1))
+            verify(mMockRunUtil, times(3))
                     .runTimedCmd(
                             Mockito.anyLong(),
                             Mockito.eq("adb"),
@@ -2761,7 +2761,7 @@ public class NativeDeviceTest {
         File tmpFile = FileUtil.createTempFile("push", ".test");
         CommandResult commandRes = new CommandResult();
         commandRes.setStatus(CommandStatus.FAILED);
-        commandRes.setStderr("device offline");
+        commandRes.setStderr("error message");
         when(mMockRunUtil.runTimedCmd(
                         Mockito.anyLong(),
                         Mockito.eq("adb"),
@@ -2772,9 +2772,8 @@ public class NativeDeviceTest {
                         Mockito.eq("/test/")))
                 .thenReturn(commandRes);
         try {
-            assertThrows(
-                    DeviceNotAvailableException.class,
-                    () -> mTestDevice.pushFile(tmpFile, fakeRemotePath));
+            boolean res = mTestDevice.pushFile(tmpFile, fakeRemotePath);
+            assertFalse(res);
             verify(mMockRunUtil, times(1))
                     .runTimedCmd(
                             Mockito.anyLong(),
