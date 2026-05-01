@@ -351,12 +351,9 @@ public class NativeDevice
         }
 
         private void logExceptionAndOutput(CommandResult result) {
-            CLog.w(
-                    "Adb Command: %s\nexited with status: %s\nstdout:\n%s\nstderr:\n%s",
-                    String.join(" ", mCmd),
-                    result.getStatus(),
-                    result.getStdout(),
-                    result.getStderr());
+            CLog.w("Command exited with status: %s", result.getStatus().toString());
+            CLog.w("Command stdout:\n%s\n", result.getStdout());
+            CLog.w("Command stderr:\n%s\n", result.getStderr());
         }
 
         @Override
@@ -384,10 +381,7 @@ public class NativeDevice
                     throw new IOException("CommandStatus was FAILED, details in host log");
                 }
                 String stderr = mResult.getStderr();
-
-                if (stderr != null
-                        && !isNullDevice()
-                        && (stderr.contains("device offline") || stderr.contains("not found"))) {
+                if (stderr != null && stderr.contains("device offline")) {
                     throw new DeviceNotAvailableException(
                             String.format("Device went offline: %s", stderr),
                             getSerialNumber(),
@@ -467,12 +461,10 @@ public class NativeDevice
         }
 
         private void logExceptionAndOutput(CommandResult result) {
-            CLog.w(
-                    "Adb Shell Command: %s\nexited with status: %s\nstdout:\n%s\nstderr:\n%s",
-                    String.join(" ", mCmd),
-                    result.getStatus(),
-                    result.getStdout(),
-                    result.getStderr());
+            CLog.w("Adb Shell Command : %s", String.join(" ", mCmd));
+            CLog.w("Adb Shell Command exited with status: %s", result.getStatus().toString());
+            CLog.w("Adb Shell Command shell stdout:\n%s\n", result.getStdout());
+            CLog.w("Adb Shell Command shell stderr:\n%s\n", result.getStderr());
         }
 
         @Override
@@ -563,8 +555,7 @@ public class NativeDevice
             String stdErr = mResult.getStderr();
             if (stdErr != null) {
                 stdErr = stdErr.trim();
-                if (!isNullDevice()
-                        && (stdErr.contains("device offline") || stdErr.contains("not found"))) {
+                if (stdErr.contains("device offline")) {
                     throw new IOException(stdErr);
                 }
             }
@@ -3261,9 +3252,6 @@ public class NativeDevice
                     CLog.w(
                             "Command: '%s' on '%s' went over its timeout for outputing a response.",
                             actionDescription, getSerialNumber());
-                } catch (DeviceNotAvailableException e) {
-                    lastException = e;
-                    CLog.e("Device not available: %s", e.getMessage());
                 }
                 if (shouldRecover) {
                     boolean recovered = recoverDevice();

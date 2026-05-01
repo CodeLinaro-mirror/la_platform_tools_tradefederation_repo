@@ -40,7 +40,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Callable;
-import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -427,7 +426,6 @@ public class NativeDeviceStateMonitor implements IDeviceStateMonitor {
             final CollectingOutputReceiver receiver = createOutputReceiver();
             final CollectingOutputReceiver bitBucket = new CollectingOutputReceiver();
             final long number = getCurrentTime();
-            final long random = ThreadLocalRandom.current().nextLong(1_000_000);
             final String externalStore = getMountPoint(IDevice.MNT_EXTERNAL_STORAGE);
             if (externalStore == null) {
                 CLog.w("Failed to get external store mount point for %s", getSerialNumber());
@@ -449,7 +447,7 @@ public class NativeDeviceStateMonitor implements IDeviceStateMonitor {
                     continue;
                 }
             }
-            final String testFile = String.format("'%s/%d_%d'", externalStore, number, random);
+            final String testFile = String.format("'%s/%d'", externalStore, number);
             final String testString = String.format("number %d one", number);
             final String writeCmd = String.format("echo '%s' > %s", testString, testFile);
             final String checkCmd = String.format("cat %s", testFile);
