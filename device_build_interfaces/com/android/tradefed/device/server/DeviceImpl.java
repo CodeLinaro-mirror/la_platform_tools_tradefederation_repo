@@ -35,6 +35,7 @@ import com.android.ddmlib.ScreenRecorderOptions;
 import com.android.ddmlib.ShellCommandUnresponsiveException;
 import com.android.ddmlib.SyncException;
 import com.android.ddmlib.TimeoutException;
+import com.android.tradefed.device.INativeDevice;
 import com.android.tradefed.log.Log;
 
 import com.google.common.annotations.VisibleForTesting;
@@ -125,6 +126,8 @@ public final class DeviceImpl implements IDevice {
     @Nullable private Set<String> mAdbFeatures;
 
     private String mName;
+
+    private INativeDevice mNativeDevice;
 
     @NonNull
     @Override
@@ -747,6 +750,10 @@ public final class DeviceImpl implements IDevice {
     public DeviceImpl(String serialNumber, DeviceState deviceState) {
         mSerialNumber = serialNumber;
         mState = deviceState;
+    }
+
+    public void setNativeDevice(INativeDevice nativeDevice) {
+        mNativeDevice = nativeDevice;
     }
 
     @Override

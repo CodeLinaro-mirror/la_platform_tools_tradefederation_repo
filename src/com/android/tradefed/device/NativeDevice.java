@@ -43,6 +43,7 @@ import com.android.tradefed.device.connection.DefaultConnection;
 import com.android.tradefed.device.connection.DefaultConnection.ConnectionBuilder;
 import com.android.tradefed.device.contentprovider.ContentProviderHandler;
 import com.android.tradefed.device.server.CommandRejectedException;
+import com.android.tradefed.device.server.DeviceImpl;
 import com.android.tradefed.error.HarnessRuntimeException;
 import com.android.tradefed.host.IHostOptions;
 import com.android.tradefed.invoker.logger.InvocationMetricLogger;
@@ -663,6 +664,9 @@ public class NativeDevice
             ((NativeDeviceStateMonitor) mStateMonitor).setTestDevice(this);
         }
         mAllocationMonitor = allocationMonitor;
+        if (device instanceof DeviceImpl) {
+            ((DeviceImpl) device).setNativeDevice(this);
+        }
         // Keep a short timeout to expire key in case of large state changes
         // such as flashing
         mPropertiesCache =
@@ -815,6 +819,9 @@ public class NativeDevice
                 mSerialNumber = newDevice.getSerialNumber();
             }
             mStateMonitor.setIDevice(mIDevice);
+            if (mIDevice instanceof DeviceImpl) {
+                ((DeviceImpl) mIDevice).setNativeDevice(this);
+            }
         }
     }
 
