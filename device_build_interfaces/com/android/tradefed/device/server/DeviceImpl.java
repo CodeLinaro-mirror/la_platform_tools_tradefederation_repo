@@ -42,6 +42,7 @@ import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Joiner;
 import com.google.common.collect.Lists;
 import com.google.common.util.concurrent.Atomics;
+import com.google.common.util.concurrent.Futures;
 import com.google.common.util.concurrent.ListenableFuture;
 import com.google.common.util.concurrent.SettableFuture;
 
@@ -1204,7 +1205,10 @@ public final class DeviceImpl implements IDevice {
     @NonNull
     @Override
     public Future<Integer> getBattery(long freshnessTime, @NonNull TimeUnit timeUnit) {
-        return mBatteryFetcher.getBattery(freshnessTime, timeUnit);
+        if (mNativeDevice != null) {
+            return mNativeDevice.getBattery(freshnessTime, timeUnit);
+        }
+        return Futures.immediateFuture(null);
     }
 
     @NonNull
