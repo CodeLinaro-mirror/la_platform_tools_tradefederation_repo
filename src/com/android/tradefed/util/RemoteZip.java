@@ -48,7 +48,7 @@ public class RemoteZip {
     private String mRemoteFilePath;
     private List<CentralDirectoryInfo> mZipEntries;
     private long mFileSize;
-    private IFileDownloader mDownloader;
+
     // Last time this object is accessed. The timestamp is used to maintain the cache of RemoteZip
     // objects.
     private long mLastAccess;
@@ -61,27 +61,23 @@ public class RemoteZip {
      *
      * @param remoteFilePath the remote path to the file to download.
      * @param fileSize size of the remote file.
-     * @param downloader a @{link IFileDownloader} used to download a remote file.
      * @param useZip64 whether to use zip64 format for partial download or not.
      */
     public RemoteZip(
             String remoteFilePath,
             long fileSize,
-            IFileDownloader downloader,
             boolean useZip64,
             boolean useCache) {
         mRemoteFilePath = remoteFilePath;
         mFileSize = fileSize;
-        mDownloader = downloader;
         mZipEntries = null;
         mUseZip64 = useZip64;
         mLastAccess = System.currentTimeMillis();
         mUseCache = useCache;
     }
 
-    public RemoteZip(
-            String remoteFilePath, long fileSize, IFileDownloader downloader, boolean useZip64) {
-        this(remoteFilePath, fileSize, downloader, useZip64, false);
+    public RemoteZip(String remoteFilePath, long fileSize, boolean useZip64) {
+        this(remoteFilePath, fileSize, useZip64, false);
     }
 
     /**
@@ -89,10 +85,10 @@ public class RemoteZip {
      *
      * @param remoteFilePath the remote path to the file to download.
      * @param fileSize size of the remote file.
-     * @param downloader a @{link IFileDownloader} used to download a remote file.
+     * @param useZip64 whether to use zip64 format for partial download or not.
      */
-    public RemoteZip(String remoteFilePath, long fileSize, IFileDownloader downloader) {
-        this(remoteFilePath, fileSize, downloader, false);
+    public RemoteZip(String remoteFilePath, long fileSize) {
+        this(remoteFilePath, fileSize, false);
     }
 
     /** Get the remote file path of the remote zip artifact. */
@@ -111,20 +107,13 @@ public class RemoteZip {
     }
 
     /**
-     * Set the downloader to use for the remote zip file.
-     *
-     * @param downloader {@link IFileDownloader} to use.
-     */
-    public void setDownloader(IFileDownloader downloader) {
-        mDownloader = downloader;
-    }
-
-    /**
      * Gets the zip file entries of a remote zip file.
      *
+     * @param downloader The {@link IFileDownloader} to use for downloading.
      * @throws BuildRetrievalError if file could not be downloaded.
      */
-    public List<CentralDirectoryInfo> getZipEntries() throws BuildRetrievalError, IOException {
+    public List<CentralDirectoryInfo> getZipEntries(IFileDownloader downloader)
+            throws BuildRetrievalError, IOException {
         if (mZipEntries != null) {
             return mZipEntries;
         }
@@ -145,13 +134,13 @@ public class RemoteZip {
                 size = -1;
             }
 
-            mDownloader.downloadFile(mRemoteFilePath, partialZipFile, startOffset, size);
+            downloader.downloadFile(mRemoteFilePath, partialZipFile, startOffset, size);
             EndCentralDirectoryInfo endCentralDirInfo =
                     new EndCentralDirectoryInfo(partialZipFile, mUseZip64);
             partialZipFile.delete();
 
             // Read central directory infos
-            mDownloader.downloadFile(
+            downloader.downloadFile(
                     mRemoteFilePath,
                     partialZipFile,
                     endCentralDirInfo.getCentralDirOffset(),
@@ -177,10 +166,12 @@ public class RemoteZip {
      *
      * @param destDir the directory to place the downloaded files to.
      * @param originalFiles a list of entries to download from the remote zip file.
+     * @param downloader The {@link IFileDownloader} to use for downloading.
      * @throws BuildRetrievalError
      * @throws IOException
      */
-    public void downloadFiles(File destDir, List<CentralDirectoryInfo> originalFiles)
+    public void downloadFiles(
+            File destDir, List<CentralDirectoryInfo> originalFiles, IFileDownloader downloader)
             throws BuildRetrievalError, IOException {
         long startTime = System.currentTimeMillis();
         final TracePropagatingExecutorService service =
@@ -259,7 +250,7 @@ public class RemoteZip {
                             if (collection.getStartOffset() + downloadedSize > mFileSize) {
                                 downloadedSize = mFileSize - collection.getStartOffset();
                             }
-                            mDownloader.downloadFile(
+                            downloader.downloadFile(
                                     mRemoteFilePath,
                                     partialZipFile,
                                     collection.getStartOffset(),

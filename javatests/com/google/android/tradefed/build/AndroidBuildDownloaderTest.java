@@ -29,9 +29,9 @@ import org.mockito.stubbing.Answer;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.nio.file.Files;
 import java.security.GeneralSecurityException;
 import java.util.Arrays;
 import java.util.List;
@@ -327,9 +327,9 @@ public class AndroidBuildDownloaderTest {
 
     @Test
     public void testCleanupRemoteZipCache() throws Exception {
-        RemoteZip remoteZip1 = new RemoteZip("fiel1", 0, null);
+        RemoteZip remoteZip1 = new RemoteZip("file1", 0);
         remoteZip1.setLastAccess(System.currentTimeMillis() - 24 * 3600 * 1000);
-        RemoteZip remoteZip2 = new RemoteZip("fiel2", 0, null);
+        RemoteZip remoteZip2 = new RemoteZip("file2", 0);
         AndroidBuildDownloader.REMOTE_ZIP_CACHE.putIfAbsent(
                 remoteZip1.getRemoteFilePath(), remoteZip1);
         AndroidBuildDownloader.REMOTE_ZIP_CACHE.putIfAbsent(

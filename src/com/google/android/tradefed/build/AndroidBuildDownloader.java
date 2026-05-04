@@ -206,19 +206,15 @@ public class AndroidBuildDownloader implements IFileDownloader, AutoCloseable {
                 }
                 boolean useZip64 = getHostOptions().getUseZip64InPartialDownload();
                 remoteZip =
-                        new RemoteZip(
-                                remoteFilePath, fileSize, this, useZip64, mUsePartialDownloadCache);
+                        new RemoteZip(remoteFilePath, fileSize, useZip64, mUsePartialDownloadCache);
                 REMOTE_ZIP_CACHE.putIfAbsent(remoteFilePath, remoteZip);
 
                 // TODO(dshi): Find a better way to periodically clean up the cache.
                 cleanupRemoteZipCache();
             }
         }
-        // RemoteZip is cached and may be reusing a closed downloader, update it with currently
-        // active downloader.
-        remoteZip.setDownloader(this);
         remoteZip.setLastAccess(System.currentTimeMillis());
-        List<CentralDirectoryInfo> allEntries = remoteZip.getZipEntries();
+        List<CentralDirectoryInfo> allEntries = remoteZip.getZipEntries(this);
 
         // Filter entries with the given include and exclude filters.
         List<CentralDirectoryInfo> matchedEntries = Collections.synchronizedList(new ArrayList<>());
@@ -287,7 +283,7 @@ public class AndroidBuildDownloader implements IFileDownloader, AutoCloseable {
             int partialDownloadAttempt = 0;
             while (true) {
                 try {
-                    remoteZip.downloadFiles(destDir, files);
+                    remoteZip.downloadFiles(destDir, files, this);
                     break;
                 } catch (BuildRetrievalError | IOException e) {
                     // Allow partial downloading retry for PARTIAL_DOWNLOAD_MAX_RETRIES times

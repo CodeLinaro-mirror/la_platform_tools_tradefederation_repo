@@ -99,10 +99,9 @@ public class RemoteZipTest {
         try {
             destDir = FileUtil.createTempDir("test");
 
-            RemoteZip remoteZip =
-                    new RemoteZip(REMOTE_FILE, mZipFileSize, mDownloader, false, false);
+            RemoteZip remoteZip = new RemoteZip(REMOTE_FILE, mZipFileSize, false, false);
 
-            List<CentralDirectoryInfo> entries = remoteZip.getZipEntries();
+            List<CentralDirectoryInfo> entries = remoteZip.getZipEntries(mDownloader);
 
             assertEquals(13, entries.size());
             assertTrue(mExpectedEntries.containsAll(entries));
@@ -121,9 +120,8 @@ public class RemoteZipTest {
         File destDir = null;
         try {
             destDir = FileUtil.createTempDir("test");
-            RemoteZip remoteZip =
-                    new RemoteZip(REMOTE_FILE, mZipFileSize, mDownloader, true, false);
-            List<CentralDirectoryInfo> entries = remoteZip.getZipEntries();
+            RemoteZip remoteZip = new RemoteZip(REMOTE_FILE, mZipFileSize, true, false);
+            List<CentralDirectoryInfo> entries = remoteZip.getZipEntries(mDownloader);
             assertEquals(13, entries.size());
             assertTrue(mExpectedEntries.containsAll(entries));
         } finally {
@@ -145,9 +143,8 @@ public class RemoteZipTest {
                 }
             }
 
-            RemoteZip remoteZip =
-                    new RemoteZip(REMOTE_FILE, mZipFileSize, mDownloader, false, false);
-            remoteZip.downloadFiles(destDir, files);
+            RemoteZip remoteZip = new RemoteZip(REMOTE_FILE, mZipFileSize, false, false);
+            remoteZip.downloadFiles(destDir, files, mDownloader);
 
             File targetFile = Paths.get(destDir.getPath(), "large_text", "file.txt").toFile();
             assertEquals(4146093769L, FileUtil.calculateCrc32(targetFile));
