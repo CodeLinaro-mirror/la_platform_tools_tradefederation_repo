@@ -60,4 +60,7 @@ public class DeviceProperties {
     public static final String FIRST_API_LEVEL = "ro.product.first_api_level";
     /** property name for the hardware revision. */
     public static final String HARDWARE_REVISION = "ro.revision";
+
+    /** property name for the ro.boot.revision hardware revision. */
+    public static final String HARDWARE_BOOT_REVISION = "ro.boot.revision";
 }

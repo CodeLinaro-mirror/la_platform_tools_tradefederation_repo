@@ -169,6 +169,8 @@ public class TestInvocation implements ITestInvocation {
      */
     private static final String BATTERY_ATTRIBUTE_FORMAT_KEY = "%s-battery-%s";
 
+    private static final String HARDWARE_REVISION_ATTRIBUTE_FORMAT_KEY = "%s-hardware-revision";
+
     public static final String TRADEFED_LOG_NAME = "host_log";
     public static final String TRADEFED_END_HOST_LOG = "end_host_log";
     public static final String TRADEFED_EVENT_LOG = "event-logs";
@@ -302,6 +304,7 @@ public class TestInvocation implements ITestInvocation {
         ((InvocationContext) context).lockAttributes();
         try {
             logDeviceBatteryLevel(context, "initial");
+            logDeviceRevision(context);
             // Run the preInvocationSetup on devices.
             if (!devicePreSetupDone) {
                 invocationPath.runDevicePreInvocationSetup(context, config, listener);
@@ -895,6 +898,48 @@ public class TestInvocation implements ITestInvocation {
                                         testDevice.getSerialNumber(),
                                         event),
                                 batteryLevel.toString());
+            }
+        }
+    }
+
+    /**
+     * Log the hardware revision of each device in the invocation.
+     *
+     * @param context the {@link IInvocationContext} of the invocation.
+     */
+    @VisibleForTesting
+    void logDeviceRevision(IInvocationContext context) {
+        for (ITestDevice testDevice : context.getDevices()) {
+            if (testDevice == null || testDevice.getIDevice() instanceof StubDevice) {
+                CLog.v(
+                        "logDeviceRevision: Skipping hardware revision log for null or stub"
+                                + " device.");
+                continue;
+            }
+            // Skip virtual devices as they don't have physical hardware revisions.
+            if (testDevice instanceof RemoteAndroidVirtualDevice
+                    || testDevice instanceof NestedRemoteDevice) {
+                CLog.d(
+                        "logDeviceRevision: Skipping hardware revision log for virtual"
+                                + " device.");
+                continue;
+            }
+
+            CLog.d("logDeviceRevision: Logging hardware revision for device.");
+            try (CloseableTraceScope ignored = new CloseableTraceScope("log_revision")) {
+                String revision = testDevice.getHardwareRevision();
+                if (Strings.isNullOrEmpty(revision)) {
+                    CLog.d("Failed to get hardware revision for %s", testDevice.getSerialNumber());
+                    continue;
+                }
+                revision = revision.trim();
+                CLog.v("Device revision %s for device %s", revision, testDevice.getSerialNumber());
+                context.getBuildInfo(testDevice)
+                        .addBuildAttribute(
+                                String.format(
+                                        HARDWARE_REVISION_ATTRIBUTE_FORMAT_KEY,
+                                        testDevice.getSerialNumber()),
+                                revision);
             }
         }
     }

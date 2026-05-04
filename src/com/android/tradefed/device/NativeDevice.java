@@ -6789,6 +6789,28 @@ public class NativeDevice
         return null;
     }
 
+    /** {@inheritDoc} */
+    @Override
+    public String getHardwareRevision() {
+        if (getIDevice() instanceof StubDevice) {
+            return null;
+        }
+        if (isStateBootloaderOrFastbootd()) {
+            return null;
+        }
+        CLog.i("getHardwareRevision: Querying hardware revision for %s", getSerialNumber());
+        try {
+            String revision = getPropertyWithRecovery(DeviceProperties.HARDWARE_REVISION, false);
+            if (Strings.isNullOrEmpty(revision)) {
+                revision = getPropertyWithRecovery(DeviceProperties.HARDWARE_BOOT_REVISION, false);
+            }
+            return revision;
+        } catch (DeviceNotAvailableException e) {
+            CLog.w("Failed to query hardware revision for %s: %s", getSerialNumber(), e.toString());
+        }
+        return null;
+    }
+
     private Integer internalGetBattery(long freshnessTime) throws DeviceNotAvailableException {
         synchronized (mBatteryCacheLock) {
             long now = System.currentTimeMillis();

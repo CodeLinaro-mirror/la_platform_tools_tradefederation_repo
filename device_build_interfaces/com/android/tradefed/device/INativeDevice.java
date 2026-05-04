@@ -1916,6 +1916,9 @@ public interface INativeDevice {
     /** Returns the current battery level of a device or Null if battery level unavailable. */
     public Integer getBattery();
 
+    /** Returns the hardware revision of the device or Null if hardware revision unavailable. */
+    public String getHardwareRevision();
+
     /**
      * Returns a {@link Future} to query the battery level of the device.
      *
