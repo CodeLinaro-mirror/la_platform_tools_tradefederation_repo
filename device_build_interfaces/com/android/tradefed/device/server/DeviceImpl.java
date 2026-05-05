@@ -308,7 +308,9 @@ public final class DeviceImpl implements IDevice {
     @NonNull
     @Override
     public ListenableFuture<String> getSystemProperty(@NonNull String name) {
-        return mPropFetcher.getProperty(name);
+        SettableFuture<String> future = SettableFuture.create();
+        future.set(getProperty(name));
+        return future;
     }
 
     @Override
