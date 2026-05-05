@@ -19,6 +19,7 @@ import com.android.tradefed.config.IConfiguration;
 import com.android.tradefed.config.IDeviceConfiguration;
 import com.android.tradefed.targetprep.ITargetPreparer;
 import com.android.tradefed.targetprep.RunOnPccSandboxTargetPreparer;
+import com.android.tradefed.targetprep.TestAppInstallSetup;
 
 import java.util.List;
 
@@ -38,7 +39,18 @@ public class RunOnPccSandboxHandler implements IModuleParameterHandler {
             List<ITargetPreparer> preparers = deviceConfig.getTargetPreparers();
             preparers.add(new RunOnPccSandboxTargetPreparer());
 
-            // todo (b/509502959): pcc apk swapping
+            for (ITargetPreparer preparer : preparers) {
+                if (preparer instanceof TestAppInstallSetup) {
+                    ((TestAppInstallSetup) preparer)
+                            .transformTestFileNames(
+                                    name -> {
+                                        if (name.endsWith(".apk") && !name.endsWith("-pcc.apk")) {
+                                            return name.replace(".apk", "-pcc.apk");
+                                        }
+                                        return name;
+                                    });
+                }
+            }
         }
     }
 

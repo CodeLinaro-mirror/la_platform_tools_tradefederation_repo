@@ -15,16 +15,21 @@
  */
 package com.android.tradefed.testtype.suite.params;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import com.android.tradefed.config.Configuration;
 import com.android.tradefed.config.IConfiguration;
 import com.android.tradefed.targetprep.RunOnPccSandboxTargetPreparer;
+import com.android.tradefed.targetprep.suite.SuiteApkInstaller;
 
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
+
+import java.io.File;
+import java.util.List;
 
 /** Unit tests for {@link RunOnPccSandboxHandler}. */
 @RunWith(JUnit4.class)
@@ -42,9 +47,18 @@ public class RunOnPccSandboxHandlerTest {
     @Test
     public void testAddParameterSpecificConfig() {
 
+        SuiteApkInstaller installer = new SuiteApkInstaller();
+        installer.addTestFileName("test.apk");
+        mConfiguration.getDeviceConfig().get(0).getTargetPreparers().add(installer);
+
         mHandler.addParameterSpecificConfig(mConfiguration);
+
         assertTrue(
-                mConfiguration.getTargetPreparers().get(0)
+                mConfiguration.getTargetPreparers().get(1)
                         instanceof RunOnPccSandboxTargetPreparer);
+
+        List<File> apks = installer.getTestsFileName();
+        assertEquals(1, apks.size());
+        assertEquals("test-pcc.apk", apks.get(0).getName());
     }
 }

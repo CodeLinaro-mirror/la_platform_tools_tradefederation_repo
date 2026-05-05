@@ -59,6 +59,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -291,6 +292,27 @@ public class TestAppInstallSetup extends BaseTargetPreparer
     @VisibleForTesting
     void clearSplitApkFileNames() {
         mSplitApkFileNames.clear();
+    }
+
+    /**
+     * Transformation of the APK names to be installed.
+     *
+     * @param transformer A {@link Function} to transform the APK names.
+     */
+    public void transformTestFileNames(Function<String, String> transformer) {
+        if (!mTestFiles.isEmpty()) {
+            List<File> transformed = new ArrayList<>();
+            for (File apk : mTestFiles) {
+                String name = apk.getName();
+                String transformedName = transformer.apply(name);
+                if (!name.equals(transformedName)) {
+                    transformed.add(new File(transformedName));
+                } else {
+                    transformed.add(apk);
+                }
+            }
+            mTestFiles = transformed;
+        }
     }
 
     /** Returns a copy of the list of specified test apk names. */
