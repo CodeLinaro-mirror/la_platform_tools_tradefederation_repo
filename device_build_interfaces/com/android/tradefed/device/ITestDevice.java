@@ -797,6 +797,16 @@ public interface ITestDevice extends INativeDevice {
     public Set<String> getInstalledPackageNames() throws DeviceNotAvailableException;
 
     /**
+     * Fetch the system SDK libraries present on the device.
+     *
+     * @return {@link Set} of {@link String} library names currently present on the device.
+     * @throws DeviceNotAvailableException
+     */
+    public default Set<String> getSystemSdkLibraries() throws DeviceNotAvailableException {
+        throw new UnsupportedOperationException("No support for Package Manager's features");
+    }
+
+    /**
      * Query the device for a given package name to check if it's currently installed or not.
      *
      * @return True if the package is reported as installed. False otherwise.

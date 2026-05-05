@@ -430,6 +430,7 @@ import com.android.tradefed.testtype.suite.module.MaxSdkModuleControllerTest;
 import com.android.tradefed.testtype.suite.module.MinApiLevelModuleControllerTest;
 import com.android.tradefed.testtype.suite.module.NativeBridgeModuleControllerTest;
 import com.android.tradefed.testtype.suite.module.PackageInstalledModuleControllerTest;
+import com.android.tradefed.testtype.suite.module.SdkLibraryPresentModuleControllerTest;
 import com.android.tradefed.testtype.suite.module.ShippingApiLevelModuleControllerTest;
 import com.android.tradefed.testtype.suite.params.CompatHandlerTest;
 import com.android.tradefed.testtype.suite.params.InstantAppHandlerTest;
@@ -468,7 +469,6 @@ import com.android.tradefed.util.FileIdleMonitorTest;
 import com.android.tradefed.util.FileUtilTest;
 import com.android.tradefed.util.FixedByteArrayOutputStreamTest;
 import com.android.tradefed.util.FuseUtilTest;
-import com.android.tradefed.util.gcs.GCSFileDownloaderBaseTest;
 import com.android.tradefed.util.GCSFileDownloaderTest;
 import com.android.tradefed.util.GceRemoteCmdFormatterTest;
 import com.android.tradefed.util.GoogleApiClientUtilTest;
@@ -522,6 +522,7 @@ import com.android.tradefed.util.VersionParserTest;
 import com.android.tradefed.util.ZipUtil2Test;
 import com.android.tradefed.util.ZipUtilTest;
 import com.android.tradefed.util.executor.ParallelDeviceExecutorTest;
+import com.android.tradefed.util.gcs.GCSFileDownloaderBaseTest;
 import com.android.tradefed.util.hostmetric.AbstractHostMonitorTest;
 import com.android.tradefed.util.hostmetric.HeapHostMonitorTest;
 import com.android.tradefed.util.image.DeviceImageTrackerTest;
@@ -541,19 +542,19 @@ import com.android.tradefed.util.zip.CentralDirectoryInfoTest;
 import com.android.tradefed.util.zip.MergedZipEntryCollectionTest;
 
 import com.google.android.tradefed.build.AndroidBuildArtifactHelperTest;
-import com.google.android.tradefed.result.CoverageMetadataCollectorTest;
-
 import com.google.android.tradefed.build.AndroidBuildDownloaderTest;
 import com.google.android.tradefed.build.CtsDeviceLaunchControlProviderTest;
 import com.google.android.tradefed.build.CtsLaunchControlProviderTest;
 import com.google.android.tradefed.build.DeviceLaunchControlProviderTest;
-import com.google.android.tradefed.build.LaunchControlProviderTest;
 import com.google.android.tradefed.build.LCUtilTest;
+import com.google.android.tradefed.build.LaunchControlProviderTest;
 import com.google.android.tradefed.build.RemoteBuildInfoTest;
 import com.google.android.tradefed.build.SsoClientHttpHelperTest;
 import com.google.android.tradefed.build.TfLaunchControlProviderTest;
 import com.google.android.tradefed.build.content.LastBuildInfoTest;
 import com.google.android.tradefed.config.remote.AndroidBuildRemoteFileResolverTest;
+import com.google.android.tradefed.result.CoverageMetadataCollectorTest;
+
 import org.junit.runner.RunWith;
 import org.junit.runners.Suite;
 import org.junit.runners.Suite.SuiteClasses;
@@ -1115,6 +1116,7 @@ import org.junit.runners.Suite.SuiteClasses;
     MinApiLevelModuleControllerTest.class,
     NativeBridgeModuleControllerTest.class,
     PackageInstalledModuleControllerTest.class,
+    SdkLibraryPresentModuleControllerTest.class,
     ShippingApiLevelModuleControllerTest.class,
 
     // testtype/suite/params

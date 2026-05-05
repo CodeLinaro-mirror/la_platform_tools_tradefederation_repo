@@ -1482,6 +1482,22 @@ public class TestDevice extends NativeDevice {
         return getInstalledPackageNames(null, null);
     }
 
+    /** {@inheritDoc} */
+    @Override
+    public Set<String> getSystemSdkLibraries() throws DeviceNotAvailableException {
+        Set<String> libraries = new HashSet<>();
+        String output = executeShellCommand("pm list libraries");
+        if (output != null) {
+            for (String line : output.split("\n")) {
+                line = line.trim();
+                if (line.startsWith("library:")) {
+                    libraries.add(line.substring("library:".length()));
+                }
+            }
+        }
+        return libraries;
+    }
+
     // TODO: convert this to use DumpPkgAction
     private Set<String> getInstalledPackageNames(String packageNameSearched, String userId)
             throws DeviceNotAvailableException {

@@ -2492,6 +2492,17 @@ public class TestDeviceTest {
         verifyShellResponse(TestDevice.LIST_PACKAGES_CMD);
     }
 
+    /** Unit test for {@link TestDevice#getSystemSdkLibraries()}. */
+    @Test
+    public void testGetSystemSdkLibraries() throws Exception {
+        final String output = "library:library.a\n" + "library:library.b\n" + "foo:bar\n";
+        injectShellResponse("pm list libraries", output);
+
+        Set<String> actualLibs = mTestDevice.getSystemSdkLibraries();
+        assertThat(actualLibs).containsExactly("library.a", "library.b");
+        verifyShellResponse("pm list libraries");
+    }
+
     /** Unit test for {@link TestDevice#isPackageInstalled(String, String)}. */
     @Test
     public void testIsPackageInstalled() throws Exception {
