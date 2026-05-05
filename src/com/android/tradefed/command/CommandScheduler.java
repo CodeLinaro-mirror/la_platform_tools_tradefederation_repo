@@ -2226,7 +2226,7 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
     @Override
     public synchronized void shutdown(boolean notifyStop) {
         setHostState(HostState.QUITTING);
-        doShutdown();
+        doShutdown(true);
 
         if (notifyStop) {
             String reason = "Tradefed is notified to stop";
@@ -2236,9 +2236,9 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
         }
     }
 
-    private synchronized void doShutdown() {
+    private synchronized void doShutdown(boolean isHardShutdown) {
         assertStarted();
-        if (!isShuttingDown()) {
+        if (isHardShutdown || !isShuttingDown()) {
             CLog.d("initiating shutdown");
             removeAllCommands();
             if (mCommandFileWatcher != null) {
@@ -2260,7 +2260,8 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
             return;
         }
         setHostState(HostState.QUITTING);
-        if (!isShuttingDown()) {
+        // shutdownOnEmpty should still succeed even if stopScheduling was called earlier
+        if (!isShuttingDown() || mStopScheduling) {
             CLog.d("initiating shutdown on empty");
             mShutdownOnEmpty = true;
             mCommandProcessWait.signalEventReceived();
@@ -2335,7 +2336,7 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
 
     private synchronized void shutdownHard(boolean killAdb, String reason, ErrorIdentifier error) {
         setHostState(HostState.KILLING);
-        doShutdown();
+        doShutdown(true);
         CLog.logAndDisplay(LogLevel.WARN, "Stopping invocation threads...");
         for (InvocationThread thread : mInvocationThreadMap.values()) {
             thread.disableReporters();
