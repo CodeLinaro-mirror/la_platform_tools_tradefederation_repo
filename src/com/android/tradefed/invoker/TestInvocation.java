@@ -1203,7 +1203,6 @@ public class TestInvocation implements ITestInvocation {
                 }
             }
             // Create the TestInformation for the invocation
-            // TODO: Use invocation-id in the workfolder name
             Object sharedInfoObject =
                     config.getConfigurationObject(ShardHelper.SHARED_TEST_INFORMATION);
             TestInformation sharedTestInfo = null;
@@ -1213,7 +1212,13 @@ public class TestInvocation implements ITestInvocation {
                 info = TestInformation.createModuleTestInfo(sharedTestInfo, context);
             }
             if (info == null) {
-                File mWorkFolder = FileUtil.createTempDir("tf-workfolder");
+                String invocationId = context.getInvocationId();
+                String iid = invocationId != null ? invocationId : "unknown_inv";
+                String prefix = String.format("tf-workfolder-%s", iid);
+
+                // Sanitize the prefix to avoid invalid path characters just in case
+                prefix = prefix.replaceAll("[^a-zA-Z0-9_-]+", "_");
+                File mWorkFolder = FileUtil.createTempDir(prefix);
                 info =
                         TestInformation.newBuilder()
                                 .setInvocationContext(context)
