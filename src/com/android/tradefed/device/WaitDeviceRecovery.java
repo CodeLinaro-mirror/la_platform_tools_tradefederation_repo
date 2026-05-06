@@ -15,7 +15,6 @@
  */
 package com.android.tradefed.device;
 
-import com.android.ddmlib.AdbCommandRejectedException;
 import com.android.ddmlib.IDevice;
 import com.android.ddmlib.TimeoutException;
 import com.android.helper.aoa.UsbDevice;
@@ -481,18 +480,16 @@ public class WaitDeviceRecovery implements IDeviceRecovery {
                     e.getClass().getSimpleName(), device.getSerialNumber(), e.getMessage());
         } catch (TimeoutException e) {
             CLog.w("failed to reboot %s: timeout", device.getSerialNumber());
-        } catch (AdbCommandRejectedException e) {
+        } catch (DeviceNotAvailableException e) {
             CLog.w(
                     "%s: failed to reboot %s: %s",
                     e.getClass().getSimpleName(), device.getSerialNumber(), e.getMessage());
-            if (e.isDeviceOffline() || e.wasErrorDuringDeviceSelection()) {
-                // If reboot is not attempted, then fail right away
-                throw new DeviceNotAvailableException(
-                        e.getMessage(),
-                        e,
-                        device.getSerialNumber(),
-                        DeviceErrorIdentifier.DEVICE_UNAVAILABLE);
-            }
+            // If reboot is not attempted, then fail right away
+            throw new DeviceNotAvailableException(
+                    e.getMessage(),
+                    e,
+                    device.getSerialNumber(),
+                    DeviceErrorIdentifier.DEVICE_UNAVAILABLE);
         }
     }
 

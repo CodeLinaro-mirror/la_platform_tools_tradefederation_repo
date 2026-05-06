@@ -1342,6 +1342,23 @@ public interface INativeDevice {
     }
 
     /**
+     * Issues a command to reboot the device and returns immediately upon sending the command.
+     *
+     * <p>This method will NOT wait for the device to be available and will NOT trigger recovery on
+     * failure.
+     *
+     * @param reason a reason for this reboot, or {@code null} if no reason is specified.
+     * @throws DeviceNotAvailableException if communication with device is lost before sending
+     *     command.
+     * @throws TimeoutException if command execution times out.
+     * @throws IOException if communication with device fails.
+     */
+    public default void rebootNoRecovery(@Nullable String reason)
+            throws DeviceNotAvailableException, TimeoutException, IOException {
+        throw new UnsupportedOperationException("NOT IMPLEMENTED");
+    }
+
+    /**
      * Reboots the device into fastbootd mode.
      *
      * <p>Blocks until device is in fastbootd mode.

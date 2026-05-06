@@ -270,7 +270,7 @@ public class AdbShimDevice implements IDevice {
     /** {@inheritDoc} */
     @Override
     public void reboot(String into)
-            throws TimeoutException, AdbCommandRejectedException, IOException {
+            throws TimeoutException, DeviceNotAvailableException, IOException {
         throw new IOException("shim");
     }
 

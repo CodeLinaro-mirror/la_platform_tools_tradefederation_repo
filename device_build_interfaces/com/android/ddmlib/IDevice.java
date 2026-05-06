@@ -17,6 +17,7 @@ package com.android.ddmlib;
 
 import com.android.annotations.NonNull;
 import com.android.annotations.Nullable;
+import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.server.SyncService;
 import com.android.tradefed.log.LogUtil.CLog;
 
@@ -842,10 +843,10 @@ public interface IDevice extends IShellEnabledDevice {
      *
      * @param into the bootloader name to reboot into, or null to just reboot the device.
      * @throws TimeoutException in case of timeout on the connection.
-     * @throws AdbCommandRejectedException if adb rejects the command
+     * @throws DeviceNotAvailableException if device is not available after reboot.
      * @throws IOException
      */
-    void reboot(String into) throws TimeoutException, AdbCommandRejectedException, IOException;
+    void reboot(String into) throws TimeoutException, DeviceNotAvailableException, IOException;
 
     /**
      * Ask the adb daemon to become root on the device. This may silently fail, and can only succeed

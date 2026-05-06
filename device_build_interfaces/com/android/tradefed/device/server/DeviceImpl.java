@@ -35,6 +35,7 @@ import com.android.ddmlib.ScreenRecorderOptions;
 import com.android.ddmlib.ShellCommandUnresponsiveException;
 import com.android.ddmlib.SyncException;
 import com.android.ddmlib.TimeoutException;
+import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.INativeDevice;
 import com.android.tradefed.log.Log;
 
@@ -1141,14 +1142,15 @@ public final class DeviceImpl implements IDevice {
         }
     }
 
-    /*
-     * (non-Javadoc)
-     * @see com.android.ddmlib.IDevice#reboot()
-     */
     @Override
     public void reboot(String into)
-            throws TimeoutException, AdbCommandRejectedException, IOException {
-        AdbHelper.reboot(into, AndroidDebugBridge.getSocketAddress(), this);
+            throws TimeoutException, DeviceNotAvailableException, IOException {
+        if (mNativeDevice != null) {
+            mNativeDevice.rebootNoRecovery(into);
+        } else {
+            throw new DeviceNotAvailableException(
+                    "Native device is not available", getSerialNumber());
+        }
     }
 
     @Override

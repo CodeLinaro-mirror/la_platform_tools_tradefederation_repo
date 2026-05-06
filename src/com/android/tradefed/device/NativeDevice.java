@@ -4578,6 +4578,34 @@ public class NativeDevice
         }
     }
 
+    /** {@inheritDoc} */
+    @Override
+    public void rebootNoRecovery(@Nullable String reason)
+            throws DeviceNotAvailableException, TimeoutException, IOException {
+        String[] cmd;
+        if (!Strings.isNullOrEmpty(reason)) {
+            cmd = buildAdbCommand("reboot", reason);
+        } else {
+            cmd = buildAdbCommand("reboot");
+        }
+        CLog.i("Triggering reboot on %s without recovery fallback", getSerialNumber());
+
+        AdbAction adbAction = new AdbAction(getCommandTimeout(), cmd, false, new HashMap<>());
+        try {
+            adbAction.run();
+        } catch (DeviceNotAvailableException | TimeoutException | IOException e) {
+            CLog.w("Failed to trigger reboot on %s: %s", getSerialNumber(), e.getMessage());
+            throw e;
+        }
+
+        if (adbAction.mResult.getStatus() != CommandStatus.SUCCESS) {
+            throw new IOException(
+                    String.format(
+                            "Failed to reboot the device %s. with error: %s",
+                            getSerialNumber(), adbAction.mResult.getStderr().toString()));
+        }
+    }
+
     /**
      * A mode of a reboot.
      *

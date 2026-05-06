@@ -235,10 +235,11 @@ public class StubDevice implements IDevice, Serializable {
     public boolean isOnline() {
         return false;
     }
+
     /** {@inheritDoc} */
     @Override
     public void reboot(String into)
-            throws TimeoutException, AdbCommandRejectedException, IOException {
+            throws TimeoutException, DeviceNotAvailableException, IOException {
         throw new IOException("stub");
     }
     /** {@inheritDoc} */
