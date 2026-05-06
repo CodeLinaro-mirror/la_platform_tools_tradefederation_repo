@@ -519,6 +519,7 @@ import com.android.tradefed.util.TestRunnerUtilTest;
 import com.android.tradefed.util.TimeUtilTest;
 import com.android.tradefed.util.TimeValTest;
 import com.android.tradefed.util.VersionParserTest;
+import com.android.tradefed.util.ZipUtil2Test;
 import com.android.tradefed.util.ZipUtilTest;
 import com.android.tradefed.util.executor.ParallelDeviceExecutorTest;
 import com.android.tradefed.util.hostmetric.AbstractHostMonitorTest;
@@ -1211,6 +1212,7 @@ import org.junit.runners.Suite.SuiteClasses;
     TimeValTest.class,
     VersionParserTest.class,
     ZipUtilTest.class,
+    ZipUtil2Test.class,
 
     // util/executor
     ParallelDeviceExecutorTest.class,
