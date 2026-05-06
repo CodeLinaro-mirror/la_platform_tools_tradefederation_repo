@@ -34,6 +34,7 @@ import static org.mockito.Mockito.verify;
 import com.android.tradefed.build.DeviceBuildInfo;
 import com.android.tradefed.config.OptionSetter;
 import com.android.tradefed.device.ITestDevice;
+import com.android.tradefed.error.HarnessRuntimeException;
 import com.android.tradefed.invoker.ExecutionFiles;
 import com.android.tradefed.invoker.IInvocationContext;
 import com.android.tradefed.invoker.InvocationContext;
@@ -534,6 +535,37 @@ public class MoblyBinaryHostTestTest {
                             "--device_serial=" + DEVICE_SERIAL,
                             "--log_path=" + LOG_PATH,
                         });
+    }
+
+    @Test
+    public void testBuildCommandLineArray_withSeparateOptions() throws Exception {
+        Mockito.doReturn(DEVICE_SERIAL).when(mMockDevice).getSerialNumber();
+        Mockito.doReturn(LOG_PATH).when(mSpyTest).getLogDirAbsolutePath();
+        List<String> hostOptions = Arrays.asList("--host-option");
+        List<String> testOptions = Arrays.asList("--mobly-option");
+        Mockito.doReturn(hostOptions).when(mSpyTest).getParOptions();
+        Mockito.doReturn(testOptions).when(mSpyTest).getTestOptions();
+
+        String[] cmdArray = mSpyTest.buildCommandLineArray(BINARY_PATH, null);
+        Truth.assertThat(cmdArray)
+                .isEqualTo(
+                        new String[] {
+                            BINARY_PATH,
+                            "--host-option",
+                            "--",
+                            "--device_serial=" + DEVICE_SERIAL,
+                            "--log_path=" + LOG_PATH,
+                            "--mobly-option"
+                        });
+    }
+
+    @Test(expected = HarnessRuntimeException.class)
+    public void testRun_noDoubleDashWithHostOptions() throws Exception {
+        OptionSetter setter = new OptionSetter(mSpyTest);
+        setter.setOptionValue("no-double-dash", "true");
+        setter.setOptionValue("mobly-par-options", "--host-option");
+
+        mSpyTest.run(mTestInfo, Mockito.mock(ITestInvocationListener.class));
     }
 
     @Test

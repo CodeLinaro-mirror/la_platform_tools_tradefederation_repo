@@ -15,7 +15,6 @@
  */
 package com.android.tradefed.testtype.mobly;
 
-import com.google.common.annotations.VisibleForTesting;
 import com.android.tradefed.build.IBuildInfo;
 import com.android.tradefed.config.ConfigurationException;
 import com.android.tradefed.config.GlobalConfiguration;
@@ -24,11 +23,13 @@ import com.android.tradefed.config.OptionClass;
 import com.android.tradefed.config.OptionCopier;
 import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.error.HarnessRuntimeException;
+import com.android.tradefed.invoker.ExecutionFiles;
 import com.android.tradefed.invoker.TestInformation;
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.metrics.proto.MetricMeasurement.Metric;
 import com.android.tradefed.result.FailureDescription;
 import com.android.tradefed.result.ITestInvocationListener;
+import com.android.tradefed.result.error.InfraErrorIdentifier;
 import com.android.tradefed.result.error.TestErrorIdentifier;
 import com.android.tradefed.result.proto.TestRecordProto.FailureStatus;
 import com.android.tradefed.testtype.IBuildReceiver;
@@ -45,6 +46,8 @@ import com.android.tradefed.util.Pair;
 import com.android.tradefed.util.PythonVirtualenvHelper;
 import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.StreamUtil;
+
+import com.google.common.annotations.VisibleForTesting;
 
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.env.EnvScalarConstructor;
@@ -72,8 +75,6 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.stream.Collectors;
-
-import com.android.tradefed.invoker.ExecutionFiles;
 
 /** Host test meant to run a mobly python binary file from the Android Build system (Soong) */
 @OptionClass(alias = "mobly-host")
@@ -106,8 +107,17 @@ public class MoblyBinaryHostTest
 
     @Option(
             name = "mobly-options",
-            description = "Option string to be passed to the binary when running")
+            description = "Option string to be passed to the binary when running.")
     private List<String> mTestOptions = new ArrayList<>();
+
+    @Option(
+            name = "mobly-par-options",
+            description =
+                    "Options to pass to the Mobly PAR binary itself, before the '--' separator. "
+                            + "These options are placed before any options specified in "
+                            + "'mobly-options'. This option is not compatible with "
+                            + "'no-double-dash' enabled.")
+    private List<String> mParOptions = new ArrayList<>();
 
     @Option(
             name = "mobly-config-file-name",
@@ -261,6 +271,11 @@ public class MoblyBinaryHostTest
             PythonVirtualenvHelper.activate(getRunUtil(), venvDir);
         } else {
             CLog.d("No virtualenv configured.");
+        }
+        if (mNoDoubleDash && !getParOptions().isEmpty()) {
+            throw new HarnessRuntimeException(
+                    "Cannot use 'mobly-par-options' with 'no-double-dash' enabled.",
+                    InfraErrorIdentifier.OPTION_CONFIGURATION_ERROR);
         }
         setConfigPathFromTestInfo(testInfo);
         for (File parFile : parFilesList) {
@@ -772,6 +787,7 @@ public class MoblyBinaryHostTest
             String filePath, String configPath, List<String> tests) {
         List<String> commandLine = new ArrayList<>();
         commandLine.add(filePath);
+        commandLine.addAll(getParOptions());
         if (!mNoDoubleDash) {
             commandLine.add("--");
         }
@@ -808,6 +824,11 @@ public class MoblyBinaryHostTest
     @VisibleForTesting
     List<String> getTestOptions() {
         return mTestOptions;
+    }
+
+    @VisibleForTesting
+    List<String> getParOptions() {
+        return mParOptions;
     }
 
     @VisibleForTesting
