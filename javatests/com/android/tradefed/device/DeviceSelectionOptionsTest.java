@@ -18,12 +18,10 @@ package com.android.tradefed.device;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.android.ddmlib.IDevice;
-import com.android.ddmlib.IShellOutputReceiver;
 import com.android.tradefed.config.ArgsOptionParser;
 import com.android.tradefed.config.ConfigurationException;
 import com.android.tradefed.config.OptionSetter;
@@ -36,7 +34,6 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
 import org.mockito.Mock;
-import org.mockito.Mockito;
 import org.mockito.MockitoAnnotations;
 
 /** Unit tests for {@link DeviceSelectionOptions}. */
@@ -628,25 +625,7 @@ public class DeviceSelectionOptionsTest {
 
     private DeviceSelectionOptions mockBatteryTemperatureCheck(
             Integer batteryTemp, Integer maxBatteryTemp, Boolean required) throws Exception {
-        // Mock out the execution of executeShellCommand
-        String dumpsysOutput = "";
-
-        if (batteryTemp != 0) {
-            dumpsysOutput = String.format(DUMPSYS_BATTERY_OUTPUT_TEMPLATE, batteryTemp * 10);
-        }
-
-        final String dumpsysMock = dumpsysOutput;
-        doAnswer(
-                        invocation -> {
-                            IShellOutputReceiver receiver =
-                                    (IShellOutputReceiver) invocation.getArgument(1);
-                            byte[] inputData = dumpsysMock.getBytes();
-                            receiver.addOutput(inputData, 0, inputData.length);
-                            receiver.flush();
-                            return null;
-                        })
-                .when(mMockDevice)
-                .executeShellCommand(Mockito.contains("dumpsys battery"), Mockito.any());
+        when(mMockDevice.getBatteryTemperature()).thenReturn(batteryTemp);
 
         mDeviceSelection.setMaxBatteryTemperature(maxBatteryTemp);
         mDeviceSelection.setRequireBatteryTemperatureCheck(required);

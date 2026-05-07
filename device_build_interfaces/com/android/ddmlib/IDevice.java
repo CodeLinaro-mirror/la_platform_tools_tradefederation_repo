@@ -938,6 +938,15 @@ public interface IDevice extends IShellEnabledDevice {
     Future<Integer> getBattery(long freshnessTime, @NonNull TimeUnit timeUnit);
 
     /**
+     * Return the device's battery temperature, in degrees celsius.
+     *
+     * @return the battery temperature or 0 if it could not be retrieved
+     */
+    default Integer getBatteryTemperature() {
+        return 0;
+    }
+
+    /**
      * Returns the ABIs supported by this device. The ABIs are sorted in preferred order, with the
      * first ABI being the most preferred.
      *

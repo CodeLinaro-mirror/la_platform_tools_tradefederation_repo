@@ -604,8 +604,7 @@ public class DeviceSelectionOptions implements IDeviceSelection {
                 }
 
                 // Extract the temperature from the file
-                BatteryTemperature temp = new BatteryTemperature();
-                Integer deviceBatteryTemp = temp.getBatteryTemperature(device);
+                Integer deviceBatteryTemp = device.getBatteryTemperature();
 
                 if (deviceBatteryTemp <= 0) {
                     // Couldn't determine battery temp when that check is required; reject device

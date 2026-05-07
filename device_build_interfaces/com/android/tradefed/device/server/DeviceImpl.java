@@ -64,6 +64,8 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** A Device. It can be a physical device or an emulator. */
 public final class DeviceImpl implements IDevice {
@@ -1209,6 +1211,64 @@ public final class DeviceImpl implements IDevice {
             return mNativeDevice.getBattery(freshnessTime, timeUnit);
         }
         return Futures.immediateFuture(null);
+    }
+
+    /**
+     * Return the device's battery temperature, in degrees celsius.
+     *
+     * @return the battery temperature or 0 if it could not be retrieved
+     */
+    @Override
+    public Integer getBatteryTemperature() {
+        if (mNativeDevice != null) {
+            DumpsysBatteryTemperatureReceiver receiver = new DumpsysBatteryTemperatureReceiver();
+            try {
+                mNativeDevice.executeShellV2Command("dumpsys battery", receiver);
+            } catch (DeviceNotAvailableException e) {
+                return 0;
+            }
+            return receiver.getDeviceBatteryTemp();
+        } else {
+            return 0;
+        }
+    }
+
+    private class DumpsysBatteryTemperatureReceiver extends MultiLineReceiver {
+        /*
+         * The temperature is printed as numeric value in tenths of a degree, i.e.
+         * 512 indicates 51.2°C.
+         */
+        private static final int DUMPSYS_BATTERY_TEMP_SCALE = 10;
+
+        /* The temperature is listed on a single line, like "temperature: 512" */
+        private final Pattern mBatteryPattern = Pattern.compile("temperature: ([0-9]+)");
+
+        private int mDeviceBatteryTemp = 0;
+
+        public int getDeviceBatteryTemp() {
+            return mDeviceBatteryTemp;
+        }
+
+        @Override
+        public boolean isCancelled() {
+            return false;
+        }
+
+        @Override
+        public void processNewLines(String[] lines) {
+            for (String line : lines) {
+                Matcher m = mBatteryPattern.matcher(line);
+                if (m.find()) {
+                    String tempString = m.group(1);
+                    try {
+                        mDeviceBatteryTemp = Integer.parseInt(tempString);
+                        mDeviceBatteryTemp /= DUMPSYS_BATTERY_TEMP_SCALE;
+                    } catch (NumberFormatException e) {
+                        // Failed to get the number
+                    }
+                }
+            }
+        }
     }
 
     @NonNull
