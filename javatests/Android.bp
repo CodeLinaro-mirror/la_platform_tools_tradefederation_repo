@@ -70,8 +70,6 @@ tradefed_java_library_host {
         "truth",
         "loganalysis",
         "perfetto_trace-full",
-        // Needed due to b/505373839
-        "jspecify",
     ],
 
     manifest: "MANIFEST.mf",
