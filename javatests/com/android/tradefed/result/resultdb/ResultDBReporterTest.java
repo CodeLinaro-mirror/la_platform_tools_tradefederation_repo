@@ -370,13 +370,13 @@ public class ResultDBReporterTest {
     @Test
     public void createLocalInvocation_customRealm() throws Exception {
         mOption.setOptionValue("create-local-invocation", "true");
-        mOption.setOptionValue("realm", "partner:custom-realm");
 
         BuildInfo info = new BuildInfo("1", "target_1");
         info.setBuildBranch("test-branch");
         info.setBuildFlavor("test-flavor");
         mSimulator
                 .withBuildInfo(info)
+                .withInvocationAttribute("resultdb_realm", "partner:custom-realm")
                 .withTest("com.google.ExampleClass", "testExampleMethod")
                 .simulateInvocation(mReporter);
 

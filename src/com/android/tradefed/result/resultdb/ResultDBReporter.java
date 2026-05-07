@@ -78,7 +78,6 @@ public class ResultDBReporter
     @Option(name = "enable-al-test-properties")
     protected boolean mEnableAlTestProperties = false;
 
-    @Option(name = "realm", description = "The realm to use for ResultDB reporting")
     private String mRealm = "android:ants-experiment";
 
     // Invocation context for the tradefed invocation.
@@ -208,6 +207,10 @@ public class ResultDBReporter
         if (mDisable) {
             CLog.i("ResultDBReporter is disabled");
             return;
+        }
+        String realm = context.getAttribute("resultdb_realm");
+        if (!Strings.isNullOrEmpty(realm)) {
+            mRealm = realm;
         }
         mIsStaging = isStaging(context);
         mContext = context;
