@@ -664,14 +664,16 @@ public final class DeviceImpl implements IDevice {
                     AdbCommandRejectedException,
                     ShellCommandUnresponsiveException,
                     IOException {
-        AdbHelper.executeRemoteCommand(
-                AndroidDebugBridge.getSocketAddress(),
-                command,
-                this,
-                receiver,
-                maxTimeout,
-                maxTimeToOutputResponse,
-                maxTimeUnits);
+        if (mNativeDevice != null) {
+            try {
+                mNativeDevice.executeShellV2CommandNoRecovery(
+                        command, receiver, maxTimeout, maxTimeToOutputResponse, maxTimeUnits);
+                return;
+            } catch (DeviceNotAvailableException e) {
+                throw new AdbCommandRejectedException(e.getMessage());
+            }
+        }
+        throw new AdbCommandRejectedException("NativeDevice not available");
     }
 
     @Override

@@ -354,6 +354,30 @@ public interface INativeDevice {
     }
 
     /**
+     * Executes an adb shell command directly, without wrapping it in performDeviceAction.
+     *
+     * @param command the adb shell command to run
+     * @param receiver the {@link IShellOutputReceiver} to direct shell output to.
+     * @param maxTimeout the maximum timeout for the command to complete; unit as specified in
+     *     <code>timeUnit</code>
+     * @param maxTimeToOutputResponse the maximum amount of time during which the command is allowed
+     *     to not output any response; unit as specified in <code>timeUnit</code>
+     * @param timeUnit unit for timeouts
+     * @throws TimeoutException if command fails to output anything
+     * @throws IOException if an I/O error occurs
+     * @throws DeviceNotAvailableException if connection with device is lost
+     */
+    public default void executeShellV2CommandNoRecovery(
+            String command,
+            IShellOutputReceiver receiver,
+            long maxTimeout,
+            long maxTimeToOutputResponse,
+            TimeUnit timeUnit)
+            throws TimeoutException, IOException, DeviceNotAvailableException {
+        throw new UnsupportedOperationException("NOT IMPLEMENTED");
+    }
+
+    /**
      * Executes an adb shell command directly, without wrapping it in performDeviceAction. This is
      * primarily used by the StateMonitor and NativeDeviceStateMonitor to avoid triggering recursive
      * recovery loops.
