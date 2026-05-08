@@ -308,7 +308,7 @@ public class GkiDeviceFlashPreparerTest {
                         eq(
                                 String.format(
                                         "strings %s | grep -E -o -m 1"
-                                            + " '[0-9].[0-9]+.[0-9]+-(android|mainline).*-ab.*'",
+                                            + " '[0-9].[0-9]+.[0-9]+-(android|mainline).*-ab.[0-9]+.*'",
                                         image.getAbsolutePath()))))
                 .thenReturn(result);
 

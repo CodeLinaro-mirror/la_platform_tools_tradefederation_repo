@@ -737,7 +737,7 @@ public class GkiDeviceFlashPreparer extends BaseTargetPreparer implements ILabPr
         String cmd =
                 String.format(
                         "strings %s | grep -E -o -m 1"
-                            + " '[0-9].[0-9]+.[0-9]+-(android|mainline).*-ab.*'",
+                                + " '[0-9].[0-9]+.[0-9]+-(android|mainline).*-ab.[0-9]+.*'",
                         image.getAbsolutePath());
         CommandResult result = getRunUtil().runTimedCmd(300000L, "/bin/bash", "-c", cmd);
         if (!CommandStatus.SUCCESS.equals(result.getStatus())
