@@ -3610,36 +3610,33 @@ public class NativeDevice
         mLastConnectedWifiPsk = null;
     }
 
-    /**
-     * {@inheritDoc}
-     */
+    /** {@inheritDoc} */
     @Override
-    public boolean connectToWifiNetwork(String wifiSsid, String wifiPsk)
+    public WifiConnectionResult connectToWifiNetworkWithResult(String wifiSsid, String wifiPsk)
             throws DeviceNotAvailableException {
-        return connectToWifiNetwork(wifiSsid, wifiPsk, false);
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    @Override
-    public boolean connectToWifiNetwork(String wifiSsid, String wifiPsk, boolean scanSsid)
-            throws DeviceNotAvailableException {
-        LinkedHashMap<String, String> ssidToPsk = new LinkedHashMap<>();
-        ssidToPsk.put(wifiSsid, wifiPsk);
-        return connectToWifiNetwork(ssidToPsk, scanSsid);
-    }
-
-    /** {@inheritDoc}f */
-    @Override
-    public boolean connectToWifiNetwork(Map<String, String> wifiSsidToPsk)
-            throws DeviceNotAvailableException {
-        return connectToWifiNetwork(wifiSsidToPsk, false);
+        return connectToWifiNetworkWithResult(wifiSsid, wifiPsk, false);
     }
 
     /** {@inheritDoc} */
     @Override
-    public boolean connectToWifiNetwork(Map<String, String> wifiSsidToPsk, boolean scanSsid)
+    public WifiConnectionResult connectToWifiNetworkWithResult(
+            String wifiSsid, String wifiPsk, boolean scanSsid) throws DeviceNotAvailableException {
+        LinkedHashMap<String, String> ssidToPsk = new LinkedHashMap<>();
+        ssidToPsk.put(wifiSsid, wifiPsk);
+        return connectToWifiNetworkWithResult(ssidToPsk, scanSsid);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public WifiConnectionResult connectToWifiNetworkWithResult(Map<String, String> wifiSsidToPsk)
+            throws DeviceNotAvailableException {
+        return connectToWifiNetworkWithResult(wifiSsidToPsk, false);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public WifiConnectionResult connectToWifiNetworkWithResult(
+            Map<String, String> wifiSsidToPsk, boolean scanSsid)
             throws DeviceNotAvailableException {
         // Clears the last connected wifi network.
         mLastConnectedWifiSsid = null;
@@ -3652,9 +3649,10 @@ public class NativeDevice
         int slotTime = mOptions.getWifiRetryWaitTime();
         int waitTime = 0;
         long startTime = mClock.millis();
+        boolean failedToEnableWifi = false;
         try (CloseableTraceScope ignored = new CloseableTraceScope("connectToWifiNetwork")) {
             for (int i = 1; i <= mOptions.getWifiAttempts(); i++) {
-                boolean failedToEnableWifi = false;
+                failedToEnableWifi = false;
                 for (Map.Entry<String, String> ssidToPsk : wifiSsidToPsk.entrySet()) {
                     String wifiSsid = ssidToPsk.getKey();
                     String wifiPsk = Strings.emptyToNull(ssidToPsk.getValue());
@@ -3688,7 +3686,7 @@ public class NativeDevice
                         mLastConnectedWifiSsid = wifiSsid;
                         mLastConnectedWifiPsk = wifiPsk;
 
-                        return true;
+                        return WifiConnectionResult.SUCCESS;
                     } else if (WifiConnectionResult.FAILED_TO_ENABLE.equals(result)) {
                         CLog.w("Failed to enable wifi");
                         failedToEnableWifi = true;
@@ -3728,7 +3726,9 @@ public class NativeDevice
                     InvocationMetricKey.WIFI_CONNECT_TIME, mClock.millis() - startTime);
             InvocationMetricLogger.addInvocationMetrics(InvocationMetricKey.WIFI_CONNECT_COUNT, 1);
         }
-        return false;
+        return failedToEnableWifi
+                ? WifiConnectionResult.FAILED_TO_ENABLE
+                : WifiConnectionResult.FAILED_TO_CONNECT;
     }
 
     /**
@@ -3745,25 +3745,21 @@ public class NativeDevice
         return wifi.checkConnectivity(mOptions.getConnCheckUrl());
     }
 
-    /**
-     * {@inheritDoc}
-     */
+    /** {@inheritDoc} */
     @Override
-    public boolean connectToWifiNetworkIfNeeded(String wifiSsid, String wifiPsk)
-            throws DeviceNotAvailableException {
-        return connectToWifiNetworkIfNeeded(wifiSsid, wifiPsk, false);
+    public WifiConnectionResult connectToWifiNetworkIfNeededWithResult(
+            String wifiSsid, String wifiPsk) throws DeviceNotAvailableException {
+        return connectToWifiNetworkIfNeededWithResult(wifiSsid, wifiPsk, false);
     }
 
-    /**
-     * {@inheritDoc}
-     */
+    /** {@inheritDoc} */
     @Override
-    public boolean connectToWifiNetworkIfNeeded(String wifiSsid, String wifiPsk, boolean scanSsid)
-            throws DeviceNotAvailableException {
+    public WifiConnectionResult connectToWifiNetworkIfNeededWithResult(
+            String wifiSsid, String wifiPsk, boolean scanSsid) throws DeviceNotAvailableException {
         if (!checkConnectivity())  {
-            return connectToWifiNetwork(wifiSsid, wifiPsk, scanSsid);
+            return connectToWifiNetworkWithResult(wifiSsid, wifiPsk, scanSsid);
         }
-        return true;
+        return WifiConnectionResult.SUCCESS;
     }
 
     /**
@@ -4029,7 +4025,10 @@ public class NativeDevice
 
         // If wifi is still not connected, try to re-connect on our own.
         final String wifiSsid = mLastConnectedWifiSsid;
-        if (!connectToWifiNetworkIfNeeded(mLastConnectedWifiSsid, mLastConnectedWifiPsk)) {
+        WifiConnectionResult result =
+                connectToWifiNetworkIfNeededWithResult(
+                        mLastConnectedWifiSsid, mLastConnectedWifiPsk);
+        if (!WifiConnectionResult.SUCCESS.equals(result)) {
             throw new NetworkNotAvailableException(
                     String.format("Failed to connect to wifi network %s on %s after reboot",
                             wifiSsid, getSerialNumber()));
@@ -4160,34 +4159,7 @@ public class NativeDevice
 
     @Override
     public void reboot(@Nullable String reason) throws DeviceNotAvailableException {
-        // TODO(b/450378054): refactor to call:
-        //
-        //   reboot((RebootDeviceAction) null, reason);
-        //
-        // (it will be done in a separate CL to make it easier to revert in case of breakages)
-        if (isInRebootCallback()) {
-            CLog.d("'%s' action is disabled during reboot callback. Ignoring.", "Reboot");
-            return;
-        }
-        notifyRebootStarted();
-        internalRebootUntilOnline(reason);
-
-        RecoveryMode cachedRecoveryMode = getRecoveryMode();
-        setRecoveryMode(RecoveryMode.ONLINE);
-
-        if (isEncryptionSupported() && isDeviceEncrypted()) {
-            unlockDevice();
-        }
-
-        setRecoveryMode(cachedRecoveryMode);
-
-        try (CloseableTraceScope ignored =
-                new CloseableTraceScope("reboot_waitForDeviceAvailable")) {
-            waitForDeviceAvailable(mOptions.getRebootTimeout());
-        }
-        postBootSetup();
-        postBootWifiSetup();
-        notifyRebootEnded();
+        reboot((RebootDeviceAction) null, reason);
     }
 
     @Override
@@ -4290,30 +4262,7 @@ public class NativeDevice
     private void internalRebootUntilOnline(@Nullable String reason)
             throws DeviceNotAvailableException {
         CLog.v("internalRebootUntilOnline(%s)", reason);
-        // TODO(b/450378054): refactor to call:
-        //
-        //   internalRebootUntilOnline(/* rebootAction= */ null, reason);
-        //   reboot((RebootDeviceAction) null, reason);
-        //
-        // (it will be done in a separate CL to make it easier to revert in case of breakages)
-        long rebootStart = System.currentTimeMillis();
-        try (CloseableTraceScope ignored = new CloseableTraceScope("rebootUntilOnline")) {
-            // Force wait to commit the image before the reboot
-            waitForSnapuserd(SnapuserdWaitPhase.BLOCK_BEFORE_RELEASING);
-            // Invalidate cache before reboots
-            mPropertiesCache.invalidateAll();
-            doReboot(RebootMode.REBOOT_FULL, reason);
-            RecoveryMode cachedRecoveryMode = getRecoveryMode();
-            setRecoveryMode(RecoveryMode.ONLINE);
-            waitForDeviceOnline();
-            enableAdbRoot();
-            setRecoveryMode(cachedRecoveryMode);
-        } finally {
-            InvocationMetricLogger.addInvocationMetrics(
-                    InvocationMetricKey.ADB_REBOOT_TIME, System.currentTimeMillis() - rebootStart);
-            InvocationMetricLogger.addInvocationMetrics(
-                    InvocationMetricKey.ADB_REBOOT_ROUTINE_COUNT, 1);
-        }
+        internalRebootUntilOnline(/* rebootAction= */ null, reason);
     }
 
     private String internalRebootUntilOnline(
@@ -4365,9 +4314,7 @@ public class NativeDevice
         notifyRebootEnded();
     }
 
-    /**
-     * {@inheritDoc}
-     */
+    /** {@inheritDoc} */
     @Override
     public void rebootIntoRecovery() throws DeviceNotAvailableException {
         if (isInRebootCallback()) {
@@ -4378,8 +4325,10 @@ public class NativeDevice
         }
         notifyRebootStarted();
         if (isStateBootloaderOrFastbootd()) {
-            CLog.w("device %s in fastboot when requesting boot to recovery. " +
-                    "Rebooting to userspace first.", getSerialNumber());
+            CLog.w(
+                    "device %s in fastboot when requesting boot to recovery. "
+                            + "Rebooting to userspace first.",
+                    getSerialNumber());
             internalRebootUntilOnline(null);
         }
         doAdbReboot(RebootMode.REBOOT_INTO_RECOVERY, null);
@@ -4389,12 +4338,12 @@ public class NativeDevice
         notifyRebootEnded();
     }
 
-
     /** {@inheritDoc} */
     @Override
     public void rebootIntoSideload() throws DeviceNotAvailableException {
         rebootIntoSideload(false);
     }
+
     /** {@inheritDoc} */
     @Override
     public void rebootIntoSideload(boolean autoReboot) throws DeviceNotAvailableException {
@@ -4544,15 +4493,8 @@ public class NativeDevice
      */
     protected void doAdbReboot(RebootMode rebootMode, @Nullable final String reason)
             throws DeviceNotAvailableException {
-        // TODO(b/450378054): refactor to call:
-        //
-        //   var rebootAction = createRebootDeviceAction(rebootMode, reason);
-        //   doAdbReboot(rebootAction);
-        //
-        // (it will be done in a separate CL to make it easier to revert in case of breakages)
-        getConnection().notifyAdbRebootCalled();
-        DeviceAction rebootAction = createRebootDeviceAction(rebootMode, reason);
-        performDeviceAction("reboot", rebootAction, MAX_RETRY_ATTEMPTS);
+        var rebootAction = createRebootDeviceAction(rebootMode, reason);
+        doAdbReboot(rebootAction);
     }
 
     @VisibleForTesting
@@ -4617,8 +4559,9 @@ public class NativeDevice
         // before the operation
         if (!mStateMonitor.waitForDeviceNotAvailable(time)) {
             // above check is flaky, ignore till better solution is found
-            CLog.w("Did not detect device %s becoming unavailable after %s", getSerialNumber(),
-                    operationDesc);
+            CLog.w(
+                    "Did not detect device %s becoming unavailable after %s",
+                    getSerialNumber(), operationDesc);
             return false;
         }
         return true;
