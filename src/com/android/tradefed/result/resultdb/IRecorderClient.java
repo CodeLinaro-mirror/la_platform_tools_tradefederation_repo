@@ -25,7 +25,7 @@ import com.google.protobuf.FieldMask;
  * Interface for communicating with ResultDB recorder backend. The interface contains methods to
  * create and update work units and upload test results under work unit.
  */
-public interface IRecorderClient {
+public interface IRecorderClient extends AutoCloseable {
 
     /**
      * Enqueue a work unit to report to ResultDB.
@@ -82,4 +82,8 @@ public interface IRecorderClient {
      * ignored.
      */
     public void finalizeUpload();
+
+    /** Closes the client and releases all resources. */
+    @Override
+    public void close();
 }

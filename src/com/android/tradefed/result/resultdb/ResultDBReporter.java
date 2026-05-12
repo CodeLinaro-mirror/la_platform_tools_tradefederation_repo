@@ -359,6 +359,12 @@ public class ResultDBReporter
                 // Make sure we cancel the client, otherwise it will leak a thread since
                 // invocationEnded will skip the finalization.
                 mRecorder.finalizeUpload();
+                try {
+                    mRecorder.close();
+                } catch (Exception ex) {
+                    CLog.e("Error closing recorder: " + ex.getMessage());
+                    CLog.e(ex);
+                }
             }
             mRecorder = null;
             mRootInvocationId = null;
@@ -403,6 +409,12 @@ public class ResultDBReporter
                 // invocationEnded will skip the finalization.
                 mRecorderLegacy.finalizeUpload();
                 mTestArtifactHandler.setUploadQueueFinalized();
+                try {
+                    mRecorderLegacy.close();
+                } catch (Exception ex) {
+                    CLog.e("Error closing legacy recorder: " + ex.getMessage());
+                    CLog.e(ex);
+                }
             }
             mRecorderLegacy = null;
             mInvocationId = null;
@@ -436,25 +448,44 @@ public class ResultDBReporter
         if (mDisable) {
             return;
         }
-        if (mRecorderLegacy != null) {
-            mRecorderLegacy.finalizeUpload();
-            mTestArtifactHandler.setUploadQueueFinalized();
-            if (mManageInvocation) {
-                mRecorderLegacy.finalizeInvocation();
+        try {
+            if (mRecorderLegacy != null) {
+                mRecorderLegacy.finalizeUpload();
+                mTestArtifactHandler.setUploadQueueFinalized();
+                if (mManageInvocation) {
+                    mRecorderLegacy.finalizeInvocation();
+                }
             }
-        }
-        if (mRecorder != null) {
-            mRecorder.finalizeUpload();
-            if (mManageInvocation) {
-                mRecorder.updateWorkUnit(
-                        WorkUnit.newBuilder()
-                                .setName(
-                                        String.format(
-                                                "rootInvocations/%s/workUnits/root",
-                                                mRootInvocationId))
-                                .setState(WorkUnit.State.SUCCEEDED)
-                                .build(),
-                        FieldMask.newBuilder().addPaths("state").build());
+            if (mRecorder != null) {
+                mRecorder.finalizeUpload();
+                if (mManageInvocation) {
+                    mRecorder.updateWorkUnit(
+                            WorkUnit.newBuilder()
+                                    .setName(
+                                            String.format(
+                                                    "rootInvocations/%s/workUnits/root",
+                                                    mRootInvocationId))
+                                    .setState(WorkUnit.State.SUCCEEDED)
+                                    .build(),
+                            FieldMask.newBuilder().addPaths("state").build());
+                }
+            }
+        } finally {
+            if (mRecorderLegacy != null) {
+                try {
+                    mRecorderLegacy.close();
+                } catch (Exception e) {
+                    CLog.e("Error closing legacy recorder: " + e.getMessage());
+                    CLog.e(e);
+                }
+            }
+            if (mRecorder != null) {
+                try {
+                    mRecorder.close();
+                } catch (Exception e) {
+                    CLog.e("Error closing recorder: " + e.getMessage());
+                    CLog.e(e);
+                }
             }
         }
         CLog.logAndDisplay(LogLevel.INFO, "Result links: %s", String.join(", ", getResultLinks()));

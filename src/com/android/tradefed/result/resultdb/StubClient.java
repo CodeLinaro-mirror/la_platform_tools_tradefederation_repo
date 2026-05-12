@@ -128,4 +128,9 @@ class StubClient implements IRecorderClient, IRecorderClientLegacy {
     public void finalizeUpload() {
         // Do nothing.
     }
+
+    @Override
+    public void close() {
+        // Do nothing for stub.
+    }
 }

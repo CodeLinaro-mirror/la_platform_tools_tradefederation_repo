@@ -24,7 +24,7 @@ import com.android.resultdb.proto.TestResult;
  * create and update invocations and upload test results under invocation. This the legacy structure
  * of reporting test results to ResultDB. New code should use {@link IRecorderClient} instead.
  */
-public interface IRecorderClientLegacy {
+public interface IRecorderClientLegacy extends AutoCloseable {
 
     /**
      * Finalize the invocation. This method should be called after all test results and artifacts
@@ -60,4 +60,8 @@ public interface IRecorderClientLegacy {
      * calls after this method will be ignored.
      */
     public void finalizeUpload();
+
+    /** Closes the client and releases all resources. */
+    @Override
+    public void close();
 }

@@ -39,7 +39,9 @@ import io.grpc.auth.MoreCallCredentials;
 import java.io.IOException;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 /** ResultDB recorder client that uploads test results to ResultDB legacy invocation. */
 public class RecorderClientLegacy implements IRecorderClientLegacy {
@@ -57,6 +59,9 @@ public class RecorderClientLegacy implements IRecorderClientLegacy {
     private final Credentials mCredentials;
     public static final int SERVER_PORT = 443;
 
+    private final ManagedChannel mChannel;
+    private final ExecutorService mExecutorService;
+
     private final BatchChannel<TestResult> mTestResultChannel;
     private final BatchChannel<Artifact> mArtifactChannel;
 
@@ -66,12 +71,13 @@ public class RecorderClientLegacy implements IRecorderClientLegacy {
         } catch (IOException e) {
             throw new RuntimeException("Failed to get application default credentials", e);
         }
-        ManagedChannel channel =
+        mExecutorService = Executors.newCachedThreadPool();
+        mChannel =
                 ManagedChannelBuilder.forAddress(getServerAddress(isStaging), SERVER_PORT)
-                        .executor(Executors.newCachedThreadPool())
+                        .executor(mExecutorService)
                         .build();
         RecorderGrpc.RecorderBlockingStub stub =
-                RecorderGrpc.newBlockingStub(channel)
+                RecorderGrpc.newBlockingStub(mChannel)
                         .withCallCredentials(MoreCallCredentials.from(mCredentials))
                         .withInterceptors(
                                 new UpdateTokenInterceptor(
@@ -163,6 +169,22 @@ public class RecorderClientLegacy implements IRecorderClientLegacy {
             mArtifactChannel.finalizeUpload();
         } catch (InterruptedException e) {
             CLog.e("Failed to finalize result or artifact upload: " + e.getMessage());
+        }
+    }
+
+    @Override
+    public void close() {
+        if (mChannel != null) {
+            mChannel.shutdown();
+            try {
+                mChannel.awaitTermination(30, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                mChannel.shutdownNow();
+                Thread.currentThread().interrupt();
+            }
+        }
+        if (mExecutorService != null) {
+            mExecutorService.shutdownNow();
         }
     }
 
