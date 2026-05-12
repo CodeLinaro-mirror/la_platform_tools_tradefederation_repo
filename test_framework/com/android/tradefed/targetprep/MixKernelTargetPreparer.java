@@ -52,6 +52,8 @@ import java.util.regex.Pattern;
 public class MixKernelTargetPreparer extends BaseTargetPreparer
         implements ILabPreparer, IConfigurationReceiver {
 
+    private static final String GKI_INFO_TXT = "gki-info.txt";
+
     @Option(
             name = "device-file-label",
             description = "The label for the test device that stores device images.")
@@ -370,23 +372,27 @@ public class MixKernelTargetPreparer extends BaseTargetPreparer
     @VisibleForTesting
     protected void validateKernelVersion(File kernelDir, File gkiDir, ITestDevice device)
             throws TargetSetupError {
-        // Find boot image in gkiDir
-        File gkiBootImg = FileUtil.findFile(gkiDir, "boot.*img");
-        File kernelImage = FileUtil.findFile(kernelDir, "Image.*");
-        if (gkiBootImg == null) {
-            CLog.w("Could not find GKI boot image like boot.*img in to validate kernel version.");
-            return;
-        }
-        if (kernelImage == null) {
-            CLog.w("Could not find Kernel image like Image.* to validate kernel version.");
+        // Find gki-info.txt image in gkiDir
+        File gkiInfo = FileUtil.findFile(gkiDir, GKI_INFO_TXT);
+        // Only validate kernel version when gki-info.txt is found
+        if (gkiInfo == null) {
+            CLog.w(
+                    "Will not validate kernel version since %s is not found in gki folder",
+                    GKI_INFO_TXT);
             return;
         }
 
-        String[] gkiBootImgKernelVersion = getKernelVersionFromImage(gkiBootImg);
-        if (gkiBootImgKernelVersion == null) {
+        String[] gkiKernelVersion = getKernelVersionFromImage(gkiInfo);
+        if (gkiKernelVersion == null) {
             throw new TargetSetupError(
-                    "Could not extract kernel version from " + gkiBootImg.getName(),
+                    "Could not extract kernel version from " + gkiInfo.getName(),
                     device.getDeviceDescriptor());
+        }
+
+        File kernelImage = FileUtil.findFile(kernelDir, "Image.*");
+        if (kernelImage == null) {
+            CLog.w("Could not find Kernel image like Image.* to validate kernel version.");
+            return;
         }
 
         String[] kernelImageKernelVersion = getKernelVersionFromImage(kernelImage);
@@ -397,7 +403,7 @@ public class MixKernelTargetPreparer extends BaseTargetPreparer
         }
 
         validateKernelCompatibility(
-                kernelImage.getName(), kernelImageKernelVersion, gkiBootImgKernelVersion, device);
+                kernelImage.getName(), kernelImageKernelVersion, gkiKernelVersion, device);
     }
 
     @VisibleForTesting
@@ -444,8 +450,9 @@ public class MixKernelTargetPreparer extends BaseTargetPreparer
         // For example: 6.12.63-android16-6-gf2758f0da7bc-ab14892992-4k
         String cmd =
                 String.format(
-                        "strings %s | grep -E -o -m 1"
-                                + " '[0-9].[0-9]+.[0-9]+-(android|mainline).*-ab.[0-9]+.*'",
+                        "strings %s | grep -E -o '[0-9].[0-9]+.[0-9]+-(android|mainline).*-ab.*' |"
+                                + " awk 'length($0) > max {max = length($0); line = $0} END {print"
+                                + " line}'",
                         image.getAbsolutePath());
         CommandResult result = getRunUtil().runTimedCmd(300000L, "/bin/bash", "-c", cmd);
         if (!CommandStatus.SUCCESS.equals(result.getStatus())

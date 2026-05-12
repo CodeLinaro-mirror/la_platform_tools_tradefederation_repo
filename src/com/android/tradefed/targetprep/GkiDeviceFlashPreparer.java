@@ -79,6 +79,7 @@ public class GkiDeviceFlashPreparer extends BaseTargetPreparer implements ILabPr
     private static final String E2FSDROID = "bin/e2fsdroid";
     private static final String OTATOOLS_ZIP = "otatools.zip";
     private static final String KERNEL_IMAGE = "Image.gz";
+    private static final String GKI_INFO_TXT = "gki-info.txt";
     // Wait time for device state to stablize in millisecond
     private static final int STATE_STABLIZATION_WAIT_TIME = 10000;
 
@@ -635,10 +636,16 @@ public class GkiDeviceFlashPreparer extends BaseTargetPreparer implements ILabPr
     @VisibleForTesting
     protected void validateKernelVersion(ITestDevice device, IBuildInfo buildInfo, File tmpDir)
             throws TargetSetupError, DeviceNotAvailableException {
-        String[] bootImgKernelVersion = getKernelVersionFromImage(mBootImg);
+        // Only validate kernel version when gki-info.txt is found
+        if (buildInfo.getFile(GKI_INFO_TXT) == null) {
+            CLog.w("Will not validate kernel version since %s is not found", GKI_INFO_TXT);
+            return;
+        }
+        String[] bootImgKernelVersion = getKernelVersionFromImage(buildInfo.getFile(GKI_INFO_TXT));
         if (bootImgKernelVersion == null) {
             throw new TargetSetupError(
-                    "Could not extract kernel version from " + mBootImg.getName(),
+                    "Could not extract kernel version from "
+                            + buildInfo.getFile(GKI_INFO_TXT).getName(),
                     device.getDeviceDescriptor());
         }
 
@@ -736,8 +743,9 @@ public class GkiDeviceFlashPreparer extends BaseTargetPreparer implements ILabPr
         // files. For example: 6.12.63-android16-6-gf2758f0da7bc-ab14892992-4k
         String cmd =
                 String.format(
-                        "strings %s | grep -E -o -m 1"
-                                + " '[0-9].[0-9]+.[0-9]+-(android|mainline).*-ab.[0-9]+.*'",
+                        "strings %s | grep -E -o '[0-9].[0-9]+.[0-9]+-(android|mainline).*-ab.*' |"
+                                + " awk 'length($0) > max {max = length($0); line = $0} END {print"
+                                + " line}'",
                         image.getAbsolutePath());
         CommandResult result = getRunUtil().runTimedCmd(300000L, "/bin/bash", "-c", cmd);
         if (!CommandStatus.SUCCESS.equals(result.getStatus())

@@ -469,8 +469,10 @@ public class MixKernelTargetPreparerTest {
                                 eq("-c"),
                                 eq(
                                         String.format(
-                                                "strings %s | grep -E -o -m 1"
-                                                    + " '[0-9].[0-9]+.[0-9]+-(android|mainline).*-ab.[0-9]+.*'",
+                                                "strings %s | grep -E -o"
+                                                    + " '[0-9].[0-9]+.[0-9]+-(android|mainline).*-ab.*'"
+                                                    + " | awk 'length($0) > max {max = length($0);"
+                                                    + " line = $0} END {print line}'",
                                                 image.getAbsolutePath()))))
                 .thenReturn(result);
 
@@ -528,14 +530,53 @@ public class MixKernelTargetPreparerTest {
         FileUtil.writeToFile(" 5.10.100-android12-9-ab1234567-4k", kernelImg);
         mBuildInfo.setFile("kernel", tmpKernelDir, "0");
         File tmpGkiDir = FileUtil.createTempDir("gki_dir");
-        File bootImg = new File(tmpGkiDir, "boot.img");
-        FileUtil.writeToFile("Linux version 5.10.100-android12-9-ab1234567-4k", bootImg);
+        File gkiInfo = new File(tmpGkiDir, "gki-info.txt");
+        FileUtil.writeToFile("Linux version 5.10.100-android12-9-ab1234567-4k", gkiInfo);
         mBuildInfo.setFile("gki", tmpGkiDir, "0");
 
         try {
             mk.validateKernelVersion(tmpKernelDir, tmpGkiDir, Mockito.mock(ITestDevice.class));
         } finally {
             FileUtil.recursiveDelete(tmpDeviceDir);
+            FileUtil.recursiveDelete(tmpKernelDir);
+            FileUtil.recursiveDelete(tmpGkiDir);
+        }
+    }
+
+    @Test
+    public void testValidateKernelVersion_noGkiInfo() throws Exception {
+        MixKernelTargetPreparer mk = new MixKernelTargetPreparer();
+        File tmpKernelDir = FileUtil.createTempDir("kernel_dir");
+        File tmpGkiDir = FileUtil.createTempDir("gki_dir");
+        try {
+            // Should return early
+            mk.validateKernelVersion(tmpKernelDir, tmpGkiDir, Mockito.mock(ITestDevice.class));
+        } finally {
+            FileUtil.recursiveDelete(tmpKernelDir);
+            FileUtil.recursiveDelete(tmpGkiDir);
+        }
+    }
+
+    @Test
+    public void testValidateKernelVersion_invalidGkiInfo() throws Exception {
+        MixKernelTargetPreparer mk =
+                new MixKernelTargetPreparer() {
+                    @Override
+                    public String[] getKernelVersionFromImage(File image) {
+                        return null;
+                    }
+                };
+        File tmpKernelDir = FileUtil.createTempDir("kernel_dir");
+        File tmpGkiDir = FileUtil.createTempDir("gki_dir");
+        File gkiInfo = new File(tmpGkiDir, "gki-info.txt");
+        FileUtil.writeToFile("invalid", gkiInfo);
+        try {
+            mk.validateKernelVersion(tmpKernelDir, tmpGkiDir, Mockito.mock(ITestDevice.class));
+            Assert.fail("Expected TargetSetupError");
+        } catch (TargetSetupError e) {
+            Assert.assertTrue(
+                    e.getMessage().contains("Could not extract kernel version from gki-info.txt"));
+        } finally {
             FileUtil.recursiveDelete(tmpKernelDir);
             FileUtil.recursiveDelete(tmpGkiDir);
         }

@@ -307,8 +307,10 @@ public class GkiDeviceFlashPreparerTest {
                         eq("-c"),
                         eq(
                                 String.format(
-                                        "strings %s | grep -E -o -m 1"
-                                            + " '[0-9].[0-9]+.[0-9]+-(android|mainline).*-ab.[0-9]+.*'",
+                                        "strings %s | grep -E -o"
+                                            + " '[0-9].[0-9]+.[0-9]+-(android|mainline).*-ab.*' |"
+                                            + " awk 'length($0) > max {max = length($0); line = $0}"
+                                            + " END {print line}'",
                                         image.getAbsolutePath()))))
                 .thenReturn(result);
 
@@ -1149,5 +1151,47 @@ public class GkiDeviceFlashPreparerTest {
         mPreparer.setUp(mTestInfo);
 
         verify(mMockDevice).executeLongFastbootCommand("oem disable-verification");
+    }
+
+    /* Test validateKernelVersion with no gki-info.txt */
+    @Test
+    public void testValidateKernelVersion_noGkiInfo() throws Exception {
+        // Should return early without exception
+        mPreparer.validateKernelVersion(mMockDevice, mBuildInfo, mTmpDir);
+    }
+
+    /* Test validateKernelVersion with gki-info.txt */
+    @Test
+    public void testValidateKernelVersion_withGkiInfo() throws Exception {
+        File gkiInfo = new File(mTmpDir, "gki-info.txt");
+        FileUtil.writeToFile("6.12.63-android16-6-gf2758f0da7bc-ab14892992-4k", gkiInfo);
+        mBuildInfo.setFile("gki-info.txt", gkiInfo, "0");
+
+        // Should succeed as mPreparer override returns a matching version
+        mPreparer.validateKernelVersion(mMockDevice, mBuildInfo, mTmpDir);
+    }
+
+    /* Test validateKernelVersion with invalid gki-info.txt */
+    @Test
+    public void testValidateKernelVersion_invalidGkiInfo() throws Exception {
+        File gkiInfo = new File(mTmpDir, "gki-info.txt");
+        FileUtil.writeToFile("invalid", gkiInfo);
+        mBuildInfo.setFile("gki-info.txt", gkiInfo, "0");
+
+        GkiDeviceFlashPreparer preparer =
+                new GkiDeviceFlashPreparer() {
+                    @Override
+                    public String[] getKernelVersionFromImage(File image) {
+                        return null;
+                    }
+                };
+
+        try {
+            preparer.validateKernelVersion(mMockDevice, mBuildInfo, mTmpDir);
+            fail("TargetSetupError is expected");
+        } catch (TargetSetupError e) {
+            assertTrue(
+                    e.getMessage().contains("Could not extract kernel version from gki-info.txt"));
+        }
     }
 }
