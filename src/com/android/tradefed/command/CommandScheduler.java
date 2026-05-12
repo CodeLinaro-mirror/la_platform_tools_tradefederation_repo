@@ -2226,7 +2226,7 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
     @Override
     public synchronized void shutdown(boolean notifyStop) {
         setHostState(HostState.QUITTING);
-        doShutdown(true);
+        doShutdown(false);
 
         if (notifyStop) {
             String reason = "Tradefed is notified to stop";
@@ -2238,15 +2238,14 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
 
     private synchronized void doShutdown(boolean isHardShutdown) {
         assertStarted();
-        if (isHardShutdown || !isShuttingDown()) {
+        boolean alreadyShuttingDown = mCommandTimer == null || mCommandTimer.isShutdown();
+        if (!alreadyShuttingDown && (isHardShutdown || !mShutdownOnEmpty)) {
             CLog.d("initiating shutdown");
             removeAllCommands();
             if (mCommandFileWatcher != null) {
                 mCommandFileWatcher.cancel();
             }
-            if (mCommandTimer != null) {
-                mCommandTimer.shutdownNow();
-            }
+            mCommandTimer.shutdownNow();
             mCommandProcessWait.signalEventReceived();
         }
         CLog.logAndDisplay(LogLevel.INFO, "Received shutdown request.");
@@ -2260,8 +2259,7 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
             return;
         }
         setHostState(HostState.QUITTING);
-        // shutdownOnEmpty should still succeed even if stopScheduling was called earlier
-        if (!isShuttingDown() || mStopScheduling) {
+        if (!mShutdownOnEmpty && mCommandTimer != null && !mCommandTimer.isShutdown()) {
             CLog.d("initiating shutdown on empty");
             mShutdownOnEmpty = true;
             mCommandProcessWait.signalEventReceived();
