@@ -492,7 +492,10 @@ public class InvocationMetricLogger {
         HO_CALL_RETRY_COUNT("host_orchestrator_call_retry_count", true),
 
         // Permit metrics
-        PERMIT_METRICS("permit_metrics", true)
+        PERMIT_METRICS("permit_metrics", true),
+
+        FUSE_ZIP_MOUNT_METRICS("fuse_zip_mount_metrics", true),
+        FUSE_ZIP_UNMOUNT_METRICS("fuse_zip_unmount_metrics", true)
         ;
 
         private final String mKeyName;
