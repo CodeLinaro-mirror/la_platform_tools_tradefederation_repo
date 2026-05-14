@@ -584,7 +584,6 @@ public class PerfettoGenericPostProcessor extends BasePostProcessor {
             String newKey = String.format("%s_%s", mAllMetricPrefix, metric.getKey());
             finalMetrics.put(newKey, metric.getValue());
         }
-        CLog.d("Perfetto trace metrics: %s", finalMetrics);
         return finalMetrics;
     }
 
