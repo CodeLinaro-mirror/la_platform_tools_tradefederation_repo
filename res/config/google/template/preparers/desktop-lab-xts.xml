@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2025 Google Inc. All Rights Reserved -->
+<configuration description="Preparers for desktop xTS tests in the lab">
+    <!-- b/435557564: Hold a wakelock to prevent tests from putting device to sleep -->
+    <target_preparer class="com.android.tradefed.targetprep.RunCommandTargetPreparer">
+        <option name="run-command" value="cmd power set-wakelock acquire PARTIAL_WAKE_LOCK" />
+        <option name="teardown-command" value="cmd power set-wakelock release PARTIAL_WAKE_LOCK" />
+    </target_preparer>
+    <!-- Also restore the wakelock after reboots -->
+    <option name="post-boot-command" value="cmd power set-wakelock acquire PARTIAL_WAKE_LOCK" />
+    <!-- Intentional empty RunHostCommandTargetPreparer to allow individual tests to specify setup/teardown commands they need.
+         One example use case is AngleAllowlistTraceTest b/409873124 -->
+    <target_preparer class="com.android.tradefed.targetprep.RunHostCommandTargetPreparer" />
+    <!-- Add Ehide Target Preparer disabled by default, so test configs can enable as needed -->
+    <target_preparer class="com.android.tradefed.targetprep.EhideTargetPreparer">
+        <option name="disable" value="true" />
+    </target_preparer>
+
+    <metrics_collector class="com.android.tradefed.device.metric.BluetoothHciSnoopLogCollector">
+        <option name="collect-on-run-ended-only" value="false" />
+        <option name="clean-up" value="true" />
+        <option name="directory-keys" value="/data/misc/bluetooth/testreporting" />
+    </metrics_collector>
+</configuration>
