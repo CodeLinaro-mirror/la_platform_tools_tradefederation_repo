@@ -67,9 +67,8 @@ public class BatchChannel<T> {
                     item = mItemQueue.poll(1000L, TimeUnit.MILLISECONDS);
                 } catch (InterruptedException e) {
                     // Exit if the thread is interrupted.
-                    CLog.e(
-                            "Uploader Service interrupted while polling for %s:%s ",
-                            mItemName, e.getMessage());
+                    CLog.e("Uploader Service interrupted while polling for %s", mItemName);
+                    CLog.e(e);
                     Thread.currentThread().interrupt();
                     return;
                 }
@@ -93,7 +92,8 @@ public class BatchChannel<T> {
                         // are invalid (eg. test identifier is too long).
                         // We need some way to surface this error to avoid silently dropping
                         // test results.
-                        CLog.e("Failed to upload batch %s: %s", mItemName, e.getMessage());
+                        CLog.e("Failed to upload batch %s", mItemName);
+                        CLog.e(e);
                         // continue the loop, upload other batches.
                     }
                 }
@@ -113,7 +113,8 @@ public class BatchChannel<T> {
                 } catch (Exception e) {
                     // We log the error, we just log the error. This means that we will lose the
                     // batch.
-                    CLog.e("Failed to upload final batch %s: %s", mItemName, e.getMessage());
+                    CLog.e("Failed to upload final batch %s", mItemName);
+                    CLog.e(e);
                 }
             }
         }
@@ -162,9 +163,8 @@ public class BatchChannel<T> {
             try {
                 mBatchUploadAction.uploadBatch(ImmutableList.copyOf(chunk));
             } catch (Exception e) {
-                CLog.e(
-                        "Failed to upload chunk during force upload %s: %s",
-                        mItemName, e.getMessage());
+                CLog.e("Failed to upload chunk during force upload %s", mItemName);
+                CLog.e(e);
             }
         }
     }
