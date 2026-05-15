@@ -672,6 +672,7 @@ public class WifiHelper implements IWifiHelper {
             if (!scanResults.isEmpty()) {
                 for (WifiCommandUtil.ScanResult scanResult : scanResults) {
                     if (scanResult.getInfo("SSID").equals(ssid)) {
+                        CLog.d("Found SSID %s. Scan Results:\n%s", ssid, listOutput.getStdout());
                         return WifiCommandUtil.resolveNetworkType(scanResult.getInfo("Flags"));
                     }
                 }
@@ -682,8 +683,6 @@ public class WifiHelper implements IWifiHelper {
         CLog.d("Failed to find scan results after timeout: %d ms", timeout);
         return scanResults.isEmpty() ? null : "";
     }
-
-
 
     /**
      * {@inheritDoc}
