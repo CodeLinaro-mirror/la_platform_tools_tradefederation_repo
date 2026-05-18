@@ -170,6 +170,13 @@ public class CtsDeviceLaunchControlProvider extends DeviceLaunchControlProvider
                             + " disabled. Example: 'android-cts.zip:git_main'")
     private Set<String> mPartialDownloadDisallowList = new HashSet<>();
 
+    @Option(
+            name = "partial-download-allowed-artifacts",
+            description =
+                    "A set of artifacts that have graduated from the partial download experiment"
+                        + " and will use partial download by default. Example: 'android-cts.zip'")
+    private Set<String> mPartialDownloadAllowedArtifacts = new HashSet<>();
+
     private CtsLaunchControlProvider mCtsLcProvider;
     private IFileDownloader mCtsDownloader;
 
@@ -228,6 +235,7 @@ public class CtsDeviceLaunchControlProvider extends DeviceLaunchControlProvider
             mCtsLcProvider.setForceDisablePartialDownloadExperiment(
                     mForceDisablePartialDownloadExperiment);
             mCtsLcProvider.setPartialDownloadDisallowList(mPartialDownloadDisallowList);
+            mCtsLcProvider.setPartialDownloadAllowedArtifacts(mPartialDownloadAllowedArtifacts);
             RemoteBuildInfo ctsBuild = queryCtsBuild(deviceBuild.getBuildId(), mCtsLcProvider);
             if (ctsBuild != null) {
                 if (mCtsLcProvider.getForceCas()) {

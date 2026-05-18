@@ -146,6 +146,13 @@ public class CtsLaunchControlProvider extends LaunchControlProvider
                             + " disabled. Example: 'android-cts.zip:git_main'")
     private Set<String> mPartialDownloadDisallowList = new HashSet<>();
 
+    @Option(
+            name = "partial-download-allowed-artifacts",
+            description =
+                    "A set of artifacts that have graduated from the partial download experiment"
+                        + " and will use partial download by default. Example: 'android-cts.zip'")
+    private Set<String> mPartialDownloadAllowedArtifacts = new HashSet<>();
+
     private Map<String, String> mExtraWithPath = new HashMap<String, String>();
     private List<File> mFileCreated = new ArrayList<File>();
     private final boolean mIsFuseUtilAvailable = getFuseUtil().canMountZip();
@@ -233,6 +240,10 @@ public class CtsLaunchControlProvider extends LaunchControlProvider
 
     public void setPartialDownloadDisallowList(Set<String> partialDownloadDisallowList) {
         mPartialDownloadDisallowList.addAll(partialDownloadDisallowList);
+    }
+
+    public void setPartialDownloadAllowedArtifacts(Set<String> partialDownloadAllowedArtifacts) {
+        mPartialDownloadAllowedArtifacts.addAll(partialDownloadAllowedArtifacts);
     }
 
     public boolean getForceCas() {
@@ -675,33 +686,38 @@ public class CtsLaunchControlProvider extends LaunchControlProvider
                 CLog.d("Partial download disabled for %s by disallow list.", currentArtifactBranch);
                 usePartialDownload = false;
             } else {
-                // Check if the current package is the one being rolled out
-                if (mCtsPackageName.equals(mPartialDownloadRolloutArtifact)
-                        && !mForceDisablePartialDownloadExperiment) {
-                    // For the artifact being rolled out, partial download experiment is on by
-                    // default
-                    CLog.d(
-                            "Partial download experiment enabled by default for rollout artifact %s"
-                                + " on branch %s.",
-                            mCtsPackageName, getBranch());
+                if (mPartialDownloadAllowedArtifacts.contains(mCtsPackageName)) {
+                    // Artifact has graduated and uses partial download by default
+                    CLog.d("Partial download enabled for graduated artifact %s.", mCtsPackageName);
                     usePartialDownload = true;
-                } else {
-                    if (mForceDisablePartialDownloadExperiment
-                            && mCtsPackageName.equals(mPartialDownloadRolloutArtifact)) {
+                } else if (mCtsPackageName.equals(mPartialDownloadRolloutArtifact)) {
+                    // Check if the current package is the one being rolled out
+                    if (!mForceDisablePartialDownloadExperiment) {
+                        // For the artifact being rolled out, partial download experiment is on by
+                        // default
+                        CLog.d(
+                                "Partial download experiment enabled by default for rollout"
+                                    + " artifact %s on branch %s.",
+                                mCtsPackageName, getBranch());
+                        usePartialDownload = true;
+                    } else {
                         CLog.d(
                                 "Partial download experiment force disabled for rollout artifact %s"
                                         + " on branch %s. Falling back to legacy rollout logic.",
                                 mCtsPackageName, getBranch());
                     }
+                }
+
+                if (!usePartialDownload) {
                     // Legacy behavior for other artifacts not yet fully rolled out
                     usePartialDownload = mCtsUsePartialDownload;
-                    if (!usePartialDownload && mApplyDefaultRollout) {
-                        if (mPartialDownloadDefaultRollout.contains(currentArtifactBranch)) {
-                            CLog.d(
-                                    "Apply legacy rollout strategy to partial download for %s",
-                                    currentArtifactBranch);
-                            usePartialDownload = true;
-                        }
+                    if (!usePartialDownload
+                            && mApplyDefaultRollout
+                            && mPartialDownloadDefaultRollout.contains(currentArtifactBranch)) {
+                        CLog.d(
+                                "Apply legacy rollout strategy to partial download for %s",
+                                currentArtifactBranch);
+                        usePartialDownload = true;
                     }
                 }
             }
