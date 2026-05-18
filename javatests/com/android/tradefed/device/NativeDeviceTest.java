@@ -4204,4 +4204,33 @@ public class NativeDeviceTest {
         verify(mMockIDevice).executeShellCommand(Mockito.eq("rm -rf file\\$name"),
                 Mockito.any(), Mockito.anyLong(), Mockito.any());
     }
+
+    @Test
+    public void testGetHardwareRevision_onlyQueriesOnce() throws Exception {
+        final int[] callCount = new int[1];
+        mTestDevice =
+                new TestableAndroidNativeDevice() {
+                    @Override
+                    public CommandResult executeShellV2Command(
+                            String cmd, long timeout, TimeUnit unit, int retry)
+                            throws DeviceNotAvailableException {
+                        if (cmd.contains("getprop ro.revision")) {
+                            callCount[0]++;
+                            CommandResult res = new CommandResult();
+                            res.setStatus(CommandStatus.SUCCESS);
+                            res.setStdout("rev1\n");
+                            return res;
+                        }
+                        return super.executeShellV2Command(cmd, timeout, unit, retry);
+                    }
+                };
+
+        // First call: should query via ADB
+        assertEquals("rev1", mTestDevice.getHardwareRevision());
+        assertEquals(1, callCount[0]);
+
+        // Second call: should return cached value and not call ADB
+        assertEquals("rev1", mTestDevice.getHardwareRevision());
+        assertEquals(1, callCount[0]);
+    }
 }

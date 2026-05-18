@@ -244,6 +244,7 @@ public class NativeDevice
     protected final IDeviceStateMonitor mStateMonitor;
     private TestDeviceState mState = TestDeviceState.ONLINE;
     private String mSerialNumber;
+    private String mHardwareRevision = null;
     private final ReentrantLock mFastbootLock = new ReentrantLock();
     private final ReentrantLock mRecoveryLock = new ReentrantLock();
     private LogcatReceiver mLogcatReceiver;
@@ -314,7 +315,12 @@ public class NativeDevice
     private Integer mHostAdbMajorVersion = null;
     // If we increase the number of props, then increase the cache size of mPropertiesCache.
     private final Set<String> propsToPrefetch =
-            ImmutableSet.of("ro.build.version.sdk", "ro.build.version.codename", "ro.build.id");
+            ImmutableSet.of(
+                    "ro.build.version.sdk",
+                    "ro.build.version.codename",
+                    "ro.build.id",
+                    DeviceProperties.HARDWARE_REVISION,
+                    DeviceProperties.HARDWARE_BOOT_REVISION);
     // Avoid caching any properties in those namespace
     private static final Set<String> NEVER_CACHE_PROPERTIES =
             ImmutableSet.of("vendor.debug", "ro.boot");
@@ -6847,11 +6853,21 @@ public class NativeDevice
         if (isStateBootloaderOrFastbootd()) {
             return null;
         }
+        synchronized (mCacheLock) {
+            if (mHardwareRevision != null) {
+                return mHardwareRevision;
+            }
+        }
         CLog.i("getHardwareRevision: Querying hardware revision for %s", getSerialNumber());
         try {
             String revision = getPropertyWithRecovery(DeviceProperties.HARDWARE_REVISION, false);
             if (Strings.isNullOrEmpty(revision)) {
                 revision = getPropertyWithRecovery(DeviceProperties.HARDWARE_BOOT_REVISION, false);
+            }
+            if (!Strings.isNullOrEmpty(revision)) {
+                synchronized (mCacheLock) {
+                    mHardwareRevision = revision;
+                }
             }
             return revision;
         } catch (DeviceNotAvailableException e) {
