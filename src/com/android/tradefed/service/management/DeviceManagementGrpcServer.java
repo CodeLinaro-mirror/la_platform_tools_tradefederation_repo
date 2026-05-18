@@ -119,20 +119,29 @@ public class DeviceManagementGrpcServer extends DeviceManagementImplBase {
     public void getDevicesStatus(
             GetDevicesStatusRequest request,
             StreamObserver<GetDevicesStatusResponse> responseObserver) {
-        GetDevicesStatusResponse.Builder responseBuilder = GetDevicesStatusResponse.newBuilder();
-        if (request.getDeviceIdList().isEmpty()) {
-            // query device manager for full device descriptor to ensure we get all device props
-            for (DeviceDescriptor descriptor : mDeviceManager.listAllDevices(false)) {
-                responseBuilder.addDeviceStatus(descriptorToStatus(descriptor));
+        long startTime = System.currentTimeMillis();
+        try {
+            GetDevicesStatusResponse.Builder responseBuilder =
+                    GetDevicesStatusResponse.newBuilder();
+            if (request.getDeviceIdList().isEmpty()) {
+                // query device manager for full device descriptor to ensure we get all device props
+                for (DeviceDescriptor descriptor : mDeviceManager.listAllDevices(false)) {
+                    responseBuilder.addDeviceStatus(descriptorToStatus(descriptor));
+                }
+            } else {
+                for (String serial : request.getDeviceIdList()) {
+                    DeviceDescriptor descriptor = mDeviceManager.getDeviceDescriptor(serial);
+                    responseBuilder.addDeviceStatus(descriptorToStatus(descriptor));
+                }
             }
-        } else {
-            for (String serial : request.getDeviceIdList()) {
-                DeviceDescriptor descriptor = mDeviceManager.getDeviceDescriptor(serial);
-                responseBuilder.addDeviceStatus(descriptorToStatus(descriptor));
+            responseObserver.onNext(responseBuilder.build());
+            responseObserver.onCompleted();
+        } finally {
+            long latency = System.currentTimeMillis() - startTime;
+            if (latency > 3000) {
+                CLog.w("getDevicesStatus latency: %d ms", latency);
             }
         }
-        responseObserver.onNext(responseBuilder.build());
-        responseObserver.onCompleted();
     }
 
     @Override
