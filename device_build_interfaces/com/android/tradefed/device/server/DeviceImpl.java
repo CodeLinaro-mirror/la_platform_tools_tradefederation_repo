@@ -270,12 +270,16 @@ public final class DeviceImpl implements IDevice {
     @Nullable
     @Override
     public String getProperty(@NonNull String name) {
-        if (mNativeDevice != null) {
-            try {
-                return mNativeDevice.getProperty(name);
-            } catch (DeviceNotAvailableException e) {
-                // ignore
-            }
+        Map<String, String> properties = mPropFetcher.getProperties();
+        long timeout = properties.isEmpty() ? INITIAL_GET_PROP_TIMEOUT_MS : GET_PROP_TIMEOUT_MS;
+
+        Future<String> future = mPropFetcher.getProperty(name);
+        try {
+            return future.get(timeout, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException
+                | ExecutionException
+                | java.util.concurrent.TimeoutException e) {
+            // ignore
         }
         return null;
     }
