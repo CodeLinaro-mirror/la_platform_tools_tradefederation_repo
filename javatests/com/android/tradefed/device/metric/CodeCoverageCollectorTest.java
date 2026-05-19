@@ -188,7 +188,7 @@ public class CodeCoverageCollectorTest {
 
         doReturn(PS_OUTPUT).when(mMockDevice).executeShellCommand("ps -e");
         CommandResult result = new CommandResult(CommandStatus.SUCCESS);
-        result.setStdout("/proc/123/status ffffffffff\n");
+        result.setStdout("ffffffffff\n");
         result.setExitCode(0);
         when(mMockDevice.executeShellV2Command(anyString())).thenReturn(result);
     }

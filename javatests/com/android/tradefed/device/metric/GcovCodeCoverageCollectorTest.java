@@ -33,10 +33,10 @@ import com.android.tradefed.result.ITestInvocationListener;
 import com.android.tradefed.result.InputStreamSource;
 import com.android.tradefed.result.LogDataType;
 import com.android.tradefed.testtype.coverage.CoverageOptions;
-import com.android.tradefed.util.proto.TfMetricProtoUtil;
 import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.IRunUtil;
+import com.android.tradefed.util.proto.TfMetricProtoUtil;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
@@ -61,9 +61,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URI;
-import java.nio.file.Files;
 import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -113,7 +113,7 @@ public class GcovCodeCoverageCollectorTest {
         doReturn(PS_OUTPUT).when(mMockDevice).executeShellCommand("ps -e");
 
         CommandResult result = new CommandResult(CommandStatus.SUCCESS);
-        result.setStdout("/proc/123/status ffffffffffff\n");
+        result.setStdout("ffffffffffff\n");
         result.setExitCode(0);
         when(mMockDevice.executeShellV2Command(anyString())).thenReturn(result);
 
