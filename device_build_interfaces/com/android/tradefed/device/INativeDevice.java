@@ -765,6 +765,20 @@ public interface INativeDevice {
     public CommandResult fastbootOemRamdumpNow();
 
     /**
+     * Helper method which triggers crash from a fastboot mode.
+     * <p/>
+     * This method executes the "oem crash" command. Unlike {@link #executeFastbootCommand()},
+     * it does not attempt retries or device recovery if the command fails or the status
+     * is invalid, as a device crash is the intended outcome.
+     *
+     * Expected to be used when device is already in fastboot mode.
+     *
+     * @return the CommandResult containing output of command
+     * @throws UnsupportedOperationException if fastboot is not supported on the device.
+     */
+    public CommandResult fastbootOemCrash();
+
+    /**
      * Runs instrumentation tests, and provides device recovery.
      *
      * <p>If connection with device is lost before test run completes, and recovery succeeds, all

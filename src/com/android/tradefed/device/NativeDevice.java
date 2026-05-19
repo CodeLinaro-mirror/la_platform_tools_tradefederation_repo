@@ -3129,6 +3129,16 @@ public class NativeDevice
     }
 
     /**
+     * {@inheritDoc}
+     */
+    @Override
+    public CommandResult fastbootOemCrash() {
+        return simpleFastbootCommand(
+            mOptions.getFastbootOutputTimeout(),
+            buildFastbootCommand("oem", "crash"));
+    }
+
+    /**
      * Evaluate the given fastboot result to determine if recovery mode needs to be entered
      *
      * @param fastbootResult the {@link CommandResult} from a fastboot command
