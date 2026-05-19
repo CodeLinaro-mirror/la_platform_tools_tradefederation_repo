@@ -169,6 +169,11 @@ public class HostOptions implements IHostOptions {
             description = "Feature flag to disable the support for host metric reporting.")
     private boolean mDisableHostMetricReporting = false;
 
+    @Option(
+            name = "use-android-build-api-v4",
+            description = "Whether to use the v4 Android Build API.")
+    private boolean mUseAndroidBuildApiV4 = true;
+
     private Map<PermitLimitType, Semaphore> mConcurrentLocks = new HashMap<>();
     private Map<PermitLimitType, Integer> mInternalConcurrentLimits = new HashMap<>();
 
@@ -419,11 +424,6 @@ public class HostOptions implements IHostOptions {
     public boolean isHostMetricReportingDisabled() {
         return mDisableHostMetricReporting;
     }
-
-    @Option(
-            name = "use-android-build-api-v4",
-            description = "Whether to use the v4 Android Build API.")
-    private boolean mUseAndroidBuildApiV4 = false;
 
     /** {@inheritDoc} */
     @Override
