@@ -144,6 +144,9 @@ public class AdbDeviceTracker implements Runnable {
             } catch (IOException e) {
                 CLog.e("Failed to start or read from 'adb track-devices' process. Retrying soon.");
                 CLog.e(e);
+            } catch (Throwable t) {
+                CLog.e("Error in AdbDeviceTracker run loop. Retrying soon.");
+                CLog.e(t);
             } finally {
                 if (adbTrackProcess != null) {
                     adbTrackProcess.destroy();
