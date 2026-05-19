@@ -641,6 +641,34 @@ public class DeviceManagerTest {
         verify(newDevice, times(2)).getState();
     }
 
+    /** Verify that when a device changes state (e.g. comes online), if the IDevice object
+     * has changed (e.g. from StubDevice to real DeviceImpl), the test device's IDevice reference
+     * is updated.
+     */
+    @Test
+    public void testDeviceChanged_updatesIDevice() {
+        setCheckAvailableDeviceExpectations();
+        when(mMockTestDevice.getAllocationState()).thenReturn(DeviceAllocationState.Allocated);
+        when(mMockTestDevice.handleAllocationEvent(DeviceEvent.ALLOCATE_REQUEST))
+                .thenReturn(new DeviceEventResponse(DeviceAllocationState.Allocated, true));
+        when(mMockTestDevice.handleAllocationEvent(DeviceEvent.STATE_CHANGE_ONLINE))
+                .thenReturn(new DeviceEventResponse(DeviceAllocationState.Allocated, true));
+
+        DeviceManager manager = createDeviceManager(null, mMockIDevice);
+        assertEquals(mMockTestDevice, manager.allocateDevice(mDeviceSelections));
+
+        // Create a NEW IDevice mock (representing the real device that came online)
+        IDevice newDevice = mock(IDevice.class);
+        when(newDevice.getSerialNumber()).thenReturn(DEVICE_SERIAL);
+        when(newDevice.getState()).thenReturn(DeviceState.ONLINE);
+
+        // Trigger deviceChanged
+        mDeviceListener.deviceChanged(newDevice, IDevice.CHANGE_STATE);
+
+        // Verify that setIDevice was called with the NEW device!
+        verify(mMockTestDevice).setIDevice(newDevice);
+    }
+
     // TODO: add test for fastboot state changes
 
     /** Test normal success case for {@link DeviceManager#connectToTcpDevice(String)} */

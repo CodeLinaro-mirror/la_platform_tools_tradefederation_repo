@@ -1467,6 +1467,12 @@ public class DeviceManager implements IDeviceManager {
             if (testDevice == null) {
                 return;
             }
+            if (!testDevice.getIDevice().equals(idevice)) {
+                CLog.d(
+                        "Updating IDevice for device %s in handleDeviceChanged",
+                        idevice.getSerialNumber());
+                testDevice.setIDevice(idevice);
+            }
             TestDeviceState newState = TestDeviceState.getStateByDdms(idevice.getState());
             testDevice.setDeviceState(newState);
             if (newState == TestDeviceState.ONLINE) {
