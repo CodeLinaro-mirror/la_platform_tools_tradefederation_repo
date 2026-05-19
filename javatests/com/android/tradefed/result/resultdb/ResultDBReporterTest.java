@@ -1147,6 +1147,71 @@ public class ResultDBReporterTest {
                 .isEqualTo("1");
     }
 
+    @Test
+    public void logAssociation_gcsUri_artifactsUploadedDirectly() {
+        LogFile testLog =
+                new LogFile(
+                        "/tmp/test.log",
+                        "gs://my-bucket/runs/example-module/test_1234.log",
+                        LogDataType.TEXT);
+        LogFile moduleLog =
+                new LogFile(
+                        "/tmp/module.log",
+                        "gs://my-bucket/runs/example-module/module_5678.log",
+                        LogDataType.TEXT);
+
+        mSimulator
+                .withInvocationAttribute("resultdb_invocation_id", "invocation_001")
+                .withInvocationAttribute("resultdb_invocation_update_token", "update_token")
+                .withInvocationAttribute("resultdb_root_invocation_id", "root_invocation_001")
+                .withInvocationAttribute("resultdb_work_unit_id", "work_unit_001")
+                .withInvocationAttribute("resultdb_work_unit_update_token", "update_token")
+                .withInvocationAttribute("resultdb_gcs_base_path", "gs://my-bucket/runs")
+                .withTest("com.google.ExampleClass", "testExampleMethod")
+                .withTestLog(testLog)
+                .withModuleLog(moduleLog);
+
+        mReporter.setLogSaver(new ResultDBLogSaver());
+        mSimulator.simulateInvocation(mReporter);
+
+        String moduleWorkUnitId = mReporter.mRecorder.getWorkUnitItems().get(0).getWorkUnitId();
+        String testRunWorkUnitId = mReporter.mRecorder.getWorkUnitItems().get(1).getWorkUnitId();
+
+        Artifact expectedTestLog =
+                Artifact.newBuilder()
+                        .setArtifactId(
+                                "my-bucket/runs/example-module/com.google/ExampleClass/testExampleMethod/test_1234.log")
+                        .setContentType("text/plain")
+                        .setTestIdStructured(
+                                TestIdentifier.newBuilder()
+                                        .setModuleName("example-module")
+                                        .setModuleScheme("junit")
+                                        .setCoarseName("com.google")
+                                        .setFineName("ExampleClass")
+                                        .setCaseName("testExampleMethod")
+                                        .build())
+                        .setResultId("1234abcd-00001")
+                        .setGcsUri("gs://my-bucket/runs/example-module/test_1234.log")
+                        .setArtifactType("TEXT")
+                        .build();
+
+        Artifact expectedModuleLog =
+                Artifact.newBuilder()
+                        .setArtifactId("my-bucket/runs/example-module/module_5678.log")
+                        .setContentType("text/plain")
+                        .setGcsUri("gs://my-bucket/runs/example-module/module_5678.log")
+                        .setArtifactType("TEXT")
+                        .build();
+
+        // Assert the artifacts are uploaded immediately via logAssociation.
+        assertThat(mReporter.mRecorder.getArtifactItems())
+                .containsExactly(
+                        new RecorderClient.ArtifactItem(testRunWorkUnitId, expectedTestLog),
+                        new RecorderClient.ArtifactItem(moduleWorkUnitId, expectedModuleLog));
+        // No legacy upload occurred.
+        assertThat(mReporter.mRecorderLegacy.getArtifacts()).isEmpty();
+    }
+
     private String getLogUrl(String log) {
         return String.format(
                 "https://android-build.googleplex.com/builds/I1234567890/18274/stub/inv_9000/%s_9000.dat",

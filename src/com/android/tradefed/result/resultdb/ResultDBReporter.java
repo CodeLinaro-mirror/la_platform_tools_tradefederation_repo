@@ -97,6 +97,7 @@ public class ResultDBReporter
     // mTopWorkUnitId are set.
     private IRecorderClient mRecorder;
     private boolean mIsStaging = false;
+    private ILogSaver mLogSaver;
 
     private TestResultHandler mTestResultHandler;
     private WorkUnitHandler mWorkUnitHandler;
@@ -122,11 +123,20 @@ public class ResultDBReporter
         if (mDisable) {
             return;
         }
-        mTestArtifactHandler.logAssociation(
-                dataName,
-                logFile,
-                mWorkUnitHandler.getCurrentWorkUnitId(),
-                mTestResultHandler.getCurrentTestResult());
+        if (skipAnTSUpload()) {
+            mTestArtifactHandler.handleLogAssociationForResultDBLogSaver(
+                    dataName,
+                    logFile,
+                    mWorkUnitHandler.getCurrentWorkUnitId(),
+                    mTestResultHandler.getCurrentTestResult(),
+                    mRecorder);
+        } else {
+            mTestArtifactHandler.handleLogAssociationForAnTSLogSaver(
+                    dataName,
+                    logFile,
+                    mWorkUnitHandler.getCurrentWorkUnitId(),
+                    mTestResultHandler.getCurrentTestResult());
+        }
     }
 
     /**
@@ -165,7 +175,7 @@ public class ResultDBReporter
 
     @Override
     public void setLogSaver(ILogSaver logSaver) {
-        // TODO: implement this method.
+        mLogSaver = logSaver;
     }
 
     @Override
@@ -669,5 +679,11 @@ public class ResultDBReporter
 
     public boolean isDisabled() {
         return mDisable;
+    }
+
+    private boolean skipAnTSUpload() {
+        return mLogSaver instanceof ResultDBLogSaver
+                && mContext != null
+                && !Strings.isNullOrEmpty(mContext.getAttribute("resultdb_gcs_base_path"));
     }
 }

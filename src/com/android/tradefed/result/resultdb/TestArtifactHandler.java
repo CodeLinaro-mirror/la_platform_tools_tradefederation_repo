@@ -21,6 +21,7 @@ import com.android.resultdb.proto.TestResult;
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.result.LogFile;
 
+import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Strings;
 
 import java.net.URI;
@@ -39,10 +40,16 @@ class TestArtifactHandler {
     // A map from resource ID to TestArtifact.
     private final Map<String, RecorderClient.ArtifactItem> mTestArtifactItems =
             new ConcurrentHashMap<>();
-    // No more log associations can be added to the upload queue after this set to true.
+    // No more log associations can be added to the upload queue after this set to
+    // true.
     private boolean mUploadQueueFinalized = false;
 
-    public void logAssociation(
+    @VisibleForTesting
+    Map<String, RecorderClient.ArtifactItem> getTestArtifactItems() {
+        return mTestArtifactItems;
+    }
+
+    public void handleLogAssociationForAnTSLogSaver(
             String dataName, LogFile logFile, String workUnitId, TestResult currentTestResult) {
         String resourceId = getAntsResourceId(logFile);
         if (resourceId.isEmpty()) {
@@ -82,7 +89,8 @@ class TestArtifactHandler {
         CLog.v("Uploading storage path %s %s", resourceId, storagePath);
         RecorderClient.ArtifactItem artifactItem = mTestArtifactItems.remove(resourceId);
         if (artifactItem == null) {
-            // If the artifact is not found, it means the log association is not called before.
+            // If the artifact is not found, it means the log association is not called
+            // before.
             // Upload the artifact to the top work unit.
             CLog.d(
                     "Artifact for resource ID %s not found, upload to the top work unit.",
@@ -141,6 +149,87 @@ class TestArtifactHandler {
 
     public void setUploadQueueFinalized() {
         mUploadQueueFinalized = true;
+    }
+
+    public void handleLogAssociationForResultDBLogSaver(
+            String dataName,
+            LogFile logFile,
+            String workUnitId,
+            TestResult currentTestResult,
+            IRecorderClient recorder) {
+        String gcsUri = logFile.getUrl();
+        if (gcsUri == null || !gcsUri.startsWith("gs://")) {
+            return;
+        }
+
+        String artifactId = getGcsArtifactId(gcsUri, currentTestResult);
+        if (artifactId.isEmpty()) {
+            return;
+        }
+
+        Artifact.Builder artifactBuilder =
+                Artifact.newBuilder()
+                        .setArtifactId(artifactId)
+                        .setGcsUri(gcsUri)
+                        .setContentType(logFile.getType().getContentType())
+                        .setSizeBytes(logFile.getSize())
+                        .setArtifactType(logFile.getType().toString());
+
+        if (currentTestResult != null) {
+            TestIdentifier testId = currentTestResult.getTestIdStructured();
+            artifactBuilder
+                    .setTestIdStructured(
+                            TestIdentifier.newBuilder()
+                                    .setModuleName(testId.getModuleName())
+                                    .setModuleScheme(testId.getModuleScheme())
+                                    .setCoarseName(testId.getCoarseName())
+                                    .setFineName(testId.getFineName())
+                                    .setCaseName(testId.getCaseName()))
+                    .setResultId(currentTestResult.getResultId());
+        }
+
+        if (recorder == null) {
+            CLog.w("Recorder is not initialized, skipping upload direct GCS artifact %s", gcsUri);
+            return;
+        }
+
+        if (mUploadQueueFinalized) {
+            CLog.d("Upload queue is finalized, uploading GCS artifact %s immediately.", gcsUri);
+            recorder.uploadArtifact(workUnitId, artifactBuilder.build());
+        } else {
+            recorder.enqueueArtifact(workUnitId, artifactBuilder.build());
+        }
+    }
+
+    private String getGcsArtifactId(String gcsUri, TestResult currentTestResult) {
+        String pathWithoutScheme = gcsUri.substring(5); // remove "gs://"
+        String[] segments = pathWithoutScheme.split("/");
+        if (segments.length < 3) {
+            return "";
+        }
+        String artifactName = segments[segments.length - 1];
+        String moduleName = segments[segments.length - 2];
+
+        StringBuilder baseBuilder = new StringBuilder();
+        for (int i = 0; i < segments.length - 2; i++) {
+            if (i > 0) {
+                baseBuilder.append("/");
+            }
+            baseBuilder.append(segments[i]);
+        }
+        String base = baseBuilder.toString();
+
+        if (currentTestResult != null) {
+            TestIdentifier testId = currentTestResult.getTestIdStructured();
+            String coarseName = testId.getCoarseName();
+            String fineName = testId.getFineName();
+            String caseName = testId.getCaseName();
+            return String.format(
+                    "%s/%s/%s/%s/%s/%s",
+                    base, moduleName, coarseName, fineName, caseName, artifactName);
+        } else {
+            return String.format("%s/%s/%s", base, moduleName, artifactName);
+        }
     }
 
     // Returns the AnTS artifact resource ID.
