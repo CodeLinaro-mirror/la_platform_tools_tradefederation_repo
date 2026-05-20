@@ -25,6 +25,9 @@
     <!-- place holder for additional preparers -->
     <template-include name="extra-preparers" default="empty" />
 
+    <!-- place holder for folder saver preparer to collect device logs/dumps -->
+    <template-include name="folder-saver" default="empty" />
+
     <template-include name="metrics_collectors" default="empty" />
 
     <test class="com.google.android.tradefed.testtype.CtsTestLauncher">
