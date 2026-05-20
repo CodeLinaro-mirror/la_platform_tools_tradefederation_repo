@@ -97,6 +97,10 @@ public class InspectionUtil {
                                     InfraErrorIdentifier
                                             .CUTTLEFISH_LAUNCH_FAILURE_CVD_PORT_COLLISION),
                             new AbstractMap.SimpleEntry<>(
+                                    "fetch_cvd_failure_build_api_quota_exhausted",
+                                    InfraErrorIdentifier
+                                            .CUTTLEFISH_LAUNCH_FAILURE_BUILD_API_QUOTA_EXHAUSTED),
+                            new AbstractMap.SimpleEntry<>(
                                     "fetch_cvd_failure_general",
                                     InfraErrorIdentifier.CUTTLEFISH_LAUNCH_FAILURE_CVD_FETCH),
                             new AbstractMap.SimpleEntry<>(

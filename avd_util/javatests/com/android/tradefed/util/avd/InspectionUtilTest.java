@@ -82,5 +82,10 @@ public class InspectionUtilTest {
         assertEquals(
                 InspectionUtil.convertErrorSignatureToIdentifier(s1),
                 InfraErrorIdentifier.CUTTLEFISH_LAUNCH_FAILURE_CVD_RESOLVE_HOST);
+
+        final String s2 = "fetch_cvd_failure_general,fetch_cvd_failure_build_api_quota_exhausted";
+        assertEquals(
+                InspectionUtil.convertErrorSignatureToIdentifier(s2),
+                InfraErrorIdentifier.CUTTLEFISH_LAUNCH_FAILURE_BUILD_API_QUOTA_EXHAUSTED);
     }
 }
