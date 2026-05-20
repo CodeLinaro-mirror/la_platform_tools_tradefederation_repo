@@ -76,6 +76,17 @@ public class WifiCommandUtilTest {
         assertEquals("14", wifiInfo.get("netId"));
     }
 
+    @Test
+    public void testParseWifiInfo_withFrequency() {
+        String output = "Wifi is connected to \"unifi6g\"\n"
+                + "WifiInfo: SSID: \"unifi6g\", BSSID: a8:9c:6c:1c:42:5f, MAC: 2a:a5:54:2b:f7:54, IP: /192.168.36.200, Security type: 4, Supplicant state: COMPLETED, Wi-Fi standard: 11be, RSSI: -29, Link speed: 6Mbps, Tx Link speed: 6Mbps, Max Supported Tx Link speed: -1Mbps, Calculated Tx : 674Mbps, Rx Link speed: 6Mbps, Max Supported Rx Link speed: -1Mbps, Calculated Rx : 674Mbps, Frequency: 6055MHz, Net ID: 0";
+        Map<String, String> wifiInfo = WifiCommandUtil.parseWifiInfo(output);
+        assertNotNull(wifiInfo);
+        assertEquals("unifi6g", wifiInfo.get("ssid"));
+        assertEquals("a8:9c:6c:1c:42:5f", wifiInfo.get("bssid"));
+        assertEquals("6055", wifiInfo.get("frequency"));
+    }
+
     private String readTestFile(String filename) {
         InputStream inputStream =
                 WifiCommandUtilTest.class.getResourceAsStream(

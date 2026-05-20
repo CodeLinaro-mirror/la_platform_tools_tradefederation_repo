@@ -227,4 +227,18 @@ public class WifiHelperTest {
         // verify that executeCommand attempt were made
         verify(mMockDevice, times(1)).executeShellCommand(WifiHelper.CHECK_PACKAGE_CMD);
     }
+
+    @Test
+    public void testGetBandFromFrequency() throws Exception {
+        WifiHelper wifiHelper = new WifiHelper(mMockDevice, null, false);
+        assertEquals("2.4GHz", wifiHelper.getBandFromFrequency("2412"));
+        assertEquals("2.4GHz", wifiHelper.getBandFromFrequency("2484"));
+        assertEquals("5GHz", wifiHelper.getBandFromFrequency("5150"));
+        assertEquals("5GHz", wifiHelper.getBandFromFrequency("5850"));
+        assertEquals("6GHz", wifiHelper.getBandFromFrequency("5925"));
+        assertEquals("6GHz", wifiHelper.getBandFromFrequency("7125"));
+        assertEquals("unknown", wifiHelper.getBandFromFrequency("1000"));
+        assertEquals("unknown", wifiHelper.getBandFromFrequency(null));
+        assertEquals("unknown", wifiHelper.getBandFromFrequency("not_a_number"));
+    }
 }

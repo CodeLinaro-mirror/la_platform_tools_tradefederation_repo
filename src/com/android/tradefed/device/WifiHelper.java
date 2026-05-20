@@ -530,6 +530,26 @@ public class WifiHelper implements IWifiHelper {
         }
     }
 
+    @VisibleForTesting
+    String getBandFromFrequency(String frequencyStr) {
+        if (frequencyStr == null) {
+            return "unknown";
+        }
+        try {
+            int frequency = Integer.parseInt(frequencyStr);
+            if (frequency >= 2400 && frequency <= 2484) {
+                return "2.4GHz";
+            } else if (frequency >= 5150 && frequency <= 5850) {
+                return "5GHz";
+            } else if (frequency >= 5925 && frequency <= 7125) {
+                return "6GHz";
+            }
+        } catch (NumberFormatException e) {
+            CLog.w("Failed to parse frequency: %s", frequencyStr);
+        }
+        return "unknown";
+    }
+
     /**
      * {@inheritDoc}
      */
@@ -642,6 +662,17 @@ public class WifiHelper implements IWifiHelper {
                 && checkConnectivityV2(120000L)) {
             CLog.i("Successfully connected to wifi network %s", ssid);
             InvocationMetricLogger.addInvocationMetrics(InvocationMetricKey.WIFI_AP_NAME, ssid);
+            try {
+                Map<String, String> wifiInfo = getWifiInfo();
+                String frequency = wifiInfo.get("frequency");
+                if (frequency != null) {
+                    String band = getBandFromFrequency(frequency);
+                    InvocationMetricLogger.addInvocationMetrics(
+                            InvocationMetricKey.WIFI_BAND, band);
+                }
+            } catch (Exception e) {
+                CLog.w("Failed to log wifi band: %s", e.getMessage());
+            }
             return WifiConnectionResult.SUCCESS;
         } else {
             CLog.w(
