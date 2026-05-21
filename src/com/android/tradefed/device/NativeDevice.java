@@ -3960,6 +3960,53 @@ public class NativeDevice
 
     /** {@inheritDoc} */
     @Override
+    public boolean checkNetworkConnectivity() throws DeviceNotAvailableException {
+        String urlToCheck = mOptions.getConnCheckUrl();
+        if (Strings.isNullOrEmpty(urlToCheck)) {
+            return false;
+        }
+
+        String host = urlToCheck;
+        if (urlToCheck.contains("://")) {
+            try {
+                java.net.URL url = new java.net.URL(urlToCheck);
+                host = url.getHost();
+            } catch (java.net.MalformedURLException e) {
+                CLog.w("Malformed URL '%s', using as host.", urlToCheck);
+            }
+        }
+
+        if (Strings.isNullOrEmpty(host)) {
+            CLog.w("Host extracted from network target is empty. Cannot check connectivity.");
+            return false;
+        }
+
+        // Basic validation to avoid command injection
+        if (!host.matches("^[a-zA-Z0-9.-]+$")) {
+            CLog.e("Host contains invalid characters: %s", host);
+            return false;
+        }
+
+        // Use ping to check connectivity on device
+        String command = String.format("ping -c 1 -w 5 %s", host);
+        CommandResult result = executeShellV2Command(command);
+        if (result == null) {
+            CLog.d("Network connectivity check failed. CommandResult was null.");
+            return false;
+        }
+
+        if (CommandStatus.SUCCESS.equals(result.getStatus())) {
+            return true;
+        }
+        CLog.d("Network connectivity check failed. ping output: %s\nstderr: %s",
+                result.getStdout(), result.getStderr());
+        return false;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
     public WifiConnectionResult connectToWifiNetworkIfNeededWithResult(
             String wifiSsid, String wifiPsk) throws DeviceNotAvailableException {
         return connectToWifiNetworkIfNeededWithResult(wifiSsid, wifiPsk, false);

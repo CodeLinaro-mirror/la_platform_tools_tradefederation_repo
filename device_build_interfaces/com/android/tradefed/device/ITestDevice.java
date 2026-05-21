@@ -762,6 +762,19 @@ public interface ITestDevice extends INativeDevice {
     public boolean checkConnectivity() throws DeviceNotAvailableException;
 
     /**
+     * Check that device has network connectivity. It checks reachability to Internet regardless of
+     * connection type.
+     *
+     * @return <code>true</code> if device has a working network connection,
+     *          <code>false</code> overwise.
+     * @throws DeviceNotAvailableException if connection with device is lost and cannot be
+     *          recovered.
+     */
+    public default boolean checkNetworkConnectivity() throws DeviceNotAvailableException {
+        return checkConnectivity();
+    }
+
+    /**
      * Attempt to dismiss any error dialogs currently displayed on device UI.
      *
      * @return <code>true</code> if no dialogs were present or dialogs were successfully cleared.

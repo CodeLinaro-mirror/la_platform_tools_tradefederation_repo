@@ -951,9 +951,38 @@ public class NativeDeviceTest {
         fail("getAndroidIds should have thrown an exception.");
     }
 
-    /**
-     * Unit test for {@link NativeDevice#connectToWifiNetworkIfNeededWithResult(String, String)}.
-     */
+    @Test
+    public void testCheckNetworkConnectivity_success() throws DeviceNotAvailableException {
+        mTestDevice = new TestableAndroidNativeDevice() {
+            @Override
+            public CommandResult executeShellV2Command(String cmd)
+                    throws DeviceNotAvailableException {
+                assertEquals("ping -c 1 -w 5 www.google.com", cmd);
+                CommandResult result = new CommandResult(CommandStatus.SUCCESS);
+                result.setStdout("PING www.google.com ... 64 bytes from ... time=12 ms");
+                return result;
+            }
+        };
+        assertTrue(mTestDevice.checkNetworkConnectivity());
+    }
+
+    @Test
+    public void testCheckNetworkConnectivity_malformedUrlFallback()
+            throws DeviceNotAvailableException {
+        mTestDevice = new TestableAndroidNativeDevice() {
+            @Override
+            public CommandResult executeShellV2Command(String cmd)
+                    throws DeviceNotAvailableException {
+                assertEquals("ping -c 1 -w 5 8.8.8.8", cmd);
+                return new CommandResult(CommandStatus.SUCCESS);
+            }
+        };
+        // Direct IP doesn't parse as a standard protocol URL but should fall back to itself
+        mTestDevice.getOptions().setConnCheckUrl("8.8.8.8");
+        assertTrue(mTestDevice.checkNetworkConnectivity());
+    }
+
+    /** Unit test for {@link NativeDevice#connectToWifiNetworkIfNeeded(String, String)}. */
     @Test
     public void testConnectToWifiNetworkIfNeeded_alreadyConnected()
             throws DeviceNotAvailableException {
