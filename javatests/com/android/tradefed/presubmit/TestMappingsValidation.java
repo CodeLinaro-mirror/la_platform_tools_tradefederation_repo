@@ -170,6 +170,7 @@ public class TestMappingsValidation implements IBuildReceiver {
                     "CtsAppTestCases_activitymanagerprocessstatetest",
                     "binderRpcTestSingleThreadedNoKernel",
                     "CtsSuspendAppsPermissionTestCases",
+                    "CtsInputTestCases",
                     "CtsAppSecurityHostTestCases",
                     "CtsAppSecurityHostTestCases_cts_externalstoragehosttest",
                     "CtsPackageManagerTestCases", // Renamed from CtsAppSecurityHostTestCases
