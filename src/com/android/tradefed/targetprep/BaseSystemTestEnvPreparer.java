@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2025 The Android Open Source Project
+ * Copyright (C) 2026 The Android Open Source Project
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -24,50 +24,69 @@ import com.android.tradefed.device.TestDeviceState;
 import com.android.tradefed.invoker.TestInformation;
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.util.CommandResult;
-import com.android.tradefed.util.RunUtil;
+import com.android.tradefed.util.CommandStatus;
 
-/** Reboots to base system test environment */
+import java.util.Map;
+
+
+/**
+ * Target preparer for the Base System Test Environment (Bestie).
+ * Additional information can be found in go/howto-bestie.
+ */
 @OptionClass(alias = "base-system-test-env-preparer")
 public class BaseSystemTestEnvPreparer extends BaseTargetPreparer {
 
     @Option(
-        name = "skip-vendor-mount",
-        description =
-                "Do not mount vendor partitions if set to true, otherwise, mount vendor and "
-                + "vendor_dlkm during setup.")
-    private boolean mSkipVendorMount = false;
+        name = "mount-vendor-partitions",
+        description = "Mount the vendor partitions if set to true.")
+    private boolean mMountVendorPartitions = true;
 
+    @Option(
+        name = "mount-system-partition",
+        description = "Mount the system partition if set to true.")
+    private boolean mMountSystemPartition = true;
+
+    /**
+     * Sets whether to mount the vendor partitions during setup.
+     *
+     * @param mountVendorPartitions Whether to mount the vendor partitions.
+     */
+    public void setMountVendorPartitions(boolean mountVendorPartitions) {
+        mMountVendorPartitions = mountVendorPartitions;
+    }
+
+    /**
+     * Sets whether to mount the system partition during setup.
+     *
+     * @param mountSystemPartition Whether to mount the system partition.
+     */
+    public void setMountSystemPartition(boolean mountSystemPartition) {
+        mMountSystemPartition = mountSystemPartition;
+    }
+
+    /**
+     * Sets up the device for base system test environment by rebooting the device into recovery
+     * mode, switching adb to root mode, stopping the recovery service, and mounting the vendor and
+     * system partitions using bestie.
+     *
+     * @param testInfo The test information to get the device from.
+     * @throws TargetSetupError If the setup fails.
+     * @throws BuildError If there is an error with the build.
+     * @throws DeviceNotAvailableException If the device is not available.
+     */
     @Override
     public void setUp(TestInformation testInfo)
             throws TargetSetupError, BuildError, DeviceNotAvailableException {
         long startTime = System.currentTimeMillis();
-
         ITestDevice device = testInfo.getDevice();
 
-        if (!TestDeviceState.RECOVERY.equals(device.getDeviceState())) {
-            CLog.i(
-                    "Device is not in RECOVERY, attempting to reboot into recovery.");
-            device.rebootIntoRecovery();
-            if (!TestDeviceState.RECOVERY.equals(device.getDeviceState())) {
-                throw new TargetSetupError(
-                        "Device did not reach RECOVERY state.",
-                        device.getDeviceDescriptor());
-            }
-            CLog.i("Device is now in RECOVERY.");
-        } else {
-            CLog.i("Device is already in RECOVERY.");
-        }
+        rebootToRecovery(device);
 
         // We can't use device.enableAdbRoot() because it expects the device to come
         // back online but it comes back as recovery (since we are in recovery).
         // Also, adb root in recovery can time out causing an error to be returned
         // by executeAdbCommand. (see b/444742481)
-        CLog.i("Switch to root.");
-        String res = device.executeAdbCommand("root");
-        CLog.i("Switch to root res=%s", res);
-
-        CLog.i("Sleep 15 seconds for root. (b/444742481)");
-        RunUtil.getDefault().sleep(15 * 1000);
+        switchAdbRoot(device);
 
         CLog.i("Stop recovery");
         CommandResult ret = device.executeShellV2Command("stop recovery");
@@ -77,22 +96,19 @@ public class BaseSystemTestEnvPreparer extends BaseTargetPreparer {
             throw new TargetSetupError("Failed to stop recovery");
         }
 
-        if (mSkipVendorMount) {
-            CLog.i("Vendor mounting skipped.");
-        } else {
+        if (mMountVendorPartitions) {
             CLog.i("Mounting vendor partitions");
-            ret = device.executeShellV2Command("bestie -m /vendor /vendor");
-            if (ret.getExitCode() != 0) {
-                CLog.e("Mounting vendor failed: %s", ret.getStderr());
-                device.reboot();
-                throw new TargetSetupError("Failed to mount /vendor");
+            Map<String, String> vendorPartitions = Map.of(
+                "/vendor", "/vendor",
+                "/vendor_dlkm", "/vendor_dlkm"
+            );
+            for (Map.Entry<String, String> entry : vendorPartitions.entrySet()) {
+                mountPartition(device, entry.getKey(), entry.getValue());
             }
-            ret = device.executeShellV2Command("bestie -m /vendor_dlkm /vendor_dlkm");
-            if (ret.getExitCode() != 0) {
-                CLog.e("Mounting vendor_dlkm failed: %s", ret.getStderr());
-                device.reboot();
-                throw new TargetSetupError("Failed to mount /vendor_dlkm");
-            }
+        }
+        if (mMountSystemPartition) {
+            CLog.i("Mounting system partition");
+            mountPartition(device, "/system", "/mnt/system");
         }
 
         CLog.i(
@@ -100,6 +116,72 @@ public class BaseSystemTestEnvPreparer extends BaseTargetPreparer {
                 (System.currentTimeMillis() - startTime));
     }
 
+    /**
+     * Reboots the device into recovery mode.
+     *
+     * @param device The device to reboot into recovery mode.
+     * @throws DeviceNotAvailableException If the device is not available.
+     */
+    protected void rebootToRecovery(ITestDevice device) throws DeviceNotAvailableException {
+        if (TestDeviceState.RECOVERY.equals(device.getDeviceState())) {
+            CLog.i("Device is already in RECOVERY.");
+            return;
+        }
+        CLog.i("Rebooting device into recovery.");
+        device.rebootIntoRecovery();
+        CLog.i("Device is now in RECOVERY.");
+    }
+
+    /**
+     * Switches the device to root mode.
+     *
+     * @param device The device to switch to root mode.
+     * @throws DeviceNotAvailableException If the device is not available.
+     */
+    protected void switchAdbRoot(ITestDevice device) throws DeviceNotAvailableException {
+        CLog.i("Switching adb to root mode.");
+        int retryAttempts = 2;
+        CommandResult res = device.executeAdbV2Command("root");
+        while (res.getStatus() != CommandStatus.SUCCESS && retryAttempts > 0) {
+            CLog.i("Switch to root failed, retrying...");
+            res = device.executeAdbV2Command("root");
+            retryAttempts--;
+        }
+        if (res.getStatus() != CommandStatus.SUCCESS) {
+            throw new DeviceNotAvailableException(
+                    String.format("Failed to switch to root: %s", res.getStderr()));
+        }
+        CLog.i("Adb was successfully switched to root mode.");
+    }
+
+    /**
+     * Mounts the given partition using bestie.
+     *
+     * @param device The device to mount the partition on.
+     * @param source The source partition to mount.
+     * @param destination The destination partition to mount on.
+     * @throws TargetSetupError If the mounting fails.
+     * @throws DeviceNotAvailableException If the device is not available.
+     */
+    protected void mountPartition(ITestDevice device, String source, String destination)
+            throws TargetSetupError, DeviceNotAvailableException {
+        CLog.i("Mounting %s partition to %s", source, destination);
+        CommandResult ret = device.executeShellV2Command(
+                String.format("bestie -m %s %s", source, destination));
+        if (ret.getExitCode() != 0) {
+            device.reboot();
+            throw new TargetSetupError(
+                    String.format("Failed to mount %s partition", source));
+        }
+        CLog.i("Successfully mounted %s partition", source);
+    }
+
+    /**
+     * Reboots the device to the base system test environment.
+     *
+     * @param testInfo The test information to get the device from.
+     * @throws DeviceNotAvailableException If the device is not available.
+     */
     @Override
     public void tearDown(TestInformation testInfo, Throwable e) throws DeviceNotAvailableException {
         long startTime = System.currentTimeMillis();
@@ -110,4 +192,3 @@ public class BaseSystemTestEnvPreparer extends BaseTargetPreparer {
                 (System.currentTimeMillis() - startTime));
     }
 }
-

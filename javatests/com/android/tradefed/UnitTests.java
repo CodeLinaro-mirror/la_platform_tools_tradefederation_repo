@@ -285,6 +285,7 @@ import com.android.tradefed.targetprep.AllTestAppsInstallSetupTest;
 import com.android.tradefed.targetprep.AoaTargetPreparerTest;
 import com.android.tradefed.targetprep.AppSetupTest;
 import com.android.tradefed.targetprep.BaseSwitchUserTargetPreparerTest;
+import com.android.tradefed.targetprep.BaseSystemTestEnvPreparerTest;
 import com.android.tradefed.targetprep.BaseTargetPreparerTest;
 import com.android.tradefed.targetprep.CompatTargetPreparerTest;
 import com.android.tradefed.targetprep.CompileBootImageWithSpeedTargetPreparerTest;
@@ -916,6 +917,7 @@ import org.junit.runners.Suite.SuiteClasses;
     AppSetupTest.class,
     BaseTargetPreparerTest.class,
     BaseSwitchUserTargetPreparerTest.class,
+    BaseSystemTestEnvPreparerTest.class,
     CompatTargetPreparerTest.class,
     CompileBootImageWithSpeedTargetPreparerTest.class,
     CreateUserPreparerTest.class,
