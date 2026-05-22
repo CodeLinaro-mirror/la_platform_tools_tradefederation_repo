@@ -130,6 +130,13 @@ public class HostOptions implements IHostOptions {
     private List<String> mPreconfiguredVirtualDevicePool = new ArrayList<>();
 
     @Option(
+            name = "preconfigured-dockerized-virtual-device-pool",
+            description =
+                    "Preconfigured dockerized virtual device pool. (Value format:"
+                            + " $hostname:$port.)")
+    private List<String> mPreconfiguredDockerizedVirtualDevicePool = new ArrayList<>();
+
+    @Option(
             name = "preconfigured-native-device-pool",
             description = "Preconfigured Native virtual device pool. (Value format: $hostname.)")
     private List<String> mPreconfiguredNativeDevicePool = new ArrayList<>();
@@ -268,6 +275,12 @@ public class HostOptions implements IHostOptions {
     @Override
     public List<String> getKnownPreconfigureVirtualDevicePool() {
         return new ArrayList<>(mPreconfiguredVirtualDevicePool);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public List<String> getKnownPreconfiguredDockerizedVirtualDevicePool() {
+        return new ArrayList<>(mPreconfiguredDockerizedVirtualDevicePool);
     }
 
     /** {@inheritDoc} */

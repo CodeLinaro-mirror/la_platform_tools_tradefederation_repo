@@ -36,4 +36,9 @@ public interface IConfigurableVirtualDevice {
     default Integer getDeviceNumOffset() {
         return null;
     }
+
+    /** Returns the known host orchestrator port if available, returns null if not set. */
+    default Integer getHostOrchestratorPort() {
+        return null;
+    }
 }

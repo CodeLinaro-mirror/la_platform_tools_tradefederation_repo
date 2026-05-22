@@ -96,6 +96,9 @@ public interface IHostOptions {
     /** Known preconfigured virtual device pool. */
     List<String> getKnownPreconfigureVirtualDevicePool();
 
+    /** Known preconfigured dockerized virtual device pool. */
+    List<String> getKnownPreconfiguredDockerizedVirtualDevicePool();
+
     /** Known preconfigured native device ip pool. */
     List<String> getKnownPreconfigureNativeDevicePool();
 

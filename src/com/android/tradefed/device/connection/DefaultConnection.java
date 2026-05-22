@@ -45,6 +45,7 @@ public class DefaultConnection extends AbstractConnection {
     private final String mInitialIpDevice;
     private final String mInitialUser;
     private final Integer mInitialDeviceNumOffset;
+    private final Integer mInitialHostOrchestratorPort;
     private final String mInitialSerial;
     private final ITestLogger mTestLogger;
     private final boolean mPreExisting;
@@ -151,10 +152,13 @@ public class DefaultConnection extends AbstractConnection {
             mInitialIpDevice = ((IConfigurableVirtualDevice) idevice).getKnownDeviceIp();
             mInitialUser = ((IConfigurableVirtualDevice) idevice).getKnownUser();
             mInitialDeviceNumOffset = ((IConfigurableVirtualDevice) idevice).getDeviceNumOffset();
+            mInitialHostOrchestratorPort =
+                    ((IConfigurableVirtualDevice) idevice).getHostOrchestratorPort();
         } else {
             mInitialIpDevice = null;
             mInitialUser = null;
             mInitialDeviceNumOffset = null;
+            mInitialHostOrchestratorPort = null;
         }
         if (idevice instanceof ITemporaryDevice) {
             mTemporaryHolder = ((ITemporaryDevice) idevice).isTemporary();
@@ -195,6 +199,11 @@ public class DefaultConnection extends AbstractConnection {
     /** Returns the known device num offset if any. Returns null if not available. */
     public Integer getInitialDeviceNumOffset() {
         return mInitialDeviceNumOffset;
+    }
+
+    /** Returns the initial associated Host Orchestrator port to the device if any. */
+    public Integer getInitialHostOrchestratorPort() {
+        return mInitialHostOrchestratorPort;
     }
 
     /** Returns the initial serial name of the device. */
