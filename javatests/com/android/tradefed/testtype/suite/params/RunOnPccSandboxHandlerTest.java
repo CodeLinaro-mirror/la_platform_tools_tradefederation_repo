@@ -61,4 +61,17 @@ public class RunOnPccSandboxHandlerTest {
         assertEquals(1, apks.size());
         assertEquals("test-pcc.apk", apks.get(0).getName());
     }
+
+    @Test
+    public void testApplySetup() {
+        TestFilterable test = new TestFilterable();
+        assertEquals(0, test.getExcludeAnnotations().size());
+        mConfiguration.setTest(test);
+        mHandler.applySetup(mConfiguration);
+
+        assertEquals(1, test.getExcludeAnnotations().size());
+        assertTrue(
+                test.getExcludeAnnotations()
+                        .contains("android.platform.test.annotations.AppModeNonPccSandbox"));
+    }
 }

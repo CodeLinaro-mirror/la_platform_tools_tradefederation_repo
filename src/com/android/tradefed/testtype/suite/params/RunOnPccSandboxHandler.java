@@ -20,8 +20,12 @@ import com.android.tradefed.config.IDeviceConfiguration;
 import com.android.tradefed.targetprep.ITargetPreparer;
 import com.android.tradefed.targetprep.RunOnPccSandboxTargetPreparer;
 import com.android.tradefed.targetprep.TestAppInstallSetup;
+import com.android.tradefed.testtype.IRemoteTest;
+import com.android.tradefed.testtype.ITestAnnotationFilterReceiver;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /** Handler for {@link ModuleParameters#RUN_ON_PCC_SANDBOX}. */
 public class RunOnPccSandboxHandler implements IModuleParameterHandler {
@@ -57,6 +61,17 @@ public class RunOnPccSandboxHandler implements IModuleParameterHandler {
     /** {@inheritDoc} */
     @Override
     public void applySetup(IConfiguration moduleConfiguration) {
-        // nothing to do here, move along.
+        for (IRemoteTest test : moduleConfiguration.getTests()) {
+            if (test instanceof ITestAnnotationFilterReceiver) {
+                ITestAnnotationFilterReceiver filterTest = (ITestAnnotationFilterReceiver) test;
+                Set<String> excludeAnnotations = new HashSet<>(filterTest.getExcludeAnnotations());
+                // Ignore tests that are not applicable to the PCC sandbox.
+                excludeAnnotations.add("android.platform.test.annotations.AppModeNonPccSandbox");
+
+                // Reset the annotations of the tests.
+                filterTest.clearExcludeAnnotations();
+                filterTest.addAllExcludeAnnotation(excludeAnnotations);
+            }
+        }
     }
 }
