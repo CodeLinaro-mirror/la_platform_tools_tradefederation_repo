@@ -602,6 +602,34 @@ public class DeviceManager implements IDeviceManager {
             }
         }
 
+        Map<String, List<Integer>> preconfiguredDockerizedHosts = new HashMap<>();
+        for (String preconfiguredDockerizedDevice :
+                getGlobalConfig()
+                        .getHostOptions()
+                        .getKnownPreconfiguredDockerizedVirtualDevicePool()) {
+            // Expect format $hostname:$port
+            String[] parts = preconfiguredDockerizedDevice.split(":", 2);
+            String host = parts[0];
+            Integer port = parts.length > 1 ? Integer.parseInt(parts[1]) : null;
+            preconfiguredDockerizedHosts.putIfAbsent(host, new ArrayList<>());
+            preconfiguredDockerizedHosts.get(host).add(port);
+        }
+        for (Map.Entry<String, List<Integer>> hostPorts : preconfiguredDockerizedHosts.entrySet()) {
+            for (int i = 0; i < hostPorts.getValue().size(); i++) {
+                Integer port = hostPorts.getValue().get(i);
+                String serial =
+                        String.format("%s-%s-%d", GCE_DEVICE_SERIAL_PREFIX, hostPorts.getKey(), i);
+                if (port != null) {
+                    serial += "-" + port;
+                    addAvailableDevice(new RemoteAvdIDevice(serial, hostPorts.getKey(), port, i));
+                } else {
+                    CLog.w(
+                            "Invalid host port configuration for %s, port should not be null",
+                            hostPorts.getKey());
+                }
+            }
+        }
+
         for (String ip : getGlobalConfig().getHostOptions().getKnownRemoteDeviceIpPool()) {
             addAvailableDevice(
                     new VmRemoteDevice(

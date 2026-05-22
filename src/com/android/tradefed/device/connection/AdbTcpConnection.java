@@ -98,14 +98,24 @@ public class AdbTcpConnection extends DefaultConnection {
         super.tearDownConnection();
         FileUtil.deleteFile(mAdbConnectLogs);
         if (wasPreExisting()) {
-            // Resotre the placeholder
-            ((IManagedTestDevice) getDevice())
-                    .setIDevice(
-                            new RemoteAvdIDevice(
-                                    getInitialSerial(),
-                                    getInitialIp(),
-                                    getInitialUser(),
-                                    getInitialDeviceNumOffset()));
+            // Restore the placeholder
+            if (getInitialHostOrchestratorPort() != null) {
+                ((IManagedTestDevice) getDevice())
+                        .setIDevice(
+                                new RemoteAvdIDevice(
+                                        getInitialSerial(),
+                                        getInitialIp(),
+                                        getInitialHostOrchestratorPort(),
+                                        getInitialDeviceNumOffset()));
+            } else {
+                ((IManagedTestDevice) getDevice())
+                        .setIDevice(
+                                new RemoteAvdIDevice(
+                                        getInitialSerial(),
+                                        getInitialIp(),
+                                        getInitialUser(),
+                                        getInitialDeviceNumOffset()));
+            }
         }
     }
 
