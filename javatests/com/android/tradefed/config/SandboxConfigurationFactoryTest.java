@@ -47,6 +47,7 @@ import org.mockito.MockitoAnnotations;
 import java.io.File;
 import java.io.IOException;
 import java.io.PrintWriter;
+import java.util.Arrays;
 
 /** Unit tests for {@link SandboxConfigurationFactory}. */
 @RunWith(JUnit4.class)
@@ -77,25 +78,67 @@ public class SandboxConfigurationFactoryTest {
     }
 
     private void expectDumpCmd(CommandResult res) {
-        when(mMockRunUtil.runTimedCmd(
-                        Mockito.anyLong(),
-                        Mockito.endsWith("/java"),
-                        Mockito.contains("-Djava.io.tmpdir="),
-                        Mockito.eq("-cp"),
-                        Mockito.any(),
-                        Mockito.eq(SandboxConfigDump.class.getCanonicalName()),
-                        Mockito.eq(DumpCmd.NON_VERSIONED_CONFIG.toString()),
-                        Mockito.any(),
-                        Mockito.eq(mConfig.getAbsolutePath())))
-                .thenAnswer(
+        Mockito.doAnswer(
                         invocation -> {
-                            String resFile = (String) invocation.getArguments()[7];
+                            Object[] arguments = invocation.getArguments();
+                            String[] cmd;
+                            if (arguments[1] instanceof String[]) {
+                                cmd = (String[]) arguments[1];
+                            } else {
+                                cmd = new String[arguments.length - 1];
+                                for (int i = 1; i < arguments.length; i++) {
+                                    cmd[i - 1] = (String) arguments[i];
+                                }
+                            }
+
+                            String javaPath = cmd[0];
+                            org.junit.Assert.assertTrue(
+                                    "Java path must end with java but got: " + javaPath,
+                                    javaPath.endsWith("/java") || javaPath.endsWith("java"));
+
+                            org.junit.Assert.assertTrue(
+                                    "Must contain JAXP bypass bypass argument",
+                                    Arrays.asList(cmd)
+                                            .contains("-Djdk.xml.totalEntitySizeLimit=0"));
+
+                            org.junit.Assert.assertTrue(
+                                    "Must contain temp dir argument",
+                                    Arrays.asList(cmd).stream()
+                                            .anyMatch(arg -> arg.contains("-Djava.io.tmpdir=")));
+
+                            org.junit.Assert.assertTrue(
+                                    "Must contain -cp", Arrays.asList(cmd).contains("-cp"));
+
+                            org.junit.Assert.assertTrue(
+                                    "Must contain SandboxConfigDump class canonical name",
+                                    Arrays.asList(cmd)
+                                            .contains(SandboxConfigDump.class.getCanonicalName()));
+
+                            org.junit.Assert.assertTrue(
+                                    "Must contain NON_VERSIONED_CONFIG dump command",
+                                    Arrays.asList(cmd)
+                                            .contains(DumpCmd.NON_VERSIONED_CONFIG.toString()));
+
+                            org.junit.Assert.assertTrue(
+                                    "Must contain config file path: " + mConfig.getAbsolutePath(),
+                                    Arrays.asList(cmd).contains(mConfig.getAbsolutePath()));
+
+                            int dumpIndex =
+                                    Arrays.asList(cmd)
+                                            .indexOf(DumpCmd.NON_VERSIONED_CONFIG.toString());
+                            org.junit.Assert.assertTrue(
+                                    "Output container XML path must be provided after dump command",
+                                    dumpIndex >= 0 && dumpIndex + 1 < cmd.length);
+                            String resFile = cmd[dumpIndex + 1];
+
                             FileUtil.writeToFile(
                                     "<configuration><test class=\"com.android.tradefed.test"
                                             + "type.StubTest\" /></configuration>",
                                     new File(resFile));
                             return res;
-                        });
+                        })
+                .when(mMockRunUtil)
+                .runTimedCmd(Mockito.anyLong(), Mockito.any());
     }
 
     /**

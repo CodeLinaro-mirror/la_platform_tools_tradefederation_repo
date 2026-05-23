@@ -130,6 +130,7 @@ public class TradefedSandboxTest {
                 .runTimedCmd(
                         Mockito.anyLong(),
                         Mockito.endsWith("/java"),
+                        Mockito.eq("-Djdk.xml.totalEntitySizeLimit=0"),
                         Mockito.contains("-Djava.io.tmpdir="),
                         Mockito.eq("-cp"),
                         Mockito.any(),
@@ -175,6 +176,7 @@ public class TradefedSandboxTest {
         when(mMockRunUtil.runTimedCmd(
                         Mockito.anyLong(),
                         Mockito.endsWith("/java"),
+                        Mockito.eq("-Djdk.xml.totalEntitySizeLimit=0"),
                         Mockito.contains("-Djava.io.tmpdir="),
                         Mockito.eq("-cp"),
                         Mockito.any(),
@@ -219,6 +221,7 @@ public class TradefedSandboxTest {
         when(mMockRunUtil.runTimedCmd(
                         Mockito.anyLong(),
                         Mockito.endsWith("/java"),
+                        Mockito.eq("-Djdk.xml.totalEntitySizeLimit=0"),
                         Mockito.contains("-Djava.io.tmpdir="),
                         Mockito.eq("-cp"),
                         Mockito.any(),

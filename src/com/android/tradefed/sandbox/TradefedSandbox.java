@@ -133,6 +133,9 @@ public class TradefedSandbox implements ISandbox {
             throws Throwable {
         List<String> mCmdArgs = new ArrayList<>();
         mCmdArgs.add(getJava());
+        // Disable JAXP total entity size limit to allow parsing large XML configs (like LTP) under
+        // newer JDKs.
+        mCmdArgs.add("-Djdk.xml.totalEntitySizeLimit=0");
         mCmdArgs.add(String.format("-Djava.io.tmpdir=%s", mSandboxTmpFolder.getAbsolutePath()));
         mCmdArgs.add(String.format("-DTF_JAR_DIR=%s", mRootFolder.getAbsolutePath()));
         // Setup heap dump collection
@@ -733,10 +736,12 @@ public class TradefedSandbox implements ISandbox {
             commandArray =
                     TradefedDelegator.clearCommandlineFromOneArg(
                             commandArray, "rollout-flags-files");
-            commandArray = TradefedDelegator.clearCommandlineFromOneArg(
-                    commandArray, "report-cache-invocation-results-postsubmit", true);
-            commandArray = TradefedDelegator.clearCommandlineFromOneArg(
-                    commandArray, "report-cache-invocation-results-presubmit", true);
+            commandArray =
+                    TradefedDelegator.clearCommandlineFromOneArg(
+                            commandArray, "report-cache-invocation-results-postsubmit", true);
+            commandArray =
+                    TradefedDelegator.clearCommandlineFromOneArg(
+                            commandArray, "report-cache-invocation-results-presubmit", true);
             return commandArray;
         } catch (ConfigurationException e) {
             throw new RuntimeException(e);
