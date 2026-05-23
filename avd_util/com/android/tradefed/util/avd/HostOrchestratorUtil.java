@@ -60,6 +60,7 @@ import com.android.tradefed.util.avd.OxygenClient.LHPTunnelMode;
 
 import com.google.android_cuttlefish.base.cvd.cuttlefish.host.commands.cvd.cli.parser.CvdConfig.EnvironmentSpecification;
 import com.google.common.annotations.VisibleForTesting;
+import com.google.common.base.Strings;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -156,6 +157,18 @@ public class HostOrchestratorUtil {
         if (mUseOxygenation) {
             mHOTunnel = createHostOrchestratorTunnel();
         }
+    }
+
+    public HostOrchestratorUtil(String host, String hoPort) {
+        this(host, hoPort, new HoHttpClient());
+    }
+
+    public HostOrchestratorUtil(String host, String hoPort, IHoHttpClient httpClient) {
+        mHost = host;
+        if (!Strings.isNullOrEmpty(hoPort)) {
+            mHOPortNumber = hoPort;
+        }
+        mHttpClient = httpClient;
     }
 
     /**
@@ -804,7 +817,8 @@ public class HostOrchestratorUtil {
     /** Return the host orchestrator URL. */
     String getHOBaseUrl(String port) {
         String host = mUseOxygenation ? "127.0.0.1" : mHost;
-        return String.format("http://%s:%s", host, port);
+        String scheme = mUseOxygenation ? "http" : "https";
+        return String.format("%s://%s:%s", scheme, host, port);
     }
 
     /** Return the host orchestrator base URL */
