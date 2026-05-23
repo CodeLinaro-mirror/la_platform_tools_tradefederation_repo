@@ -434,6 +434,7 @@ import com.android.tradefed.testtype.suite.module.NativeBridgeModuleControllerTe
 import com.android.tradefed.testtype.suite.module.PackageInstalledModuleControllerTest;
 import com.android.tradefed.testtype.suite.module.SdkLibraryPresentModuleControllerTest;
 import com.android.tradefed.testtype.suite.module.ShippingApiLevelModuleControllerTest;
+import com.android.tradefed.testtype.suite.module.SkipSystemDriverANGLEModuleControllerTest;
 import com.android.tradefed.testtype.suite.params.CompatHandlerTest;
 import com.android.tradefed.testtype.suite.params.InstantAppHandlerTest;
 import com.android.tradefed.testtype.suite.params.MainlineModuleHandlerTest;
@@ -1123,6 +1124,7 @@ import org.junit.runners.Suite.SuiteClasses;
     PackageInstalledModuleControllerTest.class,
     SdkLibraryPresentModuleControllerTest.class,
     ShippingApiLevelModuleControllerTest.class,
+    SkipSystemDriverANGLEModuleControllerTest.class,
 
     // testtype/suite/params
     CompatHandlerTest.class,
