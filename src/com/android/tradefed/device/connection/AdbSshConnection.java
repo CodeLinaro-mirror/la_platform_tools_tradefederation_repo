@@ -403,6 +403,7 @@ public class AdbSshConnection extends AdbTcpConnection {
                                         getInitialIp(),
                                         getInitialUser(),
                                         getInitialDeviceNumOffset(),
+                                        getInitialHostOrchestratorPort(),
                                         attributes,
                                         getLogger());
                 if (mGceAvd != null) {
@@ -1056,8 +1057,18 @@ public class AdbSshConnection extends AdbTcpConnection {
             CLog.i("Host Orchestrator Util has been initialized...");
             return getGceHandler().getHostOrchestratorUtil();
         }
-        if (getDevice().getOptions().useCvdCF()) {
-            CLog.i("Creating host orchestrator utility...");
+        if (getDevice().getOptions().getCreateWithHO()) {
+            CLog.i("Creating host orchestrator utility via direct REST API...");
+            mHOUtil =
+                    new HostOrchestratorUtil(
+                            gceAvdInfo.hostAndPort() != null
+                                    ? gceAvdInfo.hostAndPort().getHost()
+                                    : null,
+                            gceAvdInfo.getHostOrchestratorPort() != null
+                                    ? String.valueOf(gceAvdInfo.getHostOrchestratorPort())
+                                    : null);
+        } else if (getDevice().getOptions().useCvdCF()) {
+            CLog.i("Creating host orchestrator utility via Oxygenation tunnel...");
             mHOUtil =
                     new HostOrchestratorUtil(
                             getDevice().getOptions().useOxygenationDevice(),

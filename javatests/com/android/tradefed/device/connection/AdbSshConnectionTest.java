@@ -182,6 +182,7 @@ public class AdbSshConnectionTest {
                         Mockito.isNull(),
                         Mockito.isNull(),
                         Mockito.eq(0),
+                        Mockito.anyInt(),
                         Mockito.any(),
                         Mockito.eq(mMockLogger));
         OutputStream stdout = null;
@@ -255,6 +256,7 @@ public class AdbSshConnectionTest {
                         Mockito.isNull(),
                         Mockito.isNull(),
                         Mockito.eq(0),
+                        Mockito.anyInt(),
                         Mockito.any(),
                         Mockito.eq(mMockLogger));
         CommandResult powerwashCmdResult = new CommandResult(CommandStatus.SUCCESS);
@@ -288,6 +290,7 @@ public class AdbSshConnectionTest {
                         Mockito.isNull(),
                         Mockito.isNull(),
                         Mockito.eq(0),
+                        Mockito.anyInt(),
                         Mockito.any(),
                         Mockito.eq(mMockLogger));
         OutputStream stdout = null;
@@ -380,6 +383,7 @@ public class AdbSshConnectionTest {
                         Mockito.eq("127.0.0.1"),
                         Mockito.eq(instanceUser),
                         Mockito.eq(2),
+                        Mockito.anyInt(),
                         Mockito.any(),
                         Mockito.eq(mMockLogger));
         OutputStream stdout = null;
@@ -507,6 +511,7 @@ public class AdbSshConnectionTest {
                         Mockito.isNull(),
                         Mockito.isNull(),
                         Mockito.eq(0),
+                        Mockito.anyInt(),
                         Mockito.any(),
                         Mockito.eq(mMockLogger));
 
@@ -661,6 +666,7 @@ public class AdbSshConnectionTest {
                         Mockito.isNull(),
                         Mockito.isNull(),
                         Mockito.eq(0),
+                        Mockito.anyInt(),
                         Mockito.any(),
                         Mockito.eq(mMockLogger));
         OutputStream stdout = null;
@@ -884,6 +890,7 @@ public class AdbSshConnectionTest {
                         Mockito.isNull(),
                         Mockito.isNull(),
                         Mockito.eq(0),
+                        Mockito.anyInt(),
                         Mockito.any(),
                         Mockito.eq(mMockLogger));
         when(mMockMonitor.waitForDeviceAvailable(Mockito.anyLong())).thenReturn(mMockIDevice);
@@ -971,6 +978,7 @@ public class AdbSshConnectionTest {
                         Mockito.isNull(),
                         Mockito.isNull(),
                         Mockito.eq(0),
+                        Mockito.anyInt(),
                         Mockito.any(),
                         Mockito.eq(mMockLogger));
         OutputStream stdout = null;

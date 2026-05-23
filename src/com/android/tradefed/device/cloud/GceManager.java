@@ -214,7 +214,7 @@ public class GceManager {
     public GceAvdInfo startGce(
             String ipDevice, String user, Integer offset, MultiMap<String, String> attributes)
             throws TargetSetupError {
-        return startGce(ipDevice, user, offset, attributes, null);
+        return startGce(ipDevice, user, offset, null, attributes, null);
     }
 
     /**
@@ -235,6 +235,7 @@ public class GceManager {
             String ipDevice,
             String user,
             Integer offset,
+            Integer hostOrchestratorPort,
             MultiMap<String, String> attributes,
             ITestLogger logger)
             throws TargetSetupError {
@@ -271,7 +272,8 @@ public class GceManager {
             return startGceWithOxygenClient(logger, attributes);
         } else {
             if (getTestDeviceOptions().getCreateWithHO()) {
-                return createWithHO(logger, ipDevice, user, offset, attributes);
+                return createWithHO(
+                        logger, ipDevice, user, offset, hostOrchestratorPort, attributes);
             }
             return startGceWithAcloud(ipDevice, user, offset, attributes);
         }
@@ -765,6 +767,7 @@ public class GceManager {
             String ipDevice,
             String user,
             Integer offset,
+            Integer hostOrchestratorPort,
             MultiMap<String, String> attributes)
             throws TargetSetupError {
         if (ipDevice == null) {
@@ -796,16 +799,11 @@ public class GceManager {
         mGceAvdInfo.setIpPreconfigured(ipDevice != null);
         mGceAvdInfo.setDeviceOffset(offset);
         mGceAvdInfo.setInstanceUser(user);
+        mGceAvdInfo.setHostOrchestratorPort(hostOrchestratorPort);
         mHOUtil =
                 new HostOrchestratorUtil(
-                        /* useOxygenation= */ false,
-                        getTestDeviceOptions().getExtraOxygenArgs(),
-                        /* instanceName= */ "",
                         ipDevice,
-                        /* oxygenationDeviceId= */ "",
-                        /* targetRegion= */ "",
-                        /* accountingUser= */ "",
-                        /* oxygenClient= */ null);
+                        hostOrchestratorPort != null ? String.valueOf(hostOrchestratorPort) : null);
         String buildTarget = mBuildInfo.getBuildFlavor();
         if (mBuildInfo.getBuildAttributes().containsKey("build_target")) {
             // If BuildInfo contains the attribute for a build target, use that.
@@ -873,9 +871,20 @@ public class GceManager {
     public boolean shutdownGce() {
         if (getTestDeviceOptions().useOxygen() || getTestDeviceOptions().useCvdCF()) {
             return shutdownGceWithOxygen();
+        } else if (getTestDeviceOptions().getCreateWithHO()) {
+            return shutdownGceWithHO();
         } else {
             return shutdownGceWithAcloud();
         }
+    }
+
+    private boolean shutdownGceWithHO() {
+        if (mHOUtil == null) {
+            CLog.w("Host Orchestrator utility is not initialized, cannot shutdown instance.");
+            return false;
+        }
+        CommandResult result = mHOUtil.removeInstance();
+        return CommandStatus.SUCCESS.equals(result.getStatus());
     }
 
     /**
