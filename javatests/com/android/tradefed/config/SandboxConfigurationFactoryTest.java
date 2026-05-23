@@ -81,15 +81,17 @@ public class SandboxConfigurationFactoryTest {
         Mockito.doAnswer(
                         invocation -> {
                             Object[] arguments = invocation.getArguments();
-                            String[] cmd;
+                            String[] cmdRaw;
                             if (arguments[1] instanceof String[]) {
-                                cmd = (String[]) arguments[1];
+                                cmdRaw = (String[]) arguments[1];
                             } else {
-                                cmd = new String[arguments.length - 1];
+                                cmdRaw = new String[arguments.length - 1];
                                 for (int i = 1; i < arguments.length; i++) {
-                                    cmd[i - 1] = (String) arguments[i];
+                                    cmdRaw[i - 1] = (String) arguments[i];
                                 }
                             }
+
+                            String[] cmd = expandArgFiles(cmdRaw);
 
                             String javaPath = cmd[0];
                             org.junit.Assert.assertTrue(
@@ -219,5 +221,32 @@ public class SandboxConfigurationFactoryTest {
         IConfiguration config = mFactory.createConfigurationFromArgs(args, DumpCmd.RUN_CONFIG);
         // Test that object not part of the versioning still receive their options
         assertEquals("test-branch", config.getBuildProvider().getBuild().getBuildBranch());
+    }
+
+    private static String[] expandArgFiles(String[] cmd) throws IOException {
+        java.util.List<String> expanded = new java.util.ArrayList<>();
+        for (String arg : cmd) {
+            if (arg.startsWith("@")) {
+                File argFile = new File(arg.substring(1));
+                if (argFile.exists()) {
+                    String content = FileUtil.readStringFromFile(argFile);
+                    String[] lines = content.split("\r?\n");
+                    for (String line : lines) {
+                        if (!line.isEmpty()) {
+                            if (line.startsWith("\"") && line.endsWith("\"")) {
+                                line = line.substring(1, line.length() - 1);
+                            }
+                            line = line.replace("\\\"", "\"").replace("\\\\", "\\");
+                            expanded.add(line);
+                        }
+                    }
+                } else {
+                    expanded.add(arg);
+                }
+            } else {
+                expanded.add(arg);
+            }
+        }
+        return expanded.toArray(new String[0]);
     }
 }

@@ -16,7 +16,6 @@
 
 package com.android.tradefed.testtype;
 
-import com.google.common.annotations.VisibleForTesting;
 import com.android.tradefed.command.CommandFileParser;
 import com.android.tradefed.command.CommandFileParser.CommandLine;
 import com.android.tradefed.command.CommandOptions;
@@ -45,6 +44,8 @@ import com.android.tradefed.util.StreamUtil;
 import com.android.tradefed.util.executor.ParallelDeviceExecutor;
 import com.android.tradefed.util.keystore.DryRunKeyStore;
 
+import com.google.common.annotations.VisibleForTesting;
+
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -55,9 +56,7 @@ import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
 
-/**
- * Run noisy dry run on a command file.
- */
+/** Run noisy dry run on a command file. */
 public class NoisyDryRunTest implements IRemoteTest {
 
     private static final long SLEEP_INTERVAL_MILLI_SEC = 5 * 1000;
@@ -65,7 +64,8 @@ public class NoisyDryRunTest implements IRemoteTest {
     @Option(name = "cmdfile", description = "The cmdfile to run noisy dry run on.")
     private File mCmdfile = null;
 
-    @Option(name = "timeout",
+    @Option(
+            name = "timeout",
             description = "The timeout to wait cmd file be ready.",
             isTimeVal = true)
     private long mTimeoutMilliSec = 0;
@@ -146,8 +146,8 @@ public class NoisyDryRunTest implements IRemoteTest {
     }
 
     private void testCommandLines(ITestInvocationListener listener, List<CommandLine> commands) {
-        listener.testRunStarted(NoisyDryRunTest.class.getCanonicalName() + "_parseCommands",
-                commands.size());
+        listener.testRunStarted(
+                NoisyDryRunTest.class.getCanonicalName() + "_parseCommands", commands.size());
         StoreAndForwardTestCases forwarder = new StoreAndForwardTestCases(listener);
         ParallelDeviceExecutor<Boolean> executor =
                 new ParallelDeviceExecutor<Boolean>(Math.min(20, commands.size()));
@@ -162,8 +162,16 @@ public class NoisyDryRunTest implements IRemoteTest {
                     };
             callableTasks.add(callableTask);
         }
-        // No timeout
+        // No timeout for parallel configurations parsing.
         executor.invokeAll(callableTasks, 0, TimeUnit.HOURS);
+        if (executor.hasErrors()) {
+            for (Throwable error : executor.getErrors()) {
+                CLog.e(error);
+            }
+            throw new RuntimeException(
+                    "Failed parsing configs due to: " + executor.getErrors().get(0).getMessage(),
+                    executor.getErrors().get(0));
+        }
         listener.testRunEnded(0, new HashMap<String, Metric>());
     }
 
