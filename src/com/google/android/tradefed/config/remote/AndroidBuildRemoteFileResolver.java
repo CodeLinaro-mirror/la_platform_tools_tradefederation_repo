@@ -15,7 +15,7 @@
  */
 package com.google.android.tradefed.config.remote;
 
-import com.android.annotations.VisibleForTesting;
+import com.google.common.annotations.VisibleForTesting;
 import com.android.tradefed.build.BuildRetrievalError;
 import com.android.tradefed.build.FileDownloadCache;
 import com.android.tradefed.build.FileDownloadCacheFactory;
