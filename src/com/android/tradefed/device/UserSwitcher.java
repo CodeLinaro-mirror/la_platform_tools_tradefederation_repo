@@ -48,12 +48,12 @@ public final class UserSwitcher {
     /**
      * Default constructor.
      *
-     * <p>It sets the user-type mode as {@link UserTypeMode#LEGACY}.
+     * <p>It sets the user-type mode as {@link UserTypeMode#REQUIRED_ONLY}.
      *
      * @param userType type of user to switch to
      */
     public UserSwitcher(ITestDevice device, UserType userType) {
-        this(device, userType, UserTypeMode.LEGACY);
+        this(device, userType, UserTypeMode.REQUIRED_ONLY);
     }
 
     /**
@@ -104,12 +104,6 @@ public final class UserSwitcher {
                 && mDevice.isHeadlessSystemUserMode()
                 && !canSwitchToHeadlessSystemUser()) {
             switch (mUserTypeMode) {
-                case LEGACY:
-                    userType = UserInfo.UserType.FULL;
-                    CLog.i(
-                            "effective user type is %s (not %s) because user-type mode is %s",
-                            userType, mUserType, mUserTypeMode);
-                    break;
                 case REQUIRED_ONLY:
                     CLog.i(
                             "Device doesn't allow switching to system user and user-type mode is"
@@ -210,15 +204,6 @@ public final class UserSwitcher {
      * UserType#SYSTEM}.
      */
     public enum UserTypeMode {
-        /**
-         * If the user type is {@code SYSTEM} and the device doesn't allow switching to the system
-         * user, it will switch to the first full user instead.
-         *
-         * @deprecated TODO(b/419372865): remove once tests that can be ignored when the HSU cannot
-         *     be switched to are changed to use mode REQUIRED_ONLY.
-         */
-        @Deprecated
-        LEGACY,
         /** The user must exist and be switchable to, otherwise the preparer will fail. */
         REQUIRED_AND_SWITCHABLE,
         /** The user must exist, but the test won't switch users if it's not switchable to. */

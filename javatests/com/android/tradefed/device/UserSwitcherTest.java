@@ -90,40 +90,6 @@ public final class UserSwitcherTest {
 
 
     @Test
-    public void testSwitchUser_typeSystem_ifSystemSwitchIsNotAllowed_switchToFull()
-            throws Exception {
-        var userSwitcher = new UserSwitcher(mMockDevice, UserType.SYSTEM);
-
-        mockUsers(SYSTEM_USER, FULL_USER, GUEST_USER);
-        mockCurrentUser(GUEST_USER);
-        mockSuccessfulUserSwitch(FULL_USER);
-        mockHeadlessSystemUserMode(true);
-        mockCanSwitchToHeadlessSystemUser(false);
-        mockGetApiLevel(34);
-
-        int switchedUserId = userSwitcher.switchUser();
-
-        expect.withMessage("result").that(switchedUserId).isEqualTo(FULL_USER.userId());
-        verifySwitchUser(FULL_USER);
-    }
-
-    @Test
-    public void testSwitchUser_typeSystem_ifSystemSwitchIsNotAllowed_noSwitchIfAlreadyOnFullUser()
-            throws Exception {
-        var userSwitcher = new UserSwitcher(mMockDevice, UserType.SYSTEM);
-        mockUsers(SYSTEM_USER, FULL_USER, GUEST_USER);
-        mockCurrentUser(FULL_USER);
-        mockHeadlessSystemUserMode(true);
-        mockCanSwitchToHeadlessSystemUser(false);
-        mockGetApiLevel(34);
-
-        int switchedUserId = userSwitcher.switchUser();
-
-        expect.withMessage("result").that(switchedUserId).isEqualTo(FULL_USER.userId());
-        verifySwitchUserNeverCalled();
-    }
-
-    @Test
     public void testSwitchUser_typeSystem_ifHsuSwitchIsNotAllowed_nonHsum_modeIsRequiredOnly()
             throws Exception {
         var userSwitcher =
@@ -194,10 +160,7 @@ public final class UserSwitcherTest {
                 UserTypeMode.REQUIRED_AND_SWITCHABLE);
     }
 
-    @Test
-    public void testSwitchUser_typeNonSystem_noSuchUser_modeLegacy() throws Exception {
-        testSwitchUserTypeNonSystemFailsBecauseUserTypeNotFound(UserTypeMode.LEGACY);
-    }
+
 
     private void testSwitchUserTypeNonSystemFailsBecauseUserTypeNotFound(UserTypeMode mode)
             throws Exception {
@@ -364,7 +327,7 @@ public final class UserSwitcherTest {
 
         expect.withMessage("user type mode")
                 .that(userSwitcher.getUserTypeMode())
-                .isEqualTo(UserTypeMode.LEGACY);
+                .isEqualTo(UserTypeMode.REQUIRED_ONLY);
     }
 
     @Test

@@ -45,7 +45,7 @@ public class SwitchUserTargetPreparer extends BaseSwitchUserTargetPreparer {
             description =
                     "Behavior when the requested user type is not switchable (e.g., SYSTEM user on"
                             + " non-interactive HSUM devices)")
-    private UserTypeMode mUserTypeMode = UserTypeMode.LEGACY;
+    private UserTypeMode mUserTypeMode = UserTypeMode.REQUIRED_ONLY;
 
     private @Nullable UserSwitcher mUserSwitcher; // instantiated on setUp
 

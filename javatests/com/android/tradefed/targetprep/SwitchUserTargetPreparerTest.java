@@ -119,7 +119,8 @@ public final class SwitchUserTargetPreparerTest {
     }
 
     @Test
-    public void testSetUpRunAsSystem_ifSystemSwitchIsNotAllowed_switchToFull() throws Exception {
+    public void testSetUpRunAsSystem_ifSystemSwitchIsNotAllowed_noSwitchWithRequiredOnly()
+            throws Exception {
         mOptionSetter.setOptionValue("user-type", "system");
 
         // setup
@@ -134,14 +135,13 @@ public final class SwitchUserTargetPreparerTest {
         when(mMockDevice.isHeadlessSystemUserMode()).thenReturn(true);
         when(mMockDevice.canSwitchToHeadlessSystemUser()).thenReturn(false);
         when(mMockDevice.getApiLevel()).thenReturn(34);
-        when(mMockDevice.switchUser(10)).thenReturn(true);
 
         // act
         mSwitchUserTargetPreparer.setUp(mTestInformation);
 
         // assert
-        expectPreparedUserId(10);
-        verify(mMockDevice).switchUser(10);
+        expectPreparedUserId(11);
+        verify(mMockDevice, never()).switchUser(anyInt());
     }
 
     @Test
