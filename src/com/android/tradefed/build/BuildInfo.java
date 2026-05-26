@@ -33,7 +33,7 @@ import com.android.tradefed.util.MultiMap;
 import com.android.tradefed.util.UniqueMultiMap;
 
 import com.google.common.base.MoreObjects;
-import com.google.common.base.Objects;
+import java.util.Objects;
 import com.google.common.base.Strings;
 import com.proto.tradefed.feature.FeatureResponse;
 
@@ -543,7 +543,7 @@ public class BuildInfo implements IBuildInfo {
      */
     @Override
     public int hashCode() {
-        return Objects.hashCode(mBuildAttributes, mBuildBranch, mBuildFlavor, mBuildId,
+        return Objects.hash(mBuildAttributes, mBuildBranch, mBuildFlavor, mBuildId,
                 mBuildTargetName, mTestTag, mDeviceSerial);
     }
 
@@ -562,13 +562,13 @@ public class BuildInfo implements IBuildInfo {
             return false;
         }
         BuildInfo other = (BuildInfo) obj;
-        return Objects.equal(mBuildAttributes, other.mBuildAttributes)
-                && Objects.equal(mBuildBranch, other.mBuildBranch)
-                && Objects.equal(mBuildFlavor, other.mBuildFlavor)
-                && Objects.equal(mBuildId, other.mBuildId)
-                && Objects.equal(mBuildTargetName, other.mBuildTargetName)
-                && Objects.equal(mTestTag, other.mTestTag)
-                && Objects.equal(mDeviceSerial, other.mDeviceSerial);
+        return Objects.equals(mBuildAttributes, other.mBuildAttributes)
+                && Objects.equals(mBuildBranch, other.mBuildBranch)
+                && Objects.equals(mBuildFlavor, other.mBuildFlavor)
+                && Objects.equals(mBuildId, other.mBuildId)
+                && Objects.equals(mBuildTargetName, other.mBuildTargetName)
+                && Objects.equals(mTestTag, other.mTestTag)
+                && Objects.equals(mDeviceSerial, other.mDeviceSerial);
     }
 
     /**

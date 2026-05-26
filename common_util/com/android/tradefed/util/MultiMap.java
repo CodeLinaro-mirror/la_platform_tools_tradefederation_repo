@@ -17,7 +17,7 @@ package com.android.tradefed.util;
 
 import com.android.tradefed.build.BuildSerializedVersion;
 
-import com.google.common.base.Objects;
+import java.util.Objects;
 
 import java.io.Serializable;
 import java.util.AbstractMap;
@@ -246,6 +246,6 @@ public class MultiMap<K, V> implements Serializable {
             return false;
         }
         MultiMap<?, ?> other = (MultiMap<?, ?>) obj;
-        return Objects.equal(mInternalMap, other.mInternalMap);
+        return Objects.equals(mInternalMap, other.mInternalMap);
     }
 }
