@@ -15,7 +15,7 @@
  */
 package com.android.tradefed.util;
 
-import com.android.annotations.VisibleForTesting;
+import com.google.common.annotations.VisibleForTesting;
 import com.android.tradefed.dimensional_metrics.proto.DimensionalMetrics.ComputedStatistics;
 import com.android.tradefed.dimensional_metrics.proto.DimensionalMetrics.Dimension;
 import com.android.tradefed.dimensional_metrics.proto.DimensionalMetrics.DimensionalMetric;

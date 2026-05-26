@@ -15,7 +15,7 @@
  */
 package com.android.tradefed.result.skipped;
 
-import com.android.annotations.VisibleForTesting;
+import com.google.common.annotations.VisibleForTesting;
 import com.android.tradefed.build.content.ContentAnalysisContext;
 import com.android.tradefed.build.content.ContentAnalysisContext.AnalysisMethod;
 import com.android.tradefed.build.content.ContentModuleLister;
