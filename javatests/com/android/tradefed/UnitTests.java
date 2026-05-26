@@ -557,8 +557,13 @@ import com.google.android.tradefed.build.SsoClientHttpHelperTest;
 import com.google.android.tradefed.build.TfLaunchControlProviderTest;
 import com.google.android.tradefed.build.content.LastBuildInfoTest;
 import com.google.android.tradefed.config.remote.AndroidBuildRemoteFileResolverTest;
+import com.google.android.tradefed.result.AndroidBuildApiLogSaverTest;
 import com.google.android.tradefed.result.CoverageMetadataCollectorTest;
 import com.google.android.tradefed.result.teststorage.ConverterV3V4Test;
+import com.google.android.tradefed.result.teststorage.LogAssociationTest;
+import com.google.android.tradefed.result.teststorage.MetricFileUtilTest;
+import com.google.android.tradefed.result.teststorage.MetricUtilsTest;
+import com.google.android.tradefed.result.teststorage.ResultReporterTest;
 
 import org.junit.runner.RunWith;
 import org.junit.runners.Suite;
@@ -853,6 +858,7 @@ import org.junit.runners.Suite.SuiteClasses;
     PerfettoV2MetricConverterUtilTest.class,
 
     // result
+    AndroidBuildApiLogSaverTest.class,
     ATestFileSystemLogSaverTest.class,
     BugreportCollectorTest.class,
     CollectingTestListenerTest.class,
@@ -909,6 +915,12 @@ import org.junit.runners.Suite.SuiteClasses;
     // result.suite
     FormattedGeneratorReporterTest.class,
     XmlSuiteResultFormatterTest.class,
+
+    // result.teststorage
+    LogAssociationTest.class,
+    MetricFileUtilTest.class,
+    MetricUtilsTest.class,
+    ResultReporterTest.class,
 
     // retry
     BaseRetryDecisionTest.class,

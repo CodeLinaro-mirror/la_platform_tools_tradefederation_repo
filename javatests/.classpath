@@ -20,6 +20,8 @@
 	<classpathentry kind="var" path="TRADEFED_ROOT/out/soong/.intermediates/external/grpc-grpc-java/testing/grpc-java-testing/linux_glibc_common/javac/grpc-java-testing.jar"/>
 	<classpathentry kind="var" path="TRADEFED_ROOT/out/soong/.intermediates/external/opencensus-java/api/opencensus-java-api/linux_glibc_common/javac/opencensus-java-api.jar"/>
 	<classpathentry exported="false" kind="var" path="TRADEFED_ROOT/platform_testing/libraries/androidbuildinternal/libandroid_build_v3_java.jar"/>
+	<classpathentry exported="false" kind="var" path="TRADEFED_ROOT/platform_testing/libraries/androidbuildinternal/libandroid_build_v2beta1_java.jar"/>
+	<classpathentry exported="false" kind="var" path="TRADEFED_ROOT/platform_testing/libraries/androidbuildinternal/gapic-google-cloud-ci-build-v4-java-0.0.0-SNAPSHOT-all.jar"/>
 	<classpathentry exported="false" kind="var" path="TRADEFED_ROOT/platform_testing/libraries/androidbuildinternal/gapic-google-cloud-testresults-ants-v4-java-0.0.0-SNAPSHOT-all.jar"/>
 	<classpathentry kind="output" path="bin"/>
 </classpath>
