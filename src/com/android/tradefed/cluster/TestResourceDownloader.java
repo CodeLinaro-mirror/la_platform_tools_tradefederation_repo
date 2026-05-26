@@ -15,7 +15,7 @@
  */
 package com.android.tradefed.cluster;
 
-import com.android.annotations.VisibleForTesting;
+import com.google.common.annotations.VisibleForTesting;
 import com.android.loganalysis.util.ArrayUtil;
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.util.CommandResult;

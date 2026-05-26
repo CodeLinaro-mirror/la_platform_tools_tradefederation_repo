@@ -15,7 +15,7 @@
  */
 package com.android.tradefed.cluster;
 
-import com.android.annotations.VisibleForTesting;
+import com.google.common.annotations.VisibleForTesting;
 import com.android.tradefed.cluster.ClusterHostEvent.HostEventType;
 import com.android.tradefed.command.CommandScheduler;
 import com.android.tradefed.command.ICommandScheduler;
