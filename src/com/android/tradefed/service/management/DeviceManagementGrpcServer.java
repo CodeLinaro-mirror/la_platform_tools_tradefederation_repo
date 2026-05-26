@@ -1,6 +1,6 @@
 package com.android.tradefed.service.management;
 
-import com.android.annotations.VisibleForTesting;
+import com.google.common.annotations.VisibleForTesting;
 import com.android.tradefed.cluster.ClusterHostUtil;
 import com.android.tradefed.cluster.ClusterOptions;
 import com.android.tradefed.cluster.IClusterOptions;

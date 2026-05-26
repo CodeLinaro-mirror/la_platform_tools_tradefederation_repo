@@ -15,7 +15,7 @@
  */
 package com.android.tradefed.sandbox;
 
-import com.android.annotations.VisibleForTesting;
+import com.google.common.annotations.VisibleForTesting;
 import com.android.tradefed.command.CommandOptions;
 import com.android.tradefed.config.ArgsOptionParser;
 import com.android.tradefed.config.Configuration;

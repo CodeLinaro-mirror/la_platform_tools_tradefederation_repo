@@ -18,7 +18,7 @@ package com.android.tradefed.testtype.python;
 import static com.android.tradefed.util.EnvironmentVariableUtil.buildMinimalLdLibraryPath;
 import static com.android.tradefed.util.EnvironmentVariableUtil.buildPath;
 
-import com.android.annotations.VisibleForTesting;
+import com.google.common.annotations.VisibleForTesting;
 import com.android.tradefed.cache.ICacheClient;
 import com.android.tradefed.config.GlobalConfiguration;
 import com.android.tradefed.config.Option;

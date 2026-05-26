@@ -16,7 +16,7 @@
 
 package com.android.tradefed.util;
 
-import com.android.annotations.VisibleForTesting;
+import com.google.common.annotations.VisibleForTesting;
 import com.android.tradefed.error.HarnessRuntimeException;
 import com.android.tradefed.log.LogUtil;
 import com.android.tradefed.result.error.InfraErrorIdentifier;

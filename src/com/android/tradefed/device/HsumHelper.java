@@ -17,7 +17,7 @@ package com.android.tradefed.device;
 
 import static com.android.tradefed.device.HsumHelper.HsumBootStrategy.DEFAULT_BEHAVIOR;
 
-import com.android.annotations.VisibleForTesting;
+import com.google.common.annotations.VisibleForTesting;
 
 import java.util.Objects;
 

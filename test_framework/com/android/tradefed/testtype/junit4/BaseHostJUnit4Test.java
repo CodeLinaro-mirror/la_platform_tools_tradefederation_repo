@@ -18,7 +18,7 @@ package com.android.tradefed.testtype.junit4;
 
 import static org.junit.Assert.assertTrue;
 
-import com.android.annotations.VisibleForTesting;
+import com.google.common.annotations.VisibleForTesting;
 import com.android.ddmlib.Log.LogLevel;
 import com.android.tradefed.build.IBuildInfo;
 import com.android.tradefed.device.DeviceNotAvailableException;

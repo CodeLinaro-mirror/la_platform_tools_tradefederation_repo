@@ -15,7 +15,7 @@
  */
 package com.android.tradefed.clearcut;
 
-import com.android.annotations.VisibleForTesting;
+import com.google.common.annotations.VisibleForTesting;
 import com.android.asuite.clearcut.Clientanalytics.ClientInfo;
 import com.android.asuite.clearcut.Clientanalytics.LogEvent;
 import com.android.asuite.clearcut.Clientanalytics.LogRequest;

@@ -19,7 +19,7 @@ import static com.android.tradefed.device.metric.IMetricCollector.MetricCollecti
 import static com.android.tradefed.device.metric.IMetricCollector.MetricCollectionLevel.TEST_CASE;
 import static com.android.tradefed.device.metric.IMetricCollector.MetricCollectionLevel.TEST_RUN;
 
-import com.android.annotations.VisibleForTesting;
+import com.google.common.annotations.VisibleForTesting;
 import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.log.ILeveledLogOutput;
 import com.android.tradefed.log.LogRegistry;

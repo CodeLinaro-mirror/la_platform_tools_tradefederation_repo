@@ -19,7 +19,7 @@ import static com.android.tradefed.testtype.coverage.CoverageOptions.Toolchain.C
 import static com.android.tradefed.util.EnvironmentVariableUtil.buildMinimalLdLibraryPath;
 import static com.android.tradefed.util.EnvironmentVariableUtil.buildPath;
 
-import com.android.annotations.VisibleForTesting;
+import com.google.common.annotations.VisibleForTesting;
 import com.android.ddmlib.IShellOutputReceiver;
 import com.android.tradefed.build.BuildInfoKey.BuildInfoFileKey;
 import com.android.tradefed.build.IBuildInfo;

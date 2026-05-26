@@ -15,7 +15,7 @@
  */
 package com.android.tradefed.device;
 
-import com.android.annotations.VisibleForTesting;
+import com.google.common.annotations.VisibleForTesting;
 import com.android.ddmlib.DdmPreferences;
 import com.android.ddmlib.IDevice;
 import com.android.tradefed.device.server.AndroidDebugBridge;
