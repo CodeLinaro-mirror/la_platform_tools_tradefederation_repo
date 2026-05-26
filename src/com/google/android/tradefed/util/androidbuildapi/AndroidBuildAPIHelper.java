@@ -37,6 +37,14 @@ import com.google.auth.http.HttpCredentialsAdapter;
 import com.google.auth.oauth2.AccessToken;
 import com.google.auth.oauth2.GoogleCredentials;
 import com.google.common.base.Strings;
+import com.google.internal.android.testresults.ants.v4.InvocationServiceClient;
+import com.google.internal.android.testresults.ants.v4.InvocationServiceSettings;
+import com.google.internal.android.testresults.ants.v4.TestArtifactServiceClient;
+import com.google.internal.android.testresults.ants.v4.TestArtifactServiceSettings;
+import com.google.internal.android.testresults.ants.v4.TestResultServiceClient;
+import com.google.internal.android.testresults.ants.v4.TestResultServiceSettings;
+import com.google.internal.android.testresults.ants.v4.WorkUnitServiceClient;
+import com.google.internal.android.testresults.ants.v4.WorkUnitServiceSettings;
 
 import java.io.File;
 import java.io.FileNotFoundException;
@@ -251,6 +259,62 @@ public class AndroidBuildAPIHelper {
         return BuildArtifactServiceClient.create(builder.build());
     }
 
+    public static TestResultServiceClient getV4TestResultClient(String environment)
+            throws IOException, GeneralSecurityException {
+        com.google.internal.android.testresults.ants.shadow.auth.oauth2.GoogleCredentials
+                credentials = createAnTSV4Credential();
+        TestResultServiceSettings.Builder builder = TestResultServiceSettings.newBuilder();
+        builder.setEndpoint(getAnTSV4Endpoint(environment));
+        if (credentials != null) {
+            builder.setCredentialsProvider(
+                    com.google.internal.android.testresults.ants.shadow.api.gax.core
+                            .FixedCredentialsProvider.create(credentials));
+        }
+        return TestResultServiceClient.create(builder.build());
+    }
+
+    public static InvocationServiceClient getV4InvocationClient(String environment)
+            throws IOException, GeneralSecurityException {
+        com.google.internal.android.testresults.ants.shadow.auth.oauth2.GoogleCredentials
+                credentials = createAnTSV4Credential();
+        InvocationServiceSettings.Builder builder = InvocationServiceSettings.newBuilder();
+        builder.setEndpoint(getAnTSV4Endpoint(environment));
+        if (credentials != null) {
+            builder.setCredentialsProvider(
+                    com.google.internal.android.testresults.ants.shadow.api.gax.core
+                            .FixedCredentialsProvider.create(credentials));
+        }
+        return InvocationServiceClient.create(builder.build());
+    }
+
+    public static WorkUnitServiceClient getV4WorkUnitClient(String environment)
+            throws IOException, GeneralSecurityException {
+        com.google.internal.android.testresults.ants.shadow.auth.oauth2.GoogleCredentials
+                credentials = createAnTSV4Credential();
+        WorkUnitServiceSettings.Builder builder = WorkUnitServiceSettings.newBuilder();
+        builder.setEndpoint(getAnTSV4Endpoint(environment));
+        if (credentials != null) {
+            builder.setCredentialsProvider(
+                    com.google.internal.android.testresults.ants.shadow.api.gax.core
+                            .FixedCredentialsProvider.create(credentials));
+        }
+        return WorkUnitServiceClient.create(builder.build());
+    }
+
+    public static TestArtifactServiceClient getV4TestArtifactClient(String environment)
+            throws IOException, GeneralSecurityException {
+        com.google.internal.android.testresults.ants.shadow.auth.oauth2.GoogleCredentials
+                credentials = createAnTSV4Credential();
+        TestArtifactServiceSettings.Builder builder = TestArtifactServiceSettings.newBuilder();
+        builder.setEndpoint(getAnTSV4Endpoint(environment));
+        if (credentials != null) {
+            builder.setCredentialsProvider(
+                    com.google.internal.android.testresults.ants.shadow.api.gax.core
+                            .FixedCredentialsProvider.create(credentials));
+        }
+        return TestArtifactServiceClient.create(builder.build());
+    }
+
     private static String getV4Endpoint(String environment) {
         if (Strings.isNullOrEmpty(environment)) {
             environment = getAndroidBuildAPIOptions().getEnvironment();
@@ -269,10 +333,38 @@ public class AndroidBuildAPIHelper {
         }
     }
 
+    private static String getAnTSV4Endpoint(String environment) {
+        if (Strings.isNullOrEmpty(environment)) {
+            environment = getAndroidBuildAPIOptions().getEnvironment();
+            CLog.w(
+                    "No environment was specified. Defaulting to '%s' environment configuration.",
+                    environment);
+        }
+        if (environment.equals("atp")) {
+            return "atp-qa-androidteststorage.pa.sandbox.googleapis.com";
+        } else if (environment.equals("build")) {
+            return "staging-androidteststorage.pa.sandbox.googleapis.com";
+        } else if (environment.equals("treehugger")) {
+            return "treehugger-qa-androidteststorage.pa.sandbox.googleapis.com";
+        } else {
+            return "androidteststorage.pa.googleapis.com";
+        }
+    }
+
     private static com.google.android.ci.build.shadow.auth.oauth2.GoogleCredentials
             createV4Credential() throws IOException {
         AndroidBuildAPIOptions abOptions = getAndroidBuildAPIOptions();
         File abOptionJsonKey = null;
+
+        if (abOptions != null
+                && abOptions.getAuthTokenFile() != null
+                && abOptions.getAuthTokenFile().exists()) {
+            String accessToken = FileUtil.readStringFromFile(abOptions.getAuthTokenFile());
+            return com.google.android.ci.build.shadow.auth.oauth2.GoogleCredentials.create(
+                    new com.google.android.ci.build.shadow.auth.oauth2.AccessToken(
+                            accessToken, null));
+        }
+
         if (abOptions != null) {
             abOptionJsonKey = abOptions.getJsonKeyFile();
         }
@@ -282,6 +374,34 @@ public class AndroidBuildAPIHelper {
                     .createScoped(ACCESS_SCOPE);
         }
         return com.google.android.ci.build.shadow.auth.oauth2.GoogleCredentials
+                .getApplicationDefault()
+                .createScoped(ACCESS_SCOPE);
+    }
+
+    private static com.google.internal.android.testresults.ants.shadow.auth.oauth2.GoogleCredentials
+            createAnTSV4Credential() throws IOException {
+        AndroidBuildAPIOptions abOptions = getAndroidBuildAPIOptions();
+
+        if (abOptions != null
+                && abOptions.getAuthTokenFile() != null
+                && abOptions.getAuthTokenFile().exists()) {
+            String accessToken = FileUtil.readStringFromFile(abOptions.getAuthTokenFile());
+            return com.google.internal.android.testresults.ants.shadow.auth.oauth2.GoogleCredentials
+                    .create(
+                            new com.google.internal.android.testresults.ants.shadow.auth.oauth2
+                                    .AccessToken(accessToken, null));
+        }
+
+        File abOptionJsonKey = null;
+        if (abOptions != null) {
+            abOptionJsonKey = abOptions.getJsonKeyFile();
+        }
+        if (abOptionJsonKey != null && abOptionJsonKey.exists()) {
+            return com.google.internal.android.testresults.ants.shadow.auth.oauth2.GoogleCredentials
+                    .fromStream(new java.io.FileInputStream(abOptionJsonKey))
+                    .createScoped(ACCESS_SCOPE);
+        }
+        return com.google.internal.android.testresults.ants.shadow.auth.oauth2.GoogleCredentials
                 .getApplicationDefault()
                 .createScoped(ACCESS_SCOPE);
     }

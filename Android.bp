@@ -343,6 +343,7 @@ java_library_host {
         "libandroid_build_v2beta1_java",
         "libandroid_build_v3_java",
         "libandroid_build_v4_java",
+        "libandroid_testresults_ants_v4_java",
     ],
     libs: [
         "loganalysis",
