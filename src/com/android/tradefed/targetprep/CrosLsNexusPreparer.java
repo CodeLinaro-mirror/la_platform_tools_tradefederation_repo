@@ -44,7 +44,7 @@ import java.util.Map;
  */
 @OptionClass(alias = "cros-lsnexus-preparer")
 public class CrosLsNexusPreparer extends BaseTargetPreparer
-        implements ITargetCleaner, ITestLoggerReceiver {
+        implements ITestLoggerReceiver {
 
     @Option(name = "lsnexus-path", description = "The path to the lsnexus executable.")
     private File mLsNexusPath = new File("/tradefed/cipd_packages/lsnexus");
