@@ -728,7 +728,7 @@ public final class CoverageMetadataCollector implements ILogSaverListener, IConf
                 new ByteArrayInputStreamSource(metadata.build().toByteArray())) {
             String name = "coverage_metadata_" + toolchain.name();
             LogFile loggedFile =
-                    mLogSaver.saveLogDataRaw(name, LogDataType.PB, source.createInputStream());
+                    mLogSaver.saveLogData(name, LogDataType.PB, source.createInputStream());
             associateMetadata(name, loggedFile);
         } catch (IOException e) {
             throw new RuntimeException(e);

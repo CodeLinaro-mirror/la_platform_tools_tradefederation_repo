@@ -233,7 +233,7 @@ public final class CoverageMetadataCollectorTest {
 
         // Verify that no metadata proto was uploaded.
         verify(mLogSaver, never())
-                .saveLogDataRaw(
+                .saveLogData(
                         eq("coverage_metadata_JACK"), eq(LogDataType.PB), any(InputStream.class));
     }
 
@@ -261,7 +261,7 @@ public final class CoverageMetadataCollectorTest {
         // Capture the metadata proto.
         ArgumentCaptor<InputStream> captor = ArgumentCaptor.forClass(InputStream.class);
         verify(mLogSaver)
-                .saveLogDataRaw(eq("coverage_metadata_JACK"), eq(LogDataType.PB), captor.capture());
+                .saveLogData(eq("coverage_metadata_JACK"), eq(LogDataType.PB), captor.capture());
         CoverageMetadata metadataProto = CoverageMetadata.parseFrom(captor.getValue());
 
         // Verify that it contains both measurements.
@@ -293,7 +293,7 @@ public final class CoverageMetadataCollectorTest {
         // Capture the metadata proto.
         ArgumentCaptor<InputStream> captor = ArgumentCaptor.forClass(InputStream.class);
         verify(mLogSaver)
-                .saveLogDataRaw(eq("coverage_metadata_JACK"), eq(LogDataType.PB), captor.capture());
+                .saveLogData(eq("coverage_metadata_JACK"), eq(LogDataType.PB), captor.capture());
         CoverageMetadata metadataProto = CoverageMetadata.parseFrom(captor.getValue());
 
         // Verify that the measurement is correct.
@@ -330,7 +330,7 @@ public final class CoverageMetadataCollectorTest {
         // Capture the metadata proto.
         ArgumentCaptor<InputStream> captor = ArgumentCaptor.forClass(InputStream.class);
         verify(mLogSaver)
-                .saveLogDataRaw(eq("coverage_metadata_JACK"), eq(LogDataType.PB), captor.capture());
+                .saveLogData(eq("coverage_metadata_JACK"), eq(LogDataType.PB), captor.capture());
         CoverageMetadata metadataProto = CoverageMetadata.parseFrom(captor.getValue());
 
         // Verify that the measurement is correct.
@@ -391,7 +391,7 @@ public final class CoverageMetadataCollectorTest {
         // Capture the metadata proto.
         ArgumentCaptor<InputStream> captor = ArgumentCaptor.forClass(InputStream.class);
         verify(mLogSaver)
-                .saveLogDataRaw(eq("coverage_metadata_JACK"), eq(LogDataType.PB), captor.capture());
+                .saveLogData(eq("coverage_metadata_JACK"), eq(LogDataType.PB), captor.capture());
         CoverageMetadata metadataProto = CoverageMetadata.parseFrom(captor.getValue());
 
         // Verify that it contains both components.
@@ -427,7 +427,7 @@ public final class CoverageMetadataCollectorTest {
         // Capture the metadata proto.
         ArgumentCaptor<InputStream> captor = ArgumentCaptor.forClass(InputStream.class);
         verify(mLogSaver)
-                .saveLogDataRaw(
+                .saveLogData(
                         eq("coverage_metadata_JACOCO"), eq(LogDataType.PB), captor.capture());
         CoverageMetadata metadataProto = CoverageMetadata.parseFrom(captor.getValue());
 
@@ -458,7 +458,7 @@ public final class CoverageMetadataCollectorTest {
         // Capture the metadata proto.
         ArgumentCaptor<InputStream> captor = ArgumentCaptor.forClass(InputStream.class);
         verify(mLogSaver)
-                .saveLogDataRaw(
+                .saveLogData(
                         eq("coverage_metadata_JACOCO"), eq(LogDataType.PB), captor.capture());
         CoverageMetadata metadataProto = CoverageMetadata.parseFrom(captor.getValue());
 
@@ -490,7 +490,7 @@ public final class CoverageMetadataCollectorTest {
         // Capture the metadata proto.
         ArgumentCaptor<InputStream> captor = ArgumentCaptor.forClass(InputStream.class);
         verify(mLogSaver)
-                .saveLogDataRaw(
+                .saveLogData(
                         eq("coverage_metadata_JACOCO"), eq(LogDataType.PB), captor.capture());
         CoverageMetadata metadataProto = CoverageMetadata.parseFrom(captor.getValue());
 
@@ -523,7 +523,7 @@ public final class CoverageMetadataCollectorTest {
         // Capture the metadata proto.
         ArgumentCaptor<InputStream> captor = ArgumentCaptor.forClass(InputStream.class);
         verify(mLogSaver)
-                .saveLogDataRaw(eq("coverage_metadata_GCOV"), eq(LogDataType.PB), captor.capture());
+                .saveLogData(eq("coverage_metadata_GCOV"), eq(LogDataType.PB), captor.capture());
         CoverageMetadata metadataProto = CoverageMetadata.parseFrom(captor.getValue());
 
         // Verify that it contains the right component.
@@ -554,7 +554,7 @@ public final class CoverageMetadataCollectorTest {
         // Capture the metadata proto.
         ArgumentCaptor<InputStream> captor = ArgumentCaptor.forClass(InputStream.class);
         verify(mLogSaver)
-                .saveLogDataRaw(eq("coverage_metadata_JACK"), eq(LogDataType.PB), captor.capture());
+                .saveLogData(eq("coverage_metadata_JACK"), eq(LogDataType.PB), captor.capture());
         CoverageMetadata metadataProto = CoverageMetadata.parseFrom(captor.getValue());
 
         // Verify that it contains the right component.
@@ -588,7 +588,7 @@ public final class CoverageMetadataCollectorTest {
         // Capture the metadata proto.
         ArgumentCaptor<InputStream> captor = ArgumentCaptor.forClass(InputStream.class);
         verify(mLogSaver)
-                .saveLogDataRaw(
+                .saveLogData(
                         eq("coverage_metadata_JACOCO"), eq(LogDataType.PB), captor.capture());
         CoverageMetadata metadataProto = CoverageMetadata.parseFrom(captor.getValue());
 
@@ -624,7 +624,7 @@ public final class CoverageMetadataCollectorTest {
         // Capture the metadata proto.
         ArgumentCaptor<InputStream> captor = ArgumentCaptor.forClass(InputStream.class);
         verify(mLogSaver)
-                .saveLogDataRaw(eq("coverage_metadata_GCOV"), eq(LogDataType.PB), captor.capture());
+                .saveLogData(eq("coverage_metadata_GCOV"), eq(LogDataType.PB), captor.capture());
         CoverageMetadata metadataProto = CoverageMetadata.parseFrom(captor.getValue());
 
         // Verify that it contains the right component.
@@ -665,7 +665,7 @@ public final class CoverageMetadataCollectorTest {
         // Capture the metadata proto.
         ArgumentCaptor<InputStream> captor = ArgumentCaptor.forClass(InputStream.class);
         verify(mLogSaver)
-                .saveLogDataRaw(
+                .saveLogData(
                         eq("coverage_metadata_CLANG"), eq(LogDataType.PB), captor.capture());
         CoverageMetadata metadataProto = CoverageMetadata.parseFrom(captor.getValue());
 
@@ -715,7 +715,7 @@ public final class CoverageMetadataCollectorTest {
         // Capture the metadata proto.
         ArgumentCaptor<InputStream> captor = ArgumentCaptor.forClass(InputStream.class);
         verify(mLogSaver)
-                .saveLogDataRaw(eq("coverage_metadata_JACK"), eq(LogDataType.PB), captor.capture());
+                .saveLogData(eq("coverage_metadata_JACK"), eq(LogDataType.PB), captor.capture());
         CoverageMetadata metadataProto = CoverageMetadata.parseFrom(captor.getValue());
 
         // Verify that it contains the right component.
@@ -758,7 +758,7 @@ public final class CoverageMetadataCollectorTest {
         // Capture the metadata proto.
         ArgumentCaptor<InputStream> captor = ArgumentCaptor.forClass(InputStream.class);
         verify(mLogSaver)
-                .saveLogDataRaw(
+                .saveLogData(
                         eq("coverage_metadata_JACOCO"), eq(LogDataType.PB), captor.capture());
         CoverageMetadata metadataProto = CoverageMetadata.parseFrom(captor.getValue());
 
@@ -804,7 +804,7 @@ public final class CoverageMetadataCollectorTest {
         // Capture the metadata proto.
         ArgumentCaptor<InputStream> captor = ArgumentCaptor.forClass(InputStream.class);
         verify(mLogSaver)
-                .saveLogDataRaw(eq("coverage_metadata_GCOV"), eq(LogDataType.PB), captor.capture());
+                .saveLogData(eq("coverage_metadata_GCOV"), eq(LogDataType.PB), captor.capture());
         CoverageMetadata metadataProto = CoverageMetadata.parseFrom(captor.getValue());
 
         // Verify that it contains the right component.
@@ -854,14 +854,14 @@ public final class CoverageMetadataCollectorTest {
         // Capture the gcov metadata proto.
         ArgumentCaptor<InputStream> gcovCaptor = ArgumentCaptor.forClass(InputStream.class);
         verify(mLogSaver)
-                .saveLogDataRaw(
+                .saveLogData(
                         eq("coverage_metadata_GCOV"), eq(LogDataType.PB), gcovCaptor.capture());
         CoverageMetadata gcovMetadataProto = CoverageMetadata.parseFrom(gcovCaptor.getValue());
 
         // Capture the JaCoCo metadata proto.
         ArgumentCaptor<InputStream> jacocoCaptor = ArgumentCaptor.forClass(InputStream.class);
         verify(mLogSaver)
-                .saveLogDataRaw(
+                .saveLogData(
                         eq("coverage_metadata_JACOCO"), eq(LogDataType.PB), jacocoCaptor.capture());
         CoverageMetadata jacocoMetadataProto = CoverageMetadata.parseFrom(jacocoCaptor.getValue());
 
@@ -906,7 +906,7 @@ public final class CoverageMetadataCollectorTest {
         // Capture the metadata proto.
         ArgumentCaptor<InputStream> captor = ArgumentCaptor.forClass(InputStream.class);
         verify(mLogSaver)
-                .saveLogDataRaw(
+                .saveLogData(
                         eq("coverage_metadata_JACOCO"), eq(LogDataType.PB), captor.capture());
         CoverageMetadata metadataProto = CoverageMetadata.parseFrom(captor.getValue());
 
@@ -946,7 +946,7 @@ public final class CoverageMetadataCollectorTest {
         // Capture the metadata proto.
         ArgumentCaptor<InputStream> captor = ArgumentCaptor.forClass(InputStream.class);
         verify(mLogSaver)
-                .saveLogDataRaw(eq("coverage_metadata_GCOV"), eq(LogDataType.PB), captor.capture());
+                .saveLogData(eq("coverage_metadata_GCOV"), eq(LogDataType.PB), captor.capture());
         CoverageMetadata metadataProto = CoverageMetadata.parseFrom(captor.getValue());
 
         // Verify that it contains the right component.
@@ -992,7 +992,7 @@ public final class CoverageMetadataCollectorTest {
         // Capture the metadata proto.
         ArgumentCaptor<InputStream> captor = ArgumentCaptor.forClass(InputStream.class);
         verify(mLogSaver)
-                .saveLogDataRaw(
+                .saveLogData(
                         eq("coverage_metadata_CLANG"), eq(LogDataType.PB), captor.capture());
         CoverageMetadata metadataProto = CoverageMetadata.parseFrom(captor.getValue());
 
@@ -1028,7 +1028,7 @@ public final class CoverageMetadataCollectorTest {
         // Capture the metadata proto.
         ArgumentCaptor<InputStream> captor = ArgumentCaptor.forClass(InputStream.class);
         verify(mLogSaver)
-                .saveLogDataRaw(eq("coverage_metadata_JACK"), eq(LogDataType.PB), captor.capture());
+                .saveLogData(eq("coverage_metadata_JACK"), eq(LogDataType.PB), captor.capture());
         CoverageMetadata metadataProto = CoverageMetadata.parseFrom(captor.getValue());
 
         // Verify that it contains the right component.
@@ -1056,7 +1056,7 @@ public final class CoverageMetadataCollectorTest {
         // Capture the metadata proto.
         ArgumentCaptor<InputStream> captor = ArgumentCaptor.forClass(InputStream.class);
         verify(mLogSaver)
-                .saveLogDataRaw(
+                .saveLogData(
                         eq("coverage_metadata_GCOV_KERNEL"), eq(LogDataType.PB), captor.capture());
         CoverageMetadata metadataProto = CoverageMetadata.parseFrom(captor.getValue());
 
@@ -1113,7 +1113,7 @@ public final class CoverageMetadataCollectorTest {
         // Capture the metadata proto.
         ArgumentCaptor<InputStream> captor = ArgumentCaptor.forClass(InputStream.class);
         verify(mLogSaver, times(2))
-                .saveLogDataRaw(
+                .saveLogData(
                         eq("coverage_metadata_JACOCO"), eq(LogDataType.PB), captor.capture());
         // Check that both protos (for each run) are populated properly
         for (InputStream capture : captor.getAllValues()) {
@@ -1156,7 +1156,7 @@ public final class CoverageMetadataCollectorTest {
         // Capture the metadata proto.
         ArgumentCaptor<InputStream> captor = ArgumentCaptor.forClass(InputStream.class);
         verify(mLogSaver, times(2))
-                .saveLogDataRaw(eq("coverage_metadata_GCOV"), eq(LogDataType.PB), captor.capture());
+                .saveLogData(eq("coverage_metadata_GCOV"), eq(LogDataType.PB), captor.capture());
         // Check that both protos (for each run) are populated properly
         for (InputStream capture : captor.getAllValues()) {
             CoverageMetadata metadataProto = CoverageMetadata.parseFrom(capture);
@@ -1198,7 +1198,7 @@ public final class CoverageMetadataCollectorTest {
         // Capture the metadata proto.
         ArgumentCaptor<InputStream> captor = ArgumentCaptor.forClass(InputStream.class);
         verify(mLogSaver)
-                .saveLogDataRaw(eq("coverage_metadata_JACK"), eq(LogDataType.PB), captor.capture());
+                .saveLogData(eq("coverage_metadata_JACK"), eq(LogDataType.PB), captor.capture());
         CoverageMetadata metadataProto = CoverageMetadata.parseFrom(captor.getValue());
 
         // Verify that it contains the right component.
@@ -1238,7 +1238,7 @@ public final class CoverageMetadataCollectorTest {
         // Capture the metadata proto.
         ArgumentCaptor<InputStream> captor = ArgumentCaptor.forClass(InputStream.class);
         verify(mLogSaver)
-                .saveLogDataRaw(
+                .saveLogData(
                         eq("coverage_metadata_JACOCO"), eq(LogDataType.PB), captor.capture());
         CoverageMetadata metadataProto = CoverageMetadata.parseFrom(captor.getValue());
 
@@ -1281,7 +1281,7 @@ public final class CoverageMetadataCollectorTest {
         // Capture the metadata proto.
         ArgumentCaptor<InputStream> captor = ArgumentCaptor.forClass(InputStream.class);
         verify(mLogSaver)
-                .saveLogDataRaw(eq("coverage_metadata_GCOV"), eq(LogDataType.PB), captor.capture());
+                .saveLogData(eq("coverage_metadata_GCOV"), eq(LogDataType.PB), captor.capture());
         CoverageMetadata metadataProto = CoverageMetadata.parseFrom(captor.getValue());
 
         // Verify that it contains the right component.
