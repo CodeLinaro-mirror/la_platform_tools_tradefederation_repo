@@ -62,6 +62,7 @@ import com.google.common.base.Strings;
 
 import java.io.File;
 import java.io.IOException;
+import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
@@ -825,10 +826,13 @@ public class DeviceLaunchControlProvider extends LaunchControlProvider
         }
         IDeviceFlasher flasher = null;
         try {
-            flasher = flasherClass.newInstance();
-        } catch (InstantiationException | IllegalAccessException e) {
+            flasher = flasherClass.getDeclaredConstructor().newInstance();
+        } catch (InstantiationException
+                | IllegalAccessException
+                | InvocationTargetException
+                | NoSuchMethodException e) {
             CLog.w(
-                    "Class %s lacks public default constructor; preGetBuild not called for it:",
+                    "Class %s lacks public default constructor; preGetBuild not called for it: %s",
                     flasherClass.getName(), e.toString());
             return;
         }
