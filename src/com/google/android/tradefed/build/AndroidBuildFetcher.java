@@ -46,6 +46,7 @@ import com.google.common.base.Strings;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.net.URI;
 import java.net.URL;
 import java.net.URLConnection;
 import java.nio.channels.Channels;
@@ -192,7 +193,7 @@ public class AndroidBuildFetcher implements AutoCloseable {
                                         .setBuildArtifactName(resourceId)
                                         .build();
                         GetDownloadUrlResponse response = mV4Client.getDownloadUrl(request);
-                        URL url = new URL(response.getSignedUrl());
+                        URL url = URI.create(response.getSignedUrl()).toURL();
                         URLConnection connection = url.openConnection();
                         if (size >= 0) {
                             connection.setRequestProperty(
