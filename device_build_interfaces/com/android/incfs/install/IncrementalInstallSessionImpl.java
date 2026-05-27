@@ -18,7 +18,7 @@ package com.android.incfs.install;
 import com.android.annotations.NonNull;
 import com.android.annotations.Nullable;
 
-import com.google.common.base.Charsets;
+import java.nio.charset.StandardCharsets;
 
 import java.io.EOFException;
 import java.io.IOException;
@@ -169,7 +169,7 @@ class IncrementalInstallSessionImpl implements AutoCloseable {
                     try {
                         // Send 'OKAY' to the `install-incremental` command to start receiving block
                         // requests.
-                        writeToDevice(ByteBuffer.wrap("OKAY".getBytes(Charsets.UTF_8)));
+                        writeToDevice(ByteBuffer.wrap("OKAY".getBytes(StandardCharsets.UTF_8)));
                         processDeviceData();
                     } catch (Exception e) {
                         mPendingException = e;
@@ -421,12 +421,12 @@ class IncrementalInstallSessionImpl implements AutoCloseable {
         private static final ArrayList<Magic> MAGICS = new ArrayList<>();
 
         static {
-            MAGICS.add(new Magic(MagicType.INCREMENTAL, "INCR".getBytes(Charsets.UTF_8)));
+            MAGICS.add(new Magic(MagicType.INCREMENTAL, "INCR".getBytes(StandardCharsets.UTF_8)));
             MAGICS.add(
                     new Magic(
-                            MagicType.INSTALLATION_FAILURE, "Failure [".getBytes(Charsets.UTF_8)));
+                            MagicType.INSTALLATION_FAILURE, "Failure [".getBytes(StandardCharsets.UTF_8)));
             MAGICS.add(
-                    new Magic(MagicType.INSTALLATION_SUCCESS, "Success".getBytes(Charsets.UTF_8)));
+                    new Magic(MagicType.INSTALLATION_SUCCESS, "Success".getBytes(StandardCharsets.UTF_8)));
         }
 
         private final int[] mPositions = new int[MAGICS.size()];
