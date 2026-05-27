@@ -52,7 +52,7 @@ public class MainlineTestModuleControllerTest {
 
     @Before
     public void setUp() {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         mController = new MainlineTestModuleController();
         mContext = new InvocationContext();

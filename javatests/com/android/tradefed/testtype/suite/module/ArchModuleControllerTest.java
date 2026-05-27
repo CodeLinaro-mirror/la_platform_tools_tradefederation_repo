@@ -43,7 +43,7 @@ public class ArchModuleControllerTest {
 
     @Before
     public void setUp() {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         mController = new ArchModuleController();
         mContext = new InvocationContext();

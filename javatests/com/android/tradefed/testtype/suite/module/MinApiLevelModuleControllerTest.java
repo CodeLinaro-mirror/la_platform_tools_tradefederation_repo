@@ -47,7 +47,7 @@ public class MinApiLevelModuleControllerTest {
 
     @Before
     public void setUp() {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         mController = new MinApiLevelModuleController();
 
