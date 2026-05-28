@@ -90,7 +90,7 @@ public class ModuleOemTargetPreparerTest {
 
     @Before
     public void setUp() throws Exception {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         mFakeApex = testDir.newFile(TEST_APEX_NAME);
         mFakeApk = testDir.newFile(TEST_APK_NAME);

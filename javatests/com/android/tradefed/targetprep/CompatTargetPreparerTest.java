@@ -55,7 +55,7 @@ public class CompatTargetPreparerTest {
 
     @Before
     public void setUp() {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
         mPreparer = new CompatTargetPreparer();
         IInvocationContext context = new InvocationContext();
         context.addAllocatedDevice("device", mMockDevice);

@@ -56,7 +56,7 @@ public class OtaUpdateDeviceFlasherTest {
 
     @Before
     public void setUp() {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
         mInOrder = inOrder(mMockDevice, mMockRunUtil);
         mFlasher =
                 new OtaUpdateDeviceFlasher() {

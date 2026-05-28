@@ -73,7 +73,7 @@ public class BaseSystemTestEnvPreparerTest {
     /** Setup the test environment by initializing the mock device and test information. */
     @Before
     public void setUp() {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
         mPreparer = new BaseSystemTestEnvPreparer();
         IInvocationContext context = new InvocationContext();
         context.addAllocatedDevice("device", mMockDevice);
