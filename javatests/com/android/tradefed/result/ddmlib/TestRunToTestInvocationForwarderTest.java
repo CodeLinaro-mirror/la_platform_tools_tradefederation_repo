@@ -46,7 +46,7 @@ public class TestRunToTestInvocationForwarderTest {
 
     @Before
     public void setUp() {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         mForwarder = new TestRunToTestInvocationForwarder(mMockListener);
     }

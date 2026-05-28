@@ -56,7 +56,7 @@ public class JUnitXmlParserTest {
 
     @Before
     public void setUp() {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
     }
 
     /** Test behavior when data to parse is empty */

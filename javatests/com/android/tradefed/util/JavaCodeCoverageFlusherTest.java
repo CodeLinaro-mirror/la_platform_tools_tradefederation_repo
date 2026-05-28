@@ -60,7 +60,7 @@ public final class JavaCodeCoverageFlusherTest {
 
     @Before
     public void setUp() {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
     }
 
     @Test
