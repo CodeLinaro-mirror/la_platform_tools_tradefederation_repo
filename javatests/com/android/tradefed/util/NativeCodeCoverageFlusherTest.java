@@ -59,7 +59,7 @@ public final class NativeCodeCoverageFlusherTest {
 
     @Before
     public void setUp() throws Exception {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
         doReturn(PS_OUTPUT).when(mMockDevice).executeShellCommand("ps -e");
 
         mCoverageOptions = new CoverageOptions();

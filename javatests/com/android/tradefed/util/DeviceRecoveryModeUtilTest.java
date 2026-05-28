@@ -38,7 +38,7 @@ public class DeviceRecoveryModeUtilTest {
 
     @Before
     public void setUp() throws Throwable {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
     }
 
     @Test

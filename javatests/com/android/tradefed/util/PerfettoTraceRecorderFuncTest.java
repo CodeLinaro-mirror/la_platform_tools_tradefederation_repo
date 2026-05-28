@@ -56,7 +56,7 @@ public class PerfettoTraceRecorderFuncTest {
 
     @Before
     public void setUp() throws Exception {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
         mRecorder = new PerfettoTraceRecorder();
 
         when(mMockDevice.getSerialNumber()).thenReturn(FAKE_SERIAL);

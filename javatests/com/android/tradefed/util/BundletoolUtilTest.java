@@ -58,7 +58,7 @@ public class BundletoolUtilTest {
 
     @Before
     public void setUp() throws Exception {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         when(mMockDevice.getSerialNumber()).thenReturn("serial");
         when(mMockDevice.getDeviceDescriptor()).thenReturn(null);

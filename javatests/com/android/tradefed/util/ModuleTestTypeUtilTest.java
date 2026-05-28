@@ -51,7 +51,7 @@ public class ModuleTestTypeUtilTest {
 
     @Before
     public void setUp() {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         when(mMockPerformanceModule.getConfigurationDescription())
                 .thenReturn(mMockPerformanceConfigDescriptor);

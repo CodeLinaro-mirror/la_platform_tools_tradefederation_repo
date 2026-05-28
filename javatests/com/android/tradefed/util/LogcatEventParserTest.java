@@ -61,7 +61,7 @@ public class LogcatEventParserTest {
 
     @Before
     public void setUp() {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         mParser = new LogcatEventParser(mTestDevice);
         mParser.registerEventTrigger(
