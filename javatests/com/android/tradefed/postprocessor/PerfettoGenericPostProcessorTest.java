@@ -936,12 +936,9 @@ public class PerfettoGenericPostProcessorTest {
         final MetricReport[] capturedReport = new MetricReport[1];
         doAnswer(
                         (invocation) -> {
-                            InputStreamSource source = invocation.getArgument(2);
-                            try {
+                            try (InputStreamSource source = invocation.getArgument(2)) {
                                 capturedReport[0] =
                                         MetricReport.parser().parseFrom(source.createInputStream());
-                            } finally {
-                                source.cancel(); // Clean up the source
                             }
                             return null;
                         })

@@ -381,8 +381,18 @@ public class StreamUtil {
 
     /**
      * Cancels the given {@link InputStreamSource} if non-null.
+     *
+     * @deprecated use {@link #close(InputStreamSource)} instead.
      */
+    @Deprecated
     public static void cancel(InputStreamSource outputSource) {
+        close(outputSource);
+    }
+
+    /**
+     * Closes the given {@link InputStreamSource} if non-null.
+     */
+    public static void close(InputStreamSource outputSource) {
         if (outputSource != null) {
             outputSource.close();
         }

@@ -54,7 +54,6 @@ import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.ProcessInfo;
-import com.android.tradefed.util.StreamUtil;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -3553,8 +3552,9 @@ public class NativeDeviceTest {
                         Mockito.eq(cmd)))
                 .thenReturn(res);
 
-        InputStreamSource result = mTestDevice.getLogcatSince(date);
-        StreamUtil.close(result);
+        try (InputStreamSource result = mTestDevice.getLogcatSince(date)) {
+            // Intentionally empty
+        }
 
         verify(mMockRunUtil)
                 .runTimedCmd(
@@ -3588,8 +3588,9 @@ public class NativeDeviceTest {
                         Mockito.eq("shell"),
                         Mockito.eq("logcat -b all -v threadtime,uid -t '1512990942.012'")))
                 .thenReturn(res);
-        InputStreamSource result = mTestDevice.getLogcatSince(date);
-        StreamUtil.close(result);
+        try (InputStreamSource result = mTestDevice.getLogcatSince(date)) {
+            // Intentionally empty
+        }
         verify(mMockRunUtil)
                 .runTimedCmd(
                         Mockito.anyLong(),

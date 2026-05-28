@@ -35,7 +35,6 @@ import com.android.tradefed.result.ddmlib.RemoteAndroidTestRunner;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.RunUtil;
-import com.android.tradefed.util.StreamUtil;
 import com.android.tradefed.util.ZipUtil;
 
 import org.junit.Assert;
@@ -350,23 +349,18 @@ public class UiAutomatorTest implements IRemoteTest, IDeviceTest, ITestFilterRec
         // get screen shot
         if (overrideAction == TestFailureAction.SCREENSHOT ||
                 overrideAction == TestFailureAction.BUGREPORT_AND_SCREENSHOT) {
-            InputStreamSource screenshot = null;
-            try {
-                screenshot = device.getScreenshot();
+            try (InputStreamSource screenshot = device.getScreenshot()) {
                 listener.testLog(prefix + "_screenshot", LogDataType.PNG, screenshot);
             } catch (DeviceNotAvailableException e) {
                 CLog.e(e);
-            } finally {
-                StreamUtil.cancel(screenshot);
             }
         }
         // get bugreport
         if (overrideAction == TestFailureAction.BUGREPORT ||
                 overrideAction == TestFailureAction.BUGREPORT_AND_SCREENSHOT) {
-            InputStreamSource data = null;
-            data = device.getBugreport();
-            listener.testLog(prefix + "_bugreport", LogDataType.BUGREPORT, data);
-            StreamUtil.cancel(data);
+            try (InputStreamSource data = device.getBugreport()) {
+                listener.testLog(prefix + "_bugreport", LogDataType.BUGREPORT, data);
+            }
         }
     }
 

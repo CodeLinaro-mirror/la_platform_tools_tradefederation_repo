@@ -24,10 +24,8 @@ import com.android.tradefed.log.ITestLogger;
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.result.FileInputStreamSource;
 import com.android.tradefed.result.ITestLoggerReceiver;
-import com.android.tradefed.result.InputStreamSource;
 import com.android.tradefed.result.LogDataType;
 import com.android.tradefed.util.FileUtil;
-import com.android.tradefed.util.StreamUtil;
 import com.android.tradefed.util.ZipUtil;
 
 import java.io.File;
@@ -112,12 +110,8 @@ public final class FolderSaver extends BaseTargetPreparer implements ITestLogger
                     File zip = null;
                     try {
                         zip = ZipUtil.createZip(tempDir);
-                        InputStreamSource s = null;
-                        try {
-                            s = new FileInputStreamSource(zip);
+                        try (FileInputStreamSource s = new FileInputStreamSource(zip)) {
                             mTestLogger.testLog(path, LogDataType.ZIP, s);
-                        } finally {
-                            StreamUtil.cancel(s);
                         }
                     } finally {
                         FileUtil.deleteFile(zip);

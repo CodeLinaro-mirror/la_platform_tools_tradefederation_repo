@@ -26,7 +26,6 @@ import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.result.ByteArrayInputStreamSource;
 import com.android.tradefed.result.ITestLoggerReceiver;
 import com.android.tradefed.result.LogDataType;
-import com.android.tradefed.util.StreamUtil;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -94,10 +93,10 @@ public class NativeLeakCollector extends BaseTargetPreparer implements ITestLogg
 
         if (receiver.getOutput() != null && !receiver.getOutput().isEmpty()) {
             if (mTestLogger != null) {
-                ByteArrayInputStreamSource byteOutput =
-                        new ByteArrayInputStreamSource(receiver.getOutput().getBytes());
-                mTestLogger.testLog(mLogFilename, LogDataType.TEXT, byteOutput);
-                StreamUtil.cancel(byteOutput);
+                try (ByteArrayInputStreamSource byteOutput =
+                        new ByteArrayInputStreamSource(receiver.getOutput().getBytes())) {
+                    mTestLogger.testLog(mLogFilename, LogDataType.TEXT, byteOutput);
+                }
             } else {
                 CLog.w("No test logger available, printing output here:\n%s", receiver.getOutput());
             }

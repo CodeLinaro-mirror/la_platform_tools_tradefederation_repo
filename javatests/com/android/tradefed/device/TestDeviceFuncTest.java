@@ -102,16 +102,13 @@ public class TestDeviceFuncTest implements IDeviceTest {
     /** Simple testcase to ensure that the grabbing a bugreport from a real TestDevice works. */
     @Test
     public void testBugreport() throws Exception {
-        InputStreamSource bugreport = mTestDevice.getBugreport();
-        try {
+        try (InputStreamSource bugreport = mTestDevice.getBugreport()) {
             String data = StreamUtil.getStringFromStream(bugreport.createInputStream());
             assertTrue(
                     String.format(
                             "Expected at least %d characters; only saw %d",
                             MIN_BUGREPORT_BYTES, data.length()),
                     data.length() >= MIN_BUGREPORT_BYTES);
-        } finally {
-            StreamUtil.cancel(bugreport);
         }
     }
 
@@ -122,20 +119,15 @@ public class TestDeviceFuncTest implements IDeviceTest {
             CLog.i("testBugreportz() not supported by this device, skipping.");
             return;
         }
-        FileInputStreamSource f = null;
-        try {
-            f = (FileInputStreamSource) mTestDevice.getBugreportz();
-            assertNotNull(f);
-            FileInputStream contents = (FileInputStream) f.createInputStream();
-            assertTrue(
-                    String.format(
-                            "Expected at least %d characters; only saw %d",
-                            MIN_BUGREPORT_BYTES, contents.available()),
-                    contents.available() >= MIN_BUGREPORT_BYTES);
-        } finally {
-            StreamUtil.cancel(f);
-            if (f != null) {
-                f.cleanFile();
+        try (InputStreamSource source = mTestDevice.getBugreportz()) {
+            assertNotNull(source);
+            assertTrue(source instanceof FileInputStreamSource);
+            try (InputStream contents = source.createInputStream()) {
+                assertTrue(
+                        String.format(
+                                "Expected at least %d characters; only saw %d",
+                                MIN_BUGREPORT_BYTES, contents.available()),
+                        contents.available() >= MIN_BUGREPORT_BYTES);
             }
         }
     }
@@ -791,21 +783,21 @@ public class TestDeviceFuncTest implements IDeviceTest {
     @Test
     public void testGetScreenshot() throws DeviceNotAvailableException, IOException {
         CLog.i("testGetScreenshot");
-        InputStreamSource source = getDevice().getScreenshot();
-        assertNotNull(source);
-        File tmpPngFile = FileUtil.createTempFile("screenshot", ".png");
-        try {
-            FileUtil.writeToFile(source.createInputStream(), tmpPngFile);
-            CLog.i("Created file at %s", tmpPngFile.getAbsolutePath());
-            // Decode the content, will return null if not an image.
-            BufferedImage image = ImageIO.read(tmpPngFile);
-            assertNotNull(image);
-            // All our device screenshot should be bigger than 200px
-            assertTrue(image.getWidth() > 200);
-            assertTrue(image.getHeight() > 200);
-        } finally {
-            FileUtil.deleteFile(tmpPngFile);
-            source.close();
+        try (InputStreamSource source = getDevice().getScreenshot()) {
+            assertNotNull(source);
+            File tmpPngFile = FileUtil.createTempFile("screenshot", ".png");
+            try {
+                FileUtil.writeToFile(source.createInputStream(), tmpPngFile);
+                CLog.i("Created file at %s", tmpPngFile.getAbsolutePath());
+                // Decode the content, will return null if not an image.
+                BufferedImage image = ImageIO.read(tmpPngFile);
+                assertNotNull(image);
+                // All our device screenshot should be bigger than 200px
+                assertTrue(image.getWidth() > 200);
+                assertTrue(image.getHeight() > 200);
+            } finally {
+                FileUtil.deleteFile(tmpPngFile);
+            }
         }
     }
 
@@ -939,13 +931,12 @@ public class TestDeviceFuncTest implements IDeviceTest {
     /** Test for {@link TestDevice#getScreenshot()}. */
     @Test
     public void testScreenshot() throws Exception {
-        InputStreamSource screenshot = mTestDevice.getScreenshot();
-        assertNotNull(screenshot);
-        try (InputStream stream = screenshot.createInputStream();
-                BufferedInputStream bs = new BufferedInputStream(stream)) {
-            assertEquals("image/png", URLConnection.guessContentTypeFromStream(bs));
-        } finally {
-            StreamUtil.close(screenshot);
+        try (InputStreamSource screenshot = mTestDevice.getScreenshot()) {
+            assertNotNull(screenshot);
+            try (InputStream stream = screenshot.createInputStream();
+                    BufferedInputStream bs = new BufferedInputStream(stream)) {
+                assertEquals("image/png", URLConnection.guessContentTypeFromStream(bs));
+            }
         }
     }
 
@@ -954,13 +945,12 @@ public class TestDeviceFuncTest implements IDeviceTest {
     public void testScreenshot_withDisplay() throws Exception {
         Set<Long> displays = mTestDevice.listDisplayIds();
         assertThat(displays).isNotEmpty();
-        InputStreamSource screenshot = mTestDevice.getScreenshot(displays.iterator().next());
-        assertNotNull(screenshot);
-        try (InputStream stream = screenshot.createInputStream();
-                BufferedInputStream bs = new BufferedInputStream(stream)) {
-            assertEquals("image/png", URLConnection.guessContentTypeFromStream(bs));
-        } finally {
-            StreamUtil.close(screenshot);
+        try (InputStreamSource screenshot = mTestDevice.getScreenshot(displays.iterator().next())) {
+            assertNotNull(screenshot);
+            try (InputStream stream = screenshot.createInputStream();
+                    BufferedInputStream bs = new BufferedInputStream(stream)) {
+                assertEquals("image/png", URLConnection.guessContentTypeFromStream(bs));
+            }
         }
     }
 }

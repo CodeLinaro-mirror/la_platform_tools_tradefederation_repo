@@ -56,7 +56,6 @@ import com.android.tradefed.util.DeviceInspectionResult;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.MultiMap;
 import com.android.tradefed.util.RemoteFileUtil;
-import com.android.tradefed.util.StreamUtil;
 import com.android.tradefed.util.avd.CuttlefishControl;
 import com.android.tradefed.util.avd.CuttlefishControlHostOrchestrator;
 import com.android.tradefed.util.avd.CuttlefishControlRemoteCvd;
@@ -574,9 +573,9 @@ public class AdbSshConnection extends AdbTcpConnection {
                                 mGceAvd, getDevice().getOptions(), getRunUtil());
             }
             if (bugreportFile != null) {
-                InputStreamSource bugreport = new FileInputStreamSource(bugreportFile);
-                getLogger().testLog("bugreportz-ssh", LogDataType.BUGREPORTZ, bugreport);
-                StreamUtil.cancel(bugreport);
+                try (InputStreamSource bugreport = new FileInputStreamSource(bugreportFile)) {
+                    getLogger().testLog("bugreportz-ssh", LogDataType.BUGREPORTZ, bugreport);
+                }
             }
         } catch (IOException e) {
             CLog.e(e);

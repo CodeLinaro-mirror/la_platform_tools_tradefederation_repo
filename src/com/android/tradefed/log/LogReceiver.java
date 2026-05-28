@@ -21,7 +21,6 @@ import com.android.tradefed.device.LargeOutputReceiver;
 import com.android.tradefed.result.ITestInvocationListener;
 import com.android.tradefed.result.InputStreamSource;
 import com.android.tradefed.result.LogDataType;
-import com.android.tradefed.util.StreamUtil;
 
 public class LogReceiver {
     private BackgroundDeviceAction mDeviceAction;
@@ -77,11 +76,8 @@ public class LogReceiver {
     }
 
     public void postLog(ITestInvocationListener listener) {
-        InputStreamSource stream = getData();
-        try {
-            listener.testLog(getDescriptor(), LogDataType.TEXT, getData());
-        } finally {
-            StreamUtil.cancel(stream);
+        try (InputStreamSource stream = getData()) {
+            listener.testLog(getDescriptor(), LogDataType.TEXT, stream);
         }
     }
 }

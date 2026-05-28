@@ -265,25 +265,24 @@ public class BluetoothUtils {
      */
     public static void uploadLogFiles(ITestInvocationListener listener, ITestDevice device,
             String type, int iteration) throws DeviceNotAvailableException {
-        File logFile = null;
-        InputStreamSource logSource = null;
         String fileName = getBtSnoopLogFilePath(device);
         if (fileName != null) {
+            File logFile = null;
             try {
                 logFile = device.pullFile(fileName);
                 if (logFile != null) {
                     CLog.d(
                             "Sending %s %d byte file %s into the logosphere!",
                             type, logFile.length(), logFile);
-                    logSource = new FileInputStreamSource(logFile);
-                    listener.testLog(
-                            String.format("%s_btsnoop_%d", type, iteration),
-                            LogDataType.UNKNOWN,
-                            logSource);
+                    try (InputStreamSource logSource = new FileInputStreamSource(logFile)) {
+                        listener.testLog(
+                                String.format("%s_btsnoop_%d", type, iteration),
+                                LogDataType.UNKNOWN,
+                                logSource);
+                    }
                 }
             } finally {
                 FileUtil.deleteFile(logFile);
-                StreamUtil.cancel(logSource);
             }
         } else {
             return;

@@ -465,18 +465,12 @@ public class TestDevice extends NativeDevice {
     /** {@inheritDoc} */
     @Override
     public boolean logBugreport(String dataName, ITestLogger listener) {
-        InputStreamSource bugreport = null;
-        LogDataType type = null;
-        try {
-            bugreport = getBugreportz();
-            type = LogDataType.BUGREPORTZ;
+        try (InputStreamSource bugreport = getBugreportz()) {
             // log what we managed to capture.
             if (bugreport != null && bugreport.size() > 0L) {
-                listener.testLog(dataName, type, bugreport);
+                listener.testLog(dataName, LogDataType.BUGREPORTZ, bugreport);
                 return true;
             }
-        } finally {
-            StreamUtil.cancel(bugreport);
         }
         try (InputStreamSource source = getLogcatDump()) {
             listener.testLog(dataName + "_logcat", LogDataType.LOGCAT, source);
@@ -1216,8 +1210,7 @@ public class TestDevice extends NativeDevice {
         // store compressed image in memory, and let callers write to persistent storage
         // use initial buffer size of 128K
         byte[] imageData = null;
-        ByteArrayOutputStream imageOut = new ByteArrayOutputStream(128*1024);
-        try {
+        try (ByteArrayOutputStream imageOut = new ByteArrayOutputStream(128 * 1024)) {
             if (ImageIO.write(image, format, imageOut)) {
                 imageData = imageOut.toByteArray();
             } else {
@@ -1227,7 +1220,6 @@ public class TestDevice extends NativeDevice {
             CLog.e("Failed to compress screenshot to png");
             CLog.e(e);
         }
-        StreamUtil.close(imageOut);
         return imageData;
     }
 

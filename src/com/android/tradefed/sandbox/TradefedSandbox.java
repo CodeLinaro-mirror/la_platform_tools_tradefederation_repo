@@ -700,9 +700,9 @@ public class TradefedSandbox implements ISandbox {
                 return;
             }
             for (File f : heapDumpDir.listFiles()) {
-                FileInputStreamSource fileInput = new FileInputStreamSource(f);
-                logger.testLog(f.getName(), LogDataType.HPROF, fileInput);
-                StreamUtil.cancel(fileInput);
+                try (FileInputStreamSource fileInput = new FileInputStreamSource(f)) {
+                    logger.testLog(f.getName(), LogDataType.HPROF, fileInput);
+                }
             }
         } finally {
             FileUtil.recursiveDelete(heapDumpDir);

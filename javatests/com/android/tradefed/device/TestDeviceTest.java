@@ -5427,9 +5427,10 @@ public class TestDeviceTest {
                         "-p",
                         "/data/local/tmp/display_default.png"))
                 .thenReturn(res);
-        InputStreamSource data = mTestDevice.getScreenshot();
-        assertNotNull(data);
-        assertEquals("", StreamUtil.getStringFromStream(data.createInputStream()));
+        try (InputStreamSource data = mTestDevice.getScreenshot()) {
+            assertNotNull(data);
+            assertEquals("", StreamUtil.getStringFromStream(data.createInputStream()));
+        }
     }
 
     /** Test for {@link TestDevice#getScreenshot()} when action succeed. */
@@ -5462,9 +5463,10 @@ public class TestDeviceTest {
                         "-p",
                         "/data/local/tmp/display_default.png"))
                 .thenReturn(res);
-        InputStreamSource data = mTestDevice.getScreenshot();
-        assertNotNull(data);
-        assertTrue(data instanceof ByteArrayInputStreamSource);
+        try (InputStreamSource data = mTestDevice.getScreenshot()) {
+            assertNotNull(data);
+            assertTrue(data instanceof ByteArrayInputStreamSource);
+        }
     }
 
     /** Helper to retrieve the test file */
@@ -6186,9 +6188,9 @@ public class TestDeviceTest {
                         "/data/local/tmp/display_0.png"))
                 .thenReturn(res);
 
-        InputStreamSource source = mTestDevice.getScreenshot(0);
-        assertNotNull(source);
-        StreamUtil.close(source);
+        try (InputStreamSource source = mTestDevice.getScreenshot(0)) {
+            assertNotNull(source);
+        }
 
         verify(mMockIDevice)
                 .executeShellCommand(
@@ -6537,15 +6539,8 @@ public class TestDeviceTest {
                         return null;
                     }
                 };
-        FileInputStreamSource f = null;
-        try {
-            f = (FileInputStreamSource) mTestDevice.getBugreportz();
-            assertNull(f);
-        } finally {
-            StreamUtil.cancel(f);
-            if (f != null) {
-                f.cleanFile();
-            }
+        try (InputStreamSource source = mTestDevice.getBugreportz()) {
+            assertNull(source);
         }
     }
 
@@ -6564,16 +6559,9 @@ public class TestDeviceTest {
                         return null;
                     }
                 };
-        FileInputStreamSource f = null;
 
-        try {
-            f = (FileInputStreamSource) mTestDevice.getBugreportz();
-            assertNull(f);
-        } finally {
-            StreamUtil.cancel(f);
-            if (f != null) {
-                f.cleanFile();
-            }
+        try (InputStreamSource source = mTestDevice.getBugreportz()) {
+            assertNull(source);
         }
     }
 
@@ -6730,12 +6718,8 @@ public class TestDeviceTest {
                         return 22;
                     }
                 };
-        InputStreamSource res = null;
-        try {
-            res = mTestDevice.getBugreport();
+        try (InputStreamSource res = mTestDevice.getBugreport()) {
             assertEquals(0, res.size());
-        } finally {
-            StreamUtil.cancel(res);
         }
     }
 
@@ -6764,12 +6748,8 @@ public class TestDeviceTest {
                     }
                 };
 
-        InputStreamSource res = null;
-        try {
-            res = mTestDevice.getBugreport();
+        try (InputStreamSource res = mTestDevice.getBugreport()) {
             assertEquals(0, res.size());
-        } finally {
-            StreamUtil.cancel(res);
         }
     }
 
@@ -6792,12 +6772,8 @@ public class TestDeviceTest {
                         return 24;
                     }
                 };
-        InputStreamSource res = null;
-        try {
-            res = mTestDevice.getBugreport();
+        try (InputStreamSource res = mTestDevice.getBugreport()) {
             assertNotNull(res);
-        } finally {
-            StreamUtil.cancel(res);
         }
     }
 
@@ -6805,7 +6781,6 @@ public class TestDeviceTest {
     @Test
     public void testGetBugreportz() throws IOException {
         String fakeRep = "OK:/data/0/com.android.shell/bugreports/bugreport1970-10-27.zip";
-        File tmpFile = File.createTempFile("bug", ".zip");
         mTestDevice =
                 new TestableTestDevice() {
                     @Override
@@ -6816,7 +6791,8 @@ public class TestDeviceTest {
                             String... cmdArgs) {
                         CommandResult res = new CommandResult();
                         try {
-                            FileWriter writer = new FileWriter(tmpFile);
+                            assertTrue(cmdArgs.length > 1);
+                            FileWriter writer = new FileWriter(cmdArgs[1]);
                             writer.write(fakeRep);
                             writer.flush();
                         } catch (java.lang.Exception e) {
@@ -6832,17 +6808,10 @@ public class TestDeviceTest {
                         return 24;
                     }
                 };
-        FileInputStreamSource f = null;
-        try {
-            f = (FileInputStreamSource) mTestDevice.getBugreportz();
-            assertNotNull(tmpFile);
-            assertEquals(tmpFile.length(), fakeRep.length());
-        } finally {
-            FileUtil.deleteFile(tmpFile);
-            StreamUtil.cancel(f);
-            if (f != null) {
-                f.cleanFile();
-            }
+        try (InputStreamSource source = mTestDevice.getBugreportz()) {
+            assertNotNull(source);
+            assertTrue(source instanceof FileInputStreamSource);
+            assertEquals(source.size(), fakeRep.length());
         }
     }
 

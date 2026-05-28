@@ -957,9 +957,9 @@ public class CtsTestLauncher
 
     private void logAndCleanFile(File fileToExport, ITestInvocationListener listener) {
         if (fileToExport != null) {
-            FileInputStreamSource stderrInputStream = new FileInputStreamSource(fileToExport);
-            listener.testLog(fileToExport.getName(), LogDataType.TEXT, stderrInputStream);
-            StreamUtil.cancel(stderrInputStream);
+            try (FileInputStreamSource stderrInputStream = new FileInputStreamSource(fileToExport)) {
+                listener.testLog(fileToExport.getName(), LogDataType.TEXT, stderrInputStream);
+            }
             FileUtil.deleteFile(fileToExport);
         }
     }
@@ -969,9 +969,9 @@ public class CtsTestLauncher
         try {
             if (heapDumpDir != null && heapDumpDir.listFiles().length != 0) {
                 for (File f : heapDumpDir.listFiles()) {
-                    FileInputStreamSource fileInput = new FileInputStreamSource(f);
-                    logger.testLog(f.getName(), LogDataType.HPROF, fileInput);
-                    StreamUtil.cancel(fileInput);
+                    try (FileInputStreamSource fileInput = new FileInputStreamSource(f)) {
+                        logger.testLog(f.getName(), LogDataType.HPROF, fileInput);
+                    }
                 }
             }
         } finally {
