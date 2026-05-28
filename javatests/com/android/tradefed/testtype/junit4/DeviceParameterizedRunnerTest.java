@@ -151,7 +151,7 @@ public class DeviceParameterizedRunnerTest {
 
     @Before
     public void setUp() throws Exception {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         mTest = new HostTest();
         mTest.setDevice(mDevice);

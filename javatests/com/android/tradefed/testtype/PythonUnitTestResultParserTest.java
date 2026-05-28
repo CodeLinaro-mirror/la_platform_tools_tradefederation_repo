@@ -62,7 +62,7 @@ public class PythonUnitTestResultParserTest {
 
     @Before
     public void setUp() throws Exception {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         mParser = new PythonUnitTestResultParser(ArrayUtil.list(mMockListener), "test");
     }
