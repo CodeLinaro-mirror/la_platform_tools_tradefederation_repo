@@ -69,7 +69,7 @@ public class TestFilePushSetupTest {
 
     @Before
     public void setUp() throws Exception {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         mFiles = new HashMap<String, ItemType>();
         mFiles.put("app/AndroidCommonTests.apk", ItemType.FILE);

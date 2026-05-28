@@ -94,7 +94,7 @@ public class TestAppInstallSetupTest {
 
     @Before
     public void setUp() throws Exception {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         mTestDir = FileUtil.createTempDir("TestAppSetupTest");
         mBuildTestDir = FileUtil.createTempDir("TestAppBuildTestDir");
