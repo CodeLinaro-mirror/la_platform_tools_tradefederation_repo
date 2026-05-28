@@ -166,88 +166,7 @@ public final class CodeCoverageCollector extends BaseDeviceMetricCollector
         }
 
         for (ITestDevice device : getRealDevices()) {
-            try (AdbRootElevator adbRoot = new AdbRootElevator(device)) {
-                if (isJavaCoverageEnabled()) {
-                    getJavaCoverageFlusher(device).forceCoverageFlushSystemServer();
-                }
-
-                if (mConfiguration.getCoverageOptions().isCoverageFlushEnabled()) {
-                    if (isJavaCoverageEnabled()) {
-                        getJavaCoverageFlusher(device).forceCoverageFlush();
-                    }
-                    if (isClangCoverageEnabled()) {
-                        getNativeCoverageFlusher(device).forceCoverageFlush();
-                    }
-                }
-
-                if (isJavaCoverageEnabled()) {
-                    // Pull and log the test coverage file.
-                    if (testCoveragePath != null) {
-                        if (!new File(testCoveragePath).isAbsolute()) {
-                            testCoveragePath =
-                                    "/sdcard/googletest/internal_use/" + testCoveragePath;
-                        }
-                        File testCoverage = device.pullFile(testCoveragePath);
-                        if (testCoverage == null) {
-                            // Log a warning only, since multi-device tests will not have this
-                            // file on all devices.
-                            CLog.w(
-                                    "Failed to pull test coverage file %s from the device.",
-                                    testCoveragePath);
-                        } else {
-                            try {
-                                saveJavaCoverageMeasurement(testCoverage);
-                            } finally {
-                                FileUtil.deleteFile(testCoverage);
-                            }
-                        }
-                    }
-
-                    File coverageTarGz = null;
-                    File untarDir = null;
-                    try {
-                        // Stream compressed coverage measurements from /data/misc/trace to the
-                        // host.
-                        coverageTarGz = FileUtil.createTempFile("java_coverage", ".tar.gz");
-                        try (OutputStream out =
-                                new BufferedOutputStream(new FileOutputStream(coverageTarGz))) {
-                            CommandResult result =
-                                    device.executeShellV2Command(
-                                            COMPRESS_COVERAGE_FILES,
-                                            null,
-                                            out,
-                                            mTimeoutMilli,
-                                            TimeUnit.MILLISECONDS,
-                                            1);
-                            if (!CommandStatus.SUCCESS.equals(result.getStatus())) {
-                                throw new IOException(result.toString());
-                            }
-                        }
-
-                        // Decompress the files and log the measurements.
-                        untarDir = TarUtil.extractTarGzipToTemp(coverageTarGz, "java_coverage");
-                        for (String coveragePath : FileUtil.findFiles(untarDir, ".*\\.ec")) {
-                            saveJavaCoverageMeasurement(new File(coveragePath));
-                        }
-                    } catch (IOException e) {
-                        CLog.e("Failed to stream coverage data from the device");
-                        CLog.e(e);
-                    } finally {
-                        FileUtil.deleteFile(coverageTarGz);
-                        FileUtil.recursiveDelete(untarDir);
-
-                        // Clean up device coverage files.
-                        cleanUpDeviceCoverageFiles(device);
-                    }
-                }
-                if (isClangCoverageEnabled()) {
-                    try {
-                        logNativeCoverageMeasurement(device, generateNativeMeasurementFileName());
-                    } catch (IOException e) {
-                        throw new RuntimeException(e);
-                    }
-                }
-            }
+            collectCoverageFromDevice(device, testCoveragePath);
         }
 
         // Log the merged coverage data file if the flag is set.
@@ -264,6 +183,103 @@ public final class CodeCoverageCollector extends BaseDeviceMetricCollector
                 mExecFileLoader = null;
                 FileUtil.deleteFile(mergedCoverage);
             }
+        }
+    }
+
+    private void collectCoverageFromDevice(ITestDevice device, String testCoveragePath)
+            throws DeviceNotAvailableException {
+        try (AdbRootElevator adbRoot = new AdbRootElevator(device)) {
+            flushCoverage(device);
+
+            if (isJavaCoverageEnabled()) {
+                collectJavaCoverage(device, testCoveragePath);
+            }
+            if (isClangCoverageEnabled()) {
+                collectClangCoverage(device);
+            }
+        }
+    }
+
+    private void flushCoverage(ITestDevice device) throws DeviceNotAvailableException {
+        if (isJavaCoverageEnabled()) {
+            getJavaCoverageFlusher(device).forceCoverageFlushSystemServer();
+        }
+
+        if (mConfiguration.getCoverageOptions().isCoverageFlushEnabled()) {
+            if (isJavaCoverageEnabled()) {
+                getJavaCoverageFlusher(device).forceCoverageFlush();
+            }
+            if (isClangCoverageEnabled()) {
+                getNativeCoverageFlusher(device).forceCoverageFlush();
+            }
+        }
+    }
+
+    private void collectJavaCoverage(ITestDevice device, String testCoveragePath)
+            throws DeviceNotAvailableException {
+        // Pull and log the test coverage file.
+        if (testCoveragePath != null) {
+            if (!new File(testCoveragePath).isAbsolute()) {
+                testCoveragePath = "/sdcard/googletest/internal_use/" + testCoveragePath;
+            }
+            File testCoverage = device.pullFile(testCoveragePath);
+            if (testCoverage == null) {
+                // Log a warning only, since multi-device tests will not have this
+                // file on all devices.
+                CLog.w(
+                        "Failed to pull test coverage file %s from the device.",
+                        testCoveragePath);
+            } else {
+                try {
+                    saveJavaCoverageMeasurement(testCoverage);
+                } finally {
+                    FileUtil.deleteFile(testCoverage);
+                }
+            }
+        }
+
+        File coverageTarGz = null;
+        File untarDir = null;
+        try {
+            // Stream compressed coverage measurements from /data/misc/trace to the
+            // host.
+            coverageTarGz = FileUtil.createTempFile("java_coverage", ".tar.gz");
+            try (OutputStream out = new BufferedOutputStream(new FileOutputStream(coverageTarGz))) {
+                CommandResult result =
+                        device.executeShellV2Command(
+                                COMPRESS_COVERAGE_FILES,
+                                null,
+                                out,
+                                mTimeoutMilli,
+                                TimeUnit.MILLISECONDS,
+                                1);
+                if (!CommandStatus.SUCCESS.equals(result.getStatus())) {
+                    throw new IOException(result.toString());
+                }
+            }
+
+            // Decompress the files and log the measurements.
+            untarDir = TarUtil.extractTarGzipToTemp(coverageTarGz, "java_coverage");
+            for (String coveragePath : FileUtil.findFiles(untarDir, ".*\\.ec")) {
+                saveJavaCoverageMeasurement(new File(coveragePath));
+            }
+        } catch (IOException e) {
+            CLog.e("Failed to stream coverage data from the device");
+            CLog.e(e);
+        } finally {
+            FileUtil.deleteFile(coverageTarGz);
+            FileUtil.recursiveDelete(untarDir);
+
+            // Clean up device coverage files.
+            cleanUpDeviceCoverageFiles(device);
+        }
+    }
+
+    private void collectClangCoverage(ITestDevice device) throws DeviceNotAvailableException {
+        try {
+            logNativeCoverageMeasurement(device, generateNativeMeasurementFileName());
+        } catch (IOException e) {
+            throw new RuntimeException(e);
         }
     }
 
