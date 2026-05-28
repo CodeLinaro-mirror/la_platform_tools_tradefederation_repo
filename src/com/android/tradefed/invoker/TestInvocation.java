@@ -125,6 +125,7 @@ import com.android.tradefed.util.RunInterruptedException;
 import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.SystemUtil;
 import com.android.tradefed.util.TimeUtil;
+import com.android.tradefed.util.VersionParser;
 import com.android.tradefed.util.executor.ParallelDeviceExecutor;
 
 import com.google.common.annotations.VisibleForTesting;
@@ -1271,6 +1272,7 @@ public class TestInvocation implements ITestInvocation {
                 ((ITestInformationReceiver) decision).setTestInformation(info);
             }
             updateInvocationContext(context, config);
+            checkTfVersion(config);
             CurrentInvocation.setInvocationContext(context);
             config.getLogSaver().init(context);
             // We don't need the aggregator in the subprocess because the parent will take care of
@@ -2375,5 +2377,34 @@ public class TestInvocation implements ITestInvocation {
         }
 
         return false;
+    }
+
+    /**
+     * Check if the current TF version matches the required one.
+     *
+     * @param config The {@link IConfiguration} of the invocation.
+     */
+    private void checkTfVersion(IConfiguration config) {
+        List<String> requiredVersions =
+                config.getCommandOptions().getInvocationData().get("required-tf-version");
+        if (requiredVersions != null && !requiredVersions.isEmpty()) {
+            String requiredVersion = requiredVersions.get(0);
+            String currentVersion = getCurrentTfVersion();
+            if (!requiredVersion.equals(currentVersion)) {
+                throw new HarnessRuntimeException(
+                        String.format(
+                                "Tradefed version mismatch. Required: %s, current: %s",
+                                requiredVersion, currentVersion),
+                        InfraErrorIdentifier.TRADEFED_VERSION_MISMATCH);
+            }
+        }
+    }
+
+    /**
+     * Returns the current Tradefed version.
+     */
+    @VisibleForTesting
+    protected String getCurrentTfVersion() {
+        return VersionParser.fetchVersion();
     }
 }

@@ -2751,4 +2751,22 @@ public class TestInvocationTest {
                         Mockito.any(),
                         Mockito.any());
     }
+
+    /** Test that an invocation fails if the required TF version does not match the current one. */
+    @Test
+    public void testInvoke_versionMismatch() throws Throwable {
+        TestInvocation spyInvoc = Mockito.spy(mTestInvocation);
+        doReturn("1234").when(spyInvoc).getCurrentTfVersion();
+
+        OptionSetter setter = new OptionSetter(mStubConfiguration.getCommandOptions());
+        setter.setOptionValue("invocation-data", "required-tf-version", "12345");
+
+        try {
+            spyInvoc.invoke(mStubInvocationMetadata, mStubConfiguration, mockRescheduler);
+            fail("Should have thrown HarnessRuntimeException");
+        } catch (HarnessRuntimeException e) {
+            assertEquals(InfraErrorIdentifier.TRADEFED_VERSION_MISMATCH, e.getErrorId());
+            assertTrue(e.getMessage().contains("Required: 12345"));
+        }
+    }
 }
