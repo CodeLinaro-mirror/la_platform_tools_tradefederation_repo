@@ -222,13 +222,20 @@ public final class CodeCoverageCollector extends BaseDeviceMetricCollector
             if (!new File(testCoveragePath).isAbsolute()) {
                 testCoveragePath = "/sdcard/googletest/internal_use/" + testCoveragePath;
             }
-            File testCoverage = device.pullFile(testCoveragePath);
+            File testCoverage = null;
+            try {
+                testCoverage = device.pullFile(testCoveragePath);
+            } catch (DeviceNotAvailableException e) {
+                CLog.e(
+                        String.format(
+                                "Failed to pull %s because device was not available.",
+                                testCoveragePath),
+                        e);
+            }
             if (testCoverage == null) {
                 // Log a warning only, since multi-device tests will not have this
                 // file on all devices.
-                CLog.w(
-                        "Failed to pull test coverage file %s from the device.",
-                        testCoveragePath);
+                CLog.w("Failed to pull test coverage file %s from the device.", testCoveragePath);
             } else {
                 try {
                     saveJavaCoverageMeasurement(testCoverage);
