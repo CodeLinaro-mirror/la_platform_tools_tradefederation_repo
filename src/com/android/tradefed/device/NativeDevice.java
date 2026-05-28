@@ -1279,21 +1279,22 @@ public class NativeDevice
             final TimeUnit timeUnit,
             final int retryAttempts)
             throws DeviceNotAvailableException {
-        DeviceAction action =
-                new DeviceAction() {
-                    @Override
-                    public boolean run()
-                            throws TimeoutException,
-                                    IOException,
-                                    AdbCommandRejectedException,
-                                    ShellCommandUnresponsiveException {
-                        getIDevice()
-                                .executeShellCommand(
-                                        command, receiver, maxTimeToOutputShellResponse, timeUnit);
-                        return true;
-                    }
-                };
-        performDeviceAction(String.format("shell %s", command), action, retryAttempts);
+        long maxTimeToOutputMs = 0;
+        if (maxTimeToOutputShellResponse > 0) {
+            if (timeUnit == null) {
+                throw new IllegalArgumentException(
+                        "timeUnit cannot be null when maxTimeToOutputShellResponse > 0");
+            }
+            maxTimeToOutputMs = timeUnit.toMillis(maxTimeToOutputShellResponse);
+        }
+        executeShellCommand(
+                command,
+                receiver,
+                0,
+                maxTimeToOutputMs,
+                TimeUnit.MILLISECONDS,
+                retryAttempts,
+                false);
     }
     /** {@inheritDoc} */
     @Override
