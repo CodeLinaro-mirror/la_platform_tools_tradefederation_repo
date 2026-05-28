@@ -612,7 +612,7 @@ public class HostTestTest {
 
     @Before
     public void setUp() throws Exception {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         mMockResolver = Mockito.mock(IRemoteFileResolver.class);
         mHostTest = new TestableHostTest(mMockResolver);

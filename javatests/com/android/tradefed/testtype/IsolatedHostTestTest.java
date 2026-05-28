@@ -106,7 +106,7 @@ public class IsolatedHostTestTest {
 
     @Before
     public void setUp() throws Exception {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         mHostTest =
                 new IsolatedHostTest() {

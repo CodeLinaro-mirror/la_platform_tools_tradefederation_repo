@@ -148,7 +148,7 @@ public class InstrumentationTestTest {
 
     @Before
     public void setUp() throws ConfigurationException {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         doReturn(mMockIDevice).when(mMockTestDevice).getIDevice();
         doReturn("serial").when(mMockTestDevice).getSerialNumber();
