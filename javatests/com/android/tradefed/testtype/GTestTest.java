@@ -69,7 +69,7 @@ public class GTestTest {
     /** Helper to initialize the various EasyMocks we'll need. */
     @Before
     public void setUp() throws Exception {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         when(mMockITestDevice.getSerialNumber()).thenReturn("serial");
         CommandResult res = new CommandResult(CommandStatus.SUCCESS);

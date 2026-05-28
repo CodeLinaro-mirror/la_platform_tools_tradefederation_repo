@@ -53,7 +53,7 @@ public class FakeTestTest {
 
     @Before
     public void setUp() throws Exception {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         mTest = new FakeTest();
         mOption = new OptionSetter(mTest);

@@ -44,7 +44,7 @@ public class GTestListenerTest {
     /** Helper to initialize the various EasyMocks we'll need. */
     @Before
     public void setUp() throws Exception {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
     }
 
     /** Verify test passes without duplicate tests */
