@@ -362,9 +362,13 @@ public final class CodeCoverageCollector extends BaseDeviceMetricCollector
                 // /data/misc/trace/jacoco-XXXXX.mm.ec where XXXXX is the process id.
                 int start = devicePath.indexOf('-') + 1;
                 int end = devicePath.indexOf('.');
-                int pid = Integer.parseInt(devicePath.substring(start, end));
-                if (!activePids.contains(pid)) {
-                    filesToDelete.add(devicePath);
+                try {
+                    int pid = Integer.parseInt(devicePath.substring(start, end));
+                    if (!activePids.contains(pid)) {
+                        filesToDelete.add(devicePath);
+                    }
+                } catch (NumberFormatException e) {
+                    CLog.w("Failed to parse PID from filename %s. Skipping deletion.", devicePath);
                 }
             } else {
                 filesToDelete.add(devicePath);
