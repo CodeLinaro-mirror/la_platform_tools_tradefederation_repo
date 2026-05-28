@@ -205,7 +205,7 @@ public class CommandSchedulerTest {
 
     @Before
     public void setUp() throws Exception {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         when(mMockInvocation.getExitInfo()).thenReturn(new ExitInformation());
 

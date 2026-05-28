@@ -62,7 +62,7 @@ public class FileDownloadCacheFuncTest {
 
     @Before
     public void setUp() throws Exception {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         mTmpDir = FileUtil.createTempDir("functest");
         mCache = new FileDownloadCache(mTmpDir);

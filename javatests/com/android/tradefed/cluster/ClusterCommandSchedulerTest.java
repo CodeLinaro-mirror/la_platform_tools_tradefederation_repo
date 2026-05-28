@@ -187,7 +187,7 @@ public class ClusterCommandSchedulerTest {
 
     @Before
     public void setUp() throws Exception {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         mMockHostUploader = mock(IClusterEventUploader.class);
         mMockEventUploader = mock(ICommandEventUploader.class);
