@@ -1343,7 +1343,9 @@ public class NativeDevice
         } catch (DeviceNotAvailableException e) {
             throw e;
         } finally {
-            receiver.flush();
+            if (receiver != null) {
+                receiver.flush();
+            }
         }
 
         if (parseExitStatus) {
