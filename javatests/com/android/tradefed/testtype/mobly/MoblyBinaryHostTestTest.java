@@ -1046,6 +1046,7 @@ public class MoblyBinaryHostTestTest {
             ITestInvocationListener mockListener = Mockito.mock(ITestInvocationListener.class);
             MoblyBinaryHostTest test = Mockito.spy((MoblyBinaryHostTest) shard);
             Mockito.doReturn(mMockRunUtil).when(test).getRunUtil();
+            Mockito.doReturn("not_adb").when(test).getAdbPath();
             test.run(mTestInfo, mockListener);
             verify(mockListener, times(1)).testRunStarted(anyString(), eq(2));
         }
@@ -1075,6 +1076,7 @@ public class MoblyBinaryHostTestTest {
             ITestInvocationListener mockListener = Mockito.mock(ITestInvocationListener.class);
             MoblyBinaryHostTest test = Mockito.spy((MoblyBinaryHostTest) shard);
             Mockito.doReturn(mMockRunUtil).when(test).getRunUtil();
+            Mockito.doReturn("not_adb").when(test).getAdbPath();
 
             test.run(mTestInfo, mockListener);
 
