@@ -19,19 +19,33 @@ import com.android.tradefed.log.LogUtil.CLog;
 
 import com.google.android_cuttlefish.base.cvd.cuttlefish.host.commands.cvd.cli.parser.CvdConfig.EnvironmentSpecification;
 import com.google.gson.Gson;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.google.protobuf.util.JsonFormat;
 
 import java.io.IOException;
+import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.nio.file.Path;
+import java.security.KeyManagementException;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
+import java.security.cert.X509Certificate;
 import java.util.List;
 import java.util.Map;
 
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLEngine;
+import javax.net.ssl.SSLParameters;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.X509ExtendedTrustManager;
+
 /**
- * Java implementation of Cuttlefish Host Orchestator API.
+ * Java implementation of Cuttlefish Host Orchestrator API.
  *
  * <p>- Endpoints:
  * https://github.com/google/android-cuttlefish/blob/main/frontend/src/host_orchestrator/orchestrator/controller.go#L56-L102
@@ -57,6 +71,13 @@ public class HostOrchestratorClient {
 
         CreateCvdRequest(EnvironmentSpecification specs) {
             env_config = specs;
+        }
+
+        public String toJson() throws IOException {
+            String envConfigJson = JsonFormat.printer().print(env_config);
+            JsonObject root = new JsonObject();
+            root.add("env_config", JsonParser.parseString(envConfigJson));
+            return root.toString();
         }
     }
 
@@ -127,11 +148,23 @@ public class HostOrchestratorClient {
         public String screenshot_mime_type;
     }
 
-    public static HttpRequest buildCreateCvdRequest(String baseURL, CreateCvdRequest request) {
-        return HttpRequest.newBuilder()
-                .uri(URI.create(String.format("%s/cvds", baseURL)))
-                .POST(java.net.http.HttpRequest.BodyPublishers.ofString(new Gson().toJson(request)))
-                .build();
+    public static HttpRequest buildCreateCvdRequest(String baseURL, CreateCvdRequest request)
+            throws IOException {
+        return buildCreateCvdRequest(baseURL, request, null);
+    }
+
+    public static HttpRequest buildCreateCvdRequest(
+            String baseURL, CreateCvdRequest request, String buildApiCreds) throws IOException {
+        String requestBodyJson = request.toJson();
+        CLog.i("Sending createCvd request to %s/cvds with payload: %s", baseURL, requestBodyJson);
+        java.net.http.HttpRequest.Builder builder =
+                HttpRequest.newBuilder()
+                        .uri(URI.create(String.format("%s/cvds", baseURL)))
+                        .POST(java.net.http.HttpRequest.BodyPublishers.ofString(requestBodyJson));
+        if (buildApiCreds != null) {
+            builder.header("X-Cutf-Host-Orchestrator-BuildAPI-Creds", buildApiCreds);
+        }
+        return builder.build();
     }
 
     public static HttpRequest buildListCvdsRequest(String baseURL) {
@@ -264,7 +297,67 @@ public class HostOrchestratorClient {
         private final HttpClient mClient;
 
         public HoHttpClient() {
-            mClient = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).build();
+            this(true);
+        }
+
+        public HoHttpClient(boolean insecure) {
+            HttpClient.Builder builder =
+                    HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL);
+            if (insecure) {
+                try {
+                    TrustManager[] trustAllCerts =
+                            new TrustManager[] {
+                                new X509ExtendedTrustManager() {
+                                    @Override
+                                    public X509Certificate[] getAcceptedIssuers() {
+                                        return new X509Certificate[0];
+                                    }
+
+                                    @Override
+                                    public void checkClientTrusted(
+                                            X509Certificate[] certs, String authType) {}
+
+                                    @Override
+                                    public void checkServerTrusted(
+                                            X509Certificate[] certs, String authType) {}
+
+                                    @Override
+                                    public void checkClientTrusted(
+                                            X509Certificate[] certs,
+                                            String authType,
+                                            Socket socket) {}
+
+                                    @Override
+                                    public void checkServerTrusted(
+                                            X509Certificate[] certs,
+                                            String authType,
+                                            Socket socket) {}
+
+                                    @Override
+                                    public void checkClientTrusted(
+                                            X509Certificate[] certs,
+                                            String authType,
+                                            SSLEngine engine) {}
+
+                                    @Override
+                                    public void checkServerTrusted(
+                                            X509Certificate[] certs,
+                                            String authType,
+                                            SSLEngine engine) {}
+                                }
+                            };
+                    SSLContext sslContext = SSLContext.getInstance("TLS");
+                    sslContext.init(null, trustAllCerts, new SecureRandom());
+                    builder.sslContext(sslContext);
+
+                    SSLParameters sslParams = new SSLParameters();
+                    sslParams.setEndpointIdentificationAlgorithm("");
+                    builder.sslParameters(sslParams);
+                } catch (NoSuchAlgorithmException | KeyManagementException e) {
+                    CLog.e("Failed to initialize insecure SSLContext for Host Orchestrator: %s", e);
+                }
+            }
+            mClient = builder.build();
         }
 
         @Override

@@ -174,9 +174,11 @@ public class HostOrchestratorUtil {
     /**
      * Create cuttlefish instance
      *
+     * @param specs the environment specifications
+     * @param buildApiCreds the credential token (access token) to fetch build artifacts
      * @return A {@link CommandResult}.
      */
-    public CommandResult createCvd(EnvironmentSpecification specs) {
+    public CommandResult createCvd(EnvironmentSpecification specs, String buildApiCreds) {
         try {
             if (mUseOxygenation && (mHOTunnel == null || !mHOTunnel.isAlive())) {
                 CLog.e("oxygenation: invalid tunnel state");
@@ -184,7 +186,7 @@ public class HostOrchestratorUtil {
             }
             String baseUrl = getHOBaseUrl(mHOPortNumber);
             CreateCvdRequest request = new CreateCvdRequest(specs);
-            HttpRequest httpRequest = buildCreateCvdRequest(baseUrl, request);
+            HttpRequest httpRequest = buildCreateCvdRequest(baseUrl, request, buildApiCreds);
             Operation operation = sendRequest(mHttpClient, httpRequest, Operation.class);
         } catch (IOException | InterruptedException | ErrorResponseException e) {
             CLog.e("Failed to create cuttlefish instance via Host Orchestrator: %s", e);
@@ -296,13 +298,22 @@ public class HostOrchestratorUtil {
                 getRunUtil().sleep(mWaitForOperationMs);
                 continue;
             }
-            if (listCvdsRes.cvds.size() > 0 && listCvdsRes.cvds.get(0).status.equals("Running")) {
-                if (retryCount > 0) {
-                    InvocationMetricLogger.addInvocationMetrics(
-                            InvocationMetricLogger.InvocationMetricKey.HO_CALL_RETRY_COUNT,
-                            retryCount);
+            if (listCvdsRes.cvds.size() > 0) {
+                String status = listCvdsRes.cvds.get(0).status;
+                CLog.i("Checking CVD boot status. Current status: %s", status);
+                if ("Running".equals(status)) {
+                    if (retryCount > 0) {
+                        InvocationMetricLogger.addInvocationMetrics(
+                                InvocationMetricLogger.InvocationMetricKey.HO_CALL_RETRY_COUNT,
+                                retryCount);
+                    }
+                    return true;
+                } else if ("Failed".equals(status) || "Error".equals(status)) {
+                    CLog.e("CVD boot failed with status: %s", status);
+                    return false;
                 }
-                return true;
+            } else {
+                CLog.w("No CVD instances found yet.");
             }
             getRunUtil().sleep(mWaitForOperationMs);
         }

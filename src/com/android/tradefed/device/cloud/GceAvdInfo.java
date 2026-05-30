@@ -216,6 +216,8 @@ public class GceAvdInfo {
                 + mDeviceOffset
                 + ", mInstanceUser="
                 + mInstanceUser
+                + ", mHostOrchestratorPort="
+                + mHostOrchestratorPort
                 + ", mErrorType="
                 + mErrorType
                 + ", mErrors="

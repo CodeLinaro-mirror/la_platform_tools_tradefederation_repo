@@ -467,7 +467,7 @@ public class HostOrchestratorUtilTest {
                         mockHttpResponse(200, OPERATION_RES),
                         mockHttpResponse(200, OPERATION_DONE_RES));
         EnvironmentSpecification specs = EnvironmentSpecification.newBuilder().build();
-        Assert.assertEquals(CommandStatus.SUCCESS, mHOUtil.createCvd(specs).getStatus());
+        Assert.assertEquals(CommandStatus.SUCCESS, mHOUtil.createCvd(specs, null).getStatus());
     }
 
     @Test

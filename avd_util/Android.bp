@@ -48,6 +48,7 @@ java_library_host {
         "virtual-device-manager-proto",
         "gson",
         "cvd-env-config-proto",
+        "libprotobuf-java-util-full",
     ],
     libs: [
         "json-prebuilt",

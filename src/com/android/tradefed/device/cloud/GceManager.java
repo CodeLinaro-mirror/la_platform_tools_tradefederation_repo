@@ -60,6 +60,8 @@ import com.google.api.services.compute.ComputeScopes;
 import com.google.api.services.compute.model.SerialPortOutput;
 import com.google.auth.Credentials;
 import com.google.auth.http.HttpCredentialsAdapter;
+import com.google.auth.oauth2.AccessToken;
+import com.google.auth.oauth2.GoogleCredentials;
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Strings;
 import com.google.common.collect.Lists;
@@ -75,6 +77,7 @@ import java.security.GeneralSecurityException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -791,10 +794,11 @@ public class GceManager {
                         InfraErrorIdentifier.OPTION_CONFIGURATION_ERROR);
             }
         }
+        CLog.i("The connect device and port is: %s:%s", ipDevice, hostOrchestratorPort);
         mGceAvdInfo =
                 new GceAvdInfo(
                         mGceInstanceName,
-                        HostAndPort.fromString(mGceHost)
+                        HostAndPort.fromString(ipDevice)
                                 .withDefaultPort(mDeviceOptions.getRemoteAdbPort()));
         mGceAvdInfo.setIpPreconfigured(ipDevice != null);
         mGceAvdInfo.setDeviceOffset(offset);
@@ -809,9 +813,15 @@ public class GceManager {
             // If BuildInfo contains the attribute for a build target, use that.
             buildTarget = mBuildInfo.getBuildAttributes().get("build_target");
         }
+        String buildSpec = buildTarget;
+        if (!Strings.isNullOrEmpty(mBuildInfo.getBuildId())) {
+            buildSpec = String.format("@ab/%s/%s", mBuildInfo.getBuildId(), buildTarget);
+        }
+        CLog.i("Using build specification for Cuttlefish Host Orchestrator: %s", buildSpec);
+
         CvdConfig.Disk.Builder diskBuilder = CvdConfig.Disk.newBuilder();
         diskBuilder.setDownloadImgZip(true);
-        diskBuilder.setDefaultBuild(buildTarget);
+        diskBuilder.setDefaultBuild(buildSpec);
         CvdConfig.Instance.Builder instanceBuilder = CvdConfig.Instance.newBuilder();
         instanceBuilder.setDisk(diskBuilder.build());
         CvdConfig.EnvironmentSpecification.Builder envSpecBuilder =
@@ -822,7 +832,8 @@ public class GceManager {
                 "Creating cuttlefish instance with environment specification: %s",
                 envSpec.toString());
         long startTime = System.currentTimeMillis();
-        CommandResult res = mHOUtil.createCvd(envSpec);
+        String buildApiCreds = getBuildApiCredentialToken();
+        CommandResult res = mHOUtil.createCvd(envSpec, buildApiCreds);
         if (!CommandStatus.SUCCESS.equals(res.getStatus())) {
             CLog.w("create cvd request failed: %s", mGceAvdInfo);
             mGceAvdInfo.setErrorType(InfraErrorIdentifier.CUTTLEFISH_LAUNCH_FAILURE_HO_CALL_FAILED);
@@ -1574,6 +1585,32 @@ public class GceManager {
                     InvocationMetricKey.CLOUD_DEVICE_MACHINE_TYPE,
                     config.getValueForKey(AcloudKeys.MACHINE_TYPE));
         }
+    }
+
+    private String getBuildApiCredentialToken() {
+        try {
+            File keyFile = getTestDeviceOptions().getServiceAccountJsonKeyFile();
+            if (keyFile == null || !keyFile.exists()) {
+                CLog.d("No service account JSON key file found.");
+                return null;
+            }
+            List<String> scopes =
+                    Collections.singletonList(
+                            "https://www.googleapis.com/auth/androidbuild.internal");
+            Credentials credentials =
+                    GoogleApiClientUtil.createCredentialFromJsonKeyFile(keyFile, scopes);
+            if (credentials instanceof GoogleCredentials) {
+                GoogleCredentials googleCreds = (GoogleCredentials) credentials;
+                googleCreds.refreshIfExpired();
+                AccessToken accessToken = googleCreds.getAccessToken();
+                if (accessToken != null) {
+                    return accessToken.getTokenValue();
+                }
+            }
+        } catch (Exception e) {
+            CLog.e("Failed to generate Build API token from key file: %s", e.getMessage());
+        }
+        return null;
     }
 
     /**
