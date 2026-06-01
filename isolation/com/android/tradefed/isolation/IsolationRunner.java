@@ -60,6 +60,7 @@ public final class IsolationRunner {
         RunnerConfig flags = IsolationRunner.parseFlags(args);
 
         new IsolationRunner().startServer(flags);
+        System.exit(0);
     }
 
     private void startServer(RunnerConfig config) throws IOException {
