@@ -732,6 +732,10 @@ public class PtsBotTest implements IRemoteTest, ITestFilterReceiver, IShardableT
             try {
                 // Ensure device is available for testing before retrying.
                 testDevice.waitForDeviceAvailable(DEVICE_AVAILABLE_TIMEOUT);
+                int instanceOffset = getInstanceOffset(testDevice);
+                int hciRootcanalPortCf = HCI_ROOTCANAL_PORT_CF + instanceOffset;
+                int controlRootcanalPortCf = CONTROL_ROOTCANAL_PORT_CF + instanceOffset;
+                int modemSimulatorVsockPort = MODEM_SIMULATOR_VSOCK_PORT + 2 * instanceOffset;
                 // Forward allocated host Pandora Server port to actual DUT Pandora
                 // Server ports.
                 hostPandoraServerPort = adbForwardPort(testDevice, 0, PANDORA_SERVER_PORT);
@@ -739,17 +743,17 @@ public class PtsBotTest implements IRemoteTest, ITestFilterReceiver, IShardableT
                     // Forward allocated host Rootcanal ports to DUT Rootcanal ports.
                     hostHciRootcanalPort =
                             adbForwardVsockPort(
-                                    testDevice, 0, ROOTCANAL_VSOCK_CID, HCI_ROOTCANAL_PORT_CF);
+                                    testDevice, 0, ROOTCANAL_VSOCK_CID, hciRootcanalPortCf);
                     hostControlRootcanalPort =
                             adbForwardVsockPort(
-                                    testDevice, 0, ROOTCANAL_VSOCK_CID, CONTROL_ROOTCANAL_PORT_CF);
+                                    testDevice, 0, ROOTCANAL_VSOCK_CID, controlRootcanalPortCf);
                     // forward host port to DUT modem_simulator vsock
                     hostModemSimulatorPort =
                             adbForwardVsockPort(
                                     testDevice,
                                     0,
                                     MODEM_SIMULATOR_VSOCK_CID,
-                                    MODEM_SIMULATOR_VSOCK_PORT);
+                                    modemSimulatorVsockPort);
                 }
                 int hciPort = physical ? HCI_PROXY_PORT : hostHciRootcanalPort;
                 CLog.i("PTS HCI port: %d", hciPort);
@@ -930,6 +934,35 @@ public class PtsBotTest implements IRemoteTest, ITestFilterReceiver, IShardableT
     private static void adbForwardRemovePort(ITestDevice testDevice, int hostPort)
             throws DeviceNotAvailableException {
         testDevice.executeAdbCommand("forward", "--remove", String.format("tcp:%s", hostPort));
+    }
+
+    int getInstanceOffset(ITestDevice testDevice) {
+        // 1. Try to infer from ro.serialno (or ro.boot.serialno)
+        String serial = getProperty(testDevice, "ro.serialno");
+        if (serial == null || serial.isEmpty()) {
+            serial = getProperty(testDevice, "ro.boot.serialno");
+        }
+
+        if (serial != null && !serial.isEmpty()) {
+            serial = serial.trim();
+            // Cuttlefish serial is usually CUTTLEFISHCVD{num} (e.g. CUTTLEFISHCVD01,
+            // CUTTLEFISHCVD02)
+            if (serial.startsWith("CUTTLEFISHCVD")) {
+                String numStr = serial.substring("CUTTLEFISHCVD".length());
+                try {
+                    int instanceNum = Integer.parseInt(numStr);
+                    CLog.i(
+                            "Inferred Cuttlefish instance number %d from serialno %s",
+                            instanceNum, serial);
+                    return Math.max(0, instanceNum - 1);
+                } catch (NumberFormatException e) {
+                    CLog.w("Failed to parse Cuttlefish instance number from serialno: %s", serial);
+                }
+            }
+        }
+
+        CLog.w("Failed to infer Cuttlefish instance offset, defaulting to 0");
+        return 0;
     }
 
     private static void androidLog(ITestDevice testDevice, String priority, String content) {
