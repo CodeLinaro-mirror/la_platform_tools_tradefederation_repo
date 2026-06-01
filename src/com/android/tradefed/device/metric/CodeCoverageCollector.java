@@ -321,8 +321,13 @@ public final class CodeCoverageCollector extends BaseDeviceMetricCollector
             try {
                 mExecFileLoader.load(coverageFile);
             } catch (Exception e) {
-                CLog.w("Failed to load coverage measurement %s.", coverageFile);
+                CLog.w(
+                        "Failed to load coverage measurement %s. Uploading to AnTS anyway to"
+                                + " guarantee data completeness.",
+                        coverageFile);
                 CLog.w(e);
+                // Log with a unique suffix to ease filtering during analysis and debugging.
+                logJavaCoverageMeasurement(coverageFile, "_incompatible_runtime_coverage");
             }
         } else {
             logJavaCoverageMeasurement(coverageFile);
@@ -331,13 +336,28 @@ public final class CodeCoverageCollector extends BaseDeviceMetricCollector
 
     /** Logs files as Java coverage measurements. */
     private void logJavaCoverageMeasurement(File coverageFile) {
+        logJavaCoverageMeasurement(coverageFile, "_runtime_coverage");
+    }
+
+    /** Logs files as Java coverage measurements with a custom suffix. */
+    private void logJavaCoverageMeasurement(File coverageFile, String suffix) {
         try (FileInputStreamSource source = new FileInputStreamSource(coverageFile, true)) {
-            testLog(generateJavaMeasurementFileName(coverageFile), LogDataType.COVERAGE, source);
+            testLog(
+                    generateJavaMeasurementFileName(coverageFile, suffix),
+                    LogDataType.COVERAGE,
+                    source);
         }
     }
 
     /** Generate the .ec file prefix in format "$moduleName_MODULE_$runName". */
     private String generateJavaMeasurementFileName(File coverageFile) {
+        return generateJavaMeasurementFileName(coverageFile, "_runtime_coverage");
+    }
+
+    /**
+     * Generate the .ec file prefix in format "$moduleName_MODULE_$runName" with a custom suffix.
+     */
+    private String generateJavaMeasurementFileName(File coverageFile, String suffix) {
         String moduleName = Strings.nullToEmpty(getModuleName());
         if (moduleName.length() > 0) {
             moduleName += "_MODULE_";
@@ -346,7 +366,7 @@ public final class CodeCoverageCollector extends BaseDeviceMetricCollector
                 + getRunName()
                 + "_"
                 + getNameWithoutExtension(coverageFile.getName())
-                + "_runtime_coverage";
+                + suffix;
     }
 
     /** Cleans up .ec files in /data/misc/trace. */

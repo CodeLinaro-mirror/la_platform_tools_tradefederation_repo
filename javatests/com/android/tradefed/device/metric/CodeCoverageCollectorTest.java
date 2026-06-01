@@ -558,6 +558,33 @@ public class CodeCoverageCollectorTest {
     }
 
     @Test
+    public void testMergeLoadFailure_fileLogged() throws Exception {
+        enableJavaCoverage();
+        mCoverageOptionsSetter.setOptionValue("merge-coverage", "true");
+
+        doReturn("").when(mMockDevice).executeShellCommand(anyString());
+
+        ByteString invalidMeasurement = ByteString.copyFromUtf8("invalid content");
+        File tarGz = createTarGz(ImmutableMap.of("path/to/invalid.ec", invalidMeasurement));
+        returnFileContentsOnShellCommand(mMockDevice, tarGz);
+
+        // Simulate a test run.
+        mCodeCoverageCollector.init(mMockContext, mFakeListener);
+        mCodeCoverageCollector.testRunStarted(RUN_NAME, TEST_COUNT);
+        mCodeCoverageCollector.testRunEnded(ELAPSED_TIME, new HashMap<String, Metric>());
+
+        // Validate that the invalid coverage data was logged anyway.
+        ArgumentCaptor<ByteString> stream = ArgumentCaptor.forClass(ByteString.class);
+        verify(mFakeListener)
+                .testLog(
+                        contains("invalid_incompatible_runtime_coverage"),
+                        eq(LogDataType.COVERAGE),
+                        stream.capture());
+
+        assertThat(stream.getValue()).isEqualTo(invalidMeasurement);
+    }
+
+    @Test
     public void testMergeMultipleMeasurements_logContainsAllData() throws Exception {
         enableJavaCoverage();
         mCoverageOptionsSetter.setOptionValue("merge-coverage", "true");
@@ -644,11 +671,30 @@ public class CodeCoverageCollectorTest {
         mCodeCoverageCollector.testRunEnded(ELAPSED_TIME, new HashMap<String, Metric>());
 
         // Validate the logged coverage data.
-        ArgumentCaptor<ByteString> stream = ArgumentCaptor.forClass(ByteString.class);
-        verify(mFakeListener).testLog(anyString(), eq(LogDataType.COVERAGE), stream.capture());
+        ArgumentCaptor<String> names = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<ByteString> streams = ArgumentCaptor.forClass(ByteString.class);
+        verify(mFakeListener, times(2))
+                .testLog(names.capture(), eq(LogDataType.COVERAGE), streams.capture());
+
+        List<String> allNames = names.getAllValues();
+        List<ByteString> allStreams = streams.getAllValues();
+        ByteString mergedStream = null;
+        boolean foundInvalid = false;
+
+        for (int i = 0; i < allNames.size(); i++) {
+            if (allNames.get(i).contains("merged_java_coverage")) {
+                mergedStream = allStreams.get(i);
+            } else if (allNames.get(i).contains("InvalidMeasurement")) {
+                foundInvalid = true;
+                assertThat(allStreams.get(i)).isEqualTo(invalidMeasurement);
+            }
+        }
+
+        assertThat(mergedStream).isNotNull();
+        assertThat(foundInvalid).isTrue();
 
         ExecFileLoader execFileLoader = new ExecFileLoader();
-        execFileLoader.load(stream.getValue().newInput());
+        execFileLoader.load(mergedStream.newInput());
 
         ExecutionDataStore execData = execFileLoader.getExecutionDataStore();
 
