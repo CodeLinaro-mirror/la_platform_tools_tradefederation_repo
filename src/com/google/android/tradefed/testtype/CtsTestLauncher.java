@@ -264,12 +264,12 @@ public class CtsTestLauncher
                             + " work in development.")
     private Boolean mEnableParameter = null;
 
-    // ART jars do not need to be on the classpath
+    // ART and ATS tool jars do not need to be on the classpath
     @Option(
             name = "exclude-file-in-java-classpath",
             description = "The file not to include in the java classpath when running CTS.")
     private List<String> mExcludedFilesInClasspath =
-            new ArrayList<>(Arrays.asList("art-run-test.*", "art-gtest-jars.*"));
+            new ArrayList<>(Arrays.asList("art-run-test.*", "art-gtest-jars.*", "^ats_.*"));
 
     @Option(
             name = "top-priority-jar",
@@ -424,7 +424,10 @@ public class CtsTestLauncher
                             "Could not find any files under %s", jarCtsPath.getAbsolutePath()));
         }
         for (File toolsFile : jarCtsPath.listFiles()) {
-            if (toolsFile.getName().endsWith(".jar")) {
+            String fileName = toolsFile.getName();
+            if (fileName.endsWith(".jar")
+                    && !ClasspathLauncherUtil.matchExcludedFilesInClasspath(
+                            mExcludedFilesInClasspath, fileName)) {
                 classpathList.add(toolsFile);
             }
         }
