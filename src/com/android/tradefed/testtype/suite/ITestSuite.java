@@ -15,7 +15,6 @@
  */
 package com.android.tradefed.testtype.suite;
 
-import com.google.common.annotations.VisibleForTesting;
 import com.android.ddmlib.Log.LogLevel;
 import com.android.tradefed.build.BuildRetrievalError;
 import com.android.tradefed.build.IBuildInfo;
@@ -101,6 +100,7 @@ import com.android.tradefed.util.StreamUtil;
 import com.android.tradefed.util.SystemUtil;
 import com.android.tradefed.util.TimeUtil;
 
+import com.google.common.annotations.VisibleForTesting;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import com.proto.tradefed.feature.FeatureResponse;
@@ -1078,6 +1078,10 @@ public abstract class ITestSuite
                     module.getModuleInvocationContext()
                             .addInvocationAttribute(
                                     MODULE_START_TIME, Long.toString(System.currentTimeMillis()));
+                    // Log the device and host time offset for debugging
+                    if (!(mDevice.getIDevice() instanceof StubDevice)) {
+                        mDevice.logSyncInfo();
+                    }
                     listenerWithCollectors.testModuleStarted(module.getModuleInvocationContext());
                     moduleStartReported = true;
                     boolean applyCachedResults =
