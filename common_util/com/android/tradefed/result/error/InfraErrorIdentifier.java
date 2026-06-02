@@ -50,7 +50,6 @@ public enum InfraErrorIdentifier implements ErrorIdentifier {
     BLOCK_COMPARE_ERROR(500_021, FailureStatus.INFRA_FAILURE),
     FLASHSTATION_CACHE_PREPARATION_ERROR(500_022, FailureStatus.INFRA_FAILURE),
     FLASHSTATION_SETUP_ERROR(500_023, FailureStatus.INFRA_FAILURE),
-    TRADEFED_VERSION_MISMATCH(500_024, FailureStatus.INFRA_FAILURE),
 
     // 500_400 - 500_500: General errors - subprocess related
     INTERRUPTED_DURING_SUBPROCESS_SHUTDOWN(500_401, FailureStatus.INFRA_FAILURE),
