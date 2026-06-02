@@ -558,6 +558,7 @@ import com.google.android.tradefed.build.TfLaunchControlProviderTest;
 import com.google.android.tradefed.build.content.LastBuildInfoTest;
 import com.google.android.tradefed.config.remote.AndroidBuildRemoteFileResolverTest;
 import com.google.android.tradefed.result.CoverageMetadataCollectorTest;
+import com.google.android.tradefed.result.teststorage.ConverterV3V4Test;
 
 import org.junit.runner.RunWith;
 import org.junit.runners.Suite;
@@ -858,6 +859,7 @@ import org.junit.runners.Suite.SuiteClasses;
     ConsoleResultReporterTest.class,
     CountingTestResultListenerTest.class,
     CoverageMetadataCollectorTest.class,
+    ConverterV3V4Test.class,
     DeviceFileReporterTest.class,
     FailureDescriptionTest.class,
     FileSystemLogSaverTest.class,
