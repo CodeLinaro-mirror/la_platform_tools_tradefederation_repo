@@ -52,9 +52,9 @@ public final class CoverageOptions {
 
     @Option(
         name = "coverage-flush",
-        description = "Forces coverage data to be flushed at the end of the test."
+        description = "Forces coverage data to be flushed at the end of the native test."
     )
-    private boolean mCoverageFlush = false;
+    private boolean mCoverageFlush = true;
 
     @Option(
         name = "coverage-processes",
