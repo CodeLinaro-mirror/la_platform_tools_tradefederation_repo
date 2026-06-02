@@ -94,7 +94,6 @@ public final class HostUtils {
                                         (!je.isDirectory()
                                                 && je.getName().endsWith(".class")
                                                 && !je.getName().contains("$")
-                                                && !je.getName().startsWith("META-INF/")
                                                 && !outputNames.contains(
                                                         getClassName(je.getName()))));
 
