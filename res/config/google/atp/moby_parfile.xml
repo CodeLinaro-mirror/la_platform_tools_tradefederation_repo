@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Google Inc. All Rights Reserved. -->
+<configuration description="Mobly test that runs from par file.">
+    <test class="com.android.tradefed.testtype.mobly.MoblyBinaryHostTest">
+        <option name="mobly-par-file-name" value="g3a_tuning_linkage_mobly_test" />
+        <!-- Timeout in milliseconds -->
+        <option name="mobly-test-timeout" value="600000" />
+    </test>
+</configuration>
