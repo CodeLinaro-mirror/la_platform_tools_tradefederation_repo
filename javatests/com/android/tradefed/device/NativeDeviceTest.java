@@ -66,6 +66,7 @@ import org.mockito.MockitoAnnotations;
 import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.net.UnknownHostException;
 import java.text.SimpleDateFormat;
 import java.time.Clock;
 import java.util.ArrayList;
@@ -4182,6 +4183,70 @@ public class NativeDeviceTest {
                 };
         assertEquals(
                 "tcp:fe80:0:0:0:230:1bff:feba:8128%en0", mTestDevice.getFastbootSerialNumber());
+    }
+
+    /** Test {@link NativeDevice#getFastbootSerialNumber()} with TCP adb when hostname resolves. */
+    @Test
+    public void testGetFastbootSerialNumber_tcp_hostname_resolves() throws Exception {
+        final String hostname = "resolved-host";
+        final String ipAddress = "192.0.2.1";
+        mTestDevice =
+                new TestableAndroidNativeDevice() {
+                    @Override
+                    public boolean isAdbTcp() {
+                        return true;
+                    }
+
+                    @Override
+                    public String getSerialNumber() {
+                        return hostname + ":5555";
+                    }
+
+                    @Override
+                    String resolveHostToIp(String host) throws UnknownHostException {
+                        if (hostname.equals(host)) {
+                            return ipAddress;
+                        }
+                        throw new UnknownHostException(host);
+                    }
+                };
+        OptionSetter setter = new OptionSetter(mTestDevice.getOptions());
+        setter.setOptionValue("use-ipv6-for-tcp-fastboot", "false");
+
+        assertEquals("tcp:" + ipAddress + ":5554", mTestDevice.getFastbootSerialNumber());
+    }
+
+    /**
+     * Test {@link NativeDevice#getFastbootSerialNumber()} with TCP adb when hostname resolution
+     * fails.
+     */
+    @Test
+    public void testGetFastbootSerialNumber_tcp_hostname_resolution_fails() throws Exception {
+        final String hostname = "unresolvable-host";
+        final boolean[] exceptionThrown = {false};
+        mTestDevice =
+                new TestableAndroidNativeDevice() {
+                    @Override
+                    public boolean isAdbTcp() {
+                        return true;
+                    }
+
+                    @Override
+                    public String getSerialNumber() {
+                        return hostname + ":5555";
+                    }
+
+                    @Override
+                    String resolveHostToIp(String host) throws UnknownHostException {
+                        exceptionThrown[0] = true;
+                        throw new UnknownHostException(host);
+                    }
+                };
+        OptionSetter setter = new OptionSetter(mTestDevice.getOptions());
+        setter.setOptionValue("use-ipv6-for-tcp-fastboot", "false");
+
+        assertEquals("tcp:" + hostname + ":5554", mTestDevice.getFastbootSerialNumber());
+        assertTrue("UnknownHostException should have been thrown", exceptionThrown[0]);
     }
 
     @Test
