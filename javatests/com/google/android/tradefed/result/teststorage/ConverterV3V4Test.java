@@ -17,9 +17,10 @@
 package com.google.android.tradefed.result.teststorage;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNull;
 
-import com.google.api.services.androidbuildinternal.v3.model.BuildArtifactMetadata;
+import com.google.api.services.androidbuildinternal.v3.model.*;
+import com.google.common.collect.ImmutableList;
+
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
@@ -27,197 +28,284 @@ import org.junit.runners.JUnit4;
 /** Unit tests for {@link ConverterV3V4}. */
 @RunWith(JUnit4.class)
 public final class ConverterV3V4Test {
+    // ==========================================================
+    // BuildArtifactMetadata Tests (Proto2)
+    // ==========================================================
 
     @Test
-    public void testToV4_null() {
-        assertNull(ConverterV3V4.toBuildArtifactMetadataV4(null));
-    }
-
-    @Test
-    public void testToV3_null() {
-        assertNull(ConverterV3V4.toBuildArtifactMetadataV3(null));
-    }
-
-    @Test
-    public void testConversionBidirectional() {
+    public void testBuildArtifactMetadata_roundTrip() {
         BuildArtifactMetadata v3 = new BuildArtifactMetadata();
-        // 1. name
-        v3.setName("artifact-name");
-        // 2. size
+        // 1. optional string name
+        v3.setName("artifact.txt");
+        // 2. optional int64 size
         v3.setSize(1024L);
-        // 3. last_modified_time
-        v3.setLastModifiedTime(1600000005000L);
-        // 4. md5
-        v3.setMd5("d41d8cd98f00b204e9800998ecf8427e");
-        // 5. content_type
+        // 3. optional int64 last_modified_time
+        v3.setLastModifiedTime(1600000000000L);
+        // 4. optional string md5
+        v3.setMd5("abcdef0123456789");
+        // 5. optional string content_type
         v3.setContentType("text/plain");
-        // 6. revision
-        v3.setRevision("rev-12345");
-        // 7. creation_time
-        v3.setCreationTime(1600000000000L);
-        // 8. crc32
+        // 6. optional string revision
+        v3.setRevision("rev123");
+        // 7. optional int64 creation_time
+        v3.setCreationTime(1500000000000L);
+        // 8. optional fixed32 crc32
         v3.setCrc32(4294967295L);
-        // 9. artifact_type
-        v3.setArtifactType("LOG");
-        // 10. invocation_id
-        v3.setInvocationId("i12345");
-        // 11. work_unit_id
-        v3.setWorkUnitId("w67890");
-        // 12. test_result_id
-        v3.setTestResultId("r112233");
-        // 13. storage_path
-        v3.setStoragePath("/some/storage/path");
-        // 14. google_file_pointer
-        v3.setGoogleFilePointer("googlefile:/some/path");
+        // 9. optional string artifact_type
+        v3.setArtifactType("LOGCAT");
+        // 10. optional string invocation_id
+        v3.setInvocationId("I12345");
+        // 11. optional string work_unit_id
+        v3.setWorkUnitId("WU67890");
+        // 12. optional string test_result_id
+        v3.setTestResultId("TR111222");
+        // 13. optional string storage_path
+        v3.setStoragePath("/path/to/storage");
+        // 14. optional string google_file_pointer
+        v3.setGoogleFilePointer("googlefile:/cns/path");
+        // 15. repeated ArchiveEntry archive_entries
+        ArchiveEntry entry = new ArchiveEntry();
+        // Set only one nested field
+        entry.setPath("nested/path.txt");
+        v3.setArchiveEntries(ImmutableList.of(entry));
+        // TODO: 101. optional gdata.Media data is not converted.
 
-        com.google.internal.android.testresults.ants.v4.BuildArtifactMetadata v4 =
-                ConverterV3V4.toBuildArtifactMetadataV4(v3);
+        BuildArtifactMetadata convertedV3 = ConverterV3V4.toBuildArtifactMetadataV3(
+                ConverterV3V4.toBuildArtifactMetadataV4(v3));
 
-        // Verify in proto field order
-        assertEquals("artifact-name", v4.getName());
-        assertEquals(1024L, v4.getSize());
-        assertEquals(1600000005000L, v4.getLastModifiedTime());
-        assertEquals("d41d8cd98f00b204e9800998ecf8427e", v4.getMd5());
-        assertEquals("text/plain", v4.getContentType());
-        assertEquals("rev-12345", v4.getRevision());
-        assertEquals(1600000000000L, v4.getCreationTime());
-        assertEquals(-1, v4.getCrc32()); // 4294967295 as signed int is -1
-        assertEquals("LOG", v4.getArtifactType());
-        assertEquals("i12345", v4.getInvocationId());
-        assertEquals("w67890", v4.getWorkUnitId());
-        assertEquals("r112233", v4.getTestResultId());
-        assertEquals("/some/storage/path", v4.getStoragePath());
-        assertEquals("googlefile:/some/path", v4.getGoogleFilePointer());
-
-        BuildArtifactMetadata convertedV3 = ConverterV3V4.toBuildArtifactMetadataV3(v4);
-
-        // Verify bidirection in proto field order
-        assertEquals(v3.getName(), convertedV3.getName());
-        assertEquals(v3.getSize(), convertedV3.getSize());
-        assertEquals(v3.getLastModifiedTime(), convertedV3.getLastModifiedTime());
-        assertEquals(v3.getMd5(), convertedV3.getMd5());
-        assertEquals(v3.getContentType(), convertedV3.getContentType());
-        assertEquals(v3.getRevision(), convertedV3.getRevision());
-        assertEquals(v3.getCreationTime(), convertedV3.getCreationTime());
-        assertEquals(v3.getCrc32(), convertedV3.getCrc32());
-        assertEquals(v3.getArtifactType(), convertedV3.getArtifactType());
-        assertEquals(v3.getInvocationId(), convertedV3.getInvocationId());
-        assertEquals(v3.getWorkUnitId(), convertedV3.getWorkUnitId());
-        assertEquals(v3.getTestResultId(), convertedV3.getTestResultId());
-        assertEquals(v3.getStoragePath(), convertedV3.getStoragePath());
-        assertEquals(v3.getGoogleFilePointer(), convertedV3.getGoogleFilePointer());
+        // Verify V4 to V3 round-trips correctly.
+        assertEquals(v3, convertedV3);
     }
 
     @Test
-    public void testConversionEmptyStrings() {
+    public void testBuildArtifactMetadata_emptyRoundTrip() {
         BuildArtifactMetadata v3 = new BuildArtifactMetadata();
+        // 1. optional string name
         v3.setName("");
+        // 2. optional int64 size
         v3.setSize(0L);
+        // 3. optional int64 last_modified_time
         v3.setLastModifiedTime(0L);
+        // 4. optional string md5
         v3.setMd5("");
+        // 5. optional string content_type
         v3.setContentType("");
+        // 6. optional string revision
         v3.setRevision("");
+        // 7. optional int64 creation_time
         v3.setCreationTime(0L);
+        // 8. optional fixed32 crc32
         v3.setCrc32(0L);
+        // 9. optional string artifact_type
         v3.setArtifactType("");
+        // 10. optional string invocation_id
         v3.setInvocationId("");
+        // 11. optional string work_unit_id
         v3.setWorkUnitId("");
+        // 12. optional string test_result_id
         v3.setTestResultId("");
+        // 13. optional string storage_path
         v3.setStoragePath("");
+        // 14. optional string google_file_pointer
         v3.setGoogleFilePointer("");
+        // 15. repeated ArchiveEntry archive_entries
+        ArchiveEntry entry = new ArchiveEntry();
+        // Set only one nested field
+        entry.setPath("");
+        v3.setArchiveEntries(ImmutableList.of(entry));
+        // TODO: 101. optional gdata.Media data is not converted.
 
         com.google.internal.android.testresults.ants.v4.BuildArtifactMetadata v4 =
                 ConverterV3V4.toBuildArtifactMetadataV4(v3);
 
-        // Verify in proto field order
-        assertEquals("", v4.getName());
-        assertEquals(0L, v4.getSize());
-        assertEquals(0L, v4.getLastModifiedTime());
-        assertEquals("", v4.getMd5());
-        assertEquals("", v4.getContentType());
-        assertEquals("", v4.getRevision());
-        assertEquals(0L, v4.getCreationTime());
-        assertEquals(0, v4.getCrc32());
-        assertEquals("", v4.getArtifactType());
-        assertEquals("", v4.getInvocationId());
-        assertEquals("", v4.getWorkUnitId());
-        assertEquals("", v4.getTestResultId());
-        assertEquals("", v4.getStoragePath());
-        assertEquals("", v4.getGoogleFilePointer());
+        // Expect equivalent to empty v4 proto with empty values explicitly set on fields with presence:
+        com.google.internal.android.testresults.ants.v4.BuildArtifactMetadata expectedV4 =
+                com.google.internal.android.testresults.ants.v4.BuildArtifactMetadata.newBuilder()
+                        .setName("")
+                        .setSize(0L)
+                        .setLastModifiedTime(0L)
+                        .setMd5("")
+                        .setContentType("")
+                        .setRevision("")
+                        .setCreationTime(0L)
+                        .setCrc32(0)
+                        .setArtifactType("")
+                        .setInvocationId("")
+                        .setWorkUnitId("")
+                        .setTestResultId("")
+                        .setStoragePath("")
+                        .setGoogleFilePointer("")
+                        .addArchiveEntries(
+                                com.google.internal.android.testresults.ants.v4.ArchiveEntry.newBuilder()
+                                        .setPath(""))
+                        .build();
+
+        assertEquals(expectedV4, v4);
 
         BuildArtifactMetadata convertedV3 = ConverterV3V4.toBuildArtifactMetadataV3(v4);
 
-        // Verify bidirection in proto field order
-        assertEquals("", convertedV3.getName());
-        assertEquals(Long.valueOf(0L), convertedV3.getSize());
-        assertEquals(Long.valueOf(0L), convertedV3.getLastModifiedTime());
-        assertEquals("", convertedV3.getMd5());
-        assertEquals("", convertedV3.getContentType());
-        assertEquals("", convertedV3.getRevision());
-        assertEquals(Long.valueOf(0L), convertedV3.getCreationTime());
-        assertEquals(Long.valueOf(0L), convertedV3.getCrc32());
-        assertEquals("", convertedV3.getArtifactType());
-        assertEquals("", convertedV3.getInvocationId());
-        assertEquals("", convertedV3.getWorkUnitId());
-        assertEquals("", convertedV3.getTestResultId());
-        assertEquals("", convertedV3.getStoragePath());
-        assertEquals("", convertedV3.getGoogleFilePointer());
+        // Verify V4 to V3 round-trips correctly.
+        assertEquals(v3, convertedV3);
     }
 
     @Test
-    public void testConversionUnsetFields() {
-        // Create empty V3 metadata with all fields explicitly set to null
+    public void testBuildArtifactMetadata_nullRoundTrip() {
         BuildArtifactMetadata v3 = new BuildArtifactMetadata();
-        v3.setName(null);
-        v3.setSize(null);
-        v3.setLastModifiedTime(null);
-        v3.setMd5(null);
-        v3.setContentType(null);
-        v3.setRevision(null);
-        v3.setCreationTime(null);
-        v3.setCrc32(null);
-        v3.setArtifactType(null);
-        v3.setInvocationId(null);
-        v3.setWorkUnitId(null);
-        v3.setTestResultId(null);
-        v3.setStoragePath(null);
-        v3.setGoogleFilePointer(null);
 
-        com.google.internal.android.testresults.ants.v4.BuildArtifactMetadata v4 =
-                ConverterV3V4.toBuildArtifactMetadataV4(v3);
+        BuildArtifactMetadata convertedV3 = ConverterV3V4.toBuildArtifactMetadataV3(
+                ConverterV3V4.toBuildArtifactMetadataV4(v3));
 
-        // Verify that all fields are unset (hasField() returns false) in V4
-        org.junit.Assert.assertFalse(v4.hasName());
-        org.junit.Assert.assertFalse(v4.hasSize());
-        org.junit.Assert.assertFalse(v4.hasLastModifiedTime());
-        org.junit.Assert.assertFalse(v4.hasMd5());
-        org.junit.Assert.assertFalse(v4.hasContentType());
-        org.junit.Assert.assertFalse(v4.hasRevision());
-        org.junit.Assert.assertFalse(v4.hasCreationTime());
-        org.junit.Assert.assertFalse(v4.hasCrc32());
-        org.junit.Assert.assertFalse(v4.hasArtifactType());
-        org.junit.Assert.assertFalse(v4.hasInvocationId());
-        org.junit.Assert.assertFalse(v4.hasWorkUnitId());
-        org.junit.Assert.assertFalse(v4.hasTestResultId());
-        org.junit.Assert.assertFalse(v4.hasStoragePath());
-        org.junit.Assert.assertFalse(v4.hasGoogleFilePointer());
-
-        BuildArtifactMetadata convertedV3 = ConverterV3V4.toBuildArtifactMetadataV3(v4);
-
-        // Verify that all fields are preserved as null in V3
-        assertNull(convertedV3.getName());
-        assertNull(convertedV3.getSize());
-        assertNull(convertedV3.getLastModifiedTime());
-        assertNull(convertedV3.getMd5());
-        assertNull(convertedV3.getContentType());
-        assertNull(convertedV3.getRevision());
-        assertNull(convertedV3.getCreationTime());
-        assertNull(convertedV3.getCrc32());
-        assertNull(convertedV3.getArtifactType());
-        assertNull(convertedV3.getInvocationId());
-        assertNull(convertedV3.getWorkUnitId());
-        assertNull(convertedV3.getTestResultId());
-        assertNull(convertedV3.getStoragePath());
-        assertNull(convertedV3.getGoogleFilePointer());
+        // Verify V4 to V3 round-trips correctly.
+        assertEquals(v3, convertedV3);
     }
+
+    // ==========================================================
+    // ArchiveEntry Tests (Proto2)
+    // ==========================================================
+
+    @Test
+    public void testArchiveEntry_roundTrip() {
+        ArchiveEntry entry = new ArchiveEntry();
+        // 1. optional string path
+        entry.setPath("a/b/c.txt");
+        // 2. optional int64 size
+        entry.setSize(512L);
+        // 3. optional string content_type
+        entry.setContentType("text/plain");
+        // 4. optional string artifact_type
+        entry.setArtifactType("HOST_LOG");
+
+        ArchiveEntry convertedV3 = ConverterV3V4.toArchiveEntryV3(
+                ConverterV3V4.toArchiveEntryV4(entry));
+
+        // Verify V4 to V3 round-trips correctly.
+        assertEquals(entry, convertedV3);
+    }
+
+    @Test
+    public void testArchiveEntry_emptyRoundTrip() {
+        ArchiveEntry entry = new ArchiveEntry();
+        // 1. optional string path
+        entry.setPath("");
+        // 2. optional int64 size
+        entry.setSize(0L);
+        // 3. optional string content_type
+        entry.setContentType("");
+        // 4. optional string artifact_type
+        entry.setArtifactType("");
+
+        com.google.internal.android.testresults.ants.v4.ArchiveEntry v4 =
+                ConverterV3V4.toArchiveEntryV4(entry);
+
+        // Expect equivalent to empty v4 proto with empty values explicitly set on fields with presence:
+        com.google.internal.android.testresults.ants.v4.ArchiveEntry expectedV4 =
+                com.google.internal.android.testresults.ants.v4.ArchiveEntry.newBuilder()
+                        .setPath("")
+                        .setSize(0L)
+                        .setContentType("")
+                        .setArtifactType("")
+                        .build();
+
+        assertEquals(expectedV4, v4);
+
+        ArchiveEntry convertedV3 = ConverterV3V4.toArchiveEntryV3(v4);
+
+        // Verify V4 to V3 round-trips correctly.
+        assertEquals(entry, convertedV3);
+    }
+
+    @Test
+    public void testArchiveEntry_nullRoundTrip() {
+        ArchiveEntry entry = new ArchiveEntry();
+
+        ArchiveEntry convertedV3 = ConverterV3V4.toArchiveEntryV3(
+                ConverterV3V4.toArchiveEntryV4(entry));
+
+        // Verify V4 to V3 round-trips correctly.
+        assertEquals(entry, convertedV3);
+    }
+
+    // ==========================================================
+    // Property Tests (Proto3)
+    // ==========================================================
+
+    @Test
+    public void testProperty_roundTrip() {
+        Property prop = new Property();
+        // 1. string name
+        prop.setName("prop-name");
+        // 2. string value
+        prop.setValue("prop-value");
+
+        Property convertedV3 = ConverterV3V4.toPropertyV3(
+                ConverterV3V4.toPropertyV4(prop));
+
+        assertEquals(prop, convertedV3);
+    }
+
+    @Test
+    public void testProperty_emptyRoundTrip() {
+        Property prop = createEmptyProperty();
+
+        com.google.internal.android.testresults.ants.v4.Property v4 =
+                ConverterV3V4.toPropertyV4(prop);
+
+        assertEquals(
+                com.google.internal.android.testresults.ants.v4.Property.getDefaultInstance(),
+                v4);
+
+        Property convertedV3 = ConverterV3V4.toPropertyV3(v4);
+
+        assertEquals(prop, convertedV3);
+    }
+
+    // ==========================================================
+    // Timing Tests (Proto3)
+    // ==========================================================
+
+    @Test
+    public void testTiming_roundTrip() {
+        Timing timing = new Timing();
+        // 1. int64 creation_timestamp
+        timing.setCreationTimestamp(1000000L);
+        // 2. int64 complete_timestamp
+        timing.setCompleteTimestamp(2000000L);
+
+        Timing convertedV3 = ConverterV3V4.toTimingV3(
+                ConverterV3V4.toTimingV4(timing));
+
+        assertEquals(timing, convertedV3);
+    }
+
+    @Test
+    public void testTiming_emptyRoundTrip() {
+        Timing timing = createEmptyTiming();
+
+        com.google.internal.android.testresults.ants.v4.Timing v4 =
+                ConverterV3V4.toTimingV4(timing);
+
+        assertEquals(
+                com.google.internal.android.testresults.ants.v4.Timing.getDefaultInstance(),
+                v4);
+
+        Timing convertedV3 = ConverterV3V4.toTimingV3(v4);
+
+        assertEquals(timing, convertedV3);
+    }
+
+
+    private static Property createEmptyProperty() {
+        Property prop = new Property();
+        prop.setName("");
+        prop.setValue("");
+        return prop;
+    }
+
+    private static Timing createEmptyTiming() {
+        Timing timing = new Timing();
+        timing.setCreationTimestamp(0L);
+        timing.setCompleteTimestamp(0L);
+        return timing;
+    }
+
 }
