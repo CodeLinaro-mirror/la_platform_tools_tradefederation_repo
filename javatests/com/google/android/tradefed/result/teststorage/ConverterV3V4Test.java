@@ -228,6 +228,146 @@ public final class ConverterV3V4Test {
     }
 
     // ==========================================================
+    // Invocation Tests (Proto3)
+    // ==========================================================
+
+    @Test
+    public void testInvocation_roundTrip() {
+        Invocation v3 = createEmptyInvocation();
+        // 1. string invocation_id
+        v3.setInvocationId("inv-123");
+        // 2. SchedulerState scheduler_state
+        v3.setSchedulerState(SchedulerState.QUEUED.toString());
+        // 3. TestDefinition test
+        TestDefinition testDef = createEmptyTestDefinition();
+        testDef.setName("test-name");
+        v3.setTest(testDef);
+        // 4. repeated Property properties
+        Property prop = createEmptyProperty();
+        prop.setName("prop-key");
+        v3.setProperties(ImmutableList.of(prop));
+        // 5. repeated string test_labels
+        v3.setTestLabels(ImmutableList.of("label1"));
+        // 6. BuildDescriptor primary_build
+        BuildDescriptor primary = createEmptyBuildDescriptor();
+        primary.setBuildProvider("provider1");
+        v3.setPrimaryBuild(primary);
+        // 7. repeated BuildDescriptor extra_builds
+        BuildDescriptor extra = createEmptyBuildDescriptor();
+        extra.setBuildProvider("provider2");
+        v3.setExtraBuilds(ImmutableList.of(extra));
+        // 8. Timing timing
+        Timing timing = createEmptyTiming();
+        timing.setCreationTimestamp(1000L);
+        v3.setTiming(timing);
+        // 9. string runner
+        v3.setRunner("runner1");
+        // 10. string scheduler
+        v3.setScheduler("scheduler1");
+        // 11. string summary
+        v3.setSummary("summary1");
+        // 12. string trigger
+        v3.setTrigger("trigger1");
+        // 13. repeated string users
+        v3.setUsers(ImmutableList.of("user1"));
+        // 14. string revision
+        v3.setRevision("rev1");
+        // 15. repeated string tags
+        v3.setTags(ImmutableList.of("tag1"));
+        // 16. string test_definition_id
+        v3.setTestDefinitionId("td-id");
+        // 17. AggregationStatus aggregation_status
+        v3.setAggregationStatus("aggregationNew");
+        // 18. wireless.android.launchcontrol.AconfigFlags aconfig_flag_overrides
+        AconfigFlags flags = new AconfigFlags();
+        AconfigFlag flag = new AconfigFlag();
+        flag.setFlagPackage("pkg1");
+        flags.setAconfigFlags(ImmutableList.of(flag));
+        v3.setAconfigFlagOverrides(flags);
+
+        Invocation convertedV3 = ConverterV3V4.toInvocationV3(
+                ConverterV3V4.toInvocationV4(v3));
+
+        // Verify V4 to V3 round-trips correctly.
+        assertEquals(v3, convertedV3);
+    }
+
+    @Test
+    public void testInvocation_emptyRoundTrip() {
+        Invocation v3 = createEmptyInvocation();
+        // 1. string invocation_id
+        v3.setInvocationId("");
+        // 2. SchedulerState scheduler_state
+        v3.setSchedulerState("unspecified");
+        // 3. TestDefinition test
+        v3.setTest(createEmptyTestDefinition());
+        // 4. repeated Property properties
+        v3.setProperties(ImmutableList.of(createEmptyProperty()));
+        // 5. repeated string test_labels
+        v3.setTestLabels(ImmutableList.of(""));
+        // 6. BuildDescriptor primary_build
+        v3.setPrimaryBuild(createEmptyBuildDescriptor());
+        // 7. repeated BuildDescriptor extra_builds
+        v3.setExtraBuilds(ImmutableList.of(createEmptyBuildDescriptor()));
+        // 8. Timing timing
+        v3.setTiming(createEmptyTiming());
+        // 9. string runner
+        v3.setRunner("");
+        // 10. string scheduler
+        v3.setScheduler("");
+        // 11. string summary
+        v3.setSummary("");
+        // 12. string trigger
+        v3.setTrigger("");
+        // 13. repeated string users
+        v3.setUsers(ImmutableList.of(""));
+        // 14. string revision
+        v3.setRevision("");
+        // 15. repeated string tags
+        v3.setTags(ImmutableList.of(""));
+        // 16. string test_definition_id
+        v3.setTestDefinitionId("");
+        // 17. AggregationStatus aggregation_status
+        v3.setAggregationStatus("unspecified");
+        // 18. wireless.android.launchcontrol.AconfigFlags aconfig_flag_overrides
+        AconfigFlags flags = new AconfigFlags();
+        AconfigFlag flag = new AconfigFlag();
+        flag.setFlagPackage("");
+        flags.setAconfigFlags(ImmutableList.of(flag));
+        v3.setAconfigFlagOverrides(flags);
+
+        com.google.internal.android.testresults.ants.v4.Invocation v4 =
+                ConverterV3V4.toInvocationV4(v3);
+
+        // Invocation is proto3, so standard fields without optional should map to default values.
+        // However, fields with presence (like nested AconfigFlag fields and nested AconfigFlags, which use editions 2023)
+        // will explicitly set their presence fields to empty.
+        com.google.internal.android.testresults.ants.v4.Invocation expectedV4 =
+                com.google.internal.android.testresults.ants.v4.Invocation.newBuilder()
+                        .setTest(com.google.internal.android.testresults.ants.v4.TestDefinition.getDefaultInstance())
+                        .addProperties(com.google.internal.android.testresults.ants.v4.Property.getDefaultInstance())
+                        .addTestLabels("")
+                        .setPrimaryBuild(com.google.internal.android.testresults.ants.v4.BuildDescriptor.getDefaultInstance())
+                        .addExtraBuilds(com.google.internal.android.testresults.ants.v4.BuildDescriptor.getDefaultInstance())
+                        .setTiming(com.google.internal.android.testresults.ants.v4.Timing.getDefaultInstance())
+                        .addUsers("")
+                        .addTags("")
+                        .setAconfigFlagOverrides(
+                                com.google.internal.android.testresults.ants.v4.AconfigFlags.newBuilder()
+                                        .addAconfigFlags(
+                                                com.google.internal.android.testresults.ants.v4.AconfigFlag.newBuilder()
+                                                        .setFlagPackage("")))
+                        .build();
+
+        assertEquals(expectedV4, v4);
+
+        Invocation convertedV3 = ConverterV3V4.toInvocationV3(v4);
+
+        // Verify V4 to V3 round-trips correctly.
+        assertEquals(v3, convertedV3);
+    }
+
+    // ==========================================================
     // Property Tests (Proto3)
     // ==========================================================
 
@@ -259,6 +399,88 @@ public final class ConverterV3V4Test {
         Property convertedV3 = ConverterV3V4.toPropertyV3(v4);
 
         assertEquals(prop, convertedV3);
+    }
+
+    // ==========================================================
+    // TestDefinition Tests (Proto3)
+    // ==========================================================
+
+    @Test
+    public void testTestDefinition_roundTrip() {
+        TestDefinition testDef = createEmptyTestDefinition();
+        // 1. string name
+        testDef.setName("my-test");
+        // 2. repeated Property properties
+        Property prop = createEmptyProperty();
+        prop.setName("prop-name");
+        testDef.setProperties(ImmutableList.of(prop));
+
+        TestDefinition convertedV3 = ConverterV3V4.toTestDefinitionV3(
+                ConverterV3V4.toTestDefinitionV4(testDef));
+
+        assertEquals(testDef, convertedV3);
+    }
+
+    @Test
+    public void testTestDefinition_emptyRoundTrip() {
+        TestDefinition testDef = createEmptyTestDefinition();
+        // 1. string name
+        testDef.setName("");
+        // 2. repeated Property properties
+        Property prop = createEmptyProperty();
+        testDef.setProperties(ImmutableList.of(prop));
+
+        com.google.internal.android.testresults.ants.v4.TestDefinition v4 =
+                ConverterV3V4.toTestDefinitionV4(testDef);
+
+        com.google.internal.android.testresults.ants.v4.TestDefinition expectedV4 =
+                com.google.internal.android.testresults.ants.v4.TestDefinition.newBuilder()
+                        .addProperties(com.google.internal.android.testresults.ants.v4.Property.getDefaultInstance())
+                        .build();
+
+        assertEquals(expectedV4, v4);
+
+        TestDefinition convertedV3 = ConverterV3V4.toTestDefinitionV3(v4);
+
+        assertEquals(testDef, convertedV3);
+    }
+
+    // ==========================================================
+    // BuildDescriptor Tests (Proto3)
+    // ==========================================================
+
+    @Test
+    public void testBuildDescriptor_roundTrip() {
+        BuildDescriptor primary = new BuildDescriptor();
+        // 1. string build_provider
+        primary.setBuildProvider("provider");
+        // 2. string branch
+        primary.setBranch("git_master");
+        // 3. string build_target
+        primary.setBuildTarget("cf_x86_phone-userdebug");
+        // 4. string build_id
+        primary.setBuildId("123456");
+
+        BuildDescriptor convertedV3 = ConverterV3V4.toBuildDescriptorV3(
+                ConverterV3V4.toBuildDescriptorV4(primary));
+
+        assertEquals(primary, convertedV3);
+    }
+
+    @Test
+    public void testBuildDescriptor_emptyRoundTrip() {
+        BuildDescriptor primary = createEmptyBuildDescriptor();
+
+        com.google.internal.android.testresults.ants.v4.BuildDescriptor v4 =
+                ConverterV3V4.toBuildDescriptorV4(primary);
+
+        assertEquals(
+                com.google.internal.android.testresults.ants.v4.BuildDescriptor.getDefaultInstance(),
+                v4);
+
+        BuildDescriptor convertedV3 = ConverterV3V4.toBuildDescriptorV3(v4);
+
+        assertEquals(primary, convertedV3);
     }
 
     // ==========================================================
@@ -424,6 +646,175 @@ public final class ConverterV3V4Test {
 
         assertEquals(flag, convertedV3);
     }
+
+    // ==========================================================
+    // WorkUnit Tests (Proto3)
+    // ==========================================================
+
+    @Test
+    public void testWorkUnit_roundTrip() {
+        WorkUnit v3 = createEmptyWorkUnit();
+        // 1. string name
+        v3.setName("wu-name");
+        // 2. string id
+        v3.setId("wu-id");
+        // 3. string parent_id
+        v3.setParentId("parent-id");
+        // 4. string invocation_id
+        v3.setInvocationId("inv-id");
+        // 5. Timing timing
+        Timing timing = createEmptyTiming();
+        timing.setCreationTimestamp(1000L);
+        v3.setTiming(timing);
+        // 6. repeated Property properties
+        Property prop = createEmptyProperty();
+        prop.setName("prop1");
+        v3.setProperties(ImmutableList.of(prop));
+        // 7. repeated string labels
+        v3.setLabels(ImmutableList.of("label1"));
+        // 8. SchedulerState state
+        v3.setState(SchedulerState.RUNNING.toString());
+        // 9. DebugInfo debug_info
+        DebugInfo debug = createEmptyDebugInfo();
+        debug.setErrorMessage("err-msg");
+        v3.setDebugInfo(debug);
+        // 10. string revision
+        v3.setRevision("rev1");
+        // 11. Metrics metrics
+        Metrics metrics = new Metrics();
+        MetricGroup group = createEmptyMetricGroup();
+        metrics.setMetricGroups(ImmutableList.of(group));
+        v3.setMetrics(metrics);
+        // 12. string type
+        v3.setType("wu-type");
+        // 13. int32 shard_count
+        v3.setShardCount(5);
+        // 14. int32 run_count
+        v3.setRunCount(2);
+        // 15. int32 child_shard_number
+        v3.setChildShardNumber(1);
+        // 16. int32 child_run_number
+        v3.setChildRunNumber(0);
+        // 17. int32 child_attempt_number
+        v3.setChildAttemptNumber(1);
+        // 18. ModuleInfo module_info
+        ModuleInfo modInfo = createEmptyModuleInfo();
+        modInfo.setName("mod-name");
+        v3.setModuleInfo(modInfo);
+        // 19. SkippedReason skipped_reason
+        SkippedReason skip = createEmptySkippedReason();
+        skip.setTrigger("trigger1");
+        v3.setSkippedReason(skip);
+        // 20. wireless.android.launchcontrol.AconfigFlags aconfig_flag_overrides
+        AconfigFlags flags = new AconfigFlags();
+        AconfigFlag flag = new AconfigFlag();
+        flag.setFlagPackage("pkg1");
+        flags.setAconfigFlags(ImmutableList.of(flag));
+        v3.setAconfigFlagOverrides(flags);
+
+        WorkUnit convertedV3 = ConverterV3V4.toWorkUnitV3(
+                ConverterV3V4.toWorkUnitV4(v3));
+
+        // Verify V4 to V3 round-trips correctly.
+        assertEquals(v3, convertedV3);
+    }
+
+    @Test
+    public void testWorkUnit_emptyRoundTrip() {
+        WorkUnit v3 = createEmptyWorkUnit();
+        // 1. string name
+        v3.setName("");
+        // 2. string id
+        v3.setId("");
+        // 3. string parent_id
+        v3.setParentId("");
+        // 4. string invocation_id
+        v3.setInvocationId("");
+        // 5. Timing timing
+        v3.setTiming(createEmptyTiming());
+        // 6. repeated Property properties
+        v3.setProperties(ImmutableList.of(createEmptyProperty()));
+        // 7. repeated string labels
+        v3.setLabels(ImmutableList.of(""));
+        // 8. SchedulerState state
+        v3.setState("unspecified");
+        // 9. DebugInfo debug_info
+        v3.setDebugInfo(createEmptyDebugInfo());
+        // 10. string revision
+        v3.setRevision("");
+        // 11. Metrics metrics
+        Metrics metrics = new Metrics();
+        metrics.setMetricGroups(ImmutableList.of(createEmptyMetricGroup()));
+        v3.setMetrics(metrics);
+        // 12. string type
+        v3.setType("");
+        // 13. int32 shard_count
+        v3.setShardCount(0);
+        // 14. int32 run_count
+        v3.setRunCount(0);
+        // 15. int32 child_shard_number
+        v3.setChildShardNumber(0);
+        // 16. int32 child_run_number
+        v3.setChildRunNumber(0);
+        // 17. int32 child_attempt_number
+        v3.setChildAttemptNumber(0);
+        // 18. ModuleInfo module_info
+        v3.setModuleInfo(createEmptyModuleInfo());
+        // 19. SkippedReason skipped_reason
+        v3.setSkippedReason(createEmptySkippedReason());
+        // 20. wireless.android.launchcontrol.AconfigFlags aconfig_flag_overrides
+        AconfigFlags flags = new AconfigFlags();
+        AconfigFlag flag = new AconfigFlag();
+        flag.setFlagPackage("");
+        flags.setAconfigFlags(ImmutableList.of(flag));
+        v3.setAconfigFlagOverrides(flags);
+
+        com.google.internal.android.testresults.ants.v4.WorkUnit v4 =
+                ConverterV3V4.toWorkUnitV4(v3);
+
+        com.google.internal.android.testresults.ants.v4.WorkUnit expectedV4 =
+                com.google.internal.android.testresults.ants.v4.WorkUnit.newBuilder()
+                        .setId("")
+                        .setName("")
+                        .setParentId("")
+                        .setInvocationId("")
+                        .setTiming(com.google.internal.android.testresults.ants.v4.Timing.getDefaultInstance())
+                        .addProperties(com.google.internal.android.testresults.ants.v4.Property.getDefaultInstance())
+                        .addLabels("")
+                        .setDebugInfo(com.google.internal.android.testresults.ants.v4.DebugInfo.getDefaultInstance())
+                        .setRevision("")
+                        .setMetrics(
+                                com.google.internal.android.testresults.ants.v4.Metrics.newBuilder()
+                                        .addMetricGroups(
+                                                com.google.internal.android.testresults.ants.v4.MetricGroup.getDefaultInstance()))
+                        .setType("")
+                        .setShardCount(0)
+                        .setRunCount(0)
+                        .setChildShardNumber(0)
+                        .setChildRunNumber(0)
+                        .setChildAttemptNumber(0)
+                        .setModuleInfo(
+                                com.google.internal.android.testresults.ants.v4.ModuleInfo.newBuilder()
+                                        .setName("")) // optional field has presence
+                        .setSkippedReason(com.google.internal.android.testresults.ants.v4.SkippedReason.getDefaultInstance())
+                        .setAconfigFlagOverrides(
+                                com.google.internal.android.testresults.ants.v4.AconfigFlags.newBuilder()
+                                        .addAconfigFlags(
+                                                com.google.internal.android.testresults.ants.v4.AconfigFlag.newBuilder()
+                                                        .setFlagPackage("")))
+                        .build();
+
+        assertEquals(expectedV4, v4);
+
+        WorkUnit convertedV3 = ConverterV3V4.toWorkUnitV3(v4);
+
+        // Verify V4 to V3 round-trips correctly.
+        assertEquals(v3, convertedV3);
+    }
+
+    // ==========================================================
+    // DebugInfo Tests (Proto3)
+    // ==========================================================
 
     @Test
     public void testDebugInfo_roundTrip() {
@@ -636,11 +1027,134 @@ public final class ConverterV3V4Test {
     // ModuleInfo Tests (Proto3, optional field presence)
     // ==========================================================
 
+    @Test
+    public void testModuleInfo_roundTrip() {
+        ModuleInfo mod = new ModuleInfo();
+        // 1. optional string name
+        mod.setName("my-module");
+        // 2. repeated Property module_parameters
+        Property prop = createEmptyProperty();
+        prop.setName("param1");
+        mod.setModuleParameters(ImmutableList.of(prop));
+
+        ModuleInfo convertedV3 = ConverterV3V4.toModuleInfoV3(
+                ConverterV3V4.toModuleInfoV4(mod));
+
+        assertEquals(mod, convertedV3);
+    }
+
+    @Test
+    public void testModuleInfo_emptyRoundTrip() {
+        ModuleInfo mod = createEmptyModuleInfo();
+
+        com.google.internal.android.testresults.ants.v4.ModuleInfo v4 =
+                ConverterV3V4.toModuleInfoV4(mod);
+
+        com.google.internal.android.testresults.ants.v4.ModuleInfo expectedV4 =
+                com.google.internal.android.testresults.ants.v4.ModuleInfo.newBuilder()
+                        .setName("") // optional string has field presence
+                        .build();
+
+        assertEquals(expectedV4, v4);
+
+        ModuleInfo convertedV3 = ConverterV3V4.toModuleInfoV3(v4);
+
+        assertEquals(mod, convertedV3);
+    }
+
+    // ==========================================================
+    // SkippedReason Tests (Proto3)
+    // ==========================================================
+
+    @Test
+    public void testSkippedReason_roundTrip() {
+        SkippedReason skip = new SkippedReason();
+        // 1. SkippedReasonType reason_type
+        skip.setReasonType("reasonDemotion");
+        // 2. string trigger
+        skip.setTrigger("LCProxy");
+        // 3. string reason_message
+        skip.setReasonMessage("Demoted due to failure");
+        // 4. string bug_id
+        skip.setBugId("12345");
+
+        SkippedReason convertedV3 = ConverterV3V4.toSkippedReasonV3(
+                ConverterV3V4.toSkippedReasonV4(skip));
+
+        assertEquals(skip, convertedV3);
+    }
+
+    @Test
+    public void testSkippedReason_emptyRoundTrip() {
+        SkippedReason skip = createEmptySkippedReason();
+
+        com.google.internal.android.testresults.ants.v4.SkippedReason v4 =
+                ConverterV3V4.toSkippedReasonV4(skip);
+
+        assertEquals(
+                com.google.internal.android.testresults.ants.v4.SkippedReason.getDefaultInstance(),
+                v4);
+
+        SkippedReason convertedV3 = ConverterV3V4.toSkippedReasonV3(v4);
+
+        assertEquals(skip, convertedV3);
+    }
+
+    // ==========================================================
+    // TestResult Tests (Proto3)
+    // ==========================================================
+
+    private static Invocation createEmptyInvocation() {
+        Invocation inv = new Invocation();
+        inv.setInvocationId("");
+        inv.setSchedulerState("unspecified");
+        inv.setRevision("");
+        inv.setRunner("");
+        inv.setScheduler("");
+        inv.setSummary("");
+        inv.setTrigger("");
+        inv.setTestDefinitionId("");
+        inv.setAggregationStatus("unspecified");
+        return inv;
+    }
+
+    private static WorkUnit createEmptyWorkUnit() {
+        WorkUnit wu = new WorkUnit();
+        wu.setId("");
+        wu.setName("");
+        wu.setParentId("");
+        wu.setInvocationId("");
+        wu.setRevision("");
+        wu.setState("unspecified");
+        wu.setType("");
+        wu.setShardCount(0);
+        wu.setRunCount(0);
+        wu.setChildShardNumber(0);
+        wu.setChildRunNumber(0);
+        wu.setChildAttemptNumber(0);
+        return wu;
+    }
+
     private static Property createEmptyProperty() {
         Property prop = new Property();
         prop.setName("");
         prop.setValue("");
         return prop;
+    }
+
+    private static TestDefinition createEmptyTestDefinition() {
+        TestDefinition td = new TestDefinition();
+        td.setName("");
+        return td;
+    }
+
+    private static BuildDescriptor createEmptyBuildDescriptor() {
+        BuildDescriptor bd = new BuildDescriptor();
+        bd.setBuildProvider("");
+        bd.setBranch("");
+        bd.setBuildId("");
+        bd.setBuildTarget("");
+        return bd;
     }
 
     private static Timing createEmptyTiming() {
@@ -683,6 +1197,22 @@ public final class ConverterV3V4Test {
         stats.setMaximum(0.0);
         stats.setCount(0L);
         return stats;
+    }
+
+    private static ModuleInfo createEmptyModuleInfo() {
+        ModuleInfo mod = new ModuleInfo();
+        mod.setName("");
+        mod.setModuleParameters(ImmutableList.of());
+        return mod;
+    }
+
+    private static SkippedReason createEmptySkippedReason() {
+        SkippedReason skip = new SkippedReason();
+        skip.setReasonType("reasonUnspecified");
+        skip.setTrigger("");
+        skip.setReasonMessage("");
+        skip.setBugId("");
+        return skip;
     }
 
 }

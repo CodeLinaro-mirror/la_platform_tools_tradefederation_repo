@@ -19,18 +19,27 @@ package com.google.android.tradefed.result.teststorage;
 import com.google.common.collect.ImmutableBiMap;
 import com.google.internal.android.testresults.ants.v4.AconfigFlag;
 import com.google.internal.android.testresults.ants.v4.AconfigFlags;
+import com.google.internal.android.testresults.ants.v4.AggregationStatus;
 import com.google.internal.android.testresults.ants.v4.ArchiveEntry;
 import com.google.internal.android.testresults.ants.v4.BuildArtifactMetadata;
+import com.google.internal.android.testresults.ants.v4.BuildDescriptor;
 import com.google.internal.android.testresults.ants.v4.DebugInfo;
 import com.google.internal.android.testresults.ants.v4.ErrorType;
 import com.google.internal.android.testresults.ants.v4.FlagPermission;
 import com.google.internal.android.testresults.ants.v4.FlagState;
+import com.google.internal.android.testresults.ants.v4.Invocation;
 import com.google.internal.android.testresults.ants.v4.Metric;
 import com.google.internal.android.testresults.ants.v4.MetricGroup;
 import com.google.internal.android.testresults.ants.v4.Metrics;
+import com.google.internal.android.testresults.ants.v4.ModuleInfo;
 import com.google.internal.android.testresults.ants.v4.Property;
+import com.google.internal.android.testresults.ants.v4.SchedulerState;
+import com.google.internal.android.testresults.ants.v4.SkippedReason;
+import com.google.internal.android.testresults.ants.v4.SkippedReasonType;
 import com.google.internal.android.testresults.ants.v4.Statistics;
+import com.google.internal.android.testresults.ants.v4.TestDefinition;
 import com.google.internal.android.testresults.ants.v4.Timing;
+import com.google.internal.android.testresults.ants.v4.WorkUnit;
 public final class ConverterV3V4 {
 
     private ConverterV3V4() {}
@@ -207,6 +216,394 @@ public final class ConverterV3V4 {
         return v3Artifact;
     }
 
+    // ==========================================================
+    // Invocation Converters
+    // ==========================================================
+
+    public static Invocation toInvocationV4(
+            com.google.api.services.androidbuildinternal.v3.model.Invocation v3Invocation) {
+        if (v3Invocation == null) {
+            return null;
+        }
+
+        // The underlying Invocation proto is defined in proto3 where field presence
+        // for primitive fields is not standard and it was not added using the "optional"
+        // keyword.
+        //
+        // The GenericJson type does however allow fields to be null. We translate both
+        // null and the empty value ("" for string, 0 for int, etc) to the empty value
+        // in the v4 proto.
+
+        Invocation.Builder builder = Invocation.newBuilder();
+
+        // Proto fields in order:
+        // 1. string invocation_id
+        if (v3Invocation.getInvocationId() != null) {
+            builder.setInvocationId(v3Invocation.getInvocationId());
+        }
+        // 2. SchedulerState scheduler_state
+        if (v3Invocation.getSchedulerState() != null) {
+            builder.setSchedulerState(toSchedulerStateV4(v3Invocation.getSchedulerState()));
+        }
+        // 3. TestDefinition test
+        if (v3Invocation.getTest() != null) {
+            builder.setTest(toTestDefinitionV4(v3Invocation.getTest()));
+        }
+        // 4. repeated Property properties
+        if (v3Invocation.getProperties() != null) {
+            for (com.google.api.services.androidbuildinternal.v3.model.Property prop :
+                    v3Invocation.getProperties()) {
+                builder.addProperties(toPropertyV4(prop));
+            }
+        }
+        // 5. repeated string test_labels
+        if (v3Invocation.getTestLabels() != null) {
+            builder.addAllTestLabels(v3Invocation.getTestLabels());
+        }
+        // 6. BuildDescriptor primary_build
+        if (v3Invocation.getPrimaryBuild() != null) {
+            builder.setPrimaryBuild(toBuildDescriptorV4(v3Invocation.getPrimaryBuild()));
+        }
+        // 7. repeated BuildDescriptor extra_builds
+        if (v3Invocation.getExtraBuilds() != null) {
+            for (com.google.api.services.androidbuildinternal.v3.model.BuildDescriptor bd :
+                    v3Invocation.getExtraBuilds()) {
+                builder.addExtraBuilds(toBuildDescriptorV4(bd));
+            }
+        }
+        // 8. Timing timing
+        if (v3Invocation.getTiming() != null) {
+            builder.setTiming(toTimingV4(v3Invocation.getTiming()));
+        }
+        // 9. string runner
+        if (v3Invocation.getRunner() != null) {
+            builder.setRunner(v3Invocation.getRunner());
+        }
+        // 10. string scheduler
+        if (v3Invocation.getScheduler() != null) {
+            builder.setScheduler(v3Invocation.getScheduler());
+        }
+        // 11. string summary
+        if (v3Invocation.getSummary() != null) {
+            builder.setSummary(v3Invocation.getSummary());
+        }
+        // 12. string trigger
+        if (v3Invocation.getTrigger() != null) {
+            builder.setTrigger(v3Invocation.getTrigger());
+        }
+        // 13. repeated string users
+        if (v3Invocation.getUsers() != null) {
+            builder.addAllUsers(v3Invocation.getUsers());
+        }
+        // 14. string revision
+        if (v3Invocation.getRevision() != null) {
+            builder.setRevision(v3Invocation.getRevision());
+        }
+        // 15. repeated string tags
+        if (v3Invocation.getTags() != null) {
+            builder.addAllTags(v3Invocation.getTags());
+        }
+        // 16. string test_definition_id
+        if (v3Invocation.getTestDefinitionId() != null) {
+            builder.setTestDefinitionId(v3Invocation.getTestDefinitionId());
+        }
+        // 17. AggregationStatus aggregation_status
+        if (v3Invocation.getAggregationStatus() != null) {
+            builder.setAggregationStatus(toAggregationStatusV4(v3Invocation.getAggregationStatus()));
+        }
+        // 18. wireless.android.launchcontrol.AconfigFlags aconfig_flag_overrides
+        if (v3Invocation.getAconfigFlagOverrides() != null) {
+            builder.setAconfigFlagOverrides(toAconfigFlagsV4(v3Invocation.getAconfigFlagOverrides()));
+        }
+
+        return builder.build();
+    }
+
+    public static com.google.api.services.androidbuildinternal.v3.model.Invocation toInvocationV3(
+            Invocation v4Invocation) {
+        if (v4Invocation == null) {
+            return null;
+        }
+
+        // The underlying Invocation proto is defined in proto3 where field presence
+        // for primitive fields is not standard and it was not added using the "optional"
+        // keyword.
+        //
+        // When translating an empty value from v4 to the v3 GenericJson representation,
+        // we prefer to set the empty value instead of null.
+
+        com.google.api.services.androidbuildinternal.v3.model.Invocation v3Invocation = new com.google.api.services.androidbuildinternal.v3.model.Invocation();
+
+        // Proto fields in order:
+        // 1. string invocation_id
+        v3Invocation.setInvocationId(v4Invocation.getInvocationId());
+
+        // 2. SchedulerState scheduler_state
+        if (v4Invocation.getSchedulerState() != null) {
+            v3Invocation.setSchedulerState(SCHEDULER_STATE_MAP.get(v4Invocation.getSchedulerState()));
+        }
+
+        // 3. TestDefinition test
+        if (v4Invocation.hasTest()) {
+            v3Invocation.setTest(toTestDefinitionV3(v4Invocation.getTest()));
+        }
+        // 4. repeated Property properties
+        if (v4Invocation.getPropertiesCount() > 0) {
+            java.util.List<com.google.api.services.androidbuildinternal.v3.model.Property> props =
+                    new java.util.ArrayList<>();
+            for (Property prop :
+                    v4Invocation.getPropertiesList()) {
+                props.add(toPropertyV3(prop));
+            }
+            v3Invocation.setProperties(props);
+        }
+        // 5. repeated string test_labels
+        if (v4Invocation.getTestLabelsCount() > 0) {
+            v3Invocation.setTestLabels(v4Invocation.getTestLabelsList());
+        }
+        // 6. BuildDescriptor primary_build
+        if (v4Invocation.hasPrimaryBuild()) {
+            v3Invocation.setPrimaryBuild(toBuildDescriptorV3(v4Invocation.getPrimaryBuild()));
+        }
+        // 7. repeated BuildDescriptor extra_builds
+        if (v4Invocation.getExtraBuildsCount() > 0) {
+            java.util.List<com.google.api.services.androidbuildinternal.v3.model.BuildDescriptor>
+                    extra = new java.util.ArrayList<>();
+            for (BuildDescriptor bd :
+                    v4Invocation.getExtraBuildsList()) {
+                extra.add(toBuildDescriptorV3(bd));
+            }
+            v3Invocation.setExtraBuilds(extra);
+        }
+        // 8. Timing timing
+        if (v4Invocation.hasTiming()) {
+            v3Invocation.setTiming(toTimingV3(v4Invocation.getTiming()));
+        }
+        // 9. string runner
+        v3Invocation.setRunner(v4Invocation.getRunner());
+        // 10. string scheduler
+        v3Invocation.setScheduler(v4Invocation.getScheduler());
+        // 11. string summary
+        v3Invocation.setSummary(v4Invocation.getSummary());
+        // 12. string trigger
+        v3Invocation.setTrigger(v4Invocation.getTrigger());
+        // 13. repeated string users
+        if (v4Invocation.getUsersCount() > 0) {
+            v3Invocation.setUsers(v4Invocation.getUsersList());
+        }
+        // 14. string revision
+        v3Invocation.setRevision(v4Invocation.getRevision());
+        // 15. repeated string tags
+        if (v4Invocation.getTagsCount() > 0) {
+            v3Invocation.setTags(v4Invocation.getTagsList());
+        }
+        // 16. string test_definition_id
+        v3Invocation.setTestDefinitionId(v4Invocation.getTestDefinitionId());
+        // 17. AggregationStatus aggregation_status
+        if (v4Invocation.getAggregationStatus() != null) {
+            v3Invocation.setAggregationStatus(AGGREGATION_STATUS_MAP.get(v4Invocation.getAggregationStatus()));
+        }
+        // 18. wireless.android.launchcontrol.AconfigFlags aconfig_flag_overrides
+        if (v4Invocation.hasAconfigFlagOverrides()) {
+            v3Invocation.setAconfigFlagOverrides(toAconfigFlagsV3(v4Invocation.getAconfigFlagOverrides()));
+        }
+
+        return v3Invocation;
+    }
+
+    // ==========================================================
+    // WorkUnit Converters
+    // WorkUnit is specified in proto3, where fields are not optional by default.
+    // ==========================================================
+
+    public static WorkUnit toWorkUnitV4(
+            com.google.api.services.androidbuildinternal.v3.model.WorkUnit v3WorkUnit) {
+        if (v3WorkUnit == null) {
+            return null;
+        }
+
+        // The underlying WorkUnit proto is defined in proto3 where field presence
+        // for primitive fields is not standard and it was not added using the "optional"
+        // keyword.
+        //
+        // The GenericJson type does however allow fields to be null. We translate both
+        // null and the empty value ("" for string, 0 for int, etc) to the empty value
+        // in the v4 proto.
+
+        WorkUnit.Builder builder = WorkUnit.newBuilder();
+
+        // Proto fields in order:
+        // 1. string name
+        if (v3WorkUnit.getName() != null) {
+            builder.setName(v3WorkUnit.getName());
+        }
+        // 2. string id
+        if (v3WorkUnit.getId() != null) {
+            builder.setId(v3WorkUnit.getId());
+        }
+        // 3. string parent_id
+        if (v3WorkUnit.getParentId() != null) {
+            builder.setParentId(v3WorkUnit.getParentId());
+        }
+        // 4. string invocation_id
+        if (v3WorkUnit.getInvocationId() != null) {
+            builder.setInvocationId(v3WorkUnit.getInvocationId());
+        }
+        // 5. Timing timing
+        if (v3WorkUnit.getTiming() != null) {
+            builder.setTiming(toTimingV4(v3WorkUnit.getTiming()));
+        }
+        // 6. repeated Property properties
+        if (v3WorkUnit.getProperties() != null) {
+            for (com.google.api.services.androidbuildinternal.v3.model.Property prop :
+                    v3WorkUnit.getProperties()) {
+                builder.addProperties(toPropertyV4(prop));
+            }
+        }
+        // 7. repeated string labels
+        if (v3WorkUnit.getLabels() != null) {
+            builder.addAllLabels(v3WorkUnit.getLabels());
+        }
+        // 8. SchedulerState state
+        if (v3WorkUnit.getState() != null) {
+            builder.setState(toSchedulerStateV4(v3WorkUnit.getState()));
+        }
+        // 9. DebugInfo debug_info
+        if (v3WorkUnit.getDebugInfo() != null) {
+            builder.setDebugInfo(toDebugInfoV4(v3WorkUnit.getDebugInfo()));
+        }
+        // 10. string revision
+        if (v3WorkUnit.getRevision() != null) {
+            builder.setRevision(v3WorkUnit.getRevision());
+        }
+        // 11. Metrics metrics
+        if (v3WorkUnit.getMetrics() != null) {
+            builder.setMetrics(toMetricsV4(v3WorkUnit.getMetrics()));
+        }
+        // 12. string type
+        if (v3WorkUnit.getType() != null) {
+            builder.setType(v3WorkUnit.getType());
+        }
+        // 13. int32 shard_count
+        if (v3WorkUnit.getShardCount() != null) {
+            builder.setShardCount(v3WorkUnit.getShardCount());
+        }
+        // 14. int32 run_count
+        if (v3WorkUnit.getRunCount() != null) {
+            builder.setRunCount(v3WorkUnit.getRunCount());
+        }
+        // 15. int32 child_shard_number
+        if (v3WorkUnit.getChildShardNumber() != null) {
+            builder.setChildShardNumber(v3WorkUnit.getChildShardNumber());
+        }
+        // 16. int32 child_run_number
+        if (v3WorkUnit.getChildRunNumber() != null) {
+            builder.setChildRunNumber(v3WorkUnit.getChildRunNumber());
+        }
+        // 17. int32 child_attempt_number
+        if (v3WorkUnit.getChildAttemptNumber() != null) {
+            builder.setChildAttemptNumber(v3WorkUnit.getChildAttemptNumber());
+        }
+        // 18. ModuleInfo module_info
+        if (v3WorkUnit.getModuleInfo() != null) {
+            builder.setModuleInfo(toModuleInfoV4(v3WorkUnit.getModuleInfo()));
+        }
+        // 19. SkippedReason skipped_reason
+        if (v3WorkUnit.getSkippedReason() != null) {
+            builder.setSkippedReason(toSkippedReasonV4(v3WorkUnit.getSkippedReason()));
+        }
+        // 20. wireless.android.launchcontrol.AconfigFlags aconfig_flag_overrides
+        if (v3WorkUnit.getAconfigFlagOverrides() != null) {
+            builder.setAconfigFlagOverrides(toAconfigFlagsV4(v3WorkUnit.getAconfigFlagOverrides()));
+        }
+
+        return builder.build();
+    }
+
+    public static com.google.api.services.androidbuildinternal.v3.model.WorkUnit toWorkUnitV3(
+            WorkUnit v4WorkUnit) {
+        if (v4WorkUnit == null) {
+            return null;
+        }
+
+        // The underlying WorkUnit proto is defined in proto3 where field presence
+        // for primitive fields is not standard and it was not added using the "optional"
+        // keyword.
+        //
+        // When translating an empty value from v4 to the v3 GenericJson representation,
+        // we prefer to set the empty value instead of null.
+
+        com.google.api.services.androidbuildinternal.v3.model.WorkUnit v3WorkUnit = new com.google.api.services.androidbuildinternal.v3.model.WorkUnit();
+
+        // Proto fields in order:
+        // 1. string name
+        v3WorkUnit.setName(v4WorkUnit.getName());
+        // 2. string id
+        v3WorkUnit.setId(v4WorkUnit.getId());
+        // 3. string parent_id
+        v3WorkUnit.setParentId(v4WorkUnit.getParentId());
+        // 4. string invocation_id
+        v3WorkUnit.setInvocationId(v4WorkUnit.getInvocationId());
+        // 5. Timing timing
+        if (v4WorkUnit.hasTiming()) {
+            v3WorkUnit.setTiming(toTimingV3(v4WorkUnit.getTiming()));
+        }
+        // 6. repeated Property properties
+        if (v4WorkUnit.getPropertiesCount() > 0) {
+            java.util.List<com.google.api.services.androidbuildinternal.v3.model.Property> props =
+                    new java.util.ArrayList<>();
+            for (Property prop :
+                    v4WorkUnit.getPropertiesList()) {
+                props.add(toPropertyV3(prop));
+            }
+            v3WorkUnit.setProperties(props);
+        }
+        // 7. repeated string labels
+        if (v4WorkUnit.getLabelsCount() > 0) {
+            v3WorkUnit.setLabels(v4WorkUnit.getLabelsList());
+        }
+        // 8. SchedulerState state
+        if (v4WorkUnit.getState() != null) {
+            v3WorkUnit.setState(SCHEDULER_STATE_MAP.get(v4WorkUnit.getState()));
+        }
+        // 9. DebugInfo debug_info
+        if (v4WorkUnit.hasDebugInfo()) {
+            v3WorkUnit.setDebugInfo(toDebugInfoV3(v4WorkUnit.getDebugInfo()));
+        }
+        // 10. string revision
+        v3WorkUnit.setRevision(v4WorkUnit.getRevision());
+        // 11. Metrics metrics
+        if (v4WorkUnit.hasMetrics()) {
+            v3WorkUnit.setMetrics(toMetricsV3(v4WorkUnit.getMetrics()));
+        }
+        // 12. string type
+        v3WorkUnit.setType(v4WorkUnit.getType());
+        // 13. int32 shard_count
+        v3WorkUnit.setShardCount(v4WorkUnit.getShardCount());
+        // 14. int32 run_count
+        v3WorkUnit.setRunCount(v4WorkUnit.getRunCount());
+        // 15. int32 child_shard_number
+        v3WorkUnit.setChildShardNumber(v4WorkUnit.getChildShardNumber());
+        // 16. int32 child_run_number
+        v3WorkUnit.setChildRunNumber(v4WorkUnit.getChildRunNumber());
+        // 17. int32 child_attempt_number
+        v3WorkUnit.setChildAttemptNumber(v4WorkUnit.getChildAttemptNumber());
+        // 18. ModuleInfo module_info
+        if (v4WorkUnit.hasModuleInfo()) {
+            v3WorkUnit.setModuleInfo(toModuleInfoV3(v4WorkUnit.getModuleInfo()));
+        }
+        // 19. SkippedReason skipped_reason
+        if (v4WorkUnit.hasSkippedReason()) {
+            v3WorkUnit.setSkippedReason(toSkippedReasonV3(v4WorkUnit.getSkippedReason()));
+        }
+        // 20. wireless.android.launchcontrol.AconfigFlags aconfig_flag_overrides
+        if (v4WorkUnit.hasAconfigFlagOverrides()) {
+            v3WorkUnit.setAconfigFlagOverrides(toAconfigFlagsV3(v4WorkUnit.getAconfigFlagOverrides()));
+        }
+
+        return v3WorkUnit;
+    }
+
     static Property toPropertyV4(
             com.google.api.services.androidbuildinternal.v3.model.Property v3Prop) {
         if (v3Prop == null) {
@@ -254,6 +651,127 @@ public final class ConverterV3V4 {
         // 2. string value
         v3Prop.setValue(v4Prop.getValue());
         return v3Prop;
+    }
+
+    static TestDefinition toTestDefinitionV4(
+            com.google.api.services.androidbuildinternal.v3.model.TestDefinition v3TestDef) {
+        if (v3TestDef == null) {
+            return null;
+        }
+
+        // The underlying TestDefinition proto is defined in proto3 where field presence
+        // for primitive fields is not standard and it was not added using the "optional"
+        // keyword.
+        //
+        // The GenericJson type does however allow fields to be null. We translate both
+        // null and the empty value ("" for string, 0 for int, etc) to the empty value
+        // in the v4 proto.
+
+        TestDefinition.Builder builder =
+                TestDefinition.newBuilder();
+        // 1. string name
+        if (v3TestDef.getName() != null) {
+            builder.setName(v3TestDef.getName());
+        }
+        // 2. repeated Property properties
+        if (v3TestDef.getProperties() != null) {
+            for (com.google.api.services.androidbuildinternal.v3.model.Property prop :
+                    v3TestDef.getProperties()) {
+                builder.addProperties(toPropertyV4(prop));
+            }
+        }
+        return builder.build();
+    }
+
+    static com.google.api.services.androidbuildinternal.v3.model.TestDefinition toTestDefinitionV3(
+            TestDefinition v4TestDef) {
+        if (v4TestDef == null) {
+            return null;
+        }
+
+        // The underlying TestDefinition proto is defined in proto3 where field presence
+        // for primitive fields is not standard and it was not added using the "optional"
+        // keyword.
+        //
+        // When translating an empty value from v4 to the v3 GenericJson representation,
+        // we prefer to set the empty value instead of null.
+
+        com.google.api.services.androidbuildinternal.v3.model.TestDefinition v3TestDef =
+                new com.google.api.services.androidbuildinternal.v3.model.TestDefinition();
+        // 1. string name
+        v3TestDef.setName(v4TestDef.getName());
+        // 2. repeated Property properties
+        if (v4TestDef.getPropertiesCount() > 0) {
+            java.util.List<com.google.api.services.androidbuildinternal.v3.model.Property> props =
+                    new java.util.ArrayList<>();
+            for (Property prop :
+                    v4TestDef.getPropertiesList()) {
+                props.add(toPropertyV3(prop));
+            }
+            v3TestDef.setProperties(props);
+        }
+        return v3TestDef;
+    }
+
+    static BuildDescriptor toBuildDescriptorV4(
+            com.google.api.services.androidbuildinternal.v3.model.BuildDescriptor v3BD) {
+        if (v3BD == null) {
+            return null;
+        }
+
+        // The underlying BuildDescriptor proto is defined in proto3 where field presence
+        // for primitive fields is not standard and it was not added using the "optional"
+        // keyword.
+        //
+        // The GenericJson type does however allow fields to be null. We translate both
+        // null and the empty value ("" for string, 0 for int, etc) to the empty value
+        // in the v4 proto.
+
+        BuildDescriptor.Builder builder =
+                BuildDescriptor.newBuilder();
+        // 1. string build_provider
+        if (v3BD.getBuildProvider() != null) {
+            builder.setBuildProvider(v3BD.getBuildProvider());
+        }
+        // 2. string branch
+        if (v3BD.getBranch() != null) {
+            builder.setBranch(v3BD.getBranch());
+        }
+        // 3. string build_target
+        if (v3BD.getBuildTarget() != null) {
+            builder.setBuildTarget(v3BD.getBuildTarget());
+        }
+        // 4. string build_id
+        if (v3BD.getBuildId() != null) {
+            builder.setBuildId(v3BD.getBuildId());
+        }
+        return builder.build();
+    }
+
+    static com.google.api.services.androidbuildinternal.v3.model.BuildDescriptor toBuildDescriptorV3(
+            BuildDescriptor v4BD) {
+        if (v4BD == null) {
+            return null;
+        }
+
+        // The underlying BuildDescriptor proto is defined in proto3 where field presence
+        // for primitive fields is not standard and it was not added using the "optional"
+        // keyword.
+        //
+        // When translating an empty value from v4 to the v3 GenericJson representation,
+        // we prefer to set the empty value instead of null.
+
+        com.google.api.services.androidbuildinternal.v3.model.BuildDescriptor v3BD =
+                new com.google.api.services.androidbuildinternal.v3.model.BuildDescriptor();
+        // 1. string build_provider
+        v3BD.setBuildProvider(v4BD.getBuildProvider());
+        // 2. string branch
+        v3BD.setBranch(v4BD.getBranch());
+        // 3. string build_target
+        v3BD.setBuildTarget(v4BD.getBuildTarget());
+        // 4. string build_id
+        v3BD.setBuildId(v4BD.getBuildId());
+        return v3BD;
     }
 
     static Timing toTimingV4(
@@ -384,6 +902,131 @@ public final class ConverterV3V4 {
         // 7. string error_origin
         v3Debug.setErrorOrigin(v4Debug.getErrorOrigin());
         return v3Debug;
+    }
+
+    static ModuleInfo toModuleInfoV4(
+            com.google.api.services.androidbuildinternal.v3.model.ModuleInfo v3Mod) {
+        if (v3Mod == null) {
+            return null;
+        }
+
+        // The underlying ModuleInfo proto is defined in proto3 where field presence
+        // for primitive fields is not standard and it was not added using the "optional"
+        // keyword.
+        //
+        // The GenericJson type does however allow fields to be null. We translate both
+        // null and the empty value ("" for string, 0 for int, etc) to the empty value
+        // in the v4 proto.
+
+        ModuleInfo.Builder builder =
+                ModuleInfo.newBuilder();
+        // 1. optional string name
+        if (v3Mod.getName() != null) {
+            builder.setName(v3Mod.getName());
+        }
+        // 2. repeated Property module_parameters
+        if (v3Mod.getModuleParameters() != null) {
+            for (com.google.api.services.androidbuildinternal.v3.model.Property prop :
+                    v3Mod.getModuleParameters()) {
+                builder.addModuleParameters(toPropertyV4(prop));
+            }
+        }
+        return builder.build();
+    }
+
+    static com.google.api.services.androidbuildinternal.v3.model.ModuleInfo toModuleInfoV3(
+            ModuleInfo v4Mod) {
+        if (v4Mod == null) {
+            return null;
+        }
+
+        // The underlying ModuleInfo proto is defined in proto3 where field presence
+        // for primitive fields is not standard and it was not added using the "optional"
+        // keyword.
+        //
+        // When translating an empty value from v4 to the v3 GenericJson representation,
+        // we prefer to set the empty value instead of null.
+
+        com.google.api.services.androidbuildinternal.v3.model.ModuleInfo v3Mod =
+                new com.google.api.services.androidbuildinternal.v3.model.ModuleInfo();
+        // 1. optional string name
+        if (v4Mod.hasName()) {
+            v3Mod.setName(v4Mod.getName());
+        }
+        // 2. repeated Property module_parameters
+        if (v4Mod.getModuleParametersList() != null) {
+            java.util.List<com.google.api.services.androidbuildinternal.v3.model.Property> params =
+                    new java.util.ArrayList<>();
+            for (Property prop :
+                    v4Mod.getModuleParametersList()) {
+                params.add(toPropertyV3(prop));
+            }
+            v3Mod.setModuleParameters(params);
+        }
+        return v3Mod;
+    }
+
+    static SkippedReason toSkippedReasonV4(
+            com.google.api.services.androidbuildinternal.v3.model.SkippedReason v3Skip) {
+        if (v3Skip == null) {
+            return null;
+        }
+
+        // The underlying SkippedReason proto is defined in proto3 where field presence
+        // for primitive fields is not standard and it was not added using the "optional"
+        // keyword.
+        //
+        // The GenericJson type does however allow fields to be null. We translate both
+        // null and the empty value ("" for string, 0 for int, etc) to the empty value
+        // in the v4 proto.
+
+        SkippedReason.Builder builder =
+                SkippedReason.newBuilder();
+        // 1. SkippedReasonType reason_type
+        if (v3Skip.getReasonType() != null) {
+            builder.setReasonType(toSkippedReasonTypeV4(v3Skip.getReasonType()));
+        }
+        // 2. string trigger
+        if (v3Skip.getTrigger() != null) {
+            builder.setTrigger(v3Skip.getTrigger());
+        }
+        // 3. string reason_message
+        if (v3Skip.getReasonMessage() != null) {
+            builder.setReasonMessage(v3Skip.getReasonMessage());
+        }
+        // 4. string bug_id
+        if (v3Skip.getBugId() != null) {
+            builder.setBugId(v3Skip.getBugId());
+        }
+        return builder.build();
+    }
+
+    static com.google.api.services.androidbuildinternal.v3.model.SkippedReason toSkippedReasonV3(
+            SkippedReason v4Skip) {
+        if (v4Skip == null) {
+            return null;
+        }
+
+        // The underlying SkippedReason proto is defined in proto3 where field presence
+        // for primitive fields is not standard and it was not added using the "optional"
+        // keyword.
+        //
+        // When translating an empty value from v4 to the v3 GenericJson representation,
+        // we prefer to set the empty value instead of null.
+
+        com.google.api.services.androidbuildinternal.v3.model.SkippedReason v3Skip =
+                new com.google.api.services.androidbuildinternal.v3.model.SkippedReason();
+        // 1. SkippedReasonType reason_type
+        if (v4Skip.getReasonType() != null) {
+            v3Skip.setReasonType(SKIPPED_REASON_TYPE_MAP.get(v4Skip.getReasonType()));
+        }
+        // 2. string trigger
+        v3Skip.setTrigger(v4Skip.getTrigger());
+        // 3. string reason_message
+        v3Skip.setReasonMessage(v4Skip.getReasonMessage());
+        // 4. string bug_id
+        v3Skip.setBugId(v4Skip.getBugId());
+        return v3Skip;
     }
 
     static ArchiveEntry toArchiveEntryV4(
@@ -884,6 +1527,22 @@ public final class ConverterV3V4 {
         return v3Stats;
     }
 
+    private static final SchedulerState toSchedulerStateV4(String value) {
+        SchedulerState result = SCHEDULER_STATE_MAP.inverse().get(value);
+        if (result == null) {
+            throw new IllegalArgumentException("Unknown scheduler state: '" + value + "'");
+        }
+        return result;
+    }
+
+    private static final AggregationStatus toAggregationStatusV4(String value) {
+        AggregationStatus result = AGGREGATION_STATUS_MAP.inverse().get(value);
+        if (result == null) {
+            throw new IllegalArgumentException("Unknown aggregation status: '" + value + "'");
+        }
+        return result;
+    }
+
     private static final ErrorType toErrorTypeV4(String value) {
         ErrorType result = ERROR_TYPE_MAP.inverse().get(value);
         if (result == null) {
@@ -907,6 +1566,34 @@ public final class ConverterV3V4 {
         }
         return result;
     }
+
+    private static final SkippedReasonType toSkippedReasonTypeV4(String value) {
+        SkippedReasonType result = SKIPPED_REASON_TYPE_MAP.inverse().get(value);
+        if (result == null) {
+            throw new IllegalArgumentException("Unknown skipped reason type: '" + value + "'");
+        }
+        return result;
+    }
+
+    private static final ImmutableBiMap<SchedulerState, String> SCHEDULER_STATE_MAP =
+            new ImmutableBiMap.Builder<SchedulerState, String>()
+                    .put(SchedulerState.SCHEDULER_STATE_UNSPECIFIED, "unspecified")
+                    .put(SchedulerState.QUEUED, "queued")
+                    .put(SchedulerState.PENDING, "pending")
+                    .put(SchedulerState.RUNNING, "running")
+                    .put(SchedulerState.COMPLETED, "completed")
+                    .put(SchedulerState.ERROR, "error")
+                    .put(SchedulerState.CANCELLED, "cancelled")
+                    .put(SchedulerState.SKIPPED, "skipped")
+                    .build();
+
+    private static final ImmutableBiMap<AggregationStatus, String> AGGREGATION_STATUS_MAP =
+            new ImmutableBiMap.Builder<AggregationStatus, String>()
+                    .put(AggregationStatus.AGGREGATION_STATUS_UNSPECIFIED, "unspecified")
+                    .put(AggregationStatus.AGGREGATION_NEW, "aggregationNew")
+                    .put(AggregationStatus.AGGREGATION_IN_PROGRESS, "aggregationInProgress")
+                    .put(AggregationStatus.AGGREGATION_COMPLETED, "aggregationCompleted")
+                    .build();
 
     private static final ImmutableBiMap<ErrorType, String> ERROR_TYPE_MAP =
             new ImmutableBiMap.Builder<ErrorType, String>()
@@ -935,4 +1622,13 @@ public final class ConverterV3V4 {
                     .put(FlagPermission.FLAG_PERMISSION_READ_ONLY, "readOnly")
                     .put(FlagPermission.FLAG_PERMISSION_READ_WRITE, "readWrite")
                     .build();
+
+    private static final ImmutableBiMap<SkippedReasonType, String> SKIPPED_REASON_TYPE_MAP =
+            new ImmutableBiMap.Builder<SkippedReasonType, String>()
+                    .put(SkippedReasonType.REASON_UNSPECIFIED, "reasonUnspecified")
+                    .put(SkippedReasonType.REASON_DEMOTION, "reasonDemotion")
+                    .build();
+
+
+
 }
