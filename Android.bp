@@ -127,6 +127,7 @@ java_library_host {
     ],
     proto: {
         include_dirs: [
+            "tools/tradefederation/core/proto",
             "external/protobuf/src",
             "external/googleapis",
         ],
