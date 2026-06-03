@@ -683,7 +683,7 @@ public class CtsTestLauncher
             if (!mContext.getDevices().isEmpty()) {
                 ITestDevice device = mContext.getDevices().get(0);
                 if (device.getOptions() != null
-                        && device.getOptions().useCvdCF()
+                        && device.getOptions().useHO()
                         && device.getConnection() != null
                         && device.getConnection() instanceof AdbSshConnection
                         && ((AdbSshConnection) device.getConnection()).getHOBaseURL() != null) {

@@ -239,14 +239,7 @@ public class HostOrchestratorUtilTest {
                         Mockito.anyLong(),
                         Mockito.eq((OutputStream) null),
                         Mockito.eq((OutputStream) null),
-                        Mockito.eq("curl"),
-                        Mockito.eq("-0"),
-                        Mockito.eq("-v"),
-                        Mockito.eq("-X"),
-                        Mockito.eq("GET"),
-                        Mockito.eq("http://127.0.0.1:1111/cvdbugreports/fakeuuid-215c1602-db24"),
-                        Mockito.eq("--output"),
-                        Mockito.any());
+                        (String[]) Mockito.any());
         mHOUtil.pullCvdHostLogs();
         Mockito.verify(mMockRunUtil, times(1))
                 .runTimedCmd(
@@ -254,6 +247,7 @@ public class HostOrchestratorUtilTest {
                         Mockito.eq((OutputStream) null),
                         Mockito.eq((OutputStream) null),
                         Mockito.eq("curl"),
+                        Mockito.eq("-k"),
                         Mockito.eq("-0"),
                         Mockito.eq("-v"),
                         Mockito.eq("-X"),
@@ -419,14 +413,7 @@ public class HostOrchestratorUtilTest {
                         Mockito.anyLong(),
                         Mockito.eq((OutputStream) null),
                         Mockito.eq((OutputStream) null),
-                        Mockito.eq("curl"),
-                        Mockito.eq("-0"),
-                        Mockito.eq("-v"),
-                        Mockito.eq("-X"),
-                        Mockito.eq("GET"),
-                        Mockito.eq("http://127.0.0.1:1111/cvdbugreports/fakeuuid-215c1602-db24"),
-                        Mockito.eq("--output"),
-                        Mockito.any());
+                        (String[]) Mockito.any());
         Assert.assertNull(mHOUtil.pullCvdHostLogs());
     }
 

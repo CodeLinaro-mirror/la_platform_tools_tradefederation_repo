@@ -1100,6 +1100,14 @@ public class TestDeviceOptions {
         return false;
     }
 
+    /** Helper to return true if the device is managed by HO API, false otherwise. */
+    public boolean useHO() {
+        if (useCvdCF() || getCreateWithHO()) {
+            return true;
+        }
+        return false;
+    }
+
     public boolean evaluateDeviceConnection() {
         return mForceEvaluateDeviceConnection;
     }

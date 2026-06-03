@@ -30,6 +30,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyManagementException;
 import java.security.NoSuchAlgorithmException;
@@ -409,7 +410,13 @@ public class HostOrchestratorClient {
             throws IOException, InterruptedException, ErrorResponseException {
         HttpResponse<Path> res = client.send(request, dst);
         if (res.statusCode() != 200) {
-            throw new ErrorResponseException(res.statusCode(), "");
+            String errorBody = "";
+            try {
+                errorBody = Files.readString(dst);
+            } catch (IOException e) {
+                // ignore
+            }
+            throw new ErrorResponseException(res.statusCode(), errorBody);
         }
         CLog.i("Response body for \"%s\" successfully saved to \"%s\"", request.uri(), dst);
     }

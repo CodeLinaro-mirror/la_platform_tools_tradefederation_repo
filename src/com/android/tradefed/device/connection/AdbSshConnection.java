@@ -304,7 +304,7 @@ public class AdbSshConnection extends AdbTcpConnection {
             if (mGceAvd != null) {
                 if (mGceAvd.getSkipDeviceLogCollection()) {
                     CLog.d("Device log collection is skipped per SkipDeviceLogCollection setting.");
-                } else if (getDevice().getOptions().useCvdCF()) {
+                } else if (getDevice().getOptions().useHO()) {
                     mHOUtil = createHostOrchestratorUtil(mGceAvd);
                     CommonLogRemoteFileUtil.pullCommonCvdLogs(
                             mGceAvd, mHOUtil, getLogger(), getDevice().getOptions());
@@ -383,7 +383,7 @@ public class AdbSshConnection extends AdbTcpConnection {
                 getGceHandler().cleanUp();
             }
         } finally {
-            if (mHOUtil != null && getDevice().getOptions().useCvdCF()) {
+            if (mHOUtil != null) {
                 mHOUtil.closeTunnelConnection();
             }
             super.tearDownConnection();
@@ -614,7 +614,7 @@ public class AdbSshConnection extends AdbTcpConnection {
                     getDevice().getDeviceDescriptor(),
                     DeviceErrorIdentifier.DEVICE_UNAVAILABLE);
         }
-        if (getDevice().getOptions().useCvdCF()) {
+        if (getDevice().getOptions().useHO()) {
             powerwashRes = mHOUtil.powerwashGce();
         } else {
             // Get the user from options instance-user if user is null.
@@ -746,7 +746,7 @@ public class AdbSshConnection extends AdbTcpConnection {
                     getDevice().getDeviceDescriptor(),
                     DeviceErrorIdentifier.DEVICE_UNAVAILABLE);
         }
-        if (getDevice().getOptions().useCvdCF()) {
+        if (getDevice().getOptions().useHO()) {
             deleteRes = mHOUtil.deleteSnapshotGce(snapshotId);
         } else {
             // Get the user from options instance-user if user is null.
@@ -794,7 +794,7 @@ public class AdbSshConnection extends AdbTcpConnection {
                     DeviceErrorIdentifier.DEVICE_UNAVAILABLE);
         }
 
-        if (getDevice().getOptions().useCvdCF()) {
+        if (getDevice().getOptions().useHO()) {
             snapshotRes = mHOUtil.snapshotInstance(snapshotId);
         } else {
             // Get the user from options instance-user if user is null.
@@ -852,7 +852,7 @@ public class AdbSshConnection extends AdbTcpConnection {
             throws TargetSetupError {
         stopGce(user, offset);
         CommandResult restoreRes = null;
-        if (getDevice().getOptions().useCvdCF()) {
+        if (getDevice().getOptions().useHO()) {
             restoreRes = mHOUtil.startCvd(snapshotId);
         } else {
             // Get the user from options instance-user if user is null.
@@ -920,7 +920,7 @@ public class AdbSshConnection extends AdbTcpConnection {
     private void stopGce(String user, Integer offset) throws TargetSetupError {
         long startTime = System.currentTimeMillis();
         CommandResult stopRes = null;
-        if (getDevice().getOptions().useCvdCF()) {
+        if (getDevice().getOptions().useHO()) {
             stopRes = mHOUtil.stopInstance();
         } else {
             // Get the user from options instance-user if user is null.
@@ -1347,13 +1347,10 @@ public class AdbSshConnection extends AdbTcpConnection {
     }
 
     public CuttlefishControl getCuttlefishControl() {
-        boolean hasHostOrchestrator =
-                // Oxygenation always uses HO:
-                getDevice().getOptions().useOxygenationDevice()
-                        ||
-                        // Oxygen uses HO when "use-cvd" is set:
-                        (getDevice().getOptions().useOxygen()
-                                && getDevice().getOptions().useCvdCF());
+        // Oxygenation always use HO
+        // Oxygen uses HO when "use-cvd" is set
+        // HO is used when user explicitly set "create-with-ho"
+        boolean hasHostOrchestrator = getDevice().getOptions().useHO();
 
         if (hasHostOrchestrator) {
             return new CuttlefishControlHostOrchestrator(createHostOrchestratorUtil(getAvdInfo()));

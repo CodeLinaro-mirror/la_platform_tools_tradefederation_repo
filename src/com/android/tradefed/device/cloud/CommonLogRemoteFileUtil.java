@@ -480,9 +480,11 @@ public class CommonLogRemoteFileUtil {
         } else {
             CLog.i("CVD Logs is null, no logs collected from host orchestrator.");
         }
-
-        File tempFile =
-                hOUtil.downloadLogFile("host_orchestrator", HostOrchestratorUtil.URL_HO_LOG);
+        String logUrl = HostOrchestratorUtil.URL_HO_LOG;
+        if (options != null && options.getCreateWithHO()) {
+            logUrl = HostOrchestratorUtil.URL_DIRECT_HO_LOG;
+        }
+        File tempFile = hOUtil.downloadLogFile("host_orchestrator", logUrl);
         GceManager.collectErrorSignatures(tempFile);
         GceManager.logAndDeleteFile(tempFile, "host_orchestrator", logger);
         // The following logs endpoints are only available using the Cuttlefish Host Image.
