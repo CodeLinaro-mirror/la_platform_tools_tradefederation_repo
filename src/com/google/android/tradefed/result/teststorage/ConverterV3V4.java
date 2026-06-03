@@ -16,9 +16,20 @@
 
 package com.google.android.tradefed.result.teststorage;
 
+import com.google.common.collect.ImmutableBiMap;
+import com.google.internal.android.testresults.ants.v4.AconfigFlag;
+import com.google.internal.android.testresults.ants.v4.AconfigFlags;
 import com.google.internal.android.testresults.ants.v4.ArchiveEntry;
 import com.google.internal.android.testresults.ants.v4.BuildArtifactMetadata;
+import com.google.internal.android.testresults.ants.v4.DebugInfo;
+import com.google.internal.android.testresults.ants.v4.ErrorType;
+import com.google.internal.android.testresults.ants.v4.FlagPermission;
+import com.google.internal.android.testresults.ants.v4.FlagState;
+import com.google.internal.android.testresults.ants.v4.Metric;
+import com.google.internal.android.testresults.ants.v4.MetricGroup;
+import com.google.internal.android.testresults.ants.v4.Metrics;
 import com.google.internal.android.testresults.ants.v4.Property;
+import com.google.internal.android.testresults.ants.v4.Statistics;
 import com.google.internal.android.testresults.ants.v4.Timing;
 public final class ConverterV3V4 {
 
@@ -294,6 +305,87 @@ public final class ConverterV3V4 {
         return v3Timing;
     }
 
+    static DebugInfo toDebugInfoV4(
+            com.google.api.services.androidbuildinternal.v3.model.DebugInfo v3Debug) {
+        if (v3Debug == null) {
+            return null;
+        }
+
+        // The underlying DebugInfo proto is defined in proto3 where field presence
+        // for primitive fields is not standard and it was not added using the "optional"
+        // keyword.
+        //
+        // The GenericJson type does however allow fields to be null. We translate both
+        // null and the empty value ("" for string, 0 for int, etc) to the empty value
+        // in the v4 proto.
+
+        DebugInfo.Builder builder =
+                DebugInfo.newBuilder();
+        // 1. string error_message
+        if (v3Debug.getErrorMessage() != null) {
+            builder.setErrorMessage(v3Debug.getErrorMessage());
+        }
+        // 2. string trace
+        if (v3Debug.getTrace() != null) {
+            builder.setTrace(v3Debug.getTrace());
+        }
+        // 3. ErrorType error_type
+        if (v3Debug.getErrorType() != null) {
+            builder.setErrorType(toErrorTypeV4(v3Debug.getErrorType()));
+        }
+        // 4. string phase_in_progress
+        if (v3Debug.getPhaseInProgress() != null) {
+            builder.setPhaseInProgress(v3Debug.getPhaseInProgress());
+        }
+        // 5. string error_name
+        if (v3Debug.getErrorName() != null) {
+            builder.setErrorName(v3Debug.getErrorName());
+        }
+        // 6. int64 error_code
+        if (v3Debug.getErrorCode() != null) {
+            builder.setErrorCode(v3Debug.getErrorCode());
+        }
+        // 7. string error_origin
+        if (v3Debug.getErrorOrigin() != null) {
+            builder.setErrorOrigin(v3Debug.getErrorOrigin());
+        }
+        return builder.build();
+    }
+
+    static com.google.api.services.androidbuildinternal.v3.model.DebugInfo toDebugInfoV3(
+            DebugInfo v4Debug) {
+        if (v4Debug == null) {
+            return null;
+        }
+
+        // The underlying DebugInfo proto is defined in proto3 where field presence
+        // for primitive fields is not standard and it was not added using the "optional"
+        // keyword.
+        //
+        // When translating an empty value from v4 to the v3 GenericJson representation,
+        // we prefer to set the empty value instead of null.
+
+        com.google.api.services.androidbuildinternal.v3.model.DebugInfo v3Debug =
+                new com.google.api.services.androidbuildinternal.v3.model.DebugInfo();
+        // 1. string error_message
+        v3Debug.setErrorMessage(v4Debug.getErrorMessage());
+        // 2. string trace
+        v3Debug.setTrace(v4Debug.getTrace());
+        // 3. ErrorType error_type
+        if (v4Debug.getErrorType() != null) {
+            v3Debug.setErrorType(ERROR_TYPE_MAP.get(v4Debug.getErrorType()));
+        }
+        // 4. string phase_in_progress
+        v3Debug.setPhaseInProgress(v4Debug.getPhaseInProgress());
+        // 5. string error_name
+        v3Debug.setErrorName(v4Debug.getErrorName());
+        // 6. int64 error_code
+        v3Debug.setErrorCode(v4Debug.getErrorCode());
+        // 7. string error_origin
+        v3Debug.setErrorOrigin(v4Debug.getErrorOrigin());
+        return v3Debug;
+    }
+
     static ArchiveEntry toArchiveEntryV4(
             com.google.api.services.androidbuildinternal.v3.model.ArchiveEntry v3Entry) {
         if (v3Entry == null) {
@@ -364,4 +456,483 @@ public final class ConverterV3V4 {
         }
         return v3Entry;
     }
+
+    /**
+     * Converts V3 AconfigFlags to V4 AconfigFlags.
+     */
+    static AconfigFlags toAconfigFlagsV4(
+            com.google.api.services.androidbuildinternal.v3.model.AconfigFlags v3Flags) {
+        if (v3Flags == null) {
+            return null;
+        }
+
+        // The underlying AconfigFlags proto is defined in Proto Editions ("2023")
+        // where field presence is automatically enabled for all fields.
+
+        AconfigFlags.Builder builder = AconfigFlags.newBuilder();
+        // Convert all fields in order of proto definition.
+        // 1. repeated AconfigFlag aconfig_flags
+        if (v3Flags.getAconfigFlags() != null) {
+            for (com.google.api.services.androidbuildinternal.v3.model.AconfigFlag flag :
+                    v3Flags.getAconfigFlags()) {
+                AconfigFlag converted = toAconfigFlagV4(flag);
+                if (converted != null) {
+                    builder.addAconfigFlags(converted);
+                }
+            }
+        }
+        return builder.build();
+    }
+
+    /**
+     * Converts V3 AconfigFlag to V4 AconfigFlag.
+     */
+    static AconfigFlag toAconfigFlagV4(
+            com.google.api.services.androidbuildinternal.v3.model.AconfigFlag flag) {
+        if (flag == null) {
+            return null;
+        }
+
+        // The underlying AconfigFlag proto is defined in Proto Editions ("2023")
+        // where field presence is automatically enabled for all fields even without the
+        // "optional" keyword.
+        //
+        // When converting from V3 to V4, we only map non-null fields to preserve presence.
+
+        AconfigFlag.Builder flagBuilder = AconfigFlag.newBuilder();
+        // Convert all fields in order of proto definition.
+        // 1. string flag_package
+        if (flag.getFlagPackage() != null) {
+            flagBuilder.setFlagPackage(flag.getFlagPackage());
+        }
+        // 2. string flag_name
+        if (flag.getFlagName() != null) {
+            flagBuilder.setFlagName(flag.getFlagName());
+        }
+        // 3. string flag_namespace
+        if (flag.getFlagNamespace() != null) {
+            flagBuilder.setFlagNamespace(flag.getFlagNamespace());
+        }
+        // 4. FlagState state
+        if (flag.getState() != null) {
+            flagBuilder.setState(toFlagStateV4(flag.getState()));
+        }
+        // 5. FlagPermission permission
+        if (flag.getPermission() != null) {
+            flagBuilder.setPermission(toFlagPermissionV4(flag.getPermission()));
+        }
+        // 6. string description
+        if (flag.getDescription() != null) {
+            flagBuilder.setDescription(flag.getDescription());
+        }
+        // 7. string bug
+        if (flag.getBug() != null) {
+            flagBuilder.setBug(flag.getBug());
+        }
+        return flagBuilder.build();
+    }
+
+    /**
+     * Converts V4 AconfigFlags to V3 AconfigFlags.
+     */
+    static com.google.api.services.androidbuildinternal.v3.model.AconfigFlags toAconfigFlagsV3(
+            AconfigFlags v4Flags) {
+        if (v4Flags == null) {
+            return null;
+        }
+
+        // The underlying AconfigFlags proto is defined in Proto Editions ("2023")
+        // where field presence is automatically enabled for all fields.
+
+        com.google.api.services.androidbuildinternal.v3.model.AconfigFlags v3Flags =
+                new com.google.api.services.androidbuildinternal.v3.model.AconfigFlags();
+        // Convert all fields in order of proto definition:
+        // 1. repeated AconfigFlag aconfig_flags
+        if (v4Flags.getAconfigFlagsCount() > 0) {
+            java.util.List<com.google.api.services.androidbuildinternal.v3.model.AconfigFlag> list =
+                    new java.util.ArrayList<>();
+            for (AconfigFlag flag : v4Flags.getAconfigFlagsList()) {
+                com.google.api.services.androidbuildinternal.v3.model.AconfigFlag converted = toAconfigFlagV3(flag);
+                if (converted != null) {
+                    list.add(converted);
+                }
+            }
+            v3Flags.setAconfigFlags(list);
+        }
+        return v3Flags;
+    }
+
+    /**
+     * Converts V4 AconfigFlag to V3 AconfigFlag.
+     */
+    static com.google.api.services.androidbuildinternal.v3.model.AconfigFlag toAconfigFlagV3(
+            AconfigFlag flag) {
+        if (flag == null) {
+            return null;
+        }
+
+        // The underlying AconfigFlag proto is defined in Proto Editions ("2023")
+        // where field presence is automatically enabled for all fields.
+        //
+        // When translating back to V3, we verify presence using hasField to avoid populating
+        // default values in the V3 representation.
+
+        com.google.api.services.androidbuildinternal.v3.model.AconfigFlag v3Flag =
+                new com.google.api.services.androidbuildinternal.v3.model.AconfigFlag();
+        // Convert all fields checking proto field presence (hasField):
+        // 1. string flag_package
+        if (flag.hasFlagPackage()) {
+            v3Flag.setFlagPackage(flag.getFlagPackage());
+        }
+        // 2. string flag_name
+        if (flag.hasFlagName()) {
+            v3Flag.setFlagName(flag.getFlagName());
+        }
+        // 3. string flag_namespace
+        if (flag.hasFlagNamespace()) {
+            v3Flag.setFlagNamespace(flag.getFlagNamespace());
+        }
+        // 4. FlagState state
+        if (flag.hasState()) {
+            v3Flag.setState(FLAG_STATE_MAP.get(flag.getState()));
+        }
+        // 5. FlagPermission permission
+        if (flag.hasPermission()) {
+            v3Flag.setPermission(FLAG_PERMISSION_MAP.get(flag.getPermission()));
+        }
+        // 6. string description
+        if (flag.hasDescription()) {
+            v3Flag.setDescription(flag.getDescription());
+        }
+        // 7. string bug
+        if (flag.hasBug()) {
+            v3Flag.setBug(flag.getBug());
+        }
+        return v3Flag;
+    }
+
+    /**
+     * Converts V3 Metrics to V4 Metrics.
+     */
+    static Metrics toMetricsV4(
+            com.google.api.services.androidbuildinternal.v3.model.Metrics v3Metrics) {
+        if (v3Metrics == null) {
+            return null;
+        }
+
+        // The underlying Metrics proto is defined in proto3.
+
+        Metrics.Builder builder = Metrics.newBuilder();
+        // Convert all fields in order of proto definition.
+        // 1. repeated MetricGroup metric_groups
+        if (v3Metrics.getMetricGroups() != null) {
+            for (com.google.api.services.androidbuildinternal.v3.model.MetricGroup mg :
+                    v3Metrics.getMetricGroups()) {
+                MetricGroup converted = toMetricGroupV4(mg);
+                if (converted != null) {
+                    builder.addMetricGroups(converted);
+                }
+            }
+        }
+        return builder.build();
+    }
+
+    /**
+     * Converts V3 MetricGroup to V4 MetricGroup.
+     */
+    static MetricGroup toMetricGroupV4(
+            com.google.api.services.androidbuildinternal.v3.model.MetricGroup v3MetricGroup) {
+        if (v3MetricGroup == null) {
+            return null;
+        }
+
+        // The underlying MetricGroup proto is defined in proto3 where field presence
+        // for primitive fields is not standard and it was not added using the "optional"
+        // keyword.
+        //
+        // The GenericJson type does however allow fields to be null. We translate both
+        // null and the empty value ("" for string, 0 for int, etc) to the empty value
+        // in the v4 proto.
+
+        MetricGroup.Builder builder = MetricGroup.newBuilder();
+        // Convert all fields in order of proto definition.
+        // 1. string name
+        if (v3MetricGroup.getName() != null) {
+            builder.setName(v3MetricGroup.getName());
+        }
+        // 2. repeated Metric metrics
+        if (v3MetricGroup.getMetrics() != null) {
+            for (com.google.api.services.androidbuildinternal.v3.model.Metric m :
+                    v3MetricGroup.getMetrics()) {
+                Metric converted = toMetricV4(m);
+                if (converted != null) {
+                    builder.addMetrics(converted);
+                }
+            }
+        }
+        return builder.build();
+    }
+
+    /**
+     * Converts V3 Metric to V4 Metric.
+     */
+    static Metric toMetricV4(
+            com.google.api.services.androidbuildinternal.v3.model.Metric v3Metric) {
+        if (v3Metric == null) {
+            return null;
+        }
+
+        // The underlying Metric proto is defined in proto3 where field presence
+        // for primitive fields is not standard and it was not added using the "optional"
+        // keyword.
+        //
+        // The GenericJson type does however allow fields to be null. We translate both
+        // null and the empty value ("" for string, 0 for int, etc) to the empty value
+        // in the v4 proto.
+
+        Metric.Builder builder = Metric.newBuilder();
+        // Convert all fields in order of proto definition.
+        // 1. int64 metadata_id
+        if (v3Metric.getMetadataId() != null) {
+            builder.setMetadataId(v3Metric.getMetadataId());
+        }
+        // 2. Statistics statistics
+        if (v3Metric.getStatistics() != null) {
+            Statistics converted = toStatisticsV4(v3Metric.getStatistics());
+            if (converted != null) {
+                builder.setStatistics(converted);
+            }
+        }
+        return builder.build();
+    }
+
+    /**
+     * Converts V3 Statistics to V4 Statistics.
+     */
+    static Statistics toStatisticsV4(
+            com.google.api.services.androidbuildinternal.v3.model.Statistics v3Stats) {
+        if (v3Stats == null) {
+            return null;
+        }
+
+        // The underlying Statistics proto is defined in proto3 where field presence
+        // for primitive fields is not standard and it was not added using the "optional"
+        // keyword.
+        //
+        // The GenericJson type does however allow fields to be null. We translate both
+        // null and the empty value ("" for string, 0 for int, etc) to the empty value
+        // in the v4 proto.
+
+        Statistics.Builder builder = Statistics.newBuilder();
+        // Convert all fields in order of proto definition.
+        // 1. double mean
+        if (v3Stats.getMean() != null) {
+            builder.setMean(v3Stats.getMean());
+        }
+        // 2. double standard_deviation
+        if (v3Stats.getStandardDeviation() != null) {
+            builder.setStandardDeviation(v3Stats.getStandardDeviation());
+        }
+        // 3. double minimum
+        if (v3Stats.getMinimum() != null) {
+            builder.setMinimum(v3Stats.getMinimum());
+        }
+        // 4. double median
+        if (v3Stats.getMedian() != null) {
+            builder.setMedian(v3Stats.getMedian());
+        }
+        // 5. double maximum
+        if (v3Stats.getMaximum() != null) {
+            builder.setMaximum(v3Stats.getMaximum());
+        }
+        // 6. uint32 count
+        if (v3Stats.getCount() != null) {
+            builder.setCount(v3Stats.getCount().intValue());
+        }
+        return builder.build();
+    }
+
+    /**
+     * Converts V4 Metrics to V3 Metrics.
+     */
+    static com.google.api.services.androidbuildinternal.v3.model.Metrics toMetricsV3(
+            Metrics v4Metrics) {
+        if (v4Metrics == null) {
+            return null;
+        }
+
+        // The underlying Metrics proto is defined in proto3.
+
+        com.google.api.services.androidbuildinternal.v3.model.Metrics v3Metrics =
+                new com.google.api.services.androidbuildinternal.v3.model.Metrics();
+        // Convert all fields in order of proto definition.
+        // 1. repeated MetricGroup metric_groups
+        if (v4Metrics.getMetricGroupsCount() > 0) {
+            java.util.List<com.google.api.services.androidbuildinternal.v3.model.MetricGroup> list =
+                    new java.util.ArrayList<>();
+            for (MetricGroup mg :
+                    v4Metrics.getMetricGroupsList()) {
+                com.google.api.services.androidbuildinternal.v3.model.MetricGroup converted = toMetricGroupV3(mg);
+                if (converted != null) {
+                    list.add(converted);
+                }
+            }
+            v3Metrics.setMetricGroups(list);
+        }
+        return v3Metrics;
+    }
+
+    /**
+     * Converts V4 MetricGroup to V3 MetricGroup.
+     */
+    static com.google.api.services.androidbuildinternal.v3.model.MetricGroup toMetricGroupV3(
+            MetricGroup v4MetricGroup) {
+        if (v4MetricGroup == null) {
+            return null;
+        }
+
+        // The underlying MetricGroup proto is defined in proto3 where field presence
+        // for primitive fields is not standard and it was not added using the "optional"
+        // keyword.
+        //
+        // When translating an empty value from v4 to the v3 GenericJson representation,
+        // we prefer to set the empty value instead of null.
+
+        com.google.api.services.androidbuildinternal.v3.model.MetricGroup v3mg =
+                new com.google.api.services.androidbuildinternal.v3.model.MetricGroup();
+        // Convert all fields in order of proto definition.
+        // 1. string name
+        v3mg.setName(v4MetricGroup.getName());
+        // 2. repeated Metric metrics
+        if (v4MetricGroup.getMetricsCount() > 0) {
+            java.util.List<com.google.api.services.androidbuildinternal.v3.model.Metric> mList =
+                    new java.util.ArrayList<>();
+            for (Metric m :
+                    v4MetricGroup.getMetricsList()) {
+                com.google.api.services.androidbuildinternal.v3.model.Metric converted = toMetricV3(m);
+                if (converted != null) {
+                    mList.add(converted);
+                }
+            }
+            v3mg.setMetrics(mList);
+        }
+        return v3mg;
+    }
+
+    /**
+     * Converts V4 Metric to V3 Metric.
+     */
+    static com.google.api.services.androidbuildinternal.v3.model.Metric toMetricV3(
+            Metric v4Metric) {
+        if (v4Metric == null) {
+            return null;
+        }
+
+        // The underlying Metric proto is defined in proto3 where field presence
+        // for primitive fields is not standard and it was not added using the "optional"
+        // keyword.
+        //
+        // When translating an empty value from v4 to the v3 GenericJson representation,
+        // we prefer to set the empty value instead of null.
+
+        com.google.api.services.androidbuildinternal.v3.model.Metric v3m =
+                new com.google.api.services.androidbuildinternal.v3.model.Metric();
+        // Convert all fields checking proto field presence.
+        // 1. int64 metadata_id
+        v3m.setMetadataId(v4Metric.getMetadataId());
+        // 2. Statistics statistics
+        if (v4Metric.hasStatistics()) {
+            com.google.api.services.androidbuildinternal.v3.model.Statistics converted = toStatisticsV3(v4Metric.getStatistics());
+            if (converted != null) {
+                v3m.setStatistics(converted);
+            }
+        }
+        return v3m;
+    }
+
+    /**
+     * Converts V4 Statistics to V3 Statistics.
+     */
+    static com.google.api.services.androidbuildinternal.v3.model.Statistics toStatisticsV3(
+            Statistics v4Stats) {
+        if (v4Stats == null) {
+            return null;
+        }
+
+        // The underlying Statistics proto is defined in proto3 where field presence
+        // for primitive fields is not standard and it was not added using the "optional"
+        // keyword.
+        //
+        // When translating an empty value from v4 to the v3 GenericJson representation,
+        // we prefer to set the empty value instead of null.
+
+        com.google.api.services.androidbuildinternal.v3.model.Statistics v3Stats =
+                new com.google.api.services.androidbuildinternal.v3.model.Statistics();
+        // Convert all fields in order of proto definition.
+        // 1. double mean
+        v3Stats.setMean(v4Stats.getMean());
+        // 2. double standard_deviation
+        v3Stats.setStandardDeviation(v4Stats.getStandardDeviation());
+        // 3. double minimum
+        v3Stats.setMinimum(v4Stats.getMinimum());
+        // 4. double median
+        v3Stats.setMedian(v4Stats.getMedian());
+        // 5. double maximum
+        v3Stats.setMaximum(v4Stats.getMaximum());
+        // 6. uint32 count
+        v3Stats.setCount((long) v4Stats.getCount());
+        return v3Stats;
+    }
+
+    private static final ErrorType toErrorTypeV4(String value) {
+        ErrorType result = ERROR_TYPE_MAP.inverse().get(value);
+        if (result == null) {
+            throw new IllegalArgumentException("Unknown error type: '" + value + "'");
+        }
+        return result;
+    }
+
+    private static final FlagState toFlagStateV4(String value) {
+        FlagState result = FLAG_STATE_MAP.inverse().get(value);
+        if (result == null) {
+            throw new IllegalArgumentException("Unknown flag state: '" + value + "'");
+        }
+        return result;
+    }
+
+    private static final FlagPermission toFlagPermissionV4(String value) {
+        FlagPermission result = FLAG_PERMISSION_MAP.inverse().get(value);
+        if (result == null) {
+            throw new IllegalArgumentException("Unknown flag permission: '" + value + "'");
+        }
+        return result;
+    }
+
+    private static final ImmutableBiMap<ErrorType, String> ERROR_TYPE_MAP =
+            new ImmutableBiMap.Builder<ErrorType, String>()
+                    .put(ErrorType.ERROR_TYPE_UNSPECIFIED, "unspecified")
+                    .put(ErrorType.TEST_FAILURE, "testFailure")
+                    .put(ErrorType.TIMEOUT, "timeout")
+                    .put(ErrorType.TEST_CANCELLED, "testCancelled")
+                    .put(ErrorType.INFRA_ERROR, "infraError")
+                    .put(ErrorType.SYSTEM_UNDER_TEST_CRASHED, "systemUnderTestCrashed")
+                    .put(ErrorType.NOT_EXECUTED, "notExecuted")
+                    .put(ErrorType.LOST_SYSTEM_UNDER_TEST, "lostSystemUnderTest")
+                    .put(ErrorType.DEPENDENCY_ISSUE, "dependencyIssue")
+                    .put(ErrorType.CUSTOMER_ISSUE, "customerIssue")
+                    .build();
+
+    private static final ImmutableBiMap<FlagState, String> FLAG_STATE_MAP =
+            new ImmutableBiMap.Builder<FlagState, String>()
+                    .put(FlagState.FLAG_STATE_UNSPECIFIED, "unspecified")
+                    .put(FlagState.FLAG_STATE_ENABLED, "enabled")
+                    .put(FlagState.FLAG_STATE_DISABLED, "disabled")
+                    .build();
+
+    private static final ImmutableBiMap<FlagPermission, String> FLAG_PERMISSION_MAP =
+            new ImmutableBiMap.Builder<FlagPermission, String>()
+                    .put(FlagPermission.FLAG_PERMISSION_UNSPECIFIED, "unspecified")
+                    .put(FlagPermission.FLAG_PERMISSION_READ_ONLY, "readOnly")
+                    .put(FlagPermission.FLAG_PERMISSION_READ_WRITE, "readWrite")
+                    .build();
 }
