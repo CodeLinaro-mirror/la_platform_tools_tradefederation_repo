@@ -1104,6 +1104,311 @@ public final class ConverterV3V4Test {
     // TestResult Tests (Proto3)
     // ==========================================================
 
+    @Test
+    public void testTestResult_roundTrip() {
+        TestResult v3 = createEmptyTestResult();
+        // 1. string test_result_id
+        v3.setTestResultId("tr-123");
+        // 2. string work_unit_id
+        v3.setWorkUnitId("wu-123");
+        // 3. string invocation_id
+        v3.setInvocationId("inv-123");
+        // 4. TestIdentifier test_identifier
+        TestIdentifier ti = createEmptyTestIdentifier();
+        ti.setModule("mod-1");
+        v3.setTestIdentifier(ti);
+        // 5. TestStatus test_status
+        v3.setTestStatus(TestStatus.ASSUMPTION_FAILURE.toString());
+        // 6. DebugInfo debug_info
+        DebugInfo debug = createEmptyDebugInfo();
+        debug.setErrorMessage("err-msg");
+        v3.setDebugInfo(debug);
+        // 7. Timing timing
+        Timing timing = createEmptyTiming();
+        timing.setCreationTimestamp(1000L);
+        v3.setTiming(timing);
+        // 8. repeated Property properties
+        Property prop = createEmptyProperty();
+        prop.setName("prop-1");
+        v3.setProperties(ImmutableList.of(prop));
+        // 9. string url
+        v3.setUrl("http://google.com");
+        // 10. string revision
+        v3.setRevision("rev-1");
+        // 11. Metrics metrics
+        Metrics metrics = new Metrics();
+        MetricGroup group = createEmptyMetricGroup();
+        group.setName("group-1");
+        metrics.setMetricGroups(ImmutableList.of(group));
+        v3.setMetrics(metrics);
+        // 12. int32 attempt_number
+        v3.setAttemptNumber(1);
+        // 13. int32 run_number
+        v3.setRunNumber(0);
+        // 14. AggregationDetail aggregation_detail
+        AggregationDetail detail = createEmptyAggregationDetail();
+        detail.setAggregationLevel("module");
+        v3.setAggregationDetail(detail);
+        // 15. string test_identifier_id
+        v3.setTestIdentifierId("ti-id");
+        // 16. string test_definition_id
+        v3.setTestDefinitionId("td-id");
+        // 17. int64 flaky_test_cases
+        v3.setFlakyTestCases(5L);
+        // 18. string parent_test_identifier_id
+        v3.setParentTestIdentifierId("p-ti-id");
+        // 19. int32 flaky_modules
+        v3.setFlakyModules(2);
+        // 20. SkippedReason skipped_reason
+        SkippedReason skip = createEmptySkippedReason();
+        skip.setTrigger("skip-1");
+        v3.setSkippedReason(skip);
+        // 21. wireless.android.launchcontrol.AconfigFlags aconfig_flag_overrides
+        AconfigFlags flags = new AconfigFlags();
+        AconfigFlag flag = new AconfigFlag();
+        flag.setFlagPackage("pkg1");
+        flags.setAconfigFlags(ImmutableList.of(flag));
+        v3.setAconfigFlagOverrides(flags);
+
+        TestResult convertedV3 = ConverterV3V4.toTestResultV3(
+                ConverterV3V4.toTestResultV4(v3));
+
+        // Verify V4 to V3 round-trips correctly.
+        assertEquals(v3, convertedV3);
+    }
+
+    @Test
+    public void testTestResult_emptyRoundTrip() {
+        TestResult v3 = createEmptyTestResult();
+        // 1. string test_result_id
+        v3.setTestResultId("");
+        // 2. string work_unit_id
+        v3.setWorkUnitId("");
+        // 3. string invocation_id
+        v3.setInvocationId("");
+        // 4. TestIdentifier test_identifier
+        v3.setTestIdentifier(createEmptyTestIdentifier());
+        // 5. TestStatus test_status
+        v3.setTestStatus("unspecified");
+        // 6. DebugInfo debug_info
+        v3.setDebugInfo(createEmptyDebugInfo());
+        // 7. Timing timing
+        v3.setTiming(createEmptyTiming());
+        // 8. repeated Property properties
+        v3.setProperties(ImmutableList.of(createEmptyProperty()));
+        // 9. string url
+        v3.setUrl("");
+        // 10. string revision
+        v3.setRevision("");
+        // 11. Metrics metrics
+        Metrics metrics = new Metrics();
+        metrics.setMetricGroups(ImmutableList.of(createEmptyMetricGroup()));
+        v3.setMetrics(metrics);
+        // 12. int32 attempt_number
+        v3.setAttemptNumber(0);
+        // 13. int32 run_number
+        v3.setRunNumber(0);
+        // 14. AggregationDetail aggregation_detail
+        v3.setAggregationDetail(createEmptyAggregationDetail());
+        // 15. string test_identifier_id
+        v3.setTestIdentifierId("");
+        // 16. string test_definition_id
+        v3.setTestDefinitionId("");
+        // 17. int64 flaky_test_cases
+        v3.setFlakyTestCases(0L);
+        // 18. string parent_test_identifier_id
+        v3.setParentTestIdentifierId("");
+        // 19. int32 flaky_modules
+        v3.setFlakyModules(0);
+        // 20. SkippedReason skipped_reason
+        v3.setSkippedReason(createEmptySkippedReason());
+        // 21. wireless.android.launchcontrol.AconfigFlags aconfig_flag_overrides
+        AconfigFlags flags = new AconfigFlags();
+        AconfigFlag flag = new AconfigFlag();
+        flag.setFlagPackage("");
+        flags.setAconfigFlags(ImmutableList.of(flag));
+        v3.setAconfigFlagOverrides(flags);
+
+        com.google.internal.android.testresults.ants.v4.TestResult v4 =
+                ConverterV3V4.toTestResultV4(v3);
+
+        com.google.internal.android.testresults.ants.v4.TestResult expectedV4 =
+                com.google.internal.android.testresults.ants.v4.TestResult.newBuilder()
+                        .setTestResultId("")
+                        .setWorkUnitId("")
+                        .setInvocationId("")
+                        .setTestIdentifier(com.google.internal.android.testresults.ants.v4.TestIdentifier.getDefaultInstance())
+                        .setTestStatus(com.google.internal.android.testresults.ants.v4.TestStatus.TEST_STATUS_UNSPECIFIED)
+                        .setDebugInfo(com.google.internal.android.testresults.ants.v4.DebugInfo.getDefaultInstance())
+                        .setTiming(com.google.internal.android.testresults.ants.v4.Timing.getDefaultInstance())
+                        .addProperties(com.google.internal.android.testresults.ants.v4.Property.getDefaultInstance())
+                        .setUrl("")
+                        .setRevision("")
+                        .setMetrics(
+                                com.google.internal.android.testresults.ants.v4.Metrics.newBuilder()
+                                        .addMetricGroups(com.google.internal.android.testresults.ants.v4.MetricGroup.getDefaultInstance()))
+                        .setAttemptNumber(0)
+                        .setRunNumber(0)
+                        .setAggregationDetail(com.google.internal.android.testresults.ants.v4.AggregationDetail.getDefaultInstance())
+                        .setTestIdentifierId("")
+                        .setTestDefinitionId("")
+                        .setFlakyTestCases(0L)
+                        .setParentTestIdentifierId("")
+                        .setFlakyModules(0)
+                        .setSkippedReason(com.google.internal.android.testresults.ants.v4.SkippedReason.getDefaultInstance())
+                        .setAconfigFlagOverrides(
+                                com.google.internal.android.testresults.ants.v4.AconfigFlags.newBuilder()
+                                        .addAconfigFlags(
+                                                com.google.internal.android.testresults.ants.v4.AconfigFlag.newBuilder()
+                                                        .setFlagPackage("")))
+                        .build();
+
+        assertEquals(expectedV4, v4);
+
+        TestResult convertedV3 = ConverterV3V4.toTestResultV3(v4);
+
+        // Verify V4 to V3 round-trips correctly.
+        assertEquals(v3, convertedV3);
+    }
+
+    // ==========================================================
+    // TestIdentifier Tests (Proto3)
+    // ==========================================================
+
+    @Test
+    public void testTestIdentifier_roundTrip() {
+        TestIdentifier ti = new TestIdentifier();
+        // 1. string module
+        ti.setModule("my-module");
+        // 2. repeated Property module_parameters
+        Property param1 = createEmptyProperty();
+        param1.setName("param1");
+        ti.setModuleParameters(ImmutableList.of(param1));
+        // 3. string test_class
+        ti.setTestClass("com.android.MyTest");
+        // 4. string method
+        ti.setMethod("testMethod");
+        // 5. repeated Property method_parameters
+        Property param2 = createEmptyProperty();
+        param2.setName("param2");
+        ti.setMethodParameters(ImmutableList.of(param2));
+
+        TestIdentifier convertedV3 = ConverterV3V4.toTestIdentifierV3(
+                ConverterV3V4.toTestIdentifierV4(ti));
+
+        assertEquals(ti, convertedV3);
+    }
+
+    @Test
+    public void testTestIdentifier_emptyRoundTrip() {
+        TestIdentifier ti = createEmptyTestIdentifier();
+        // 2. repeated Property module_parameters
+        ti.setModuleParameters(ImmutableList.of(createEmptyProperty()));
+        // 5. repeated Property method_parameters
+        ti.setMethodParameters(ImmutableList.of(createEmptyProperty()));
+
+        com.google.internal.android.testresults.ants.v4.TestIdentifier v4 =
+                ConverterV3V4.toTestIdentifierV4(ti);
+
+        com.google.internal.android.testresults.ants.v4.TestIdentifier expectedV4 =
+                com.google.internal.android.testresults.ants.v4.TestIdentifier.newBuilder()
+                        .addModuleParameters(com.google.internal.android.testresults.ants.v4.Property.getDefaultInstance())
+                        .addMethodParameters(com.google.internal.android.testresults.ants.v4.Property.getDefaultInstance())
+                        .build();
+
+        assertEquals(expectedV4, v4);
+
+        TestIdentifier convertedV3 = ConverterV3V4.toTestIdentifierV3(v4);
+
+        assertEquals(ti, convertedV3);
+    }
+
+    // ==========================================================
+    // AggregationDetail Tests (Proto3)
+    // ==========================================================
+
+    @Test
+    public void testAggregationDetail_roundTrip() {
+        AggregationDetail detail = new AggregationDetail();
+        // 1. AggregationLevel aggregation_level
+        detail.setAggregationLevel("invocation");
+        // 2. repeated StatusAggregation status_aggregation
+        StatusAggregation sa = createEmptyStatusAggregation();
+        sa.setStatus(TestStatus.TEST_ERROR.toString());
+        sa.setNum(3L);
+        detail.set("statusAggregation", ImmutableList.of(sa));
+        // 3. int64 module_errors
+        detail.setModuleErrors(4L);
+
+        AggregationDetail convertedV3 = ConverterV3V4.toAggregationDetailV3(
+                ConverterV3V4.toAggregationDetailV4(detail));
+
+        assertEquals(detail, convertedV3);
+    }
+
+    @Test
+    public void testAggregationDetail_emptyRoundTrip() {
+        AggregationDetail detail = createEmptyAggregationDetail();
+        // 2. repeated StatusAggregation status_aggregation
+        StatusAggregation sa = createEmptyStatusAggregation();
+        detail.set("statusAggregation", ImmutableList.of(sa));
+
+        com.google.internal.android.testresults.ants.v4.AggregationDetail v4 =
+                ConverterV3V4.toAggregationDetailV4(detail);
+
+        com.google.internal.android.testresults.ants.v4.AggregationDetail expectedV4 =
+                com.google.internal.android.testresults.ants.v4.AggregationDetail.newBuilder()
+                        .addStatusAggregation(com.google.internal.android.testresults.ants.v4.StatusAggregation.getDefaultInstance())
+                        .build();
+
+        assertEquals(expectedV4, v4);
+
+        AggregationDetail convertedV3 = ConverterV3V4.toAggregationDetailV3(v4);
+
+        assertEquals(detail, convertedV3);
+    }
+
+    // ==========================================================
+    // StatusAggregation Tests (Proto3)
+    // ==========================================================
+
+    @Test
+    public void testStatusAggregation_roundTrip() {
+        StatusAggregation sa = new StatusAggregation();
+        // 1. TestStatus status
+        sa.setStatus("ignored");
+        // 2. int64 num
+        sa.setNum(10L);
+
+        StatusAggregation convertedV3 = ConverterV3V4.toStatusAggregationV3(
+                ConverterV3V4.toStatusAggregationV4(sa));
+
+        assertEquals(sa, convertedV3);
+    }
+
+    @Test
+    public void testStatusAggregation_emptyRoundTrip() {
+        StatusAggregation sa = createEmptyStatusAggregation();
+
+        com.google.internal.android.testresults.ants.v4.StatusAggregation v4 =
+                ConverterV3V4.toStatusAggregationV4(sa);
+
+        assertEquals(
+                com.google.internal.android.testresults.ants.v4.StatusAggregation.getDefaultInstance(),
+                v4);
+
+        StatusAggregation convertedV3 = ConverterV3V4.toStatusAggregationV3(v4);
+
+        assertEquals(sa, convertedV3);
+    }
+
+    // ==========================================================
+    // Helper Creators for Proto3 Empty Objects
+    // These helpers initialize standard primitive fields of proto3 objects
+    // to their default empty values (strings to "", numbers to 0) so they
+    // match the V4-to-V3 roundtrip conversion behavior exactly.
+    // ==========================================================
+
     private static Invocation createEmptyInvocation() {
         Invocation inv = new Invocation();
         inv.setInvocationId("");
@@ -1133,6 +1438,24 @@ public final class ConverterV3V4Test {
         wu.setChildRunNumber(0);
         wu.setChildAttemptNumber(0);
         return wu;
+    }
+
+    private static TestResult createEmptyTestResult() {
+        TestResult tr = new TestResult();
+        tr.setTestResultId("");
+        tr.setWorkUnitId("");
+        tr.setInvocationId("");
+        tr.setTestStatus("unspecified");
+        tr.setUrl("");
+        tr.setRevision("");
+        tr.setAttemptNumber(0);
+        tr.setRunNumber(0);
+        tr.setTestIdentifierId("");
+        tr.setTestDefinitionId("");
+        tr.setFlakyTestCases(0L);
+        tr.setParentTestIdentifierId("");
+        tr.setFlakyModules(0);
+        return tr;
     }
 
     private static Property createEmptyProperty() {
@@ -1215,4 +1538,25 @@ public final class ConverterV3V4Test {
         return skip;
     }
 
+    private static TestIdentifier createEmptyTestIdentifier() {
+        TestIdentifier ti = new TestIdentifier();
+        ti.setModule("");
+        ti.setTestClass("");
+        ti.setMethod("");
+        return ti;
+    }
+
+    private static AggregationDetail createEmptyAggregationDetail() {
+        AggregationDetail detail = new AggregationDetail();
+        detail.setAggregationLevel("unspecified");
+        detail.setModuleErrors(0L);
+        return detail;
+    }
+
+    private static StatusAggregation createEmptyStatusAggregation() {
+        StatusAggregation sa = new StatusAggregation();
+        sa.setStatus("unspecified");
+        sa.setNum(0L);
+        return sa;
+    }
 }
