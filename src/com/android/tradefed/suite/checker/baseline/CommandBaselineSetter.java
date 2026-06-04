@@ -22,26 +22,37 @@ import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /** A common setter to handle device baseline settings via adb shell commands. */
 public class CommandBaselineSetter extends DeviceBaselineSetter {
 
-    private final String mCommand;
+    private final List<String> mCommands;
 
     public CommandBaselineSetter(JSONObject object, String name) throws JSONException {
         super(object, name);
-        mCommand = object.getString("command");
+        JSONArray jsonArray = object.getJSONArray("commands");
+        mCommands = new ArrayList<>();
+        for (int i = 0; i < jsonArray.length(); i++) {
+            mCommands.add(jsonArray.getString(i));
+        }
     }
 
     @Override
     public boolean setBaseline(ITestDevice mDevice) throws DeviceNotAvailableException {
-        CommandResult result = mDevice.executeShellV2Command(mCommand);
-        if (CommandStatus.SUCCESS.equals(result.getStatus())) {
-            CLog.d("%s returns %s", mCommand, result.getStdout());
-            return true;
+        for (String command : mCommands) {
+            CommandResult result = mDevice.executeShellV2Command(command);
+            if (CommandStatus.SUCCESS.equals(result.getStatus())) {
+                CLog.d("%s returns %s", command, result.getStdout());
+            } else {
+                return false;
+            }
         }
-        return false;
+        return true;
     }
 }

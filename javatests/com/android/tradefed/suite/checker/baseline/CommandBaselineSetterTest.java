@@ -41,7 +41,8 @@ public final class CommandBaselineSetterTest {
     private CommandBaselineSetter mSetter;
     private JSONObject mJsonObject;
     private static final String SETTING_NAME = "test";
-    private static final String SETTING_STRING = "{\"command\": \"input keyevent KEYCODE_HOME\"}";
+    private static final String SETTING_STRING =
+            "{\"commands\": [\"input keyevent KEYCODE_HOME\", \"input keyevent KEYCODE_BACK\"]}";
 
     @Before
     public void setup() throws Exception {
@@ -52,7 +53,7 @@ public final class CommandBaselineSetterTest {
 
     @Test
     public void commandDeviceBaselineSetter_noCommandField_throwsException() throws Exception {
-        mJsonObject.remove("command");
+        mJsonObject.remove("commands");
         assertThrows(
                 JSONException.class, () -> new CommandBaselineSetter(mJsonObject, SETTING_NAME));
     }
@@ -62,6 +63,8 @@ public final class CommandBaselineSetterTest {
     public void setBaseline_setSucceeds_returnTrue() throws Exception {
         when(mMockDevice.executeShellV2Command("input keyevent KEYCODE_HOME"))
                 .thenReturn(new CommandResult(CommandStatus.SUCCESS));
+        when(mMockDevice.executeShellV2Command("input keyevent KEYCODE_BACK"))
+                .thenReturn(new CommandResult(CommandStatus.SUCCESS));
         assertTrue(mSetter.setBaseline(mMockDevice));
     }
 
@@ -69,6 +72,8 @@ public final class CommandBaselineSetterTest {
     @Test
     public void setBaseline_setFails_returnFalse() throws Exception {
         when(mMockDevice.executeShellV2Command("input keyevent KEYCODE_HOME"))
+                .thenReturn(new CommandResult(CommandStatus.SUCCESS));
+        when(mMockDevice.executeShellV2Command("input keyevent KEYCODE_BACK"))
                 .thenReturn(new CommandResult(CommandStatus.FAILED));
         assertFalse(mSetter.setBaseline(mMockDevice));
     }
