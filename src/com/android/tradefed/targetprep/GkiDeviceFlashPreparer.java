@@ -380,11 +380,12 @@ public class GkiDeviceFlashPreparer extends BaseTargetPreparer implements ILabPr
         device.rebootIntoBootloader();
         if (mShouldWipeDeviceBeforeFlash) {
             executeFastbootCmd(device, "-w");
+            getRunUtil().sleep(STATE_STABLIZATION_WAIT_TIME);
         }
         if (mShouldDisableOemVerity) {
             // Run oem disable-verity command at best effort
             try {
-                executeFastbootCmd(device, "oem disable-verity");
+                executeFastbootCmd(device, "oem", "disable-verity");
             } catch (TargetSetupError e) {
                 CLog.w("fastboot oem disable-verity is not supported");
             }
@@ -392,13 +393,22 @@ public class GkiDeviceFlashPreparer extends BaseTargetPreparer implements ILabPr
         if (mShouldDisableVerification) {
             // Run fastboot oem disable-verification command at best effort
             try {
-                executeFastbootCmd(device, "oem disable-verification");
+                executeFastbootCmd(device, "oem", "disable-verification");
             } catch (TargetSetupError e) {
                 // fastboot oem disable-verification is not supported
                 CLog.w("fastboot oem disable-verification is not supported");
                 if (!mFlashOptions.contains("--disable-verification")) {
                     mFlashOptions.add("--disable-verification");
                 }
+            }
+        }
+
+        // Run additional fastboot command
+        for (String cmd : mFastbootCommands) {
+            try {
+                executeFastbootCmd(device, cmd.split("\\s+"));
+            } catch (TargetSetupError e) {
+                CLog.w("fastboot command %s is not supported", cmd);
             }
         }
 
@@ -414,15 +424,6 @@ public class GkiDeviceFlashPreparer extends BaseTargetPreparer implements ILabPr
         try {
             if (mFlashLogicalPartitionFirst) {
                 flashLogicalPartitions(device, buildInfo, tmpDir);
-            }
-
-            // Run additional fastboot command
-            for (String cmd : mFastbootCommands) {
-                try {
-                    executeFastbootCmd(device, cmd);
-                } catch (TargetSetupError e) {
-                    CLog.w("fastboot command %s is not supported", cmd);
-                }
             }
 
             executeFastbootCmd(device, "flash", "boot", mBootImg.getAbsolutePath());
@@ -538,7 +539,7 @@ public class GkiDeviceFlashPreparer extends BaseTargetPreparer implements ILabPr
             // Run additional fastbootd command
             for (String cmd : mFastbootdCommands) {
                 try {
-                    executeFastbootCmd(device, cmd);
+                    executeFastbootCmd(device, cmd.split("\\s+"));
                 } catch (TargetSetupError e) {
                     CLog.w("fastbootd command %s is not supported", cmd);
                 }

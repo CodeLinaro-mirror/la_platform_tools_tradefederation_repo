@@ -650,7 +650,7 @@ public class GkiDeviceFlashPreparerTest {
         verify(mMockDevice).waitForSnapuserd(eq(SnapuserdWaitPhase.BLOCK_BEFORE_RELEASING));
         verify(mMockRunUtil).allowInterrupt(false);
         verify(mMockRunUtil).allowInterrupt(true);
-        verify(mMockRunUtil).sleep(anyLong());
+        verify(mMockRunUtil, times(2)).sleep(anyLong());
         verify(mMockDevice).rebootUntilOnline();
         verify(mMockDevice).setDate(null);
         verify(mMockDevice).waitForDeviceAvailable(anyLong());
@@ -672,8 +672,8 @@ public class GkiDeviceFlashPreparerTest {
         when(mMockDevice.executeLongFastbootCommand(
                         "flash", "boot", mBuildInfo.getFile("gki_boot.img").getAbsolutePath()))
                 .thenReturn(mSuccessResult);
-        when(mMockDevice.executeLongFastbootCommand("erase misc")).thenReturn(mSuccessResult);
-        when(mMockDevice.executeLongFastbootCommand("erase devinfo")).thenReturn(mSuccessResult);
+        when(mMockDevice.executeLongFastbootCommand("erase", "misc")).thenReturn(mSuccessResult);
+        when(mMockDevice.executeLongFastbootCommand("erase", "devinfo")).thenReturn(mSuccessResult);
 
         when(mMockDevice.enableAdbRoot()).thenReturn(Boolean.TRUE);
 
@@ -1075,14 +1075,14 @@ public class GkiDeviceFlashPreparerTest {
         when(mMockDevice.executeLongFastbootCommand(
                         "flash", "boot", mBuildInfo.getFile("gki_boot.img").getAbsolutePath()))
                 .thenReturn(mSuccessResult);
-        when(mMockDevice.executeLongFastbootCommand("getvar all")).thenReturn(mSuccessResult);
+        when(mMockDevice.executeLongFastbootCommand("getvar", "all")).thenReturn(mSuccessResult);
 
         when(mMockDevice.enableAdbRoot()).thenReturn(Boolean.TRUE);
 
         mPreparer.setUp(mTestInfo);
 
         verify(mMockDevice).rebootIntoFastbootd();
-        verify(mMockDevice).executeLongFastbootCommand("getvar all");
+        verify(mMockDevice).executeLongFastbootCommand("getvar", "all");
     }
 
     /* Verifies that preparer does not reboot device if post-reboot-device-into-user-space is false */
@@ -1117,7 +1117,7 @@ public class GkiDeviceFlashPreparerTest {
         mOptionSetter.setOptionValue("oem-disable-verity", "true");
 
         when(mMockDevice.getDeviceState()).thenReturn(TestDeviceState.ONLINE);
-        when(mMockDevice.executeLongFastbootCommand("oem disable-verity"))
+        when(mMockDevice.executeLongFastbootCommand("oem", "disable-verity"))
                 .thenReturn(mSuccessResult);
         when(mMockDevice.executeLongFastbootCommand(
                         "flash", "boot", mBuildInfo.getFile("gki_boot.img").getAbsolutePath()))
@@ -1127,7 +1127,7 @@ public class GkiDeviceFlashPreparerTest {
 
         mPreparer.setUp(mTestInfo);
 
-        verify(mMockDevice).executeLongFastbootCommand("oem disable-verity");
+        verify(mMockDevice).executeLongFastbootCommand("oem", "disable-verity");
     }
 
     /* Verifies that preparer can flash GKI boot image with disable-verification options */
@@ -1140,7 +1140,7 @@ public class GkiDeviceFlashPreparerTest {
         mOptionSetter.setOptionValue("disable-verification", "true");
 
         when(mMockDevice.getDeviceState()).thenReturn(TestDeviceState.ONLINE);
-        when(mMockDevice.executeLongFastbootCommand("oem disable-verification"))
+        when(mMockDevice.executeLongFastbootCommand("oem", "disable-verification"))
                 .thenReturn(mSuccessResult);
         when(mMockDevice.executeLongFastbootCommand(
                         "flash", "boot", mBuildInfo.getFile("gki_boot.img").getAbsolutePath()))
@@ -1150,7 +1150,7 @@ public class GkiDeviceFlashPreparerTest {
 
         mPreparer.setUp(mTestInfo);
 
-        verify(mMockDevice).executeLongFastbootCommand("oem disable-verification");
+        verify(mMockDevice).executeLongFastbootCommand("oem", "disable-verification");
     }
 
     /* Test validateKernelVersion with no gki-info.txt */
