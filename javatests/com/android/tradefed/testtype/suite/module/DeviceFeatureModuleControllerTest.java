@@ -47,7 +47,7 @@ public class DeviceFeatureModuleControllerTest {
 
     @Before
     public void setUp() {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         mController = new DeviceFeatureModuleController();
 

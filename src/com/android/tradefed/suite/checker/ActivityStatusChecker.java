@@ -23,7 +23,6 @@ import com.android.tradefed.result.ITestLoggerReceiver;
 import com.android.tradefed.result.InputStreamSource;
 import com.android.tradefed.result.LogDataType;
 import com.android.tradefed.suite.checker.StatusCheckerResult.CheckStatus;
-import com.android.tradefed.util.StreamUtil;
 
 /** Status checker for left over activities running at the end of a module. */
 public class ActivityStatusChecker implements ISystemStatusChecker, ITestLoggerReceiver {
@@ -57,11 +56,8 @@ public class ActivityStatusChecker implements ISystemStatusChecker, ITestLoggerR
             result.setStatus(CheckStatus.SUCCESS);
             return result;
         } else {
-            InputStreamSource screen = device.getScreenshot("JPEG");
-            try {
+            try (InputStreamSource screen = device.getScreenshot("JPEG")) {
                 mLogger.testLog("status_checker_front_activity", LogDataType.JPEG, screen);
-            } finally {
-                StreamUtil.cancel(screen);
             }
             // TODO: Add a step to return to home page, or refresh the device (reboot?)
             result.setStatus(CheckStatus.FAILED);

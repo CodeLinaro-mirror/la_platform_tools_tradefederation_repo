@@ -43,5 +43,16 @@ public interface ILogcatReceiver {
     public default InputStreamSource getLogcatData(int maxBytes, int offset) {
         return getLogcatData(maxBytes);
     }
+
+    /**
+     * Returns the current logcat buffer beginning from the given time.
+     *
+     * @param maxBytes The max size of the returned buffer
+     * @param startTime The time from where the logcat buffer will start.
+     * @return The logcat buffer starting at the offset.
+     */
+    public default InputStreamSource getLogcatData(int maxBytes, long startTime) {
+        return getLogcatData(maxBytes);
+    }
 }
 

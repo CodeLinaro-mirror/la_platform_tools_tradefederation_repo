@@ -17,19 +17,36 @@ package com.android.tradefed.util.avd;
 
 import com.android.tradefed.log.LogUtil.CLog;
 
+import com.google.android_cuttlefish.base.cvd.cuttlefish.host.commands.cvd.cli.parser.CvdConfig.EnvironmentSpecification;
 import com.google.gson.Gson;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.google.protobuf.util.JsonFormat;
 
 import java.io.IOException;
+import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.KeyManagementException;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
+import java.security.cert.X509Certificate;
 import java.util.List;
+import java.util.Map;
+
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLEngine;
+import javax.net.ssl.SSLParameters;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.X509ExtendedTrustManager;
 
 /**
- * Java implementation of Cuttlefish Host Orchestator API.
+ * Java implementation of Cuttlefish Host Orchestrator API.
  *
  * <p>- Endpoints:
  * https://github.com/google/android-cuttlefish/blob/main/frontend/src/host_orchestrator/orchestrator/controller.go#L56-L102
@@ -48,6 +65,21 @@ public class HostOrchestratorClient {
         public String group;
         public String name;
         public String status;
+    }
+
+    public static final class CreateCvdRequest {
+        public EnvironmentSpecification env_config;
+
+        CreateCvdRequest(EnvironmentSpecification specs) {
+            env_config = specs;
+        }
+
+        public String toJson() throws IOException {
+            String envConfigJson = JsonFormat.printer().print(env_config);
+            JsonObject root = new JsonObject();
+            root.add("env_config", JsonParser.parseString(envConfigJson));
+            return root.toString();
+        }
     }
 
     public static final class ListCvdsResponse {
@@ -70,6 +102,70 @@ public class HostOrchestratorClient {
         StartCVDRequest(String id) {
             snapshot_id = id;
         }
+    }
+
+    // https://github.com/google/android-cuttlefish/blob/613f81afb382cf7fb8b0d8793b9a4f0ab0986981/frontend/src/host_orchestrator/api/v1/messages.go#L176
+    public static final class DisplayAddRequest {
+
+        public int width;
+        public int height;
+        public int dpi;
+        public int refresh_rate_hz;
+
+        DisplayAddRequest(int width, int height, int dpi, int refreshRateHz) {
+            this.width = width;
+            this.height = height;
+            this.dpi = dpi;
+            this.refresh_rate_hz = refreshRateHz;
+        }
+    }
+
+    // https://github.com/google/android-cuttlefish/blob/613f81afb382cf7fb8b0d8793b9a4f0ab0986981/frontend/src/host_orchestrator/api/v1/messages.go#L183
+    public static final class DisplayAddResponse {
+
+        public int display_number;
+    }
+
+    // https://github.com/google/android-cuttlefish/blob/613f81afb382cf7fb8b0d8793b9a4f0ab0986981/frontend/src/host_orchestrator/api/v1/messages.go#L187
+    public static final class DisplayMode {
+        public List<Integer> windowed;
+    }
+
+    // https://github.com/google/android-cuttlefish/blob/613f81afb382cf7fb8b0d8793b9a4f0ab0986981/frontend/src/host_orchestrator/api/v1/messages.go#L191
+    public static final class Display {
+        public List<Integer> dpi;
+        public DisplayMode mode;
+        public int refresh_rate_hz;
+    }
+
+    // https://github.com/google/android-cuttlefish/blob/613f81afb382cf7fb8b0d8793b9a4f0ab0986981/frontend/src/host_orchestrator/api/v1/messages.go#L197
+    public static final class DisplayListResponse {
+        public Map<Integer, Display> displays;
+    }
+
+    // https://github.com/google/android-cuttlefish/blob/613f81afb382cf7fb8b0d8793b9a4f0ab0986981/frontend/src/host_orchestrator/api/v1/messages.go#L207
+    public static final class DisplayScreenshotResponse {
+        public String screenshot_bytes;
+        public String screenshot_mime_type;
+    }
+
+    public static HttpRequest buildCreateCvdRequest(String baseURL, CreateCvdRequest request)
+            throws IOException {
+        return buildCreateCvdRequest(baseURL, request, null);
+    }
+
+    public static HttpRequest buildCreateCvdRequest(
+            String baseURL, CreateCvdRequest request, String buildApiCreds) throws IOException {
+        String requestBodyJson = request.toJson();
+        CLog.i("Sending createCvd request to %s/cvds with payload: %s", baseURL, requestBodyJson);
+        java.net.http.HttpRequest.Builder builder =
+                HttpRequest.newBuilder()
+                        .uri(URI.create(String.format("%s/cvds", baseURL)))
+                        .POST(java.net.http.HttpRequest.BodyPublishers.ofString(requestBodyJson));
+        if (buildApiCreds != null) {
+            builder.header("X-Cutf-Host-Orchestrator-BuildAPI-Creds", buildApiCreds);
+        }
+        return builder.build();
     }
 
     public static HttpRequest buildListCvdsRequest(String baseURL) {
@@ -149,6 +245,47 @@ public class HostOrchestratorClient {
                 .build();
     }
 
+    // https://github.com/google/android-cuttlefish/blob/613f81afb382cf7fb8b0d8793b9a4f0ab0986981/frontend/src/host_orchestrator/orchestrator/controller.go#L91
+    public static HttpRequest buildDisplayAddRequest(
+            String baseURL, String group, String name, DisplayAddRequest request) {
+        return HttpRequest.newBuilder()
+                .uri(URI.create(String.format("%s/cvds/%s/%s/displays", baseURL, group, name)))
+                .POST(java.net.http.HttpRequest.BodyPublishers.ofString(new Gson().toJson(request)))
+                .build();
+    }
+
+    // https://github.com/google/android-cuttlefish/blob/613f81afb382cf7fb8b0d8793b9a4f0ab0986981/frontend/src/host_orchestrator/orchestrator/controller.go#L93
+    public static HttpRequest buildDisplayListRequest(String baseURL, String group, String name) {
+        return HttpRequest.newBuilder()
+                .uri(URI.create(String.format("%s/cvds/%s/%s/displays", baseURL, group, name)))
+                .build();
+    }
+
+    // https://github.com/google/android-cuttlefish/blob/613f81afb382cf7fb8b0d8793b9a4f0ab0986981/frontend/src/host_orchestrator/orchestrator/controller.go#L95
+    public static HttpRequest buildDisplayRemoveRequest(
+            String baseURL, String group, String name, int displayNumber) {
+        return HttpRequest.newBuilder()
+                .uri(
+                        URI.create(
+                                String.format(
+                                        "%s/cvds/%s/%s/displays/%d",
+                                        baseURL, group, name, displayNumber)))
+                .DELETE()
+                .build();
+    }
+
+    // https://github.com/google/android-cuttlefish/blob/613f81afb382cf7fb8b0d8793b9a4f0ab0986981/frontend/src/host_orchestrator/orchestrator/controller.go#L97
+    public static HttpRequest buildDisplayScreenshotRequest(
+            String baseURL, String group, String name, int displayNumber) {
+        return HttpRequest.newBuilder()
+                .uri(
+                        URI.create(
+                                String.format(
+                                        "%s/cvds/%s/%s/displays/%d/:screenshot",
+                                        baseURL, group, name, displayNumber)))
+                .build();
+    }
+
     public static interface IHoHttpClient {
         HttpResponse<String> send(HttpRequest request)
                 throws IOException, InterruptedException, ErrorResponseException;
@@ -161,7 +298,67 @@ public class HostOrchestratorClient {
         private final HttpClient mClient;
 
         public HoHttpClient() {
-            mClient = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).build();
+            this(true);
+        }
+
+        public HoHttpClient(boolean insecure) {
+            HttpClient.Builder builder =
+                    HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL);
+            if (insecure) {
+                try {
+                    TrustManager[] trustAllCerts =
+                            new TrustManager[] {
+                                new X509ExtendedTrustManager() {
+                                    @Override
+                                    public X509Certificate[] getAcceptedIssuers() {
+                                        return new X509Certificate[0];
+                                    }
+
+                                    @Override
+                                    public void checkClientTrusted(
+                                            X509Certificate[] certs, String authType) {}
+
+                                    @Override
+                                    public void checkServerTrusted(
+                                            X509Certificate[] certs, String authType) {}
+
+                                    @Override
+                                    public void checkClientTrusted(
+                                            X509Certificate[] certs,
+                                            String authType,
+                                            Socket socket) {}
+
+                                    @Override
+                                    public void checkServerTrusted(
+                                            X509Certificate[] certs,
+                                            String authType,
+                                            Socket socket) {}
+
+                                    @Override
+                                    public void checkClientTrusted(
+                                            X509Certificate[] certs,
+                                            String authType,
+                                            SSLEngine engine) {}
+
+                                    @Override
+                                    public void checkServerTrusted(
+                                            X509Certificate[] certs,
+                                            String authType,
+                                            SSLEngine engine) {}
+                                }
+                            };
+                    SSLContext sslContext = SSLContext.getInstance("TLS");
+                    sslContext.init(null, trustAllCerts, new SecureRandom());
+                    builder.sslContext(sslContext);
+
+                    SSLParameters sslParams = new SSLParameters();
+                    sslParams.setEndpointIdentificationAlgorithm("");
+                    builder.sslParameters(sslParams);
+                } catch (NoSuchAlgorithmException | KeyManagementException e) {
+                    CLog.e("Failed to initialize insecure SSLContext for Host Orchestrator: %s", e);
+                }
+            }
+            mClient = builder.build();
         }
 
         @Override
@@ -213,7 +410,13 @@ public class HostOrchestratorClient {
             throws IOException, InterruptedException, ErrorResponseException {
         HttpResponse<Path> res = client.send(request, dst);
         if (res.statusCode() != 200) {
-            throw new ErrorResponseException(res.statusCode(), "");
+            String errorBody = "";
+            try {
+                errorBody = Files.readString(dst);
+            } catch (IOException e) {
+                // ignore
+            }
+            throw new ErrorResponseException(res.statusCode(), errorBody);
         }
         CLog.i("Response body for \"%s\" successfully saved to \"%s\"", request.uri(), dst);
     }

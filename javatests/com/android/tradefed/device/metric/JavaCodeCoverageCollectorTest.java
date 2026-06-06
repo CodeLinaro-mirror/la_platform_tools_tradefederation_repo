@@ -24,6 +24,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.inOrder;
@@ -373,10 +374,17 @@ public class JavaCodeCoverageCollectorTest {
         mCodeCoverageCollector.testRunEnded(ELAPSED_TIME, TfMetricProtoUtil.upgradeConvert(metric));
 
         // Verify the correct files were deleted and some files were not deleted.
-        verify(mMockDevice).deleteFile(coverageFileList.get(0));
-        verify(mMockDevice).deleteFile(coverageFileList.get(1));
-        verify(mMockDevice, never()).deleteFile(coverageFileList.get(2));
-        verify(mMockDevice).deleteFile(coverageFileList.get(3));
+        ArgumentCaptor<String> shellCommandCaptor = ArgumentCaptor.forClass(String.class);
+        verify(mMockDevice, atLeastOnce()).executeShellCommand(shellCommandCaptor.capture());
+
+        String deleteCommand = shellCommandCaptor.getAllValues().stream()
+                .filter(cmd -> cmd.contains("rm -rf"))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("Delete command not found"));
+        assertThat(deleteCommand).contains(coverageFileList.get(0));
+        assertThat(deleteCommand).contains(coverageFileList.get(1));
+        assertThat(deleteCommand).doesNotContain(coverageFileList.get(2));
+        assertThat(deleteCommand).contains(coverageFileList.get(3));
     }
 
     @Test
@@ -566,6 +574,45 @@ public class JavaCodeCoverageCollectorTest {
         assertThat(execData.contains(vmName(JavaCodeCoverageCollectorTest.class))).isTrue();
         assertThat(getProbes(JavaCodeCoverageCollectorTest.class, execData))
                 .isEqualTo(partiallyCovered);
+    }
+
+    @Test
+    public void testMerge_onlyInvalidFiles_logsEmptyCoverage() throws Exception {
+        // Verifies that when merging a set of only invalid coverage files, the process completes
+        // without crashing and logs a single, empty merged coverage file.
+        enableJavaCoverage();
+        mCoverageOptionsSetter.setOptionValue("merge-coverage", "true");
+
+        doReturn("").when(mMockDevice).executeShellCommand(anyString());
+
+        // Create a tarball with only invalid measurements.
+        ByteString invalidMeasurement1 =
+                ByteString.copyFromUtf8("This is not a coverage measurement.");
+        ByteString invalidMeasurement2 = ByteString.EMPTY; // An empty file
+        File tarGz =
+                createTarGz(
+                        ImmutableMap.of(
+                                "InvalidMeasurement1.ec",
+                                invalidMeasurement1,
+                                "InvalidMeasurement2.ec",
+                                invalidMeasurement2));
+        returnFileContentsOnShellCommand(mMockDevice, tarGz);
+
+        // Simulate a test run.
+        mCodeCoverageCollector.init(mMockContext, mFakeListener);
+        mCodeCoverageCollector.testRunStarted(RUN_NAME, TEST_COUNT);
+        mCodeCoverageCollector.testRunEnded(ELAPSED_TIME, new HashMap<String, Metric>());
+
+        // Verify that a single, empty merged file is logged.
+        ArgumentCaptor<ByteString> stream = ArgumentCaptor.forClass(ByteString.class);
+        verify(mFakeListener).testLog(anyString(), eq(LogDataType.COVERAGE), stream.capture());
+
+        // Validate the logged coverage data is empty.
+        ExecFileLoader execFileLoader = new ExecFileLoader();
+        execFileLoader.load(stream.getValue().newInput());
+
+        ExecutionDataStore execData = execFileLoader.getExecutionDataStore();
+        assertThat(execData.getContents()).isEmpty();
     }
 
     @Test

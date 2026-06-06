@@ -54,7 +54,6 @@ import com.android.tradefed.testtype.DeviceJUnit4ClassRunner.TestLogData;
 import com.android.tradefed.testtype.DeviceJUnit4ClassRunner.TestMetrics;
 import com.android.tradefed.testtype.junit4.AfterClassWithInfo;
 import com.android.tradefed.testtype.junit4.BeforeClassWithInfo;
-import com.android.tradefed.util.StreamUtil;
 import com.android.tradefed.util.proto.TfMetricProtoUtil;
 
 import com.google.common.collect.ImmutableMap;
@@ -252,19 +251,19 @@ public class HostTestTest {
         @Rule public TestLogData logs = new TestLogData();
 
         @org.junit.Test
-        public void testPass1() {
-            ByteArrayInputStreamSource source = new ByteArrayInputStreamSource("test".getBytes());
-            logs.addTestLog("TEST", LogDataType.TEXT, source);
-            // Always cancel streams.
-            StreamUtil.cancel(source);
+        public void testPass1() throws Exception {
+            try (ByteArrayInputStreamSource source =
+                    new ByteArrayInputStreamSource("test".getBytes())) {
+                logs.addTestLog("TEST", LogDataType.TEXT, source);
+            }
         }
 
         @org.junit.Test
-        public void testPass2() {
-            ByteArrayInputStreamSource source = new ByteArrayInputStreamSource("test2".getBytes());
-            logs.addTestLog("TEST2", LogDataType.TEXT, source);
-            // Always cancel streams.
-            StreamUtil.cancel(source);
+        public void testPass2() throws Exception {
+            try (ByteArrayInputStreamSource source =
+                    new ByteArrayInputStreamSource("test2".getBytes())) {
+                logs.addTestLog("TEST2", LogDataType.TEXT, source);
+            }
         }
     }
 
@@ -612,7 +611,7 @@ public class HostTestTest {
 
     @Before
     public void setUp() throws Exception {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         mMockResolver = Mockito.mock(IRemoteFileResolver.class);
         mHostTest = new TestableHostTest(mMockResolver);

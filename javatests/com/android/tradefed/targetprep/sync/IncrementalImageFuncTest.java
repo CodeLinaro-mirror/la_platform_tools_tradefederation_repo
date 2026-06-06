@@ -30,7 +30,7 @@ import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.RunUtil;
-import com.android.tradefed.util.ZipUtil2;
+import com.android.tradefed.util.ZipUtil;
 import com.android.tradefed.util.executor.ParallelDeviceExecutor;
 import com.android.tradefed.util.image.IncrementalImageUtil;
 
@@ -110,7 +110,7 @@ public class IncrementalImageFuncTest extends BaseHostJUnit4Test {
                         SnapuserdWaitPhase.BLOCK_AFTER_UPDATE,
                         null);
         try {
-            updateUtil.updateDevice(null, null);
+            updateUtil.updateDevice(null, null, null);
 
             String afterMountBuildId = getDevice().getBuildId();
             CLog.d(
@@ -131,9 +131,9 @@ public class IncrementalImageFuncTest extends BaseHostJUnit4Test {
 
         File blockCompare = getCreateSnapshot();
         File srcImage = getBuild().getFile("src-image");
-        File srcDirectory = ZipUtil2.extractZipToTemp(srcImage, "incremental_src");
+        File srcDirectory = ZipUtil.extractZipToTemp(srcImage, "incremental_src");
         File targetImage = getBuild().getFile("target-image");
-        File targetDirectory = ZipUtil2.extractZipToTemp(targetImage, "incremental_target");
+        File targetDirectory = ZipUtil.extractZipToTemp(targetImage, "incremental_target");
 
         File workDir = FileUtil.createTempDir("block_compare_workdir");
         try (CloseableTraceScope e2e = new CloseableTraceScope("end_to_end_update")) {
@@ -281,7 +281,7 @@ public class IncrementalImageFuncTest extends BaseHostJUnit4Test {
         if (createSnapshotZip == null) {
             throw new RuntimeException("Cannot find create_snapshot.zip");
         }
-        File destDir = ZipUtil2.extractZipToTemp(createSnapshotZip, "create_snapshot");
+        File destDir = ZipUtil.extractZipToTemp(createSnapshotZip, "create_snapshot");
         File snapshot = FileUtil.findFile(destDir, "create_snapshot");
         FileUtil.chmodGroupRWX(snapshot);
         return snapshot;
@@ -292,7 +292,7 @@ public class IncrementalImageFuncTest extends BaseHostJUnit4Test {
         if (inspectZip == null) {
             return;
         }
-        File destDir = ZipUtil2.extractZipToTemp(inspectZip, "inspect_cow_unzip");
+        File destDir = ZipUtil.extractZipToTemp(inspectZip, "inspect_cow_unzip");
         File inspect = FileUtil.findFile(destDir, "inspect_cow");
         FileUtil.chmodGroupRWX(inspect);
         IRunUtil runUtil = new RunUtil();

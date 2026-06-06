@@ -16,18 +16,34 @@
 
 package com.android.tradefed.postprocessor;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.MockitoAnnotations.initMocks;
 
 import com.android.tradefed.config.ConfigurationException;
 import com.android.tradefed.config.OptionSetter;
+import com.android.tradefed.dimensional_metrics.proto.DimensionalMetrics.Dimension;
+import com.android.tradefed.dimensional_metrics.proto.DimensionalMetrics.DimensionalMetric;
+import com.android.tradefed.dimensional_metrics.proto.DimensionalMetrics.MetricRecord;
+import com.android.tradefed.dimensional_metrics.proto.DimensionalMetrics.MetricReport;
+import com.android.tradefed.dimensional_metrics.proto.DimensionalMetrics.Polarity;
+import com.android.tradefed.dimensional_metrics.proto.DimensionalMetrics.RawValues;
+import com.android.tradefed.dimensional_metrics.proto.DimensionalMetrics.Source;
+import com.android.tradefed.dimensional_metrics.proto.DimensionalMetrics.TestIdentifier;
+import com.android.tradefed.dimensional_metrics.proto.DimensionalMetrics.TestMetricResult;
+import com.android.tradefed.dimensional_metrics.proto.DimensionalMetrics.Unit;
+import com.android.tradefed.dimensional_metrics.proto.DimensionalMetrics.Value;
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.metrics.proto.MetricMeasurement.DataType;
 import com.android.tradefed.metrics.proto.MetricMeasurement.Metric;
 import com.android.tradefed.postprocessor.PerfettoGenericPostProcessor.METRIC_FILE_FORMAT;
 import com.android.tradefed.result.ITestInvocationListener;
+import com.android.tradefed.result.InputStreamSource;
 import com.android.tradefed.result.LogDataType;
 import com.android.tradefed.result.LogFile;
 import com.android.tradefed.result.TestDescription;
@@ -48,10 +64,11 @@ import perfetto.protos.PerfettoMergedMetrics.TraceMetrics;
 
 import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
-import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -69,6 +86,10 @@ public class PerfettoGenericPostProcessorTest {
     private static final String PREFIX_OPTION_VALUE = "metric-perfetto";
     private static final String INDEX_OPTION = "perfetto-indexed-list-field";
     private static final String KEY_PREFIX_OPTION = "perfetto-prefix-key-field";
+    private static final String INNER_MSG_KEY_PREFIX_OPTION =
+            "perfetto-prefix-inner-message-key-field";
+    private static final String INDEXED_DUPLICATE_KEYS_OPTION =
+            "perfetto-indexed-duplicate-keys-field";
     private static final String REGEX_OPTION_VALUE = "perfetto-metric-filter-regex";
     private static final String ALL_METRICS_OPTION = "perfetto-include-all-metrics";
     private static final String ALL_METRICS_PREFIX_OPTION = "perfetto-all-metric-prefix";
@@ -76,6 +97,7 @@ public class PerfettoGenericPostProcessorTest {
     private static final String FILE_FORMAT_OPTION = "trace-processor-output-format";
     private static final String ALTERNATIVE_PARSE_FORMAT_OPTION =
             "perfetto-alternative-parse-format";
+    private static final String SKIP_MESSAGE_FIELD_OPTION = "perfetto-skip-message-field";
 
     File perfettoMetricProtoFile = null;
     File perfettoV2MetricProtoFile = null;
@@ -260,15 +282,85 @@ public class PerfettoGenericPostProcessorTest {
                 27938816);
     }
 
-    /**
-     * Test metrics count and metrics without indexing. In case of app startup metrics startup
-     * messages for same package name will be overridden without indexing.
-     */
+    /** Test Wattson metrics with indexing and inner message key field. */
     @Test
-    public void testParsingWithoutIndexing() throws ConfigurationException, IOException {
-        setupPerfettoMetricFile(METRIC_FILE_FORMAT.text, true, true);
+    public void testWattsonMetrics_withIndexingDuplicates()
+            throws ConfigurationException, IOException {
+        testWattsonMetrics(true);
+    }
+
+    /** Test Wattson metrics with indexing and inner message key field. */
+    @Test
+    public void testWattsonMetrics_withoutIndexingDuplicates()
+            throws ConfigurationException, IOException {
+        testWattsonMetrics(false);
+    }
+
+    private void testWattsonMetrics(boolean indexing) throws ConfigurationException, IOException {
+        String wattsonContent =
+                "wattson_atrace_apps_rails {\n"
+                        + "  metric_version: 4\n"
+                        + "  power_model_version: 1\n"
+                        + "  is_crude_estimate: 0\n"
+                        + "  period_info {\n"
+                        + "    period_id: 1\n"
+                        + "    period_name: \"SPLASHSCREEN_EXIT_ANIM\"\n"
+                        + "    period_dur: 275232056\n"
+                        + "    cpu_subsystem {\n"
+                        + "      estimated_mw: 5640\n"
+                        + "      estimated_mws: 1552\n"
+                        + "    }\n"
+                        + "  }\n"
+                        + "  period_info {\n"
+                        + "    period_id: 2\n"
+                        + "    period_name: \"LAUNCHER_APP_CLOSE_TO_HOME\"\n"
+                        + "    period_dur: 992449015\n"
+                        + "    cpu_subsystem {\n"
+                        + "      estimated_mw: 1683\n"
+                        + "      estimated_mws: 1671\n"
+                        + "      }\n"
+                        + "  }\n"
+                        + "  period_info {\n"
+                        + "    period_id: 3\n"
+                        + "    period_name: \"SPLASHSCREEN_EXIT_ANIM\"\n"
+                        + "    period_dur: 281844035\n"
+                        + "    cpu_subsystem {\n"
+                        + "      estimated_mw: 822\n"
+                        + "      estimated_mws: 231\n"
+                        + "    }\n"
+                        + "  }\n"
+                        + "}";
+        FileWriter fileWriter = null;
+        try {
+            perfettoMetricProtoFile = FileUtil.createTempFile("wattson_perfetto", "");
+            fileWriter = new FileWriter(perfettoMetricProtoFile);
+            fileWriter.write(wattsonContent);
+        } finally {
+            if (fileWriter != null) {
+                fileWriter.close();
+            }
+        }
+
+        if (indexing) {
+            mOptionSetter.setOptionValue(INDEXED_DUPLICATE_KEYS_OPTION, "true");
+        }
         mOptionSetter.setOptionValue(PREFIX_OPTION, PREFIX_OPTION_VALUE);
-        mOptionSetter.setOptionValue(ALL_METRICS_OPTION, "true");
+        mOptionSetter.setOptionValue(
+                KEY_PREFIX_OPTION, "perfetto.protos.AndroidWattsonEstimateInfo.period_name");
+        mOptionSetter.setOptionValue(
+                REGEX_OPTION_VALUE,
+                "wattson_atrace_apps_rails-period_info-period_name-*.*-cpu_subsystem-estimated_mw-*.*");
+        mOptionSetter.setOptionValue(
+                REGEX_OPTION_VALUE,
+                "wattson_atrace_apps_rails-period_info-period_name-*.*-cpu_subsystem-estimated_mws-*.*");
+        mOptionSetter.setOptionValue(
+                REGEX_OPTION_VALUE,
+                "wattson_atrace_apps_rails-period_info-period_name-*.*-period_dur-*.*");
+        mOptionSetter.setOptionValue(
+                REPLACE_REGEX_OPTION,
+                "wattson_atrace_apps_rails-period_info-period_name-",
+                "wattson_apps_rails-name-");
+
         Map<String, LogFile> testLogs = new HashMap<>();
         testLogs.put(
                 PREFIX_OPTION_VALUE,
@@ -276,12 +368,65 @@ public class PerfettoGenericPostProcessorTest {
                         perfettoMetricProtoFile.getAbsolutePath(), "some.url", LogDataType.TEXTPB));
         Map<String, Metric.Builder> parsedMetrics =
                 mProcessor.processRunMetricsAndLogs(new HashMap<>(), testLogs);
-        assertMetricsContainString(parsedMetrics, "perfetto_android_startup-startup-startup_id", 2);
+
+        if (DEBUG) {
+            printOutputMetricsForDebug(parsedMetrics);
+        }
+
+        if (indexing) {
+            assertMetricsContainString(
+                    parsedMetrics,
+                    "perfetto_wattson_apps_rails-name-SPLASHSCREEN_EXIT_ANIM-cpu_subsystem-estimated_mw-1",
+                    5640.0);
+            assertMetricsContainString(
+                    parsedMetrics,
+                    "perfetto_wattson_apps_rails-name-SPLASHSCREEN_EXIT_ANIM-cpu_subsystem-estimated_mw-2",
+                    822.0);
+            assertMetricsContainString(
+                    parsedMetrics,
+                    "perfetto_wattson_apps_rails-name-SPLASHSCREEN_EXIT_ANIM-period_dur-1",
+                    275232056);
+            assertMetricsContainString(
+                    parsedMetrics,
+                    "perfetto_wattson_apps_rails-name-SPLASHSCREEN_EXIT_ANIM-period_dur-2",
+                    281844035);
+        } else {
+            // Without indexing, the last occurrence (period_id: 3) should overwrite the first
+            // (period_id: 1).
+            assertMetricsContainString(
+                    parsedMetrics,
+                    "perfetto_wattson_apps_rails-name-SPLASHSCREEN_EXIT_ANIM-cpu_subsystem-estimated_mw",
+                    822.0);
+            assertMetricsContainString(
+                    parsedMetrics,
+                    "perfetto_wattson_apps_rails-name-SPLASHSCREEN_EXIT_ANIM-period_dur",
+                    281844035);
+        }
+
         assertMetricsContainString(
                 parsedMetrics,
-                "perfetto_android_startup-startup-package_name-com.google."
-                        + "android.apps.nexuslauncher-to_first_frame-dur_ns",
-                53102401);
+                "perfetto_wattson_apps_rails-name-LAUNCHER_APP_CLOSE_TO_HOME-cpu_subsystem-estimated_mw",
+                1683.0);
+    }
+
+    /**
+     * Test metrics count and metrics without indexing. In case of app startup metrics startup
+     * messages for same package name will be overridden without indexing.
+     */
+    @Test
+    public void testParsingWithoutIndexingListsAndWithoutIndexingDuplicateKeys()
+            throws ConfigurationException, IOException {
+        testParsingStartupMetrics(false, false);
+    }
+
+    /**
+     * Test metrics count and metrics without indexing. In case of app startup metrics startup
+     * messages for same package name will be overridden without indexing.
+     */
+    @Test
+    public void testParsingWithoutIndexingListsAndWithIndexingDuplicateKeys()
+            throws ConfigurationException, IOException {
+        testParsingStartupMetrics(false, true);
     }
 
     /**
@@ -289,10 +434,32 @@ public class PerfettoGenericPostProcessorTest {
      * messages for same package name will not be overridden with indexing.
      */
     @Test
-    public void testParsingWithIndexing() throws ConfigurationException, IOException {
+    public void testParsingWithIndexingListsAndWithoutIndexingDuplicateKeys()
+            throws ConfigurationException, IOException {
+        testParsingStartupMetrics(true, false);
+    }
+
+    /**
+     * Test metrics count and metrics with indexing. In case of app startup metrics, startup
+     * messages for same package name will not be overridden with indexing.
+     */
+    @Test
+    public void testParsingWithIndexingListsAndWithIndexingDuplicateKeys()
+            throws ConfigurationException, IOException {
+        testParsingStartupMetrics(true, true);
+    }
+
+    private void testParsingStartupMetrics(boolean indexLists, boolean indexDuplicates)
+            throws ConfigurationException, IOException {
         setupPerfettoMetricFile(METRIC_FILE_FORMAT.text, true, true);
         mOptionSetter.setOptionValue(PREFIX_OPTION, PREFIX_OPTION_VALUE);
-        mOptionSetter.setOptionValue(INDEX_OPTION, "perfetto.protos.AndroidStartupMetric.startup");
+        if (indexLists) {
+            mOptionSetter.setOptionValue(
+                    INDEX_OPTION, "perfetto.protos.AndroidStartupMetric.startup");
+        }
+        if (indexDuplicates) {
+            mOptionSetter.setOptionValue(INDEXED_DUPLICATE_KEYS_OPTION, "true");
+        }
         mOptionSetter.setOptionValue(ALL_METRICS_OPTION, "true");
         Map<String, LogFile> testLogs = new HashMap<>();
         testLogs.put(
@@ -302,20 +469,55 @@ public class PerfettoGenericPostProcessorTest {
         Map<String, Metric.Builder> parsedMetrics =
                 mProcessor.processRunMetricsAndLogs(new HashMap<>(), testLogs);
 
-        assertMetricsContainString(
-                parsedMetrics, "perfetto_android_startup-startup-1-startup_id", 1);
-        assertMetricsContainString(
-                parsedMetrics,
-                "perfetto_android_startup-startup-1-package_name-com.google."
-                        + "android.apps.nexuslauncher-to_first_frame-dur_ns",
-                36175473);
-        assertMetricsContainString(
-                parsedMetrics, "perfetto_android_startup-startup-2-startup_id", 2);
-        assertMetricsContainString(
-                parsedMetrics,
-                "perfetto_android_startup-startup-2-package_name-com.google."
-                        + "android.apps.nexuslauncher-to_first_frame-dur_ns",
-                53102401);
+        if (indexLists) {
+            assertMetricsContainString(
+                    parsedMetrics, "perfetto_android_startup-startup-1-startup_id", 1);
+            assertMetricsContainString(
+                    parsedMetrics,
+                    "perfetto_android_startup-startup-1-package_name-com.google."
+                            + "android.apps.nexuslauncher-to_first_frame-dur_ns",
+                    36175473);
+            assertMetricsContainString(
+                    parsedMetrics, "perfetto_android_startup-startup-2-startup_id", 2);
+            assertMetricsContainString(
+                    parsedMetrics,
+                    "perfetto_android_startup-startup-2-package_name-com.google."
+                            + "android.apps.nexuslauncher-to_first_frame-dur_ns",
+                    53102401);
+
+            // Make sure there are no indexed duplicate keys
+            assertFalse(
+                    "Metric key not expected but found",
+                    parsedMetrics.containsKey("perfetto_android_startup-startup-1-startup_id-1"));
+        } else if (indexDuplicates) {
+            assertMetricsContainString(
+                    parsedMetrics, "perfetto_android_startup-startup-startup_id-1", 1);
+            assertMetricsContainString(
+                    parsedMetrics,
+                    "perfetto_android_startup-startup-package_name-com.google."
+                            + "android.apps.nexuslauncher-to_first_frame-dur_ns-1",
+                    36175473);
+            assertMetricsContainString(
+                    parsedMetrics, "perfetto_android_startup-startup-startup_id-2", 2);
+            assertMetricsContainString(
+                    parsedMetrics,
+                    "perfetto_android_startup-startup-package_name-com.google."
+                            + "android.apps.nexuslauncher-to_first_frame-dur_ns-2",
+                    53102401);
+        } else {
+            assertMetricsContainString(
+                    parsedMetrics, "perfetto_android_startup-startup-startup_id", 2);
+            assertMetricsContainString(
+                    parsedMetrics,
+                    "perfetto_android_startup-startup-package_name-com.google."
+                            + "android.apps.nexuslauncher-to_first_frame-dur_ns",
+                    53102401);
+
+            // Make sure there are no indexed duplicate keys
+            assertFalse(
+                    "Metric key not expected but found",
+                    parsedMetrics.containsKey("perfetto_android_startup-startup-startup_id-1"));
+        }
     }
 
     /** Test metrics enabled with key and string value prefixing. */
@@ -386,7 +588,7 @@ public class PerfettoGenericPostProcessorTest {
         assertMetricsContainString(
                 parsedMetrics,
                 "perfetto_android_cpu-process_info-name-com.google.android.apps.messaging-threads-name-BG"
-                    + " Thread #1-core-id-1-metrics-runtime_ns",
+                    + "_Thread_#1-core-id-1-metrics-runtime_ns",
                 14376405);
     }
 
@@ -500,8 +702,7 @@ public class PerfettoGenericPostProcessorTest {
         mOptionSetter.setOptionValue(
                 KEY_PREFIX_OPTION, "perfetto.protos.AndroidJankCujMetric.Cuj.name");
         mOptionSetter.setOptionValue(
-                "perfetto-prefix-inner-message-key-field",
-                "perfetto.protos.AndroidProcessMetadata.name");
+                INNER_MSG_KEY_PREFIX_OPTION, "perfetto.protos.AndroidProcessMetadata.name");
         mOptionSetter.setOptionValue(ALL_METRICS_OPTION, "true");
         Map<String, LogFile> testLogs = new HashMap<>();
         testLogs.put(
@@ -574,6 +775,37 @@ public class PerfettoGenericPostProcessorTest {
                 1);
     }
 
+    /**
+     * Test metrics are skipped correctly when skip field is passed and
+     * "perfetto-include-all-metrics" is set to true.
+     */
+    @Test
+    public void testSkipMessageField() throws ConfigurationException, IOException {
+        setupPerfettoMetricFile(METRIC_FILE_FORMAT.text, true, true);
+        mOptionSetter.setOptionValue(PREFIX_OPTION, PREFIX_OPTION_VALUE);
+        mOptionSetter.setOptionValue(ALL_METRICS_OPTION, "true");
+        // Skip the 'android_mem' field.
+        mOptionSetter.setOptionValue(
+                SKIP_MESSAGE_FIELD_OPTION, "perfetto.protos.TraceMetrics.android_mem");
+
+        Map<String, LogFile> testLogs = new HashMap<>();
+        testLogs.put(
+                PREFIX_OPTION_VALUE,
+                new LogFile(
+                        perfettoMetricProtoFile.getAbsolutePath(), "some.url", LogDataType.TEXTPB));
+        Map<String, Metric.Builder> parsedMetrics =
+                mProcessor.processRunMetricsAndLogs(new HashMap<>(), testLogs);
+
+        // android_mem metrics should be skipped.
+        assertFalse(
+                "android_mem metrics should have been skipped.",
+                parsedMetrics.keySet().stream().anyMatch(key -> key.contains("android_mem")));
+        // Other metrics should still be present.
+        assertTrue(
+                "android_startup metrics should still be present.",
+                parsedMetrics.keySet().stream().anyMatch(key -> key.contains("android_startup")));
+    }
+
     private void printOutputMetricsForDebug(Map<String, Metric.Builder> metrics) {
         System.out.println("\n\noutput metrics:\n\n");
         metrics.forEach((k, v) -> System.out.println(k + " value: " + v));
@@ -614,9 +846,7 @@ public class PerfettoGenericPostProcessorTest {
         testLogs.put(
                 PREFIX_OPTION_VALUE,
                 new LogFile(
-                        perfettoV2MetricProtoFile.getAbsolutePath(),
-                        "some.url",
-                        LogDataType.TEXTPB));
+                        perfettoV2MetricProtoFile.getAbsolutePath(), "some.url", LogDataType.ZIP));
         Map<String, Metric.Builder> parsedV2Metrics =
                 mProcessor.processRunMetricsAndLogs(new HashMap<>(), testLogs);
 
@@ -636,6 +866,94 @@ public class PerfettoGenericPostProcessorTest {
                 parsedV2Metrics, "biz-(Paused)KernelPreparation-12907-456", 345.0);
         assertMetricsContainDouble(
                 parsedV2Metrics, "biz-(Paused)MarkingPause-1234567890-234", 321.0);
+    }
+
+    @Test
+    public void testParsingMultipleRunV2Metrics() throws ConfigurationException, IOException {
+        setupPerfettoV2MetricFile(METRIC_FILE_FORMAT.text, true);
+
+        mOptionSetter.setOptionValue(PREFIX_OPTION, PREFIX_OPTION_VALUE);
+        mOptionSetter.setOptionValue(ALL_METRICS_OPTION, "true");
+        Map<String, LogFile> testLogs = new HashMap<>();
+
+        // Add the same file twice to test merging.
+        testLogs.put(
+                PREFIX_OPTION_VALUE,
+                new LogFile(
+                        perfettoV2MetricProtoFile.getAbsolutePath(), "some.url", LogDataType.ZIP));
+        testLogs.put(
+                PREFIX_OPTION_VALUE + "2",
+                new LogFile(
+                        perfettoV2MetricProtoFile.getAbsolutePath(), "some.url", LogDataType.ZIP));
+
+        Map<String, Metric.Builder> parsedV2Metrics =
+                mProcessor.processRunMetricsAndLogs(new HashMap<>(), testLogs);
+
+        if (DEBUG) {
+            printOutputMetricsForDebug(parsedV2Metrics);
+        }
+        // 6 unique test metrics + 1 perfetto_post_processor_runtime metric.
+        assertEquals("count of metrics is correct", 7, parsedV2Metrics.size());
+        // All metrics are merged and now lists of doubles.
+        assertMetricsContainDoubleRow(
+                parsedV2Metrics,
+                "foo_bar-.ShannonImsService",
+                Arrays.asList(123.0, 456.0, 123.0, 456.0));
+        assertMetricsContainDoubleRow(
+                parsedV2Metrics, "foo_bar-null", Arrays.asList(10464441.0, 10464441.0));
+        assertMetricsContainDoubleRow(
+                parsedV2Metrics,
+                "baza-(Paused)KernelPreparation-1234567890-123",
+                Arrays.asList(260051.0, 260051.0));
+        assertMetricsContainDoubleRow(
+                parsedV2Metrics,
+                "baza-(Paused)KernelPreparation-12907-456",
+                Arrays.asList(158854.0, 158854.0));
+        assertMetricsContainDoubleRow(
+                parsedV2Metrics,
+                "biz-(Paused)KernelPreparation-12907-456",
+                Arrays.asList(345.0, 345.0));
+        assertMetricsContainDoubleRow(
+                parsedV2Metrics,
+                "biz-(Paused)MarkingPause-1234567890-234",
+                Arrays.asList(321.0, 321.0));
+    }
+
+    @Test
+    public void testDimensionalReport_v2Metrics() throws Throwable {
+        setupPerfettoV2MetricFile(METRIC_FILE_FORMAT.text, true);
+
+        mOptionSetter.setOptionValue(PREFIX_OPTION, PREFIX_OPTION_VALUE);
+        mOptionSetter.setOptionValue(ALL_METRICS_OPTION, "true");
+        mOptionSetter.setOptionValue("enable-dimensional-metrics", "true");
+
+        Map<String, LogFile> testLogs = new HashMap<>();
+        testLogs.put(
+                PREFIX_OPTION_VALUE,
+                new LogFile(
+                        perfettoV2MetricProtoFile.getAbsolutePath(), "some.url", LogDataType.ZIP));
+
+        final MetricReport[] capturedReport = new MetricReport[1];
+        doAnswer(
+                        (invocation) -> {
+                            try (InputStreamSource source = invocation.getArgument(2)) {
+                                capturedReport[0] =
+                                        MetricReport.parser().parseFrom(source.createInputStream());
+                            }
+                            return null;
+                        })
+                .when(mListener)
+                .testLog(
+                        startsWith("metrics_report"),
+                        eq(LogDataType.CB_METRICS_REPORT_FILE),
+                        any());
+
+        mProcessor.processRunMetricsAndLogs(new HashMap<>(), testLogs);
+
+        // Build expected report for comparison
+        MetricReport expectedReport = buildExpectedDimensionalReport();
+
+        assertEquals(expectedReport, capturedReport[0]);
     }
 
     /**
@@ -913,7 +1231,8 @@ public class PerfettoGenericPostProcessorTest {
         if (format.equals(METRIC_FILE_FORMAT.binary)) {
             File perfettoBinaryFile = FileUtil.createTempFile("metric_perfetto_binary", ".pb");
             try (BufferedReader bufferedReader =
-                    new BufferedReader(new FileReader(perfettoMetricProtoFile))) {
+                    new BufferedReader(
+                            new InputStreamReader(new FileInputStream(perfettoMetricProtoFile)))) {
                 TraceMetrics.Builder builder = TraceMetrics.newBuilder();
                 TextFormat.merge(bufferedReader, builder);
                 builder.build().writeTo(new FileOutputStream(perfettoBinaryFile));
@@ -947,6 +1266,10 @@ public class PerfettoGenericPostProcessorTest {
                 "metric_bundles {\n"
                         + "  specs {\n"
                         + "    id: \"foo_bar\"\n"
+                        + "    value: \"double_value\"\n"
+                        + "    dimensions: \"process\"\n"
+                        + "    unit: TIME_NANOS\n"
+                        + "    polarity: LOWER_IS_BETTER\n"
                         + "  }\n"
                         + "  row {\n"
                         + "    dimension {\n"
@@ -976,9 +1299,21 @@ public class PerfettoGenericPostProcessorTest {
                         + "metric_bundles {\n"
                         + "  specs {\n"
                         + "    id: \"baza\"\n"
+                        + "    value: \"double_value\"\n"
+                        + "    dimensions: \"state\"\n"
+                        + "    dimensions: \"id\"\n"
+                        + "    dimensions: \"value\"\n"
+                        + "    unit: TIME_MILLIS\n"
+                        + "    polarity: HIGHER_IS_BETTER\n"
                         + "  }\n"
                         + "  specs {\n"
                         + "    id: \"biz\"\n"
+                        + "    value: \"double_value\"\n"
+                        + "    dimensions: \"state\"\n"
+                        + "    dimensions: \"id\"\n"
+                        + "    dimensions: \"value\"\n"
+                        + "    unit: COUNT\n"
+                        + "    polarity: NOT_APPLICABLE\n"
                         + "  }\n"
                         + "  row {\n"
                         + "    dimension {\n"
@@ -1047,7 +1382,9 @@ public class PerfettoGenericPostProcessorTest {
         if (format.equals(METRIC_FILE_FORMAT.binary)) {
             File perfettoBinaryFile = FileUtil.createTempFile("metric_v2_perfetto_binary", ".pb");
             try (BufferedReader bufferedReader =
-                    new BufferedReader(new FileReader(perfettoV2MetricProtoFile))) {
+                    new BufferedReader(
+                            new InputStreamReader(
+                                    new FileInputStream(perfettoV2MetricProtoFile)))) {
                 TraceMetrics.Builder builder = TraceMetrics.newBuilder();
                 TextFormat.merge(bufferedReader, builder);
                 builder.build().writeTo(new FileOutputStream(perfettoBinaryFile));
@@ -1075,10 +1412,12 @@ public class PerfettoGenericPostProcessorTest {
         File compressedFile = FileUtil.createTempFile("compressed_temp", ".zip");
         try {
             ZipUtil.createZip(decompressedFile, compressedFile);
+            // Only delete on success
+            decompressedFile.delete();
         } catch (IOException ioe) {
             CLog.e("Unable to gzip the file.");
-        } finally {
-            decompressedFile.delete();
+            // Rethrow to fail test clearly
+            throw ioe;
         }
         return compressedFile;
     }
@@ -1147,5 +1486,426 @@ public class PerfettoGenericPostProcessorTest {
                                                                 .getMeasurements()
                                                                 .getDoubleValues()
                                                                 .getDoubleValueList())));
+    }
+
+    private MetricReport buildExpectedDimensionalReport() {
+        MetricRecord fooBarRecord =
+                MetricRecord.newBuilder()
+                        .setMetricId("foo_bar")
+                        .setHumanReadableName("foo_bar")
+                        .setUnit(Unit.TIME_NANOS)
+                        .setPolarity(Polarity.LOWER_IS_BETTER)
+                        .setSource(Source.PERFETTO_V2)
+                        .addDimensionalMetrics(
+                                DimensionalMetric.newBuilder()
+                                        .addDimensions(
+                                                Dimension.newBuilder()
+                                                        .setKey("process")
+                                                        .setValue(
+                                                                Value.newBuilder()
+                                                                        .setStringValue(
+                                                                                ".ShannonImsService")))
+                                        .setRawValues(
+                                                RawValues.newBuilder()
+                                                        .addValues(
+                                                                Value.newBuilder()
+                                                                        .setDoubleValue(123.0))
+                                                        .addValues(
+                                                                Value.newBuilder()
+                                                                        .setDoubleValue(456.0)))
+                                        .setLegacyMetricKey("foo_bar-.ShannonImsService"))
+                        .addDimensionalMetrics(
+                                DimensionalMetric.newBuilder()
+                                        .addDimensions(
+                                                Dimension.newBuilder()
+                                                        .setKey("process")
+                                                        .setValue(
+                                                                Value.newBuilder()
+                                                                        .setStringValue("null")))
+                                        .setRawValues(
+                                                RawValues.newBuilder()
+                                                        .addValues(
+                                                                Value.newBuilder()
+                                                                        .setDoubleValue(
+                                                                                10464441.0)))
+                                        .setLegacyMetricKey("foo_bar-null"))
+                        .build();
+
+        MetricRecord bazaRecord =
+                MetricRecord.newBuilder()
+                        .setMetricId("baza")
+                        .setHumanReadableName("baza")
+                        .setUnit(Unit.TIME_MILLIS)
+                        .setPolarity(Polarity.HIGHER_IS_BETTER)
+                        .setSource(Source.PERFETTO_V2)
+                        .addDimensionalMetrics(
+                                DimensionalMetric.newBuilder()
+                                        .addDimensions(
+                                                Dimension.newBuilder()
+                                                        .setKey("id")
+                                                        .setValue(
+                                                                Value.newBuilder()
+                                                                        .setIntValue(1234567890)))
+                                        .addDimensions(
+                                                Dimension.newBuilder()
+                                                        .setKey("state")
+                                                        .setValue(
+                                                                Value.newBuilder()
+                                                                        .setStringValue(
+                                                                                "(Paused)KernelPreparation")))
+                                        .addDimensions(
+                                                Dimension.newBuilder()
+                                                        .setKey("value")
+                                                        .setValue(
+                                                                Value.newBuilder()
+                                                                        .setDoubleValue(123.0)))
+                                        .setRawValues(
+                                                RawValues.newBuilder()
+                                                        .addValues(
+                                                                Value.newBuilder()
+                                                                        .setDoubleValue(260051.0)))
+                                        .setLegacyMetricKey(
+                                                "baza-(Paused)KernelPreparation-1234567890-123.0"))
+                        .addDimensionalMetrics(
+                                DimensionalMetric.newBuilder()
+                                        .addDimensions(
+                                                Dimension.newBuilder()
+                                                        .setKey("id")
+                                                        .setValue(
+                                                                Value.newBuilder()
+                                                                        .setIntValue(12907)))
+                                        .addDimensions(
+                                                Dimension.newBuilder()
+                                                        .setKey("state")
+                                                        .setValue(
+                                                                Value.newBuilder()
+                                                                        .setStringValue(
+                                                                                "(Paused)KernelPreparation")))
+                                        .addDimensions(
+                                                Dimension.newBuilder()
+                                                        .setKey("value")
+                                                        .setValue(
+                                                                Value.newBuilder()
+                                                                        .setDoubleValue(456.0)))
+                                        .setRawValues(
+                                                RawValues.newBuilder()
+                                                        .addValues(
+                                                                Value.newBuilder()
+                                                                        .setDoubleValue(158854.0)))
+                                        .setLegacyMetricKey(
+                                                "baza-(Paused)KernelPreparation-12907-456.0"))
+                        .build();
+        MetricRecord bizRecord =
+                MetricRecord.newBuilder()
+                        .setMetricId("biz")
+                        .setHumanReadableName("biz")
+                        .setUnit(Unit.COUNT)
+                        .setPolarity(Polarity.NOT_APPLICABLE)
+                        .setSource(Source.PERFETTO_V2)
+                        .addDimensionalMetrics(
+                                DimensionalMetric.newBuilder()
+                                        .addDimensions(
+                                                Dimension.newBuilder()
+                                                        .setKey("id")
+                                                        .setValue(
+                                                                Value.newBuilder()
+                                                                        .setIntValue(12907)))
+                                        .addDimensions(
+                                                Dimension.newBuilder()
+                                                        .setKey("state")
+                                                        .setValue(
+                                                                Value.newBuilder()
+                                                                        .setStringValue(
+                                                                                "(Paused)KernelPreparation")))
+                                        .addDimensions(
+                                                Dimension.newBuilder()
+                                                        .setKey("value")
+                                                        .setValue(
+                                                                Value.newBuilder()
+                                                                        .setDoubleValue(456.0)))
+                                        .setRawValues(
+                                                RawValues.newBuilder()
+                                                        .addValues(
+                                                                Value.newBuilder()
+                                                                        .setDoubleValue(345.0)))
+                                        .setLegacyMetricKey(
+                                                "biz-(Paused)KernelPreparation-12907-456.0"))
+                        .addDimensionalMetrics(
+                                DimensionalMetric.newBuilder()
+                                        .addDimensions(
+                                                Dimension.newBuilder()
+                                                        .setKey("id")
+                                                        .setValue(
+                                                                Value.newBuilder()
+                                                                        .setIntValue(1234567890)))
+                                        .addDimensions(
+                                                Dimension.newBuilder()
+                                                        .setKey("state")
+                                                        .setValue(
+                                                                Value.newBuilder()
+                                                                        .setStringValue(
+                                                                                "(Paused)MarkingPause")))
+                                        .addDimensions(
+                                                Dimension.newBuilder()
+                                                        .setKey("value")
+                                                        .setValue(
+                                                                Value.newBuilder()
+                                                                        .setDoubleValue(234.0)))
+                                        .setRawValues(
+                                                RawValues.newBuilder()
+                                                        .addValues(
+                                                                Value.newBuilder()
+                                                                        .setDoubleValue(321.0)))
+                                        .setLegacyMetricKey(
+                                                "biz-(Paused)MarkingPause-1234567890-234.0"))
+                        .build();
+
+        TestMetricResult testResult =
+                TestMetricResult.newBuilder()
+                        .setIdentifier(TestIdentifier.getDefaultInstance())
+                        .addMetricRecords(fooBarRecord)
+                        .addMetricRecords(bazaRecord)
+                        .addMetricRecords(bizRecord)
+                        .build();
+
+        return MetricReport.newBuilder().addTestMetricResults(testResult).build();
+    }
+
+    @Test
+    public void testParsingWattsonSysuiPowerMetrics() throws ConfigurationException, IOException {
+        setupWattsonV2MetricFile(true);
+
+        mOptionSetter.setOptionValue(PREFIX_OPTION, PREFIX_OPTION_VALUE);
+        mOptionSetter.setOptionValue(ALL_METRICS_OPTION, "true");
+        mOptionSetter.setOptionValue(REGEX_OPTION_VALUE, "wattson_thread_sysui_cuj_.*");
+
+        Map<String, LogFile> testLogs = new HashMap<>();
+        testLogs.put(
+                PREFIX_OPTION_VALUE,
+                new LogFile(
+                        perfettoV2MetricProtoFile.getAbsolutePath(), "some.url", LogDataType.ZIP));
+        Map<String, Metric.Builder> parsedMetrics =
+                mProcessor.processRunMetricsAndLogs(new HashMap<>(), testLogs);
+
+        // NOTIFICATION_SHADE_EXPAND_COLLAPSE::Collapse (Index 1)
+        assertMetricsContainDouble(
+                parsedMetrics,
+                "perfetto_wattson_thread_sysui_cuj_period_dur-NOTIFICATION_SHADE_EXPAND_COLLAPSE::Collapse-1",
+                100.0);
+        assertMetricsContainDouble(
+                parsedMetrics,
+                "perfetto_wattson_thread_sysui_cuj_total_sysui_cpu_estimated_mws-NOTIFICATION_SHADE_EXPAND_COLLAPSE::Collapse-1",
+                110.0);
+        assertMetricsContainDouble(
+                parsedMetrics,
+                "perfetto_wattson_thread_sysui_cuj_total_sysui_cpu_estimated_mw-NOTIFICATION_SHADE_EXPAND_COLLAPSE::Collapse-1",
+                120.0);
+        assertMetricsContainDouble(
+                parsedMetrics,
+                "perfetto_wattson_thread_sysui_cuj_total_cpu_estimated_mws-NOTIFICATION_SHADE_EXPAND_COLLAPSE::Collapse-1",
+                130.0);
+        assertMetricsContainDouble(
+                parsedMetrics,
+                "perfetto_wattson_thread_sysui_cuj_total_cpu_estimated_mw-NOTIFICATION_SHADE_EXPAND_COLLAPSE::Collapse-1",
+                140.0);
+
+        // NOTIFICATION_SHADE_EXPAND_COLLAPSE::Collapse (Index 2)
+        assertMetricsContainDouble(
+                parsedMetrics,
+                "perfetto_wattson_thread_sysui_cuj_period_dur-NOTIFICATION_SHADE_EXPAND_COLLAPSE::Collapse-2",
+                200.0);
+        assertMetricsContainDouble(
+                parsedMetrics,
+                "perfetto_wattson_thread_sysui_cuj_total_sysui_cpu_estimated_mws-NOTIFICATION_SHADE_EXPAND_COLLAPSE::Collapse-2",
+                210.0);
+        assertMetricsContainDouble(
+                parsedMetrics,
+                "perfetto_wattson_thread_sysui_cuj_total_sysui_cpu_estimated_mw-NOTIFICATION_SHADE_EXPAND_COLLAPSE::Collapse-2",
+                220.0);
+        assertMetricsContainDouble(
+                parsedMetrics,
+                "perfetto_wattson_thread_sysui_cuj_total_cpu_estimated_mws-NOTIFICATION_SHADE_EXPAND_COLLAPSE::Collapse-2",
+                230.0);
+        assertMetricsContainDouble(
+                parsedMetrics,
+                "perfetto_wattson_thread_sysui_cuj_total_cpu_estimated_mw-NOTIFICATION_SHADE_EXPAND_COLLAPSE::Collapse-2",
+                240.0);
+
+        // NOTIFICATION_SHADE_EXPAND_COLLAPSE::Expand
+        assertMetricsContainDouble(
+                parsedMetrics,
+                "perfetto_wattson_thread_sysui_cuj_period_dur-NOTIFICATION_SHADE_EXPAND_COLLAPSE::Expand-1",
+                300.0);
+        assertMetricsContainDouble(
+                parsedMetrics,
+                "perfetto_wattson_thread_sysui_cuj_total_sysui_cpu_estimated_mws-NOTIFICATION_SHADE_EXPAND_COLLAPSE::Expand-1",
+                310.0);
+        assertMetricsContainDouble(
+                parsedMetrics,
+                "perfetto_wattson_thread_sysui_cuj_total_sysui_cpu_estimated_mw-NOTIFICATION_SHADE_EXPAND_COLLAPSE::Expand-1",
+                320.0);
+        assertMetricsContainDouble(
+                parsedMetrics,
+                "perfetto_wattson_thread_sysui_cuj_total_cpu_estimated_mws-NOTIFICATION_SHADE_EXPAND_COLLAPSE::Expand-1",
+                330.0);
+        assertMetricsContainDouble(
+                parsedMetrics,
+                "perfetto_wattson_thread_sysui_cuj_total_cpu_estimated_mw-NOTIFICATION_SHADE_EXPAND_COLLAPSE::Expand-1",
+                340.0);
+
+        // NOTIFICATION_SHADE_QS_EXPAND_COLLAPSE
+        assertMetricsContainDouble(
+                parsedMetrics,
+                "perfetto_wattson_thread_sysui_cuj_period_dur-NOTIFICATION_SHADE_QS_EXPAND_COLLAPSE-1",
+                400.0);
+        assertMetricsContainDouble(
+                parsedMetrics,
+                "perfetto_wattson_thread_sysui_cuj_total_sysui_cpu_estimated_mws-NOTIFICATION_SHADE_QS_EXPAND_COLLAPSE-1",
+                410.0);
+        assertMetricsContainDouble(
+                parsedMetrics,
+                "perfetto_wattson_thread_sysui_cuj_total_sysui_cpu_estimated_mw-NOTIFICATION_SHADE_QS_EXPAND_COLLAPSE-1",
+                420.0);
+        assertMetricsContainDouble(
+                parsedMetrics,
+                "perfetto_wattson_thread_sysui_cuj_total_cpu_estimated_mws-NOTIFICATION_SHADE_QS_EXPAND_COLLAPSE-1",
+                430.0);
+        assertMetricsContainDouble(
+                parsedMetrics,
+                "perfetto_wattson_thread_sysui_cuj_total_cpu_estimated_mw-NOTIFICATION_SHADE_QS_EXPAND_COLLAPSE-1",
+                440.0);
+    }
+
+    private File setupWattsonV2MetricFile(boolean isCompressed) throws IOException {
+        String perfettoTextContent =
+                "metric_bundles {\n"
+                        + "  specs {\n"
+                        + "    id: \"wattson_thread_sysui_cuj_period_dur\"\n"
+                        + "    dimensions: \"period_name\"\n"
+                        + "    dimensions: \"period_id\"\n"
+                        + "  }\n"
+                        + "  specs {\n"
+                        + "    id: \"wattson_thread_sysui_cuj_total_sysui_cpu_estimated_mws\"\n"
+                        + "    dimensions: \"period_name\"\n"
+                        + "    dimensions: \"period_id\"\n"
+                        + "  }\n"
+                        + "  specs {\n"
+                        + "    id: \"wattson_thread_sysui_cuj_total_sysui_cpu_estimated_mw\"\n"
+                        + "    dimensions: \"period_name\"\n"
+                        + "    dimensions: \"period_id\"\n"
+                        + "  }\n"
+                        + "  specs {\n"
+                        + "    id: \"wattson_thread_sysui_cuj_total_cpu_estimated_mws\"\n"
+                        + "    dimensions: \"period_name\"\n"
+                        + "    dimensions: \"period_id\"\n"
+                        + "  }\n"
+                        + "  specs {\n"
+                        + "    id: \"wattson_thread_sysui_cuj_total_cpu_estimated_mw\"\n"
+                        + "    dimensions: \"period_name\"\n"
+                        + "    dimensions: \"period_id\"\n"
+                        + "  }\n"
+                        + "  row {\n"
+                        + "    dimension {\n"
+                        + "      string_value: \"NOTIFICATION_SHADE_EXPAND_COLLAPSE::Collapse\"\n"
+                        + "    }\n"
+                        + "    dimension {\n"
+                        + "      int64_value: 1\n"
+                        + "    }\n"
+                        + "    values {\n"
+                        + "      double_value: 100.0\n"
+                        + "    }\n"
+                        + "    values {\n"
+                        + "      double_value: 110.0\n"
+                        + "    }\n"
+                        + "    values {\n"
+                        + "      double_value: 120.0\n"
+                        + "    }\n"
+                        + "    values {\n"
+                        + "      double_value: 130.0\n"
+                        + "    }\n"
+                        + "    values {\n"
+                        + "      double_value: 140.0\n"
+                        + "    }\n"
+                        + "  }\n"
+                        + "  row {\n"
+                        + "    dimension {\n"
+                        + "      string_value: \"NOTIFICATION_SHADE_EXPAND_COLLAPSE::Collapse\"\n"
+                        + "    }\n"
+                        + "    dimension {\n"
+                        + "      int64_value: 2\n"
+                        + "    }\n"
+                        + "    values {\n"
+                        + "      double_value: 200.0\n"
+                        + "    }\n"
+                        + "    values {\n"
+                        + "      double_value: 210.0\n"
+                        + "    }\n"
+                        + "    values {\n"
+                        + "      double_value: 220.0\n"
+                        + "    }\n"
+                        + "    values {\n"
+                        + "      double_value: 230.0\n"
+                        + "    }\n"
+                        + "    values {\n"
+                        + "      double_value: 240.0\n"
+                        + "    }\n"
+                        + "  }\n"
+                        + "  row {\n"
+                        + "    dimension {\n"
+                        + "      string_value: \"NOTIFICATION_SHADE_EXPAND_COLLAPSE::Expand\"\n"
+                        + "    }\n"
+                        + "    dimension {\n"
+                        + "      int64_value: 1\n"
+                        + "    }\n"
+                        + "    values {\n"
+                        + "      double_value: 300.0\n"
+                        + "    }\n"
+                        + "    values {\n"
+                        + "      double_value: 310.0\n"
+                        + "    }\n"
+                        + "    values {\n"
+                        + "      double_value: 320.0\n"
+                        + "    }\n"
+                        + "    values {\n"
+                        + "      double_value: 330.0\n"
+                        + "    }\n"
+                        + "    values {\n"
+                        + "      double_value: 340.0\n"
+                        + "    }\n"
+                        + "  }\n"
+                        + "  row {\n"
+                        + "    dimension {\n"
+                        + "      string_value: \"NOTIFICATION_SHADE_QS_EXPAND_COLLAPSE\"\n"
+                        + "    }\n"
+                        + "    dimension {\n"
+                        + "      int64_value: 1\n"
+                        + "    }\n"
+                        + "    values {\n"
+                        + "      double_value: 400.0\n"
+                        + "    }\n"
+                        + "    values {\n"
+                        + "      double_value: 410.0\n"
+                        + "    }\n"
+                        + "    values {\n"
+                        + "      double_value: 420.0\n"
+                        + "    }\n"
+                        + "    values {\n"
+                        + "      double_value: 430.0\n"
+                        + "    }\n"
+                        + "    values {\n"
+                        + "      double_value: 440.0\n"
+                        + "    }\n"
+                        + "  }\n"
+                        + "}";
+        perfettoV2MetricProtoFile = FileUtil.createTempFile("perfetto_wattson_metric_v2", ".pb");
+        if (isCompressed) {
+            File tempV2TextFile = FileUtil.createTempFile("perfetto_wattson_metric_v2", ".txt");
+            FileUtil.writeToFile(perfettoTextContent, tempV2TextFile);
+            ZipUtil.createZip(Arrays.asList(tempV2TextFile), perfettoV2MetricProtoFile);
+            FileUtil.deleteFile(tempV2TextFile);
+        } else {
+            FileUtil.writeToFile(perfettoTextContent, perfettoV2MetricProtoFile);
+        }
+        return perfettoV2MetricProtoFile;
     }
 }

@@ -19,12 +19,16 @@ import com.android.tradefed.build.BuildInfoKey.BuildInfoFileKey;
 import com.android.tradefed.build.IBuildInfo;
 import com.android.tradefed.build.content.ArtifactDetails.ArtifactFileDescriptor;
 import com.android.tradefed.build.content.ContentAnalysisContext.AnalysisMethod;
+import com.android.tradefed.config.ConfigurationUtil;
 import com.android.tradefed.invoker.TestInformation;
 import com.android.tradefed.invoker.logger.InvocationMetricLogger;
 import com.android.tradefed.invoker.logger.InvocationMetricLogger.InvocationMetricKey;
 import com.android.tradefed.invoker.tracing.CloseableTraceScope;
 import com.android.tradefed.log.LogUtil.CLog;
+import com.android.tradefed.result.skipped.AnalysisHeuristic;
 import com.android.tradefed.util.FileUtil;
+
+import build.bazel.remote.execution.v2.Digest;
 
 import java.io.File;
 import java.io.IOException;
@@ -33,6 +37,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -49,18 +54,21 @@ public class TestContentAnalyzer {
     private final List<ContentAnalysisContext> contexts;
     private final List<String> discoveredModules;
     private final List<String> dependencyFiles;
+    private final AnalysisHeuristic mAnalysisLevel;
 
     public TestContentAnalyzer(
             TestInformation information,
             boolean presubmitMode,
             List<ContentAnalysisContext> contexts,
             List<String> discoveredModules,
-            List<String> dependencyFiles) {
+            List<String> dependencyFiles,
+            AnalysisHeuristic analysisLevel) {
         this.information = information;
         this.presubmitMode = presubmitMode;
         this.contexts = contexts;
         this.discoveredModules = discoveredModules;
         this.dependencyFiles = dependencyFiles;
+        this.mAnalysisLevel = analysisLevel;
     }
 
     public ContentAnalysisResults evaluate() {
@@ -147,8 +155,10 @@ public class TestContentAnalyzer {
                     if (key.contains(information.getBuildInfo().getBuildId())) {
                         key = key.replace(information.getBuildInfo().getBuildId(), "ABCDEF");
                     }
-                    results.addArtifactDigestMapping(
-                            key, ContentMerkleTree.buildTestsDirFromContext(ac, discoveredModules));
+                    Digest testsDirDigest =
+                            ContentMerkleTree.buildTestsDirFromContext(
+                                    ac, discoveredModules, mAnalysisLevel);
+                    results.addArtifactDigestMapping(key, testsDirDigest);
                 }
                 allResults.add(results);
             }
@@ -231,6 +241,14 @@ public class TestContentAnalyzer {
                 }
                 if (moduleDir.list().length == 0) {
                     // Skip empty directories
+                    continue;
+                }
+                Set<File> configFiles =
+                        ConfigurationUtil.getConfigNamesFileFromDirs(
+                                null, Arrays.asList(moduleDir));
+                if (configFiles.isEmpty()) {
+                    // Skip the directory if no config files are present.
+                    CLog.d("Fails to detect the config file in directory %s.", moduleDir.getName());
                     continue;
                 }
                 String relativeModulePath =

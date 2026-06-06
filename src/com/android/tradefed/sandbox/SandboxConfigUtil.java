@@ -82,6 +82,7 @@ public class SandboxConfigUtil {
         runUtil.unsetEnvVariable(GlobalConfiguration.GLOBAL_CONFIG_SERVER_CONFIG_VARIABLE);
         runUtil.unsetEnvVariable(AutomatedReporters.PROTO_REPORTING_PORT);
         File destination = null;
+        boolean success = false;
         try {
             destination = FileUtil.createTempFile("config-container", ".xml");
             if (globalConfig != null) {
@@ -99,6 +100,9 @@ public class SandboxConfigUtil {
         try {
             List<String> mCmdArgs = new ArrayList<>();
             mCmdArgs.add(SystemUtil.getRunningJavaBinaryPath(skipJavaCheck).getAbsolutePath());
+            // Disable JAXP total entity size limit to allow parsing large XML configs (like LTP)
+            // under newer JDKs.
+            mCmdArgs.add("-Djdk.xml.totalEntitySizeLimit=0");
             mCmdArgs.add(String.format("-Djava.io.tmpdir=%s", tmpDir.getAbsolutePath()));
             mCmdArgs.add("-cp");
             mCmdArgs.add(classpath);
@@ -109,18 +113,21 @@ public class SandboxConfigUtil {
                 mCmdArgs.add(arg);
             }
             result = runUtil.runTimedCmd(DUMP_TIMEOUT, mCmdArgs.toArray(new String[0]));
-            if (CommandStatus.SUCCESS.equals(result.getStatus())) {
+            success = CommandStatus.SUCCESS.equals(result.getStatus());
+            if (success) {
                 return destination;
             }
         } finally {
             FileUtil.recursiveDelete(tmpDir);
+            if (!success) {
+                FileUtil.deleteFile(destination);
+            }
         }
 
         if (result.getStderr() != null && !result.getStderr().isEmpty()) {
             CLog.d("stderr: %s\nstdout: %s", result.getStderr(), result.getStdout());
         }
 
-        FileUtil.deleteFile(destination);
         // Do not delete the global configuration file here in this case, it might still be used.
         String errorMessage = "Error when dumping the config.";
         if (CommandStatus.TIMED_OUT.equals(result.getStatus())) {

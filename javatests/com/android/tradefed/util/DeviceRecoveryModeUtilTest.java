@@ -20,7 +20,6 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.android.ddmlib.IDevice;
 import com.android.tradefed.device.IManagedTestDevice;
 import com.android.tradefed.device.TestDeviceState;
 
@@ -36,13 +35,10 @@ import org.mockito.MockitoAnnotations;
 public class DeviceRecoveryModeUtilTest {
 
     @Mock IManagedTestDevice mMockManagedDevice;
-    @Mock IDevice mMockDevice;
 
     @Before
     public void setUp() throws Throwable {
-        MockitoAnnotations.initMocks(this);
-
-        when(mMockManagedDevice.getIDevice()).thenReturn(mMockDevice);
+        MockitoAnnotations.openMocks(this);
     }
 
     @Test
@@ -51,7 +47,7 @@ public class DeviceRecoveryModeUtilTest {
         when(mMockManagedDevice.getDeviceState()).thenReturn(TestDeviceState.RECOVERY);
 
         DeviceRecoveryModeUtil.bootOutOfRecovery(mMockManagedDevice, 1000000000);
-        verify(mMockDevice, times(1)).reboot((String) Mockito.any());
+        verify(mMockManagedDevice, times(1)).executeAdbCommand("reboot");
         verify(mMockManagedDevice, times(1)).waitForDeviceAvailable(Mockito.anyLong());
         verify(mMockManagedDevice, times(1)).postBootSetup();
     }

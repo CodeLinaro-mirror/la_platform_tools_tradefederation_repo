@@ -38,7 +38,7 @@ public class TargetFileUtilsTest {
 
     @Before
     public void setUp() {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
     }
 
     /** Test {@link TargetFileUtils#hasPermission()}. */

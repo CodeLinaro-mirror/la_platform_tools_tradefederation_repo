@@ -15,7 +15,7 @@
  */
 package com.android.tradefed.testtype.mobly;
 
-import com.android.annotations.VisibleForTesting;
+import com.google.common.annotations.VisibleForTesting;
 import com.android.tradefed.build.IBuildInfo;
 import com.android.tradefed.config.ConfigurationException;
 import com.android.tradefed.config.GlobalConfiguration;
@@ -73,6 +73,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.stream.Collectors;
 
+import com.android.tradefed.invoker.ExecutionFiles;
+
 /** Host test meant to run a mobly python binary file from the Android Build system (Soong) */
 @OptionClass(alias = "mobly-host")
 public class MoblyBinaryHostTest
@@ -81,7 +83,6 @@ public class MoblyBinaryHostTest
     private static final String ANDROID_SERIAL_VAR = "ANDROID_SERIAL";
     private static final String MOBLY_TEST_SUMMARY = "test_summary.yaml";
 
-    // TODO(b/159366744): merge this and next options.
     @Option(
             name = "mobly-par-file-name",
             description = "The binary names inside the build info to run.")
@@ -139,6 +140,14 @@ public class MoblyBinaryHostTest
                     "Use the list-tests feature to obtain the expected tests. This is necessary for"
                             + " sharding.")
     private boolean mListTests = true;
+
+    // Mobly scripts are not expected to handle "--" in command line, but wrappers are.
+    @Option(
+            name = "no-double-dash",
+            description =
+                    "If true, skip inserting '--' to the command, which allows use of existing"
+                        + " mobly scripts as-is.")
+    private boolean mNoDoubleDash = false;
 
     private ITestDevice mDevice;
     private IBuildInfo mBuildInfo;
@@ -253,6 +262,7 @@ public class MoblyBinaryHostTest
         } else {
             CLog.d("No virtualenv configured.");
         }
+        setConfigPathFromTestInfo(testInfo);
         for (File parFile : parFilesList) {
             // TODO(b/159365341): add a failure reporting for nonexistent binary.
             if (!parFile.exists()) {
@@ -276,6 +286,21 @@ public class MoblyBinaryHostTest
         }
     }
 
+    @VisibleForTesting
+    private void setConfigPathFromTestInfo(TestInformation testInfo) {
+        if (mConfigFileName == null) {
+            // If the config file name is not set, try to set it from the test properties.
+            // if we have property MOBLY_CONFIG_FILEPATH then it is already part of execution files
+            // and we can use it as file name.
+            String fileKey = ExecutionFiles.FilesKey.MOBLY_CONFIG_FILEPATH.toString();
+            String configFileName = testInfo.properties().get(fileKey);
+            if (configFileName != null && !configFileName.isEmpty()) {
+                mConfigFileName = configFileName;
+                CLog.d("Set Mobly config from test properties: %s", mConfigFileName);
+            }
+        }
+    }
+
     private List<File> findParFiles(ITestInvocationListener listener) {
         // TODO(b/159369297): make naming and log message more "mobly".
         List<File> files = new ArrayList<>();
@@ -291,6 +316,7 @@ public class MoblyBinaryHostTest
             }
         }
         files.addAll(mBinaries);
+        CLog.d("Found %d par files.", files.size());
         return files;
     }
 
@@ -409,8 +435,8 @@ public class MoblyBinaryHostTest
         List<String> includedTests = Collections.emptyList();
         long startTime = System.currentTimeMillis();
         if (mListTests) {
-            CommandResult list_result =
-                    getRunUtil().runTimedCmd(60000, parFilePath, "--", "--list_tests");
+            String[] command = buildCommandLineForListTests(parFilePath);
+            CommandResult list_result = getRunUtil().runTimedCmd(60000, command);
             if (!CommandStatus.SUCCESS.equals(list_result.getStatus())) {
                 String message;
                 if (CommandStatus.TIMED_OUT.equals(list_result.getStatus())) {
@@ -746,9 +772,9 @@ public class MoblyBinaryHostTest
             String filePath, String configPath, List<String> tests) {
         List<String> commandLine = new ArrayList<>();
         commandLine.add(filePath);
-        // TODO(b/166468397): some test binaries are actually a wrapper of Mobly runner and need --
-        //  to separate Python options.
-        commandLine.add("--");
+        if (!mNoDoubleDash) {
+            commandLine.add("--");
+        }
         if (configPath != null) {
             commandLine.add("--config=" + configPath);
         }
@@ -769,6 +795,17 @@ public class MoblyBinaryHostTest
     }
 
     @VisibleForTesting
+    protected String[] buildCommandLineForListTests(String filePath) {
+        List<String> commandLine = new ArrayList<>();
+        commandLine.add(filePath);
+        if (!mNoDoubleDash) {
+            commandLine.add("--");
+        }
+        commandLine.add("--list_tests");
+        return commandLine.toArray(new String[0]);
+    }
+
+    @VisibleForTesting
     List<String> getTestOptions() {
         return mTestOptions;
     }
@@ -777,6 +814,9 @@ public class MoblyBinaryHostTest
     IRunUtil getRunUtil() {
         if (mRunUtil == null) {
             mRunUtil = new RunUtil();
+            // avoid inheriting LD_LIBRARY_PATH from parent process since it may cause Python
+            // binaries to fail to find shared libraries or symbols.
+            mRunUtil.unsetEnvVariable("LD_LIBRARY_PATH");
         }
         return mRunUtil;
     }
@@ -789,5 +829,10 @@ public class MoblyBinaryHostTest
     @VisibleForTesting
     long getTestTimeout() {
         return mTestTimeout;
+    }
+
+    @VisibleForTesting
+    String getConfigFileName() {
+        return mConfigFileName;
     }
 }

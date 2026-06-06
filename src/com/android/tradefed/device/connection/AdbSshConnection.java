@@ -36,7 +36,6 @@ import com.android.tradefed.device.cloud.GceLHPTunnelMonitor;
 import com.android.tradefed.device.cloud.GceManager;
 import com.android.tradefed.device.cloud.GceSshTunnelMonitor;
 import com.android.tradefed.device.cloud.OxygenUtil;
-import com.android.tradefed.device.cloud.RemoteFileUtil;
 import com.android.tradefed.device.cloud.VmRemoteDevice;
 import com.android.tradefed.host.IHostOptions.PermitLimitType;
 import com.android.tradefed.invoker.logger.InvocationMetricLogger;
@@ -56,7 +55,10 @@ import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.DeviceInspectionResult;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.MultiMap;
-import com.android.tradefed.util.StreamUtil;
+import com.android.tradefed.util.RemoteFileUtil;
+import com.android.tradefed.util.avd.CuttlefishControl;
+import com.android.tradefed.util.avd.CuttlefishControlHostOrchestrator;
+import com.android.tradefed.util.avd.CuttlefishControlRemoteCvd;
 import com.android.tradefed.util.avd.HostOrchestratorUtil;
 import com.android.tradefed.util.avd.InspectionUtil;
 import com.android.tradefed.util.avd.OxygenClient;
@@ -121,6 +123,9 @@ public class AdbSshConnection extends AdbTcpConnection {
         if (mGceAvd != null) {
             CLog.d("skipped GCE launch because GceAvdInfo %s is already set", mGceAvd);
             createGceTunnelMonitor(getDevice(), getBuildInfo(), mGceAvd, getDevice().getOptions());
+            if (mHOUtil == null) {
+                mHOUtil = createHostOrchestratorUtil(mGceAvd);
+            }
         } else {
             // Launch GCE helper script.
             long startTime = getCurrentTime();
@@ -130,15 +135,18 @@ public class AdbSshConnection extends AdbTcpConnection {
                                 .getHostOptions()
                                 .getConcurrentVirtualDeviceStartupLimit()
                         != null) {
-                    GlobalConfiguration.getInstance()
-                            .getHostOptions()
-                            .takePermit(PermitLimitType.CONCURRENT_VIRTUAL_DEVICE_STARTUP);
-                    long queueTime = System.currentTimeMillis() - startTime;
-                    InvocationMetricLogger.addInvocationMetrics(
-                            InvocationMetricKey.CF_LAUNCH_PERMISSION_LATENCY, queueTime);
-                    CLog.v(
-                            "Fetch and launch CVD permit obtained after %ds",
-                            TimeUnit.MILLISECONDS.toSeconds(queueTime));
+                    try (CloseableTraceScope ignored =
+                            new CloseableTraceScope("fetch_cvd_permit")) {
+                        GlobalConfiguration.getInstance()
+                                .getHostOptions()
+                                .takePermit(PermitLimitType.CONCURRENT_VIRTUAL_DEVICE_STARTUP);
+                        long queueTime = System.currentTimeMillis() - startTime;
+                        InvocationMetricLogger.addInvocationMetrics(
+                                InvocationMetricKey.CF_LAUNCH_PERMISSION_LATENCY, queueTime);
+                        CLog.v(
+                                "Fetch and launch CVD permit obtained after %ds",
+                                TimeUnit.MILLISECONDS.toSeconds(queueTime));
+                    }
                 }
                 // Reset start time for device launch time calculation.
                 startTime = getCurrentTime();
@@ -296,7 +304,7 @@ public class AdbSshConnection extends AdbTcpConnection {
             if (mGceAvd != null) {
                 if (mGceAvd.getSkipDeviceLogCollection()) {
                     CLog.d("Device log collection is skipped per SkipDeviceLogCollection setting.");
-                } else if (getDevice().getOptions().useCvdCF()) {
+                } else if (getDevice().getOptions().useHO()) {
                     mHOUtil = createHostOrchestratorUtil(mGceAvd);
                     CommonLogRemoteFileUtil.pullCommonCvdLogs(
                             mGceAvd, mHOUtil, getLogger(), getDevice().getOptions());
@@ -375,7 +383,7 @@ public class AdbSshConnection extends AdbTcpConnection {
                 getGceHandler().cleanUp();
             }
         } finally {
-            if (mHOUtil != null && getDevice().getOptions().useCvdCF()) {
+            if (mHOUtil != null) {
                 mHOUtil.closeTunnelConnection();
             }
             super.tearDownConnection();
@@ -394,6 +402,7 @@ public class AdbSshConnection extends AdbTcpConnection {
                                         getInitialIp(),
                                         getInitialUser(),
                                         getInitialDeviceNumOffset(),
+                                        getInitialHostOrchestratorPort(),
                                         attributes,
                                         getLogger());
                 if (mGceAvd != null) {
@@ -417,7 +426,8 @@ public class AdbSshConnection extends AdbTcpConnection {
                     // Basically, the rough processes to pull CF host logs are
                     // 1. establish the CURL connection via LHP or SSH.
                     // 2. Compose CURL command and execute it to pull CF logs.
-                } else if (getDevice().getOptions().useOxygen()) {
+                } else if (getDevice().getOptions().useOxygen()
+                        || getDevice().getOptions().useOxygenationDevice()) {
                     OxygenUtil util = new OxygenUtil();
                     util.downloadLaunchFailureLogs(tse, getLogger());
                 }
@@ -563,9 +573,9 @@ public class AdbSshConnection extends AdbTcpConnection {
                                 mGceAvd, getDevice().getOptions(), getRunUtil());
             }
             if (bugreportFile != null) {
-                InputStreamSource bugreport = new FileInputStreamSource(bugreportFile);
-                getLogger().testLog("bugreportz-ssh", LogDataType.BUGREPORTZ, bugreport);
-                StreamUtil.cancel(bugreport);
+                try (InputStreamSource bugreport = new FileInputStreamSource(bugreportFile)) {
+                    getLogger().testLog("bugreportz-ssh", LogDataType.BUGREPORTZ, bugreport);
+                }
             }
         } catch (IOException e) {
             CLog.e(e);
@@ -604,7 +614,7 @@ public class AdbSshConnection extends AdbTcpConnection {
                     getDevice().getDeviceDescriptor(),
                     DeviceErrorIdentifier.DEVICE_UNAVAILABLE);
         }
-        if (getDevice().getOptions().useCvdCF()) {
+        if (getDevice().getOptions().useHO()) {
             powerwashRes = mHOUtil.powerwashGce();
         } else {
             // Get the user from options instance-user if user is null.
@@ -736,7 +746,7 @@ public class AdbSshConnection extends AdbTcpConnection {
                     getDevice().getDeviceDescriptor(),
                     DeviceErrorIdentifier.DEVICE_UNAVAILABLE);
         }
-        if (getDevice().getOptions().useCvdCF()) {
+        if (getDevice().getOptions().useHO()) {
             deleteRes = mHOUtil.deleteSnapshotGce(snapshotId);
         } else {
             // Get the user from options instance-user if user is null.
@@ -784,7 +794,7 @@ public class AdbSshConnection extends AdbTcpConnection {
                     DeviceErrorIdentifier.DEVICE_UNAVAILABLE);
         }
 
-        if (getDevice().getOptions().useCvdCF()) {
+        if (getDevice().getOptions().useHO()) {
             snapshotRes = mHOUtil.snapshotInstance(snapshotId);
         } else {
             // Get the user from options instance-user if user is null.
@@ -842,7 +852,7 @@ public class AdbSshConnection extends AdbTcpConnection {
             throws TargetSetupError {
         stopGce(user, offset);
         CommandResult restoreRes = null;
-        if (getDevice().getOptions().useCvdCF()) {
+        if (getDevice().getOptions().useHO()) {
             restoreRes = mHOUtil.startCvd(snapshotId);
         } else {
             // Get the user from options instance-user if user is null.
@@ -910,7 +920,7 @@ public class AdbSshConnection extends AdbTcpConnection {
     private void stopGce(String user, Integer offset) throws TargetSetupError {
         long startTime = System.currentTimeMillis();
         CommandResult stopRes = null;
-        if (getDevice().getOptions().useCvdCF()) {
+        if (getDevice().getOptions().useHO()) {
             stopRes = mHOUtil.stopInstance();
         } else {
             // Get the user from options instance-user if user is null.
@@ -989,8 +999,9 @@ public class AdbSshConnection extends AdbTcpConnection {
     @VisibleForTesting
     boolean fetchRemoteDir(File localDir, String remotePath) {
         return RemoteFileUtil.fetchRemoteDir(
-                mGceAvd,
-                getDevice().getOptions(),
+                mGceAvd.hostAndPort().getHost(),
+                getDevice().getOptions().getInstanceUser(),
+                getDevice().getOptions().getSshPrivateKeyPath(),
                 getRunUtil(),
                 FETCH_TOMBSTONES_TIMEOUT_MS,
                 remotePath,
@@ -1045,8 +1056,18 @@ public class AdbSshConnection extends AdbTcpConnection {
             CLog.i("Host Orchestrator Util has been initialized...");
             return getGceHandler().getHostOrchestratorUtil();
         }
-        if (getDevice().getOptions().useCvdCF()) {
-            CLog.i("Creating host orchestrator utility...");
+        if (getDevice().getOptions().getCreateWithHO()) {
+            CLog.i("Creating host orchestrator utility via direct REST API...");
+            mHOUtil =
+                    new HostOrchestratorUtil(
+                            gceAvdInfo.hostAndPort() != null
+                                    ? gceAvdInfo.hostAndPort().getHost()
+                                    : null,
+                            gceAvdInfo.getHostOrchestratorPort() != null
+                                    ? String.valueOf(gceAvdInfo.getHostOrchestratorPort())
+                                    : null);
+        } else if (getDevice().getOptions().useCvdCF()) {
+            CLog.i("Creating host orchestrator utility via Oxygenation tunnel...");
             mHOUtil =
                     new HostOrchestratorUtil(
                             getDevice().getOptions().useOxygenationDevice(),
@@ -1232,6 +1253,27 @@ public class AdbSshConnection extends AdbTcpConnection {
                 }
             }
 
+            // Collect syslog for the last 30 minutes
+            cmd = getSshCommand("journalctl --since \"30 minutes ago\"", sshPortNumber);
+            res =
+                    GceManager.remoteSshCommandExecution(
+                            mGceAvd,
+                            getDevice().getOptions(),
+                            getRunUtil(),
+                            10000L,
+                            cmd.split(" "));
+            if (!CommandStatus.SUCCESS.equals(res.getStatus())) {
+                CLog.e(
+                        "Failed to collect syslog: stdout: %s\nstderr: %s",
+                        res.getStdout(), res.getStderr());
+            } else {
+                String processes = res.getStdout().trim();
+                try (final InputStreamSource source =
+                        new ByteArrayInputStreamSource(processes.getBytes())) {
+                    getLogger().testLog("host_vm_syslog", LogDataType.TEXT, source);
+                }
+            }
+
             if (getDevice().getOptions().useOxygenationDevice()) {
                 CLog.d("Collecting bugreportz in Oxygenation is not supported yet, skipping...");
             } else {
@@ -1302,5 +1344,26 @@ public class AdbSshConnection extends AdbTcpConnection {
     @VisibleForTesting
     OxygenClient createOxygenClient() {
         return OxygenUtil.createOxygenClient(getDevice().getOptions().getAvdDriverBinary());
+    }
+
+    public CuttlefishControl getCuttlefishControl() {
+        // Oxygenation always use HO
+        // Oxygen uses HO when "use-cvd" is set
+        // HO is used when user explicitly set "create-with-ho"
+        boolean hasHostOrchestrator = getDevice().getOptions().useHO();
+
+        if (hasHostOrchestrator) {
+            return new CuttlefishControlHostOrchestrator(createHostOrchestratorUtil(getAvdInfo()));
+        } else {
+            return new CuttlefishControlRemoteCvd(
+                    getDevice().getOptions().useOxygenationDevice()
+                            ? "localhost"
+                            : getAvdInfo().hostAndPort().getHost(),
+                    getDevice().getOptions().getInstanceUser(),
+                    getDevice().getOptions().getSshPrivateKeyPath(),
+                    getAvdInfo().getDeviceOffset(),
+                    getDevice().getOptions().useOxygen(),
+                    getRunUtil());
+        }
     }
 }

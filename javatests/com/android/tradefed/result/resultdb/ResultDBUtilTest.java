@@ -17,6 +17,7 @@ package com.android.tradefed.result.resultdb;
 
 import static com.google.common.truth.Truth.assertThat;
 
+import com.android.resultdb.proto.ModuleIdentifier;
 import com.android.resultdb.proto.TestIdentifier;
 import com.android.resultdb.proto.Variant;
 import com.android.tradefed.result.TestDescription;
@@ -44,13 +45,19 @@ public final class ResultDBUtilTest {
     @Test
     public void truncateString() {
         // Test cases for BMP characters.
-        assertThat(ResultDBUtil.truncateString("abc", 3)).isEqualTo("abc");
-        assertThat(ResultDBUtil.truncateString("abc", 2)).isEqualTo("ab");
-        assertThat(ResultDBUtil.truncateString("abc", 1)).isEqualTo("a");
+        assertThat(ResultDBUtil.truncateString("abc", 3))
+                .isEqualTo(new ResultDBUtil.TruncationResult("abc", false));
+        assertThat(ResultDBUtil.truncateString("abc", 2))
+                .isEqualTo(new ResultDBUtil.TruncationResult("ab", true));
+        assertThat(ResultDBUtil.truncateString("abc", 1))
+                .isEqualTo(new ResultDBUtil.TruncationResult("a", true));
         // Test cases for surrogate pairs. 🌍 is a 4-byte in UTF-8.
-        assertThat(ResultDBUtil.truncateString("Hello 🌍!", 8)).isEqualTo("Hello ");
-        assertThat(ResultDBUtil.truncateString("Hello 🌍!", 10)).isEqualTo("Hello 🌍");
-        assertThat(ResultDBUtil.truncateString("Hello 🌍!", 11)).isEqualTo("Hello 🌍!");
+        assertThat(ResultDBUtil.truncateString("Hello 🌍!", 8))
+                .isEqualTo(new ResultDBUtil.TruncationResult("Hello ", true));
+        assertThat(ResultDBUtil.truncateString("Hello 🌍!", 10))
+                .isEqualTo(new ResultDBUtil.TruncationResult("Hello 🌍", true));
+        assertThat(ResultDBUtil.truncateString("Hello 🌍!", 11))
+                .isEqualTo(new ResultDBUtil.TruncationResult("Hello 🌍!", false));
     }
 
     @Test
@@ -75,24 +82,31 @@ public final class ResultDBUtilTest {
     public void toTestIdentifier() {
         TestDescription testDescription =
                 new TestDescription("com.example.package.ExampleClass", "test_name");
-
+        ModuleIdentifier moduleIdentifier =
+                ModuleIdentifier.newBuilder()
+                        .setModuleName("example-module")
+                        .setModuleVariant(Variant.getDefaultInstance())
+                        .build();
         TestIdentifier testIdentifier =
-                ResultDBUtil.toTestIdentifier(
-                        "example-module", Variant.getDefaultInstance(), testDescription);
+                ResultDBUtil.toTestIdentifier(moduleIdentifier, testDescription);
         assertThat(testIdentifier).isEqualTo(expectedTestIdentifier.build());
     }
 
     @Test
     public void toTestIdentifierNoPackage() {
         TestDescription testDescription = new TestDescription("ExampleClass", "test_name");
+        ModuleIdentifier moduleIdentifier =
+                ModuleIdentifier.newBuilder()
+                        .setModuleName("example-module")
+                        .setModuleVariant(Variant.getDefaultInstance())
+                        .build();
         TestIdentifier testIdentifier =
-                ResultDBUtil.toTestIdentifier(
-                        "example-module", Variant.getDefaultInstance(), testDescription);
+                ResultDBUtil.toTestIdentifier(moduleIdentifier, testDescription);
 
         assertThat(testIdentifier)
                 .isEqualTo(
                         expectedTestIdentifier
-                                .setCoarseName("empty-package")
+                                .setCoarseName("no-package-name")
                                 .setFineName("ExampleClass")
                                 .build());
     }
@@ -100,15 +114,19 @@ public final class ResultDBUtilTest {
     @Test
     public void toTestIdentifierEmptyClassName() {
         TestDescription testDescription = new TestDescription("", "test_name");
+        ModuleIdentifier moduleIdentifier =
+                ModuleIdentifier.newBuilder()
+                        .setModuleName("example-module")
+                        .setModuleVariant(Variant.getDefaultInstance())
+                        .build();
         TestIdentifier testIdentifier =
-                ResultDBUtil.toTestIdentifier(
-                        "example-module", Variant.getDefaultInstance(), testDescription);
+                ResultDBUtil.toTestIdentifier(moduleIdentifier, testDescription);
 
         assertThat(testIdentifier)
                 .isEqualTo(
                         expectedTestIdentifier
-                                .setCoarseName("empty-package")
-                                .setFineName("empty-class")
+                                .setCoarseName("no-package-name")
+                                .setFineName("no-class-name")
                                 .build());
     }
 }

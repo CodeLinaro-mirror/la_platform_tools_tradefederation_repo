@@ -117,25 +117,7 @@ public class LargeOutputReceiver implements IShellOutputReceiver {
             InputStream fullStream = null;
             try {
                 fullStream = mOutStream.getData();
-                final FixedByteArrayOutputStream os = new FixedByteArrayOutputStream(maxBytes);
-                StreamUtil.copyStreams(fullStream, os, offset);
-                return new InputStreamSource() {
-
-                    @Override
-                    public InputStream createInputStream() {
-                        return os.getData();
-                    }
-
-                    @Override
-                    public void close() {
-                        // ignore, nothing to do
-                    }
-
-                    @Override
-                    public long size() {
-                        return os.size();
-                    }
-                };
+                return getMaxBytesWithOffsetFromStream(fullStream, maxBytes, offset);
             } catch (IOException e) {
                 CLog.e("failed to get %s data for %s.", mDescriptor, mSerialNumber);
                 CLog.e(e);
@@ -146,6 +128,64 @@ public class LargeOutputReceiver implements IShellOutputReceiver {
 
         // return an empty InputStreamSource
         return new ByteArrayInputStreamSource(new byte[0]);
+    }
+
+    /**
+     * Gets the last <var>maxBytes</var> of collected output as a {@link InputStreamSource}.
+     *
+     * @param maxBytes the maximum amount of data to return. Should be an amount that can
+     *     comfortably fit in memory
+     * @param startTime The time of when to start getting the data from the buffer.
+     * @return The collected output from the command, stored in memory
+     */
+    public synchronized InputStreamSource getData(final int maxBytes, final long startTime) {
+        if (mOutStream != null) {
+            InputStream fullStream = null;
+            try {
+                fullStream = mOutStream.getData(startTime);
+                return getMaxBytesWithOffsetFromStream(fullStream, maxBytes, 0);
+            } catch (IOException e) {
+                CLog.e("failed to get %s data for %s.", mDescriptor, mSerialNumber);
+                CLog.e(e);
+            } finally {
+                StreamUtil.close(fullStream);
+            }
+        }
+
+        // return an empty InputStreamSource
+        return new ByteArrayInputStreamSource(new byte[0]);
+    }
+
+    /**
+     * Gets the last <var>maxBytes</var> of the stream given an offset.
+     *
+     * @param stream The stream in concern.
+     * @param maxBytes the maximum amount of data to return. Should be an amount that can
+     *     comfortably fit in memory
+     * @param offset The offset of when to start getting the data from the buffer.
+     * @return The collected input stream stored in memory
+     */
+    private synchronized InputStreamSource getMaxBytesWithOffsetFromStream(
+            InputStream stream, final int maxBytes, final int offset) throws IOException {
+        final FixedByteArrayOutputStream os = new FixedByteArrayOutputStream(maxBytes);
+        StreamUtil.copyStreams(stream, os, offset);
+        return new InputStreamSource() {
+
+            @Override
+            public InputStream createInputStream() {
+                return os.getData();
+            }
+
+            @Override
+            public void close() {
+                // ignore, nothing to do
+            }
+
+            @Override
+            public long size() {
+                return os.size();
+            }
+        };
     }
 
     /**

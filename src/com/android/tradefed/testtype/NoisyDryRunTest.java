@@ -16,7 +16,7 @@
 
 package com.android.tradefed.testtype;
 
-import com.android.annotations.VisibleForTesting;
+import com.google.common.annotations.VisibleForTesting;
 import com.android.tradefed.command.CommandFileParser;
 import com.android.tradefed.command.CommandFileParser.CommandLine;
 import com.android.tradefed.command.CommandOptions;

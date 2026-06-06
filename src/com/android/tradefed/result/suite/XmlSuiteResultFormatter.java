@@ -15,7 +15,7 @@
  */
 package com.android.tradefed.result.suite;
 
-import com.android.annotations.VisibleForTesting;
+import com.google.common.annotations.VisibleForTesting;
 import com.android.tradefed.build.IBuildInfo;
 import com.android.tradefed.invoker.IInvocationContext;
 import com.android.tradefed.invoker.InvocationContext;
@@ -29,6 +29,7 @@ import com.android.tradefed.result.TestResult;
 import com.android.tradefed.result.TestRunResult;
 import com.android.tradefed.result.TestStatus;
 import com.android.tradefed.result.error.ErrorIdentifier;
+import com.android.tradefed.result.skipped.SkipReason;
 import com.android.tradefed.testtype.Abi;
 import com.android.tradefed.testtype.IAbi;
 import com.android.tradefed.util.AbiUtils;
@@ -121,6 +122,7 @@ public class XmlSuiteResultFormatter implements IFormatterGenerator {
     private static final String RUNTIME_ATTR = "runtime";
     private static final String SCREENSHOT_TAG = "Screenshot";
     private static final String SKIPPED_ATTR = "skipped";
+    private static final String SKIPREASON_ATTR = "skip_reason";
     private static final String STACK_TAG = "StackTrace";
     private static final String ERROR_NAME_ATTR = "error_name";
     private static final String ERROR_CODE_ATTR = "error_code";
@@ -384,10 +386,6 @@ public class XmlSuiteResultFormatter implements IFormatterGenerator {
             serializer.attribute(NS, NAME_ATTR, className);
             for (Entry<String, TestResult> individualResult : format.get(className).entrySet()) {
                 TestStatus status = individualResult.getValue().getResultStatus();
-                // TODO(b/322204420): Report skipped to XML and support parsing it
-                if (TestStatus.SKIPPED.equals(status)) {
-                    continue;
-                }
                 if (status == null) {
                     continue; // test was not executed, don't report
                 }
@@ -397,6 +395,12 @@ public class XmlSuiteResultFormatter implements IFormatterGenerator {
                 serializer.attribute(NS, NAME_ATTR, individualResult.getKey());
                 if (TestStatus.IGNORED.equals(status)) {
                     serializer.attribute(NS, SKIPPED_ATTR, Boolean.toString(true));
+                } else if (TestStatus.SKIPPED.equals(status)) {
+                    serializer.attribute(NS, SKIPPED_ATTR, Boolean.toString(true));
+                    serializer.attribute(
+                            NS,
+                            SKIPREASON_ATTR,
+                            individualResult.getValue().getSkipReason().toString());
                 }
 
                 handleTestFailure(serializer, individualResult);
@@ -689,6 +693,10 @@ public class XmlSuiteResultFormatter implements IFormatterGenerator {
             currentModule.testStarted(description);
             if (TestStatus.IGNORED.equals(status)) {
                 currentModule.testIgnored(description);
+            } else if (TestStatus.SKIPPED.equals(status)) {
+                currentModule.testSkipped(
+                        description,
+                        SkipReason.fromString(parser.getAttributeValue(NS, SKIPREASON_ATTR)));
             }
             HashMap<String, Metric> metrics = new HashMap<String, Metric>();
             while (parser.nextTag() == XmlPullParser.START_TAG) { // Failure level

@@ -62,7 +62,7 @@ public class GTestBaseTest {
 
     @Before
     public void setUp() {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
     }
 
     /** Test get the filters string. */

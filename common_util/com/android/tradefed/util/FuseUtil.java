@@ -16,10 +16,13 @@
 
 package com.android.tradefed.util;
 
-import com.android.annotations.VisibleForTesting;
+import com.google.common.annotations.VisibleForTesting;
 import com.android.tradefed.error.HarnessRuntimeException;
 import com.android.tradefed.log.LogUtil;
 import com.android.tradefed.result.error.InfraErrorIdentifier;
+
+import com.android.tradefed.invoker.logger.InvocationMetricLogger;
+import com.android.tradefed.invoker.logger.InvocationMetricLogger.InvocationMetricKey;
 
 import java.io.File;
 
@@ -80,6 +83,17 @@ public class FuseUtil {
                     String.format("Failed to mount %s: %s", zipFile, res.getStderr()),
                     InfraErrorIdentifier.LAB_HOST_FILESYSTEM_ERROR);
         }
+
+        // Log the metrics for successful zip mount operations only.
+        long timestamp = System.currentTimeMillis();
+        String sanitizedMountDir = sanitizePath(mountDir.getAbsolutePath());
+        String sanitizedZipFile = sanitizePath(zipFile.getAbsolutePath());
+        String metrics =
+                String.format(
+                        "%d:%s:%s:%d",
+                        timestamp, sanitizedMountDir, sanitizedZipFile, zipFile.length());
+        InvocationMetricLogger.addInvocationMetrics(
+                InvocationMetricKey.FUSE_ZIP_MOUNT_METRICS, metrics);
     }
 
     /**
@@ -98,5 +112,20 @@ public class FuseUtil {
         if (!res.getStatus().equals(CommandStatus.SUCCESS)) {
             LogUtil.CLog.w("Failed to unmount %s: %s", mountDir, res.getStderr());
         }
+
+        // Log the metrics for all zip unmount operations, regardless of success or failure.
+        long timestamp = System.currentTimeMillis();
+        boolean success = res.getStatus().equals(CommandStatus.SUCCESS);
+        String sanitizedMountDir = sanitizePath(mountDir.getAbsolutePath());
+        String metrics = String.format("%d:%s:%b", timestamp, sanitizedMountDir, success);
+        InvocationMetricLogger.addInvocationMetrics(
+                InvocationMetricKey.FUSE_ZIP_UNMOUNT_METRICS, metrics);
+    }
+
+    private static String sanitizePath(String path) {
+        if (path == null) {
+            return null;
+        }
+        return path.replace(',', '_').replace(':', '_');
     }
 }

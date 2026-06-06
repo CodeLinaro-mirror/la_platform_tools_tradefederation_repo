@@ -134,7 +134,7 @@ public class DeviceTestResult extends TestResult {
                         ((JUnitToInvocationResultForwarder) each)
                                 .testLog(log.mDataName, log.mDataType, log.mDataStream);
                     }
-                    StreamUtil.cancel(log.mDataStream);
+                    StreamUtil.close(log.mDataStream);
                 }
             }
             metricTest.mLogs.clear();

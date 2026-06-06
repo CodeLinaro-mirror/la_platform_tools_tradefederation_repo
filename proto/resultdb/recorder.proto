@@ -24,6 +24,7 @@ import "google/protobuf/field_mask.proto";
 import public "tools/tradefederation/core/proto/resultdb/artifact.proto";
 import public "tools/tradefederation/core/proto/resultdb/invocation.proto";
 import public "tools/tradefederation/core/proto/resultdb/root_invocation.proto";
+import public "tools/tradefederation/core/proto/resultdb/test_exoneration.proto";
 import public "tools/tradefederation/core/proto/resultdb/test_result.proto";
 import public "tools/tradefederation/core/proto/resultdb/work_unit.proto";
 
@@ -36,7 +37,7 @@ option java_multiple_files = true;
 // RPCs that mutate an root invocation, work unit or invocation return
 // FAILED_PRECONDITION error code if the resource is finalized (or finalizing).
 //
-// # Authorisation
+// # Authorization
 //
 // The responses to CreateRootInvocation, CreateWorkUnit and CreateInvocation
 // include a metadata key "update-token".
@@ -74,9 +75,13 @@ service Recorder {
   // Updates an existing non-final RootInvocation.
   rpc UpdateRootInvocation(UpdateRootInvocationRequest) returns (RootInvocation) {};
 
-  // Marks the given RootInvocation as final and begins the process of
-  // transitioning it to the state FINALIZED.
-  rpc FinalizeRootInvocation(FinalizeRootInvocationRequest) returns (RootInvocation) {};
+  // Retrieves a root invocation.
+  //
+  // Unlike the GetRootInvocation RPC on the ResultDB service, this RPC
+  // uses update tokens to authorise reads and is designed for use with
+  // UpdateRootInvocation to make atomic updates (using aip.dev/154 etags for
+  // optimistic locking). It should be used (and only used by) recorders.
+  rpc GetRootInvocation(GetRootInvocationRequest) returns (RootInvocation) {};
 
   // == Work Units =============================================================
 
@@ -91,7 +96,7 @@ service Recorder {
   // See CreateWorkUnitRequest for more details.
   rpc CreateWorkUnit(CreateWorkUnitRequest) returns (WorkUnit) {};
 
-  // Batch creates new WorkUnits inside a root invocation.
+  // Creates multiple new work units inside a root invocation.
   //
   // Unlike CreateWorkUnit, update tokens are included directly in the response
   // message to avoid limits on HTTP response headers. Do not log these values.
@@ -101,60 +106,61 @@ service Recorder {
   rpc BatchCreateWorkUnits(BatchCreateWorkUnitsRequest)
       returns (BatchCreateWorkUnitsResponse) {};
 
-  // Updates an existing non-final WorkUnit.
+  // Updates an existing non-final work unit.
   rpc UpdateWorkUnit(UpdateWorkUnitRequest) returns (WorkUnit) {};
 
-  // Batch updates existing non-final WorkUnits.
+  // Updates multiple existing non-final work units.
   rpc BatchUpdateWorkUnits(BatchUpdateWorkUnitsRequest)
       returns (BatchUpdateWorkUnitsResponse) {};
 
-  // Marks the given work unit as final and begins the process of
-  // transitioning it to the state FINALIZED.
-  rpc FinalizeWorkUnit(FinalizeWorkUnitRequest) returns (WorkUnit) {};
+  // Retrieves a work unit.
+  //
+  // Unlike the GetWorkUnit RPC on the ResultDB service, this RPC
+  // uses update tokens to authorise reads. It is designed for use with
+  // UpdateWorkUnit to make atomic updates (using aip.dev/154 etags for
+  // optimistic locking). It should be used (and only used by) recorders.
+  rpc GetWorkUnit(GetWorkUnitRequest) returns (WorkUnit) {};
 
-  // Batch marks a set of WorkUnits as final and begins the process offer
-  // transitioning them to the state FINALIZED.
+  // Retrieves a list of work units.
+  //
+  // Unlike the BatchGetWorkUnits RPC on the ResultDB service, this RPC
+  // uses update tokens to authorise reads. It is designed for use with
+  // BatchUpdateWorkUnits to make atomic updates (using aip.dev/154 etags for
+  // optimistic locking). It should be used (and only used by) recorders.
+  rpc BatchGetWorkUnits(BatchGetWorkUnitsRequest)
+      returns (BatchGetWorkUnitsResponse) {};
+
+  // Ensures the given work unit is final, assigning it the given
+  // final state if it does not yet have one. This begins the process of
+  // transitioning the work unit to the finalization state FINALIZED.
+  //
+  // Suitable for reporting status of a work unit when exiting and
+  // for use by task schedulers to speculatively clean up after an
+  // upload task finishes.
+  rpc FinalizeWorkUnit(FinalizeWorkUnitRequest)
+      returns (WorkUnit) {};
+
+  // Ensures the given work units are final, assigning them the given
+  // final state(s) if they do not yet have one. This begins the process of
+  // transitioning them to the finalization state FINALIZED.
   rpc BatchFinalizeWorkUnits(BatchFinalizeWorkUnitsRequest)
       returns (BatchFinalizeWorkUnitsResponse) {};
 
-  // Mints an 'inclusion token' that proves the current caller has permission
-  // to include work units from a given realm. The minted inclusion token
-  // can be passed to another caller/system and used in CreateWorkUnit to
-  // create child work units into the parent work unit.
-  //
-  // Systems which produce test results should require such a token (instead
-  // of an update token) if they are distrustful of their callers and believe
-  // they may not be authorised to see results from a given realm.
-  rpc DelegateWorkUnitInclusion(DelegateWorkUnitInclusionRequest) returns (DelegateWorkUnitInclusionResponse) {};
-
-  // == Invocations (Legacy) ===================================================
-
-  // Creates a new invocation.
-  // The request specifies the invocation id and its contents.
-  //
-  // The response header metadata contains "update-token" required for future
-  // updates, including finalization.
-  //
-  // If invocation with the given ID already exists, returns ALREADY_EXISTS
-  // error code.
-  rpc CreateInvocation(CreateInvocationRequest) returns (Invocation) {};
-
-  // Creates multiple invocations in a single rpc.
-  //
-  // Unlike CreateInvocation, update tokens are included in the response message
-  // to avoid limits on HTTP response headers. Do not log these values.
-  rpc BatchCreateInvocations(BatchCreateInvocationsRequest)
-      returns (BatchCreateInvocationsResponse) {};
-
-  // Updates an existing non-finalized invocation.
-  rpc UpdateInvocation(UpdateInvocationRequest) returns (Invocation) {};
-
-  // Transitions the given invocation to the state FINALIZED.
-  rpc FinalizeInvocation(FinalizeInvocationRequest) returns (Invocation) {};
-
-  // Updates inclusions for a non-finalized invocation.
-  rpc UpdateIncludedInvocations(UpdateIncludedInvocationsRequest)
+  // Ensures descendants of the given work unit are final, assigning them
+  // a given final state if they do not yet have one. Both this RPC and
+  // FinalizeWorkUnit should be called by task schedulers to speculatively
+  // clean up after upload tasks after they exit.
+  rpc FinalizeWorkUnitDescendants(FinalizeWorkUnitDescendantsRequest)
       returns (google.protobuf.Empty) {};
+
+  // Mints an 'inclusion token' which can be used by another system to
+  // include new child invocations (of a nominated realm) in a work unit.
+  // The caller of this RPC authorises the declassification of test results
+  // from the nominated realm to the realm of the root invocation.
+  //
+  // See DelegateWorkUnitInclusionRequest for details.
+  rpc DelegateWorkUnitInclusion(DelegateWorkUnitInclusionRequest)
+      returns (DelegateWorkUnitInclusionResponse) {};
 
   // == Baselines ==============================================================
 
@@ -165,28 +171,61 @@ service Recorder {
 
   // == Test results ===========================================================
 
-  // Appends a test result to a non-finalized invocation.
+  // Appends a test result to a non-finalized work unit.
   rpc CreateTestResult(CreateTestResultRequest) returns (TestResult) {};
-  // Atomically appends a batch of test results to a non-finalized invocation.
+
+  // Atomically appends multiple test results to one or more
+  // non-finalized work units.
   rpc BatchCreateTestResults(BatchCreateTestResultsRequest)
       returns (BatchCreateTestResultsResponse) {};
 
-  // Appends a test exoneration to a non-finalized invocation.
+  // Appends a test exoneration to a non-finalized work unit.
   rpc CreateTestExoneration(CreateTestExonerationRequest)
       returns (TestExoneration) {};
-  // Atomically appends a batch of test exonerations to a non-finalized
-  // invocation.
+
+  // Atomically appends multiple test exonerations to one or more
+  // non-finalized work units.
   rpc BatchCreateTestExonerations(BatchCreateTestExonerationsRequest)
       returns (BatchCreateTestExonerationsResponse) {};
 
   // == Artifacts ==============================================================
 
-  // Create multiple artifacts.
+  // Atomically creates multiple artifacts in one or more non-finalized
+  // work units.
   //
-  // An artifact can be either invocation-level or test-result-level.
+  // An artifact can be either work unit-level or test-result-level.
   // See Artifact.name for more info.
   rpc BatchCreateArtifacts(BatchCreateArtifactsRequest)
       returns (BatchCreateArtifactsResponse) {};
+
+  // == Invocations (Deprecated) ===================================================
+
+  // Deprecated. Creates a new invocation.
+  // The request specifies the invocation id and its contents.
+  //
+  // The response header metadata contains "update-token" required for future
+  // updates, including finalization.
+  //
+  // If invocation with the given ID already exists, returns ALREADY_EXISTS
+  // error code.
+  rpc CreateInvocation(CreateInvocationRequest) returns (Invocation) {};
+
+  // Deprecated. Creates multiple invocations in a single rpc.
+  //
+  // Unlike CreateInvocation, update tokens are included in the response message
+  // to avoid limits on HTTP response headers. Do not log these values.
+  rpc BatchCreateInvocations(BatchCreateInvocationsRequest)
+      returns (BatchCreateInvocationsResponse) {};
+
+  // Deprecated. Updates an existing non-finalized invocation.
+  rpc UpdateInvocation(UpdateInvocationRequest) returns (Invocation) {};
+
+  // Deprecated. Transitions the given invocation to the state FINALIZED.
+  rpc FinalizeInvocation(FinalizeInvocationRequest) returns (Invocation) {};
+
+  // Deprecated. Updates inclusions for a non-finalized invocation.
+  rpc UpdateIncludedInvocations(UpdateIncludedInvocationsRequest)
+      returns (google.protobuf.Empty) {};
 }
 
 // == Root Invocations =========================================================
@@ -256,35 +295,15 @@ message UpdateRootInvocationRequest {
 
   // The list of fields to be updated.
   google.protobuf.FieldMask update_mask = 2;
-}
 
-// A request message for the FinalizeRootInvocation RPC.
-//
-// This RPC is idempotent: attempting to finalize an already finalized
-// (or finalizing) root invocation will have no effect.
-message FinalizeRootInvocationRequest {
-  // Name of the root invocation to finalize.
-  string name = 1 [ (google.api.field_behavior) = REQUIRED ];
-
-  // Describes what to do with the root work unit when finalizing the root
-  // invocation.
-  enum FinalizationScope {
-    // The scope is not specified. Do not use.
-    FINALIZATION_SCOPE_UNSPECIFIED = 0;
-
-    // Do not finalize the root work unit.
-    // FinalizeWorkUnit must be called on on the root work unit separately.
-    EXCLUDE_ROOT_WORK_UNIT = 1;
-
-    // Finalize the root work unit in addition to the root invocation.
-    // If the root work unit is already finalized (or finalizing),
-    // no further action is taken on it.
-    INCLUDE_ROOT_WORK_UNIT = 2;
-  }
-
-  // Specifies whether to finalize the root work unit along with the root
-  // invocation. Required.
-  FinalizationScope finalization_scope = 2 [ (google.api.field_behavior) = REQUIRED ];
+  // A unique identifier for this request. Restricted to 36 ASCII characters.
+  // A random UUID is recommended.
+  //
+  // If the same request is replayed (see "Retry policy" at the top of this doc),
+  // this request_id guarantees idempotence.
+  //
+  // Required.
+  string request_id = 3;
 }
 
 // == Work Units ===============================================================
@@ -308,10 +327,11 @@ message FinalizeRootInvocationRequest {
 //    work unit implicitly declassifies the results in the the realm of the
 //    root invocation. This is not necessary if an inclusion token was provided
 //    at point (1.) as this permission was checked when the token was minted.
-// 3. if an ID not starting with "u-" is specified,
-//   the resultdb.workUnits.createWithReservedID permission
-// 4. if the producer resource is set,
+// 3. if the producer resource is set,
 //   the resultdb.workUnits.setProducerResource permission
+// 4. if a new base work unit ID not starting with "u-" is specified,
+//   the resultdb.workUnits.createWithReservedID permission (see work_unit_id
+//   below).
 //
 // This RPC returns an update token in a response header named "update-token".
 // This token is required to make future updates. Treat this token as you might
@@ -322,39 +342,62 @@ message CreateWorkUnitRequest {
   string parent = 1;
 
   // WorkUnit identifier, becomes a part of the work_unit.name.
+  //
+  // # Base work unit IDs
+  //
+  // A base work unit ID looks like "build-1234567890" or "task-123456980a".
+  // It is any work ID that is not a prefixed work unit ID (see below).
+  //
+  // Each unique base work unit ID has its own update token which allows
+  // results to uploaded it only.
+  //
+  // Base work unit IDs are typically created by task scheduling systems,
+  // such as Swarming, ATE or ATP. Such systems are characterised by
+  // having a resilient backend that can guarantee FinalizeWorkUnit and
+  // FinalizeWorkUnitDescendants(...) are eventually called on the work unit.
+  //
   // Only trusted systems with an agreed format negotiated with ResultDB
-  // may create nicely formatted IDs (e.g. "build-1234567890"), other
-  // clients must use IDs of the form "u-{GUID}".
+  // (having resultdb.workUnits.createWithReservedID permission)
+  // may create base work unit IDs that are nicely formatted (e.g.
+  // "build-1234567890"). Other clients must use IDs of the form "u-{GUID}"
+  // or prefixed work unit IDs (see below).
   //
   // # Prefixed Work Unit IDs (:)
   //
-  // Sometimes the a process wishes to allocate multiple work units
-  // for its own use that share the same update token. A common reason is to
-  // enable batch uploading test results to those multiple work units in
-  // the same BatchCreateTestResults request, for efficiency.
+  // A prefixed work unit ID is a work unit ID of the form
+  // `<base_id>:<child_id>`. A prefixed work unit 'derives' from
+  // a given base work unit ID and shares its update token.
   //
-  // For this purpose, we offer prefixed work unit IDs. Create a
-  // work unit with an ID of form `<base_id>:<child_id>` and specify its
-  // parent as `<base_id>` or `<base_id>:<other_child_id>`. The newly
-  // created work unit will use the same update token as the work unit
-  // `<base_id>` and other work units prefixed with `<base_id>:` in
-  // the same root invocation.
+  // Prefixed work units IDs are useful for:
+  // - Creating and uploading to multiple work units from the same bot
+  //   (e.g. for multi-module or multi-attempt uploads).
+  //   As all prefixed work units share the same update token as the
+  //   base work unit ID, authentication is simpler and uploads to
+  //   multiple work units can be combined in the same Batch...()
+  //   RPC for efficiency.
+  // - Ensuring timely finalization for bot-created work units. Task
+  //   scheduling systems can clean up any forgotten work units following
+  //   non-graceful exit of the bot using the FinalizeWorkUnitDescendants RPC
+  //   on the base work unit ID, without accidentally finalizing other
+  //   work unit descendents owned by other task scheduling systems.
   //
-  // Note that only single prefixing is possible; the ID construction
+  // Prefixed work units may only be created within their corresponding
+  // base work unit or a prefixed child thereof, i.e.
+  //
+  // Parent                 -> Child
+  // `<base_id>`            -> `<base_id>:child_1` is allowed
+  // `<base_id>:some_child` -> `<base_id>:child_2` is allowed
+  // `<other_id>`           -> `<base_id>:child_1` is not allowed
+  //
+  // Only single prefixing is possible; the ID construction
   // `<base_id>:<child_1>:<grandchild_1>` is not allowed. You may
   // however create `<base_id>:<grandchild_1>` under `<base_id>:<child_1>`
-  // to have the grandchild share the same update token as the child,
-  // the base work unit and all other `<base_id>:`-prefixed descendents.
-  //
-  // Prefixed work units can be created by any caller with access to the
-  // base work unit's update token, regardless of if the caller also has
-  // resultdb.workUnits.createWithReservedID. I.E. the owner of a nicely
-  // named work unit is entitled to all its prefixed children.
+  // to achieve the same effect.
   //
   // Prefixed work units do not offer the same isolation and integrity
   // guarantees as non-prefixed work units because of the shared update
-  // token, so are only suitable for uploads within the same security context
-  // (i.e. same machine, task and account). They must not be delegated.
+  // token. Therefore, they should not be used outside the scope of a
+  // single bot and its scheduling backend.
   //
   // Regex: ^[a-z][a-z0-9_\-]*(:[a-z][a-z0-9_\-])?$. Limited to
   // 100 characters in length.
@@ -448,16 +491,19 @@ message BatchCreateWorkUnitsRequest {
   // "wu0" and "wu20" to succeed, and only one update token can be supplied
   // per request.
   //
-  // requests[i].request_id MUST be either empty or equal to request_id in
-  // this message.
-  //
   // Up to 500 requests. Total size of all requests (as measured by proto.Size())
   // MUST be <= 10 MiB.
   repeated CreateWorkUnitRequest requests = 1;
 
   // A unique identifier for this request. Restricted to 36 ASCII characters.
   // A random UUID is recommended.
-  // If the same request is replayed, the request_id guarantees idempotence.
+  //
+  // If the same request is replayed (see "Retry policy" at the top of this doc),
+  // this request_id guarantees idempotence.
+  //
+  // The request_id field in CreateWorkUnitRequest messages must either
+  // be empty or match this field.
+  //
   // Required.
   string request_id = 2;
 }
@@ -488,6 +534,15 @@ message UpdateWorkUnitRequest {
 
   // The list of fields to be updated.
   google.protobuf.FieldMask update_mask = 2;
+
+  // A unique identifier for this request. Restricted to 36 ASCII characters.
+  // A random UUID is recommended.
+  //
+  // If the same request is replayed (see "Retry policy" at the top of this doc),
+  // this request_id guarantees idempotence.
+  //
+  // Required (unless this request is nested in a BatchUpdateWorkUnitsRequest).
+  string request_id = 3;
 }
 
 // A request message for BatchUpdateWorkUnits RPC.
@@ -498,8 +553,21 @@ message UpdateWorkUnitRequest {
 message BatchUpdateWorkUnitsRequest {
   // The request messages specifying the work unit updates.
   //
-  // A maximum of 500 work units can be modified in one request.
+  // Up to 500 requests. Total size of all requests (as measured by proto.Size())
+  // MUST be <= 10 MiB.
   repeated UpdateWorkUnitRequest requests = 1;
+
+  // A unique identifier for this request. Restricted to 36 ASCII characters.
+  // A random UUID is recommended.
+  //
+  // If the same request is replayed (see "Retry policy" at the top of this doc),
+  // this request_id guarantees idempotence.
+  //
+  // The request_id field in UpdateWorkUnitRequest messages must either
+  // be empty or match this field.
+  //
+  // Required.
+  string request_id = 2;
 }
 
 // A response message for BatchUpdateWorkUnits RPC.
@@ -512,14 +580,71 @@ message BatchUpdateWorkUnitsResponse {
 
 // A request message for FinalizeWorkUnit RPC.
 //
-// This RPC is idempotent: attempting to finalize an already finalized
-// (or finalizing) work unit will have no effect.
+// This RPC is idempotent: attempting to set a final state on a work unit
+// which already has a final state will have no effect.
 //
 // To limit response size, the `extended_properties` field is elided
 // from the work unit returned by the RPC.
 message FinalizeWorkUnitRequest {
   // Resource name of the work unit to finalize.
   string name = 1 [ (google.api.field_behavior) = REQUIRED ];
+
+  // The state to transition the work unit to. This must be
+  // a final state.
+  WorkUnit.State state = 2 [ (google.api.field_behavior) = REQUIRED ];
+
+  // A summary of the final state of the work unit, to be displayed on the UI.
+  //
+  // E.g. if the work unit failed, the reason/stack trace describing why
+  // it failed. Can be elided if the work unit succeeded.
+  //
+  // The size of the summary must be equal to or smaller than 4096 bytes in
+  // UTF-8.
+  string summary_markdown = 3;
+}
+
+// A request message for FinalizeWorkUnitDescendants RPC.
+//
+// This RPC is idempotent: attempting to set a final state on work unit(s)
+// which already have a final state will have no effect.
+//
+// Due to the large number of descendent work units that might exist, this
+// RPC is not guaranteed to be atomic.
+//
+// Next ID: 5.
+message FinalizeWorkUnitDescendantsRequest {
+  // Resource name of the work unit to finalize.
+  string name = 1;
+
+  // The final state to transition descendant work units to.
+  WorkUnit.State state = 2 [ (google.api.field_behavior) = REQUIRED ];
+
+  // A summary of the final state of the work unit, to be displayed on the UI.
+  //
+  // The size of the summary must be equal to or smaller than 4096 bytes in
+  // UTF-8.
+  string summary_markdown = 4;
+
+  // Describes the scope to finalize.
+  enum FinalizationScope {
+    // The scope is not specified. Do not use.
+    FINALIZATION_SCOPE_UNSPECIFIED = 0;
+
+    // Finalizes all prefixed descendents of a base work unit ID.
+    // See CreateWorkUnitRequest.work_unit_id for details about
+    // prefixed work unit IDs and base work unit IDs. The `name`
+    // field must refer to the base work unit.
+    //
+    // This is for use by a task scheduling system to speculatively
+    // clean up descendant work units for a task that has exited.
+    // Typically, the task scheduler will attempt to set state = FAILED
+    // or state = CANCELLED on these descendant work units to flag that
+    // the task failed to report a state for them.
+    PREFIXED_DESCENDANTS_ONLY = 1;
+  }
+
+  // Specifies the scope of finalization.
+  FinalizationScope finalization_scope = 3;
 }
 
 // A request message for BatchFinalizeWorkUnits RPC.
@@ -548,21 +673,39 @@ message BatchFinalizeWorkUnitsResponse {
   repeated WorkUnit work_units = 1;
 }
 
-// Mints an inclusion token that proves the current caller has permission to
-// include work units from a given realm. The minted inclusion token can be
-// passed to another caller/system and used in CreateWorkUnit to include
-// child work units into the parent work unit.
+// Request message to mint a work unit 'inclusion token' that grants the bearer:
+// 1. authority to include child work units in the nominated work unit;
+// 2. authority to declassify test results/artifacts from the nominated realm into
+//    the realm of the root invocation.
+//
+// This method is designed for situations where uploads are delegated between systems.
+// We will use the terms "delegator system" and "delagatee system".
+//
+// Compared to passing the update token of the current work unit to the delagatee
+// system, passing an inclusion token:
+// - prevents the delagatee from modifying the original work unit (beyond
+//   including new child work units)
+// - places responsibility on the delegator to authorize the declassification of results
+//   from the planned child work unit realm to the realm of the root invocation,
+//   rather than the delagatee. For the delagatee, this means their infrastructure
+//   is less likely to be accidentally abused (e.g. to upload results from
+//   restricted boards into public builders). This is predicated on public builders
+//   not having resultdb.workunits.include access to the restricted realms.
 //
 // The token returned by this RPC is in a response header metadata key
 // named "inclusion-token" and is a replacement to the update token that
 // is otherwise required by CreateWorkUnit.
 //
-// Purpose:
+// Security: Inclusion tokens should be treated with the same level of security
+// as update tokens, as they effectively grant permission to modify the parent work unit.
+// Treat them as secrets and do not log them.
+//
+// Extended explanation:
 //
 // This RPC allows the permissions required by CreateWorkUnit to be
 // split over two callers/systems:
 //
-//  1. Caller #1, which owns the parent work unit and wishes to include
+//  1. The delegator, which owns the parent work unit and wishes to include
 //     a child work unit from a (possibly) different realm, but may not
 //     have one of the permissions required by CreateWorkUnit, e.g.:
 //     - permission to create work units in that realm
@@ -571,22 +714,18 @@ message BatchFinalizeWorkUnitsResponse {
 //     (resultdb.workunits.createWithReservedID).
 //     - permission to set the producer resource field
 //     (resultdb.workunits.setProducerResource).
-//  2. Caller #2, which is happy to create work unit in a given realm
-//     and has permission to do so, but wants caller #1 to prove it has
-//     read (include) access to the created work unit before it includes
-//     the work unit in caller #1's work unit (which implicitly declassifies
-//     the results into that work unit, and by extension, the root invocation).
+//  2. The delegatee, which is happy to create work unit in a given realm
+//     and has permission to do so, but wants the delegator to prove it has
+//     resultdb.workunits.include access to the created work unit before it includes
+//     a work unit in the delegators's work unit (which implicitly declassifies
+//     the results into the root invocation).
 //
 // Use of this RPC is usually not necessary and is designed for systems
 // where multiple systems need to cooperate to create work units in a
-// secure manner. If the first caller has all required permissions, it is
+// secure manner. If the delegator has all required permissions, it is
 // common to call CreateWorkUnit directly with the update token to create a new
 // work unit. The ID of the created work unit and its update token can then be
-// passed to a second system to populate.
-//
-// Security: Inclusion tokens should be treated with the same level of security
-// as update tokens, as they effectively grant permission to modify the parent work unit.
-// Treat them as secrets and do not log them.
+// passed to the delegatee to populate.
 message DelegateWorkUnitInclusionRequest {
   // The resource name of the parent work unit in which further work units
   // shall be included (created).

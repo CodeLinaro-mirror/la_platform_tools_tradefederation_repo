@@ -18,7 +18,7 @@ package com.android.tradefed.testtype.python;
 import static com.android.tradefed.util.EnvironmentVariableUtil.buildMinimalLdLibraryPath;
 import static com.android.tradefed.util.EnvironmentVariableUtil.buildPath;
 
-import com.android.annotations.VisibleForTesting;
+import com.google.common.annotations.VisibleForTesting;
 import com.android.tradefed.cache.ICacheClient;
 import com.android.tradefed.config.GlobalConfiguration;
 import com.android.tradefed.config.Option;
@@ -28,17 +28,8 @@ import com.android.tradefed.device.StubDevice;
 import com.android.tradefed.invoker.ExecutionFiles.FilesKey;
 import com.android.tradefed.invoker.TestInformation;
 import com.android.tradefed.log.LogUtil.CLog;
-import com.android.tradefed.metrics.proto.MetricMeasurement.Metric;
-import com.android.tradefed.result.ByteArrayInputStreamSource;
-import com.android.tradefed.result.FailureDescription;
-import com.android.tradefed.result.FileInputStreamSource;
 import com.android.tradefed.result.ITestInvocationListener;
-import com.android.tradefed.result.InputStreamSource;
-import com.android.tradefed.result.LogDataType;
 import com.android.tradefed.result.ResultForwarder;
-import com.android.tradefed.result.proto.TestRecordProto.FailureStatus;
-import com.android.tradefed.testtype.IRemoteTest;
-import com.android.tradefed.testtype.ITestFilterReceiver;
 import com.android.tradefed.testtype.PythonUnitTestResultParser;
 import com.android.tradefed.testtype.TestTimeoutEnforcer;
 import com.android.tradefed.util.AdbUtils;
@@ -59,17 +50,12 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-
-import javax.annotation.Nullable;
 
 /**
  * Host test meant to run a python binary file from the Android Build system (Soong)
@@ -79,7 +65,7 @@ import javax.annotation.Nullable;
  * exclude-filter will still be executed.
  */
 @OptionClass(alias = "python-host")
-public class PythonBinaryHostTest implements IRemoteTest, ITestFilterReceiver {
+public class PythonBinaryHostTest extends PythonTestBase {
 
     protected static final String ANDROID_SERIAL_VAR = "ANDROID_SERIAL";
     protected static final String LD_LIBRARY_PATH = "LD_LIBRARY_PATH";
@@ -87,29 +73,15 @@ public class PythonBinaryHostTest implements IRemoteTest, ITestFilterReceiver {
     @VisibleForTesting static final String USE_TEST_OUTPUT_FILE_OPTION = "use-test-output-file";
     static final String TEST_OUTPUT_FILE_FLAG = "test-output-file";
 
-    private static final String PYTHON_LOG_STDOUT_FORMAT = "%s-stdout";
-    private static final String PYTHON_LOG_STDERR_FORMAT = "%s-stderr";
-    private static final String PYTHON_LOG_TEST_OUTPUT_FORMAT = "%s-test-output";
-
-    private Set<String> mIncludeFilters = new LinkedHashSet<>();
-    private Set<String> mExcludeFilters = new LinkedHashSet<>();
     private String mLdLibraryPath = null;
 
     @Option(name = "par-file-name", description = "The binary names inside the build info to run.")
     private Set<String> mBinaryNames = new HashSet<>();
 
     @Option(
-        name = "python-binaries",
-        description = "The full path to a runnable python binary. Can be repeated."
-    )
-    private Set<File> mBinaries = new HashSet<>();
-
-    @Option(
-        name = "test-timeout",
-        description = "Timeout for a single par file to terminate.",
-        isTimeVal = true
-    )
-    private long mTestTimeout = 20 * 1000L;
+            name = "python-binaries",
+            description = "The full path to a runnable python binary. Can be repeated.")
+    private Set<File> mBinaries = new LinkedHashSet<>();
 
     @Option(
             name = "inject-serial-option",
@@ -120,12 +92,6 @@ public class PythonBinaryHostTest implements IRemoteTest, ITestFilterReceiver {
             name = "inject-android-serial",
             description = "Whether or not to pass a ANDROID_SERIAL variable to the process.")
     private boolean mInjectAndroidSerialVar = true;
-
-    @Option(
-        name = "python-options",
-        description = "Option string to be passed to the binary when running"
-    )
-    private List<String> mTestOptions = new ArrayList<>();
 
     @Option(
             name = "inject-build-key",
@@ -175,54 +141,6 @@ public class PythonBinaryHostTest implements IRemoteTest, ITestFilterReceiver {
 
     private TestInformation mTestInfo;
     private IRunUtil mRunUtil;
-
-    /** {@inheritDoc} */
-    @Override
-    public void addIncludeFilter(String filter) {
-        mIncludeFilters.add(filter);
-    }
-
-    /** {@inheritDoc} */
-    @Override
-    public void addExcludeFilter(String filter) {
-        mExcludeFilters.add(filter);
-    }
-
-    /** {@inheritDoc} */
-    @Override
-    public void addAllIncludeFilters(Set<String> filters) {
-        mIncludeFilters.addAll(filters);
-    }
-
-    /** {@inheritDoc} */
-    @Override
-    public void addAllExcludeFilters(Set<String> filters) {
-        mExcludeFilters.addAll(filters);
-    }
-
-    /** {@inheritDoc} */
-    @Override
-    public void clearIncludeFilters() {
-        mIncludeFilters.clear();
-    }
-
-    /** {@inheritDoc} */
-    @Override
-    public void clearExcludeFilters() {
-        mExcludeFilters.clear();
-    }
-
-    /** {@inheritDoc} */
-    @Override
-    public Set<String> getIncludeFilters() {
-        return mIncludeFilters;
-    }
-
-    /** {@inheritDoc} */
-    @Override
-    public Set<String> getExcludeFilters() {
-        return mExcludeFilters;
-    }
 
     @Override
     public final void run(TestInformation testInfo, ITestInvocationListener listener)
@@ -349,21 +267,10 @@ public class PythonBinaryHostTest implements IRemoteTest, ITestFilterReceiver {
         AdbUtils.updateAdb(testInfo, getRunUtil(), getAdbPath());
 
         // Pass the test filters to python's unittest framework.
-        for (String filter : mIncludeFilters) {
-            // Python's unittest filter will accept the fully qualified class name without
-            // the method name.
-            // If a method name is passed, replace the filter by the method name only.
-            mTestOptions.add("-k");
-            String testName = getTestNameFromFullyQualifiedName(filter);
-            if (testName != null) {
-                mTestOptions.add(testName);
-                continue;
-            }
-            mTestOptions.add(filter);
-        }
+        commandLine.addAll(getIncludeFilterArguments());
 
         // Add all the other options
-        commandLine.addAll(mTestOptions);
+        commandLine.addAll(getTestOptions());
 
         // Prepare the parser if needed
         String runName = pyFile.getName();
@@ -376,20 +283,24 @@ public class PythonBinaryHostTest implements IRemoteTest, ITestFilterReceiver {
         }
         PythonUnitTestResultParser pythonParser =
                 new PythonUnitTestResultParser(
-                        Arrays.asList(receiver), "python-run", mIncludeFilters, mExcludeFilters);
+                        Arrays.asList(receiver),
+                        "python-run",
+                        getIncludeFilters(),
+                        getExcludeFilters());
         CommandResult result = null;
         File stderrFile = null;
-        File stdoutFile = null;
         try {
             stderrFile = FileUtil.createTempFile("python-res", ".txt");
             if (mUseTestOutputFile) {
-                result = getRunUtil().runTimedCmd(mTestTimeout, commandLine.toArray(new String[0]));
+                result =
+                        getRunUtil()
+                                .runTimedCmd(getTestTimeout(), commandLine.toArray(new String[0]));
             } else {
                 try (FileOutputStream fileOutputParser = new FileOutputStream(stderrFile)) {
                     result =
                             getRunUtil()
                                     .runTimedCmd(
-                                            mTestTimeout,
+                                            getTestTimeout(),
                                             null,
                                             fileOutputParser,
                                             commandLine.toArray(new String[0]));
@@ -397,18 +308,10 @@ public class PythonBinaryHostTest implements IRemoteTest, ITestFilterReceiver {
                 }
             }
 
-            stdoutFile = FileUtil.createTempFile("python-stdout", ".txt");
             if (!Strings.isNullOrEmpty(result.getStdout())) {
                 CLog.i("\nstdout:\n%s", result.getStdout());
-                try (InputStreamSource data =
-                        new ByteArrayInputStreamSource(result.getStdout().getBytes())) {
-                    listener.testLog(
-                            String.format(PYTHON_LOG_STDOUT_FORMAT, runName),
-                            LogDataType.TEXT,
-                            data);
-                }
-                FileUtil.writeToFile(result.getStdout(), stdoutFile);
             }
+            logPythonOutput(listener, runName, result.getStdout(), null);
             if (!Strings.isNullOrEmpty(result.getStderr())) {
                 CLog.i("\nstderr:\n%s", result.getStderr());
             }
@@ -466,20 +369,9 @@ public class PythonBinaryHostTest implements IRemoteTest, ITestFilterReceiver {
                     CLog.e(e);
                 }
             }
-            FileUtil.deleteFile(stdoutFile);
             FileUtil.deleteFile(stderrFile);
             FileUtil.deleteFile(tempTestOutputFile);
         }
-    }
-
-    @Nullable
-    private String getTestNameFromFullyQualifiedName(String fullyQualifiedName) {
-        Pattern p = Pattern.compile(".*#(\\w*)");
-        Matcher matcher = p.matcher(fullyQualifiedName);
-        if (!matcher.matches()) {
-            return null;
-        }
-        return matcher.group(1);
     }
 
     @VisibleForTesting
@@ -531,20 +423,7 @@ public class PythonBinaryHostTest implements IRemoteTest, ITestFilterReceiver {
         return subDir;
     }
 
-    private void reportFailure(
-            ITestInvocationListener listener, String runName, String errorMessage) {
-        listener.testRunStarted(runName, 0);
-        FailureDescription description =
-                FailureDescription.create(errorMessage, FailureStatus.TEST_FAILURE);
-        listener.testRunFailed(description);
-        listener.testRunEnded(0L, new HashMap<String, Metric>());
-    }
 
-    private static void testLogFile(ITestInvocationListener listener, String dataName, File f) {
-        try (FileInputStreamSource data = new FileInputStreamSource(f)) {
-            listener.testLog(dataName, LogDataType.TEXT, data);
-        }
-    }
 
     /** Result forwarder to replace the run name by the binary name. */
     public static class PythonForwarder extends ResultForwarder {

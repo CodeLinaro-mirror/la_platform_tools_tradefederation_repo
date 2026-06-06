@@ -92,7 +92,7 @@ public class TestDiscoveryExecutor {
 
     public static void main(String[] args) {
         long pid = ProcessHandle.current().pid();
-        long tid = Thread.currentThread().getId();
+        long tid = Thread.currentThread().threadId();
         ActiveTrace trace = TracingLogger.createActiveTrace(pid, tid);
         trace.startTracing(false);
         DiscoveryExitCode exitCode = DiscoveryExitCode.SUCCESS;

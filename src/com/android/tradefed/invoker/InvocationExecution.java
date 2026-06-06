@@ -30,8 +30,11 @@ import com.android.tradefed.config.GlobalConfiguration;
 import com.android.tradefed.config.IConfiguration;
 import com.android.tradefed.config.IConfigurationReceiver;
 import com.android.tradefed.config.IDeviceConfiguration;
+import com.android.tradefed.config.OptionDef;
+import com.android.tradefed.config.OptionSetter;
 import com.android.tradefed.config.filter.GetPreviousPassedHelper;
 import com.android.tradefed.device.DeviceNotAvailableException;
+import com.android.tradefed.device.IDeviceRecovery;
 import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.device.NativeDevice;
 import com.android.tradefed.device.SnapuserdWaitPhase;
@@ -80,16 +83,19 @@ import com.android.tradefed.testtype.IDeviceTest;
 import com.android.tradefed.testtype.IInvocationContextReceiver;
 import com.android.tradefed.testtype.IRemoteTest;
 import com.android.tradefed.testtype.ITestFilterReceiver;
+import com.android.tradefed.testtype.ITestInformationReceiver;
 import com.android.tradefed.testtype.retry.IAutoRetriableTest;
 import com.android.tradefed.testtype.suite.BaseTestSuite;
 import com.android.tradefed.testtype.suite.ITestSuite;
 import com.android.tradefed.testtype.suite.ModuleListener;
+import com.android.tradefed.util.ArgUtil;
 import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.PrettyPrintDelimiter;
 import com.android.tradefed.util.RunInterruptedException;
 import com.android.tradefed.util.RunUtil;
+import com.android.tradefed.util.StreamUtil;
 import com.android.tradefed.util.SystemUtil;
 import com.android.tradefed.util.SystemUtil.EnvVariable;
 import com.android.tradefed.util.TimeUtil;
@@ -100,8 +106,11 @@ import com.google.common.base.Strings;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.ListIterator;
@@ -226,7 +235,11 @@ public class InvocationExecution implements IInvocationExecution {
                 if (info != null) {
                     info.setDeviceSerial(device.getSerialNumber());
                     testInfo.getContext().addDeviceBuildInfo(currentDeviceName, info);
-                    device.setRecovery(deviceConfig.getDeviceRecovery());
+                    IDeviceRecovery recovery = deviceConfig.getDeviceRecovery();
+                    if (recovery instanceof ITestInformationReceiver) {
+                        ((ITestInformationReceiver) recovery).setTestInformation(testInfo);
+                    }
+                    device.setRecovery(recovery);
                 } else {
                     CLog.logAndDisplay(
                             LogLevel.WARN,
@@ -371,8 +384,32 @@ public class InvocationExecution implements IInvocationExecution {
             } finally {
                 long end = System.currentTimeMillis();
                 InvocationMetricLogger.addInvocationMetrics(InvocationMetricKey.SETUP_END, end);
-                InvocationMetricLogger.addInvocationPairMetrics(
-                        InvocationMetricKey.SETUP_PAIR, start, end);
+                // In some cases categorize the metric for actionability
+                boolean recategorize =
+                        testInfo.getContext().getBuildInfos().size() > 0
+                                && !Strings.isNullOrEmpty(testInfo.getBuildInfo().getBuildFlavor())
+                                && !Strings.isNullOrEmpty(testInfo.getBuildInfo().getBuildBranch())
+                                && (checkInternalCategorization(
+                                                testInfo.getBuildInfo().getBuildFlavor())
+                                        || testInfo.getBuildInfo()
+                                                .getBuildBranch()
+                                                .contains("release")
+                                        || testInfo.getBuildInfo()
+                                                .getBuildFlavor()
+                                                .endsWith("-user")
+                                        || testInfo.getBuildInfo()
+                                                .getBuildFlavor()
+                                                .endsWith("coverage"));
+                if (recategorize) {
+                    InvocationMetricLogger.addInvocationPairMetrics(
+                            InvocationMetricKey.TEST_SETUP_PAIR, start, end);
+                    // Keep a 0 pair to avoid empty field.
+                    InvocationMetricLogger.addInvocationPairMetrics(
+                            InvocationMetricKey.SETUP_PAIR, end, end);
+                } else {
+                    InvocationMetricLogger.addInvocationPairMetrics(
+                            InvocationMetricKey.SETUP_PAIR, start, end);
+                }
             }
             long startPreparer = System.currentTimeMillis();
             try (CloseableTraceScope ignored =
@@ -405,6 +442,25 @@ public class InvocationExecution implements IInvocationExecution {
                 reportLogs(device, listener, Stage.SETUP);
             }
         }
+    }
+
+    private boolean checkInternalCategorization(String buildFlavor) {
+        try (InputStream resStream =
+                ITestSuite.class.getResourceAsStream("/infra/product_categorization.txt")) {
+            if (resStream == null) {
+                return false;
+            }
+            List<String> products =
+                    Arrays.asList(StreamUtil.getStringFromStream(resStream).split("\n"));
+            for (String product : products) {
+                if (buildFlavor.contains(product)) {
+                    return true;
+                }
+            }
+        } catch (IOException e) {
+            CLog.e(e);
+        }
+        return false;
     }
 
     private void runLabPreparersSetup(
@@ -655,6 +711,19 @@ public class InvocationExecution implements IInvocationExecution {
         }
         long start = System.currentTimeMillis();
         customizeDevicePreInvocation(config, context);
+        // Under some circumstances, we account toward the test rather than the common setup.
+        boolean reportAsTestSetup = false;
+        if (config.getCoverageOptions().isCoverageEnabled()) {
+            reportAsTestSetup = true;
+        }
+        for (ITestDevice device : context.getDevices()) {
+            for (String option : device.getOptions().getGceDriverParams()) {
+                if (option.contains("--kernel")) {
+                    reportAsTestSetup = true;
+                    break;
+                }
+            }
+        }
 
         // Multi-device test scenario
         Integer multiDeviceCount = config.getCommandOptions().getMultiDeviceCount();
@@ -668,6 +737,7 @@ public class InvocationExecution implements IInvocationExecution {
         if (multiDeviceCount != null && multiDeviceCount != 1 && allVirtualDevices) {
             try (CloseableTraceScope ignore =
                     new CloseableTraceScope("runMultiVirtualDevicesPreInvocationSetup")) {
+                reportAsTestSetup = true;
                 runMultiVirtualDevicesPreInvocationSetup(context, config, logger);
             } catch (TargetSetupError e) {
                 // TODO(b/353826394): Refactor when avd_util wrapping is ready.
@@ -676,7 +746,8 @@ public class InvocationExecution implements IInvocationExecution {
                     // Basically, the rough processes to pull CF host logs are
                     // 1. establish the CURL connection via LHP or SSH.
                     // 2. Compose CURL command and execute it to pull CF logs.
-                } else {
+                } else if (context.getDevices().get(0).getOptions().useOxygen()
+                        || context.getDevices().get(0).getOptions().useOxygenationDevice()) {
                     OxygenUtil util = new OxygenUtil();
                     util.downloadLaunchFailureLogs(e, logger);
                 }
@@ -729,8 +800,13 @@ public class InvocationExecution implements IInvocationExecution {
             }
         }
         // Also report device pre invocation into setup
-        InvocationMetricLogger.addInvocationPairMetrics(
-                InvocationMetricKey.SETUP_PAIR, start, System.currentTimeMillis());
+        if (reportAsTestSetup) {
+            InvocationMetricLogger.addInvocationPairMetrics(
+                    InvocationMetricKey.TEST_SETUP_PAIR, start, System.currentTimeMillis());
+        } else {
+            InvocationMetricLogger.addInvocationPairMetrics(
+                    InvocationMetricKey.SETUP_PAIR, start, System.currentTimeMillis());
+        }
     }
 
     /**
@@ -776,6 +852,12 @@ public class InvocationExecution implements IInvocationExecution {
                     gceAvdInfoList.get(i), devices.get(i).getSerialNumber());
             // Use the most common basic interface for device connection setup
             NativeDevice device = (NativeDevice) devices.get(i);
+
+            // Fail the setup if GceAvdInfo is invalid
+            if (gceAvdInfoList.get(i).hostAndPort() == null) {
+                throw new TargetSetupError(
+                        gceAvdInfoList.get(i).getErrors(), gceAvdInfoList.get(i).getErrorType());
+            }
 
             device.setConnectionAvdInfo(gceAvdInfoList.get(i));
             device.preInvocationSetup(buildInfos.get(i), context.getAttributes());
@@ -1449,11 +1531,23 @@ public class InvocationExecution implements IInvocationExecution {
             long testPhaseTimeout,
             boolean testPhaseTimeoutNeeded)
             throws DeviceNotAvailableException, Throwable {
+        Map<String, List<OptionDef>> autoCollectorOptions = new HashMap<>();
+        ArgUtil.parseArgs(
+                config.getCommandOptions().getAutoCollectorSetOptions(), autoCollectorOptions);
+
         // We clone the collectors for each IRemoteTest to ensure no state conflicts.
         List<IMetricCollector> clonedCollectors = new ArrayList<>();
         // Add automated collectors
         for (AutoLogCollector auto : config.getCommandOptions().getAutoLogCollectors()) {
-            clonedCollectors.add(auto.getInstanceForValue());
+            IMetricCollector clonedCollector = auto.getInstanceForValue();
+            String className = clonedCollector.getClass().getName();
+            if (autoCollectorOptions.containsKey(className)) {
+                OptionSetter setter = new OptionSetter(clonedCollector);
+                for (OptionDef def : autoCollectorOptions.get(className)) {
+                    setter.setOptionValue(def.name, def.key, def.value);
+                }
+            }
+            clonedCollectors.add(clonedCollector);
         }
         // Add the collector from the configuration
         clonedCollectors.addAll(CollectorHelper.cloneCollectors(config.getMetricCollectors()));

@@ -314,6 +314,32 @@ public class InvocationExecutionTest {
         assertEquals(1, RemoteTestCollector.sTotalInit);
     }
 
+    /** Test that options are passed to auto collectors. */
+    @Test
+    public void testRun_metricCollectors_auto_setOption() throws Throwable {
+        TestInformation info = TestInformation.newBuilder().setInvocationContext(mContext).build();
+        List<IRemoteTest> tests = new ArrayList<>();
+        // First add an IMetricCollectorReceiver
+        RemoteTestCollector remoteTest = new RemoteTestCollector();
+        tests.add(remoteTest);
+        mConfig.setTests(tests);
+
+        Set<AutoLogCollector> specialCollectors = new HashSet<>();
+        specialCollectors.add(AutoLogCollector.DEVICE_TRACE);
+        mConfig.getCommandOptions().setAutoLogCollectors(specialCollectors);
+
+        List<String> collectorSetOptions = new ArrayList<>();
+        collectorSetOptions.add(
+                "com.android.tradefed.device.metric.DeviceTraceCollector:trace-config-file:new_trace_config.textproto");
+        collectorSetOptions.add(
+                "com.android.tradefed.device.metric.DeviceTraceCollector:per-run:false");
+        mConfig.getCommandOptions().setAutoCollectorSetOptions(collectorSetOptions);
+
+        mExec.runTests(info, mConfig, mMockListener);
+        // Init was called twice in total on the class, but only once per instance.
+        assertEquals(1, RemoteTestCollector.sTotalInit);
+    }
+
     /** Test parallel pre-invocation setup. */
     @Test
     public void testRunPreInvocationSetup_parallel() throws Throwable {
@@ -331,6 +357,8 @@ public class InvocationExecutionTest {
                         return null;
                     }
                 };
+        when(mockDevice1.getOptions()).thenReturn(new TestDeviceOptions());
+        when(mockDevice2.getOptions()).thenReturn(new TestDeviceOptions());
         doAnswer(answer).when(mockDevice1).preInvocationSetup(any(), any());
         doAnswer(answer).when(mockDevice2).preInvocationSetup(any(), any());
         mContext.addAllocatedDevice("device1", mockDevice1);
@@ -357,6 +385,8 @@ public class InvocationExecutionTest {
         mContext.addAllocatedDevice("device1", mockDevice1);
         mContext.addAllocatedDevice("device2", mockDevice2);
 
+        when(mockDevice1.getOptions()).thenReturn(new TestDeviceOptions());
+        when(mockDevice2.getOptions()).thenReturn(new TestDeviceOptions());
         OptionSetter setter = new OptionSetter(mConfig.getCommandOptions());
         setter.setOptionValue("parallel-pre-invocation-setup", "true");
         setter.setOptionValue("parallel-pre-invocation-setup-timeout", "2s");

@@ -15,11 +15,14 @@
  */
 package com.android.tradefed.device;
 
+import static com.google.common.truth.Truth.assertWithMessage;
+
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.mockito.Mockito.doReturn;
@@ -39,6 +42,7 @@ import com.android.tradefed.command.remote.DeviceDescriptor;
 import com.android.tradefed.config.ConfigurationException;
 import com.android.tradefed.config.OptionSetter;
 import com.android.tradefed.device.IWifiHelper.WifiConnectionResult;
+import com.android.tradefed.device.NativeDevice.RebootDeviceAction;
 import com.android.tradefed.device.NativeDevice.RebootMode;
 import com.android.tradefed.device.contentprovider.ContentProviderHandler;
 import com.android.tradefed.host.HostOptions;
@@ -50,13 +54,11 @@ import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.ProcessInfo;
-import com.android.tradefed.util.StreamUtil;
 
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
-import org.mockito.AdditionalAnswers;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.MockitoAnnotations;
@@ -130,6 +132,11 @@ public class NativeDeviceTest {
             when(mMockContentProviderHandler.getUserId()).thenReturn(userId);
             return mMockContentProviderHandler;
         }
+
+        @Override
+        public boolean isShellV2Support() throws DeviceNotAvailableException {
+            return true;
+        }
     }
 
     @Before
@@ -139,7 +146,6 @@ public class NativeDeviceTest {
         mHostOptions = new HostOptions();
 
         when(mMockIDevice.getSerialNumber()).thenReturn(MOCK_DEVICE_SERIAL);
-        when(mMockIDevice.supportsFeature(IDevice.Feature.SHELL_V2)).thenReturn(true);
 
         // A TestDevice with a no-op recoverDevice() implementation
         mTestDevice =
@@ -168,6 +174,61 @@ public class NativeDeviceTest {
         mTestDevice.setRecovery(mMockRecovery);
         mTestDevice.setCommandTimeout(100);
         mTestDevice.setLogStartDelay(-1);
+    }
+
+    @Test
+    public void testGetMountPoint_caching() throws Exception {
+        final int[] callCount = new int[1];
+        mTestDevice =
+                new TestableAndroidNativeDevice() {
+                    @Override
+                    public CommandResult executeShellV2Command(String cmd)
+                            throws DeviceNotAvailableException {
+                        callCount[0]++;
+                        CommandResult res = new CommandResult();
+                        res.setStatus(CommandStatus.SUCCESS);
+                        res.setStdout(" /sdcard\n");
+                        return res;
+                    }
+                };
+
+        String mnt = mTestDevice.getMountPoint("EXTERNAL_STORAGE");
+        assertEquals("/sdcard", mnt);
+        assertEquals(1, callCount[0]);
+
+        // Call again, should be cached
+        mnt = mTestDevice.getMountPoint("EXTERNAL_STORAGE");
+        assertEquals("/sdcard", mnt);
+        assertEquals(1, callCount[0]);
+    }
+
+    @Test
+    public void testGetBattery_withFreshness() throws Exception {
+        final int[] callCount = new int[1];
+        mTestDevice =
+                new TestableAndroidNativeDevice() {
+                    @Override
+                    public CommandResult executeShellV2Command(String cmd)
+                            throws DeviceNotAvailableException {
+                        callCount[0]++;
+                        CommandResult res = new CommandResult();
+                        res.setStatus(CommandStatus.SUCCESS);
+                        res.setStdout("level: 88\n");
+                        return res;
+                    }
+                };
+
+        java.util.concurrent.Future<Integer> batteryFuture =
+                mTestDevice.getBattery(5, TimeUnit.MINUTES);
+        assertNotNull(batteryFuture);
+        assertEquals(Integer.valueOf(88), batteryFuture.get());
+        assertEquals(1, callCount[0]);
+
+        // Calling again within freshness time, should be cached and not increment callCount
+        batteryFuture = mTestDevice.getBattery(5, TimeUnit.MINUTES);
+        assertNotNull(batteryFuture);
+        assertEquals(Integer.valueOf(88), batteryFuture.get());
+        assertEquals(1, callCount[0]);
     }
 
     /**
@@ -529,7 +590,8 @@ public class NativeDeviceTest {
                     }
 
                     @Override
-                    protected boolean pullFileWithAdbCommand(String remoteFilePath, File localFile)
+                    protected boolean pullFileWithAdbCommand(
+                            String remoteFilePath, File localFile, long timeout)
                             throws DeviceNotAvailableException {
                         try {
                             // Just touch the file to make it appear.
@@ -607,7 +669,8 @@ public class NativeDeviceTest {
                     }
 
                     @Override
-                    protected boolean pullFileWithAdbCommand(String remoteFilePath, File localFile)
+                    protected boolean pullFileWithAdbCommand(
+                            String remoteFilePath, File localFile, long timeout)
                             throws DeviceNotAvailableException {
                         if (mFirstPull) {
                             mFirstPull = false;
@@ -887,6 +950,37 @@ public class NativeDeviceTest {
         fail("getAndroidIds should have thrown an exception.");
     }
 
+    @Test
+    public void testCheckNetworkConnectivity_success() throws DeviceNotAvailableException {
+        mTestDevice = new TestableAndroidNativeDevice() {
+            @Override
+            public CommandResult executeShellV2Command(String cmd)
+                    throws DeviceNotAvailableException {
+                assertEquals("ping -c 1 -w 5 www.google.com", cmd);
+                CommandResult result = new CommandResult(CommandStatus.SUCCESS);
+                result.setStdout("PING www.google.com ... 64 bytes from ... time=12 ms");
+                return result;
+            }
+        };
+        assertTrue(mTestDevice.checkNetworkConnectivity());
+    }
+
+    @Test
+    public void testCheckNetworkConnectivity_malformedUrlFallback()
+            throws DeviceNotAvailableException {
+        mTestDevice = new TestableAndroidNativeDevice() {
+            @Override
+            public CommandResult executeShellV2Command(String cmd)
+                    throws DeviceNotAvailableException {
+                assertEquals("ping -c 1 -w 5 8.8.8.8", cmd);
+                return new CommandResult(CommandStatus.SUCCESS);
+            }
+        };
+        // Direct IP doesn't parse as a standard protocol URL but should fall back to itself
+        mTestDevice.getOptions().setConnCheckUrl("8.8.8.8");
+        assertTrue(mTestDevice.checkNetworkConnectivity());
+    }
+
     /** Unit test for {@link NativeDevice#connectToWifiNetworkIfNeeded(String, String)}. */
     @Test
     public void testConnectToWifiNetworkIfNeeded_alreadyConnected()
@@ -911,11 +1005,13 @@ public class NativeDeviceTest {
         when(mMockWifi.checkConnectivity(mTestDevice.getOptions().getConnCheckUrl()))
                 .thenReturn(true);
 
-        assertTrue(
-                mTestDevice.connectToWifiNetworkIfNeeded(FAKE_NETWORK_SSID, FAKE_NETWORK_PASSWORD));
+        assertEquals(
+                WifiConnectionResult.SUCCESS,
+                mTestDevice.connectToWifiNetworkIfNeededWithResult(
+                        FAKE_NETWORK_SSID, FAKE_NETWORK_PASSWORD));
     }
 
-    /** Unit test for {@link NativeDevice#connectToWifiNetwork(String, String)}. */
+    /** Unit test for {@link NativeDevice#connectToWifiNetworkWithResult(String, String)}. */
     @Test
     public void testConnectToWifiNetwork_success() throws DeviceNotAvailableException {
         mTestDevice =
@@ -946,10 +1042,13 @@ public class NativeDeviceTest {
         fakeWifiInfo.put("bssid", FAKE_NETWORK_SSID);
         when(mMockWifi.getWifiInfo()).thenReturn(fakeWifiInfo);
 
-        assertTrue(mTestDevice.connectToWifiNetwork(FAKE_NETWORK_SSID, FAKE_NETWORK_PASSWORD));
+        assertEquals(
+                WifiConnectionResult.SUCCESS,
+                mTestDevice.connectToWifiNetworkWithResult(
+                        FAKE_NETWORK_SSID, FAKE_NETWORK_PASSWORD));
     }
 
-    /** Unit test for {@link NativeDevice#connectToWifiNetwork(Map<String, String>)}. */
+    /** Unit test for {@link NativeDevice#connectToWifiNetworkWithResult(Map<String, String>)}. */
     @Test
     public void testConnectToWifiNetworkGivenMap_success() throws DeviceNotAvailableException {
         mTestDevice =
@@ -982,12 +1081,14 @@ public class NativeDeviceTest {
 
         LinkedHashMap<String, String> ssidToPsk = new LinkedHashMap<>();
         ssidToPsk.put(FAKE_NETWORK_SSID, FAKE_NETWORK_PASSWORD);
-        assertTrue(mTestDevice.connectToWifiNetwork(ssidToPsk));
+        assertEquals(
+                WifiConnectionResult.SUCCESS,
+                mTestDevice.connectToWifiNetworkWithResult(ssidToPsk));
     }
 
     /**
-     * Unit test for {@link NativeDevice#connectToWifiNetwork(String, String)} for a failure to
-     * connect case.
+     * Unit test for {@link NativeDevice#connectToWifiNetworkWithResult(String, String)} for a
+     * failure to connect case.
      */
     @Test
     public void testConnectToWifiNetwork_failure() throws DeviceNotAvailableException {
@@ -1019,7 +1120,10 @@ public class NativeDeviceTest {
         fakeWifiInfo.put("bssid", FAKE_NETWORK_SSID);
         when(mMockWifi.getWifiInfo()).thenReturn(fakeWifiInfo);
 
-        assertFalse(mTestDevice.connectToWifiNetwork(FAKE_NETWORK_SSID, FAKE_NETWORK_PASSWORD));
+        assertEquals(
+                WifiConnectionResult.FAILED_TO_CONNECT,
+                mTestDevice.connectToWifiNetworkWithResult(
+                        FAKE_NETWORK_SSID, FAKE_NETWORK_PASSWORD));
         verify(mMockRunUtil, times(mTestDevice.getOptions().getWifiAttempts() - 1))
                 .sleep(Mockito.anyLong());
         verify(mMockWifi, times(mTestDevice.getOptions().getWifiAttempts()))
@@ -1033,8 +1137,8 @@ public class NativeDeviceTest {
     }
 
     /**
-     * Unit test for {@link NativeDevice#connectToWifiNetwork(Map<String, String>)} for a failure to
-     * connect case.
+     * Unit test for {@link NativeDevice#connectToWifiNetworkWithResult(Map<String, String>)} for a
+     * failure to connect case.
      */
     @Test
     public void testConnectToWifiNetworkGivenMap_failure() throws DeviceNotAvailableException {
@@ -1068,7 +1172,9 @@ public class NativeDeviceTest {
 
         LinkedHashMap<String, String> ssidToPsk = new LinkedHashMap<>();
         ssidToPsk.put(FAKE_NETWORK_SSID, FAKE_NETWORK_PASSWORD);
-        assertFalse(mTestDevice.connectToWifiNetwork(ssidToPsk));
+        assertEquals(
+                WifiConnectionResult.FAILED_TO_CONNECT,
+                mTestDevice.connectToWifiNetworkWithResult(ssidToPsk));
         verify(mMockRunUtil, times(mTestDevice.getOptions().getWifiAttempts() - 1))
                 .sleep(Mockito.anyLong());
         verify(mMockWifi, times(mTestDevice.getOptions().getWifiAttempts()))
@@ -1082,8 +1188,8 @@ public class NativeDeviceTest {
     }
 
     /**
-     * Unit test for {@link NativeDevice#connectToWifiNetwork(String, String)} for limiting the time
-     * trying to connect to wifi.
+     * Unit test for {@link NativeDevice#connectToWifiNetworkWithResult(String, String)} for
+     * limiting the time trying to connect to wifi.
      */
     @Test
     public void testConnectToWifiNetwork_maxConnectTime()
@@ -1122,7 +1228,10 @@ public class NativeDeviceTest {
         fakeWifiInfo.put("bssid", FAKE_NETWORK_SSID);
         when(mMockWifi.getWifiInfo()).thenReturn(fakeWifiInfo);
 
-        assertFalse(mTestDevice.connectToWifiNetwork(FAKE_NETWORK_SSID, FAKE_NETWORK_PASSWORD));
+        assertEquals(
+                WifiConnectionResult.FAILED_TO_CONNECT,
+                mTestDevice.connectToWifiNetworkWithResult(
+                        FAKE_NETWORK_SSID, FAKE_NETWORK_PASSWORD));
         verify(mMockWifi, times(2))
                 .connectToNetwork(
                         FAKE_NETWORK_SSID,
@@ -1135,8 +1244,8 @@ public class NativeDeviceTest {
     }
 
     /**
-     * Unit test for {@link NativeDevice#connectToWifiNetwork(Map<String, String>)} for limiting the
-     * time trying to connect to wifi.
+     * Unit test for {@link NativeDevice#connectToWifiNetworkWithResult(Map<String, String>)} for
+     * limiting the time trying to connect to wifi.
      */
     @Test
     public void testConnectToWifiNetworkGivenMap_maxConnectTime()
@@ -1177,7 +1286,9 @@ public class NativeDeviceTest {
 
         LinkedHashMap<String, String> ssidToPsk = new LinkedHashMap<>();
         ssidToPsk.put(FAKE_NETWORK_SSID, FAKE_NETWORK_PASSWORD);
-        assertFalse(mTestDevice.connectToWifiNetwork(ssidToPsk));
+        assertEquals(
+                WifiConnectionResult.FAILED_TO_CONNECT,
+                mTestDevice.connectToWifiNetworkWithResult(ssidToPsk));
         verify(mMockWifi, times(2))
                 .connectToNetwork(
                         FAKE_NETWORK_SSID,
@@ -1189,7 +1300,9 @@ public class NativeDeviceTest {
         Mockito.verify(mockClock, Mockito.times(4)).millis();
     }
 
-    /** Unit test for {@link NativeDevice#connectToWifiNetwork(String, String, boolean)}. */
+    /**
+     * Unit test for {@link NativeDevice#connectToWifiNetworkWithResult(String, String, boolean)}.
+     */
     @Test
     public void testConnectToWifiNetwork_scanSsid() throws DeviceNotAvailableException {
         mTestDevice =
@@ -1220,11 +1333,16 @@ public class NativeDeviceTest {
         fakeWifiInfo.put("bssid", FAKE_NETWORK_SSID);
         when(mMockWifi.getWifiInfo()).thenReturn(fakeWifiInfo);
 
-        assertTrue(
-                mTestDevice.connectToWifiNetwork(FAKE_NETWORK_SSID, FAKE_NETWORK_PASSWORD, true));
+        assertEquals(
+                WifiConnectionResult.SUCCESS,
+                mTestDevice.connectToWifiNetworkWithResult(
+                        FAKE_NETWORK_SSID, FAKE_NETWORK_PASSWORD, true));
     }
 
-    /** Unit test for {@link NativeDevice#connectToWifiNetwork(Map<String, String>, boolean)}. */
+    /**
+     * Unit test for {@link NativeDevice#connectToWifiNetworkWithResult(Map<String, String>,
+     * boolean)}.
+     */
     @Test
     public void testConnectToWifiNetworkGivenMap_scanSsid() throws DeviceNotAvailableException {
         mTestDevice =
@@ -1257,7 +1375,9 @@ public class NativeDeviceTest {
 
         LinkedHashMap<String, String> ssidToPsk = new LinkedHashMap<>();
         ssidToPsk.put(FAKE_NETWORK_SSID, FAKE_NETWORK_PASSWORD);
-        assertTrue(mTestDevice.connectToWifiNetwork(ssidToPsk, true));
+        assertEquals(
+                WifiConnectionResult.SUCCESS,
+                mTestDevice.connectToWifiNetworkWithResult(ssidToPsk, true));
     }
 
     /** Unit test for {@link NativeDevice#checkWifiConnection(String)}. */
@@ -1731,7 +1851,6 @@ public class NativeDeviceTest {
     /** Unit test for {@link NativeDevice#doAdbReboot(RebootMode, String)} )}. */
     @Test
     public void testDoAdbReboot_emulator() throws Exception {
-        final String into = "bootloader";
         CommandResult commandRes = new CommandResult();
         commandRes.setStatus(CommandStatus.SUCCESS);
         when(mMockRunUtil.runTimedCmd(
@@ -1745,8 +1864,10 @@ public class NativeDeviceTest {
                         Mockito.eq("reboot"),
                         Mockito.eq("bootloader")))
                 .thenReturn(commandRes);
+
         mTestDevice.doAdbReboot(RebootMode.REBOOT_INTO_BOOTLOADER, "");
-        verify(mMockRunUtil, times(1))
+
+        verify(mMockRunUtil)
                 .runTimedCmd(
                         Mockito.anyLong(),
                         (OutputStream) Mockito.isNull(),
@@ -1757,6 +1878,42 @@ public class NativeDeviceTest {
                         Mockito.eq("shell"),
                         Mockito.eq("reboot"),
                         Mockito.eq("bootloader"));
+    }
+
+    /** Unit test for {@link NativeDevice#doAdbReboot(RebootDeviceAction, String)} )}. */
+    @Test
+    public void testDoAdbReboot_rebootDeviceAction_emulator() throws Exception {
+        String rebootCmd = "Lights, Camera, ACTION"; // uses space on purpose
+        String rebootCmdOutput = "Saul Goodman!";
+        CommandResult commandRes = new CommandResult();
+        commandRes.setStatus(CommandStatus.SUCCESS);
+        commandRes.setStdout(rebootCmdOutput);
+        when(mMockRunUtil.runTimedCmd(
+                        Mockito.anyLong(),
+                        (OutputStream) Mockito.isNull(),
+                        Mockito.isNull(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq("serial"),
+                        Mockito.eq("shell"),
+                        Mockito.eq(rebootCmd)))
+                .thenReturn(commandRes);
+        RebootDeviceAction action =
+                mTestDevice.createRebootDeviceAction(rebootCmd, /* reason= */ null);
+
+        String result = mTestDevice.doAdbReboot(action);
+
+        assertWithMessage("result").that(result).isEqualTo(rebootCmdOutput);
+        verify(mMockRunUtil)
+                .runTimedCmd(
+                        Mockito.anyLong(),
+                        (OutputStream) Mockito.isNull(),
+                        Mockito.isNull(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq("serial"),
+                        Mockito.eq("shell"),
+                        Mockito.eq(rebootCmd));
     }
 
     /** Unit test for {@link NativeDevice#doReboot(RebootMode, String)} ()}. */
@@ -2405,7 +2562,7 @@ public class NativeDeviceTest {
     /** Test that {@link NativeDevice#getDeviceDescriptor()} returns the proper information. */
     @Test
     public void testGetDeviceDescriptor() {
-        final String serial = "Test";
+        final String serial = "serial";
         mTestDevice =
                 new TestableAndroidNativeDevice() {
                     @Override
@@ -2466,6 +2623,7 @@ public class NativeDeviceTest {
 
         CommandResult commandRes = new CommandResult();
         commandRes.setStatus(CommandStatus.FAILED);
+        commandRes.setStderr("device offline");
         when(mMockRunUtil.runTimedCmd(
                         Mockito.anyLong(),
                         Mockito.eq("adb"),
@@ -2476,8 +2634,10 @@ public class NativeDeviceTest {
                         Mockito.anyString()))
                 .thenReturn(commandRes);
         try {
-            boolean res = mTestDevice.pullFile(fakeRemotePath, tmpFile);
-            verify(mMockRunUtil, times(1))
+            assertThrows(
+                    DeviceNotAvailableException.class,
+                    () -> mTestDevice.pullFile(fakeRemotePath, tmpFile));
+            verify(mMockRunUtil, times(3))
                     .runTimedCmd(
                             Mockito.anyLong(),
                             Mockito.eq("adb"),
@@ -2486,7 +2646,6 @@ public class NativeDeviceTest {
                             Mockito.eq("pull"),
                             Mockito.eq("/test/"),
                             Mockito.anyString());
-            assertFalse(res);
         } finally {
             FileUtil.deleteFile(tmpFile);
         }
@@ -2659,6 +2818,7 @@ public class NativeDeviceTest {
         File tmpFile = FileUtil.createTempFile("push", ".test");
         CommandResult commandRes = new CommandResult();
         commandRes.setStatus(CommandStatus.FAILED);
+        commandRes.setStderr("error message");
         when(mMockRunUtil.runTimedCmd(
                         Mockito.anyLong(),
                         Mockito.eq("adb"),
@@ -2670,6 +2830,7 @@ public class NativeDeviceTest {
                 .thenReturn(commandRes);
         try {
             boolean res = mTestDevice.pushFile(tmpFile, fakeRemotePath);
+            assertFalse(res);
             verify(mMockRunUtil, times(1))
                     .runTimedCmd(
                             Mockito.anyLong(),
@@ -2679,7 +2840,6 @@ public class NativeDeviceTest {
                             Mockito.eq("push"),
                             Mockito.anyString(),
                             Mockito.eq("/test/"));
-            assertFalse(res);
         } finally {
             FileUtil.deleteFile(tmpFile);
         }
@@ -3192,16 +3352,6 @@ public class NativeDeviceTest {
     @Test
     public void testGetMacAddress() throws Exception {
         String address = "58:a2:b5:7d:49:24";
-        IDevice device =
-                new StubDevice(MOCK_DEVICE_SERIAL) {
-                    @Override
-                    public void executeShellCommand(String command, IShellOutputReceiver receiver)
-                            throws TimeoutException, AdbCommandRejectedException,
-                                    ShellCommandUnresponsiveException, IOException {
-                        receiver.addOutput(address.getBytes(), 0, address.length());
-                    }
-                };
-        mMockIDevice = mock(IDevice.class, AdditionalAnswers.delegatesTo(device));
         mTestDevice =
                 new TestableAndroidNativeDevice() {
                     @Override
@@ -3222,6 +3372,17 @@ public class NativeDeviceTest {
                     @Override
                     public boolean isAdbRoot() throws DeviceNotAvailableException {
                         return true;
+                    }
+
+                    @Override
+                    public CommandResult executeShellV2Command(String command, OutputStream output)
+                            throws DeviceNotAvailableException {
+                        try {
+                            output.write(address.getBytes(), 0, address.length());
+                        } catch (IOException e) {
+                            return null;
+                        }
+                        return null;
                     }
                 };
 
@@ -3239,16 +3400,6 @@ public class NativeDeviceTest {
     /** Test querying a device MAC address but failing to do so */
     @Test
     public void testGetMacAddress_failure() throws Exception {
-        IDevice device =
-                new StubDevice(MOCK_DEVICE_SERIAL) {
-                    @Override
-                    public void executeShellCommand(String command, IShellOutputReceiver receiver)
-                            throws TimeoutException, AdbCommandRejectedException,
-                                    ShellCommandUnresponsiveException, IOException {
-                        throw new IOException();
-                    }
-                };
-        mMockIDevice = mock(IDevice.class, AdditionalAnswers.delegatesTo(device));
         mTestDevice =
                 new TestableAndroidNativeDevice() {
                     @Override
@@ -3269,6 +3420,12 @@ public class NativeDeviceTest {
                     @Override
                     public boolean isAdbRoot() throws DeviceNotAvailableException {
                         return true;
+                    }
+
+                    @Override
+                    public CommandResult executeShellV2Command(String command, OutputStream output)
+                            throws DeviceNotAvailableException {
+                        throw new DeviceNotAvailableException();
                     }
                 };
 
@@ -3381,16 +3538,34 @@ public class NativeDeviceTest {
 
         SimpleDateFormat format = new SimpleDateFormat("MM-dd HH:mm:ss.SSS");
         String dateFormatted = format.format(new Date(date));
+        String cmd = String.format("logcat -b all -v threadtime -t '%s'", dateFormatted);
+        CommandResult res = new CommandResult();
+        res.setStatus(CommandStatus.SUCCESS);
+        when(mMockRunUtil.runTimedCmd(
+                        Mockito.anyLong(),
+                        (OutputStream) Mockito.any(),
+                        Mockito.isNull(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq("serial"),
+                        Mockito.eq("shell"),
+                        Mockito.eq(cmd)))
+                .thenReturn(res);
 
-        InputStreamSource res = mTestDevice.getLogcatSince(date);
-        StreamUtil.close(res);
+        try (InputStreamSource result = mTestDevice.getLogcatSince(date)) {
+            // Intentionally empty
+        }
 
-        verify(mMockIDevice)
-                .executeShellCommand(
-                        Mockito.eq(
-                                String.format(
-                                        "logcat -b all -v threadtime -t '%s'", dateFormatted)),
-                        Mockito.any());
+        verify(mMockRunUtil)
+                .runTimedCmd(
+                        Mockito.anyLong(),
+                        (OutputStream) Mockito.any(),
+                        Mockito.isNull(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq("serial"),
+                        Mockito.eq("shell"),
+                        Mockito.eq(cmd));
     }
 
     /**
@@ -3401,14 +3576,31 @@ public class NativeDeviceTest {
     public void testGetLogcatSinceOnSdkOver24() throws Exception {
         long date = 1512990942012L;
         setGetPropertyExpectation("ro.build.version.sdk", "24");
-
-        InputStreamSource res = mTestDevice.getLogcatSince(date);
-        StreamUtil.close(res);
-
-        verify(mMockIDevice)
-                .executeShellCommand(
-                        Mockito.eq("logcat -b all -v threadtime,uid -t '1512990942.012'"),
-                        Mockito.any());
+        CommandResult res = new CommandResult();
+        res.setStatus(CommandStatus.SUCCESS);
+        when(mMockRunUtil.runTimedCmd(
+                        Mockito.anyLong(),
+                        (OutputStream) Mockito.any(),
+                        Mockito.isNull(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq("serial"),
+                        Mockito.eq("shell"),
+                        Mockito.eq("logcat -b all -v threadtime,uid -t '1512990942.012'")))
+                .thenReturn(res);
+        try (InputStreamSource result = mTestDevice.getLogcatSince(date)) {
+            // Intentionally empty
+        }
+        verify(mMockRunUtil)
+                .runTimedCmd(
+                        Mockito.anyLong(),
+                        (OutputStream) Mockito.any(),
+                        Mockito.isNull(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq("serial"),
+                        Mockito.eq("shell"),
+                        Mockito.eq("logcat -b all -v threadtime,uid -t '1512990942.012'"));
     }
 
     @Test
@@ -3582,7 +3774,22 @@ public class NativeDeviceTest {
     public void testExecuteShellV2Command_exit_status_workaround() throws Exception {
         OutputStream stdout = null;
         OutputStream stderr = null;
-        when(mMockIDevice.supportsFeature(IDevice.Feature.SHELL_V2)).thenReturn(false);
+        mTestDevice =
+                new TestableAndroidNativeDevice() {
+                    @Override
+                    public boolean isShellV2Support() throws DeviceNotAvailableException {
+                        return false;
+                    }
+
+                    @Override
+                    public boolean recoverDevice() throws DeviceNotAvailableException {
+                        // ignore
+                        return true;
+                    }
+                };
+        mTestDevice.setRecovery(mMockRecovery);
+        mTestDevice.setCommandTimeout(100);
+        mTestDevice.setLogStartDelay(-1);
         OptionSetter deviceOptionSetter = new OptionSetter(mTestDevice.getOptions());
         deviceOptionSetter.setOptionValue("exit-status-workaround", "true");
         CommandResult res = new CommandResult();
@@ -3791,6 +3998,70 @@ public class NativeDeviceTest {
         assertEquals(29, mTestDevice.getLaunchApiLevel());
     }
 
+    /** Unit test for {@link NativeDevice#getApiLevelFull()}. */
+    @Test
+    public void testGetApiLevelFull_nullProperty() throws DeviceNotAvailableException {
+        mTestDevice =
+                new TestableAndroidNativeDevice() {
+                    @Override
+                    public String getProperty(String name) throws DeviceNotAvailableException {
+                        if (DeviceProperties.SDK_FULL_VERSION.equals(name)) {
+                            return null;
+                        }
+                        return "";
+                    }
+                };
+        assertEquals(ITestDevice.UNKNOWN_API_LEVEL, mTestDevice.getApiLevelFull());
+    }
+
+    /** Unit test for {@link NativeDevice#getApiLevelFull()}. */
+    @Test
+    public void testGetApiLevelFull_majorOnly() throws DeviceNotAvailableException {
+        mTestDevice =
+                new TestableAndroidNativeDevice() {
+                    @Override
+                    public String getProperty(String name) throws DeviceNotAvailableException {
+                        if (DeviceProperties.SDK_FULL_VERSION.equals(name)) {
+                            return "33";
+                        }
+                        return "";
+                    }
+                };
+        assertEquals(3300000, mTestDevice.getApiLevelFull());
+    }
+
+    /** Unit test for {@link NativeDevice#getApiLevelFull()}. */
+    @Test
+    public void testGetApiLevelFull_majorMinor() throws DeviceNotAvailableException {
+        mTestDevice =
+                new TestableAndroidNativeDevice() {
+                    @Override
+                    public String getProperty(String name) throws DeviceNotAvailableException {
+                        if (DeviceProperties.SDK_FULL_VERSION.equals(name)) {
+                            return "33.1";
+                        }
+                        return "";
+                    }
+                };
+        assertEquals(3300001, mTestDevice.getApiLevelFull());
+    }
+
+    /** Unit test for {@link NativeDevice#getApiLevelFull()} when device is not available. */
+    @Test
+    public void testGetApiLevelFull_deviceNotAvailable() throws DeviceNotAvailableException {
+        mTestDevice =
+                new TestableAndroidNativeDevice() {
+                    @Override
+                    public String getProperty(String name) throws DeviceNotAvailableException {
+                        if (DeviceProperties.SDK_FULL_VERSION.equals(name)) {
+                            throw new DeviceNotAvailableException("test", "serial");
+                        }
+                        return "";
+                    }
+                };
+        assertThrows(DeviceNotAvailableException.class, () -> mTestDevice.getApiLevelFull());
+    }
+
     private void setGetPropertyExpectation(String property, String value) {
         CommandResult stubResult = new CommandResult(CommandStatus.SUCCESS);
         stubResult.setStdout(value);
@@ -3825,16 +4096,6 @@ public class NativeDeviceTest {
     @Test
     public void testGetFastbootSerialNumber_non_root_tcp_adb() throws Exception {
         String address = "00:30:1b:ba:81:28";
-        IDevice device =
-                new StubDevice(MOCK_DEVICE_SERIAL) {
-                    @Override
-                    public void executeShellCommand(String command, IShellOutputReceiver receiver)
-                            throws TimeoutException, AdbCommandRejectedException,
-                                    ShellCommandUnresponsiveException, IOException {
-                        receiver.addOutput(address.getBytes(), 0, address.length());
-                    }
-                };
-        mMockIDevice = mock(IDevice.class, AdditionalAnswers.delegatesTo(device));
         mTestDevice =
                 new TestableAndroidNativeDevice() {
                     @Override
@@ -3866,6 +4127,17 @@ public class NativeDeviceTest {
                     public boolean disableAdbRoot() throws DeviceNotAvailableException {
                         return true;
                     }
+
+                    @Override
+                    public CommandResult executeShellV2Command(String command, OutputStream output)
+                            throws DeviceNotAvailableException {
+                        try {
+                            output.write(address.getBytes(), 0, address.length());
+                        } catch (IOException e) {
+                            return null;
+                        }
+                        return null;
+                    }
                 };
         assertEquals(
                 "tcp:fe80:0:0:0:230:1bff:feba:8128%en0", mTestDevice.getFastbootSerialNumber());
@@ -3875,16 +4147,6 @@ public class NativeDeviceTest {
     @Test
     public void testGetFastbootSerialNumber_root_tcp_adb() throws Exception {
         String address = "00:30:1b:ba:81:28";
-        IDevice device =
-                new StubDevice(MOCK_DEVICE_SERIAL) {
-                    @Override
-                    public void executeShellCommand(String command, IShellOutputReceiver receiver)
-                            throws TimeoutException, AdbCommandRejectedException,
-                                    ShellCommandUnresponsiveException, IOException {
-                        receiver.addOutput(address.getBytes(), 0, address.length());
-                    }
-                };
-        mMockIDevice = mock(IDevice.class, AdditionalAnswers.delegatesTo(device));
         mTestDevice =
                 new TestableAndroidNativeDevice() {
                     @Override
@@ -3905,6 +4167,17 @@ public class NativeDeviceTest {
                     @Override
                     public boolean isAdbRoot() throws DeviceNotAvailableException {
                         return true;
+                    }
+
+                    @Override
+                    public CommandResult executeShellV2Command(String command, OutputStream output)
+                            throws DeviceNotAvailableException {
+                        try {
+                            output.write(address.getBytes(), 0, address.length());
+                        } catch (IOException e) {
+                            return null;
+                        }
+                        return null;
                     }
                 };
         assertEquals(
@@ -3951,5 +4224,43 @@ public class NativeDeviceTest {
         assertEquals("AOSP.MASTER.hash", device.getProperty("ro.build.id"));
         // And getProperty will issue more calls that we stub out with "" if we haven't cached.
         assertNull(device.getProperty("ro.product.cpu.abi"));
+    }
+
+    @Test
+    public void testDeleteFile_withSpecialChars() throws Exception {
+        // Test with a file containing a $ sign
+        mTestDevice.deleteFile("file$name");
+
+        verify(mMockIDevice).executeShellCommand(Mockito.eq("rm -rf file\\$name"),
+                Mockito.any(), Mockito.anyLong(), Mockito.any());
+    }
+
+    @Test
+    public void testGetHardwareRevision_onlyQueriesOnce() throws Exception {
+        final int[] callCount = new int[1];
+        mTestDevice =
+                new TestableAndroidNativeDevice() {
+                    @Override
+                    public CommandResult executeShellV2Command(
+                            String cmd, long timeout, TimeUnit unit, int retry)
+                            throws DeviceNotAvailableException {
+                        if (cmd.contains("getprop ro.revision")) {
+                            callCount[0]++;
+                            CommandResult res = new CommandResult();
+                            res.setStatus(CommandStatus.SUCCESS);
+                            res.setStdout("rev1\n");
+                            return res;
+                        }
+                        return super.executeShellV2Command(cmd, timeout, unit, retry);
+                    }
+                };
+
+        // First call: should query via ADB
+        assertEquals("rev1", mTestDevice.getHardwareRevision());
+        assertEquals(1, callCount[0]);
+
+        // Second call: should return cached value and not call ADB
+        assertEquals("rev1", mTestDevice.getHardwareRevision());
+        assertEquals(1, callCount[0]);
     }
 }

@@ -40,6 +40,8 @@ public class WifiCommandUtil {
             Pattern.compile(".*WifiInfo:.*MAC:\\s*([^,]*).*");
     private static final Pattern NETWORK_ID_PATTERN =
             Pattern.compile(".*WifiInfo:.*Net ID:\\s*([^,]*).*");
+    private static final Pattern FREQUENCY_PATTERN =
+            Pattern.compile(".*WifiInfo:.*Frequency:\\s*(\\d+)MHz.*");
 
     /** Represents a wifi network containing its related info. */
     public static class ScanResult {
@@ -157,6 +159,11 @@ public class WifiCommandUtil {
         Matcher networkIdMatcher = NETWORK_ID_PATTERN.matcher(input);
         if (networkIdMatcher.find()) {
             wifiInfo.put("netId", networkIdMatcher.group(1));
+        }
+
+        Matcher frequencyMatcher = FREQUENCY_PATTERN.matcher(input);
+        if (frequencyMatcher.find()) {
+            wifiInfo.put("frequency", frequencyMatcher.group(1));
         }
 
         return wifiInfo;

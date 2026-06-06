@@ -15,17 +15,23 @@
  */
 package com.android.tradefed.result.resultdb;
 
+import com.android.resultdb.proto.ModuleIdentifier;
+import com.android.resultdb.proto.StringPair;
 import com.android.resultdb.proto.TestIdentifier;
-import com.android.resultdb.proto.Variant;
 import com.android.tradefed.result.TestDescription;
-import com.android.tradefed.result.skipped.SkipReason;
-
-import com.google.common.base.Strings;
+import com.android.tradefed.result.proto.TestRecordProto.FailureStatus;
+import com.android.tradefed.result.resultdb.utils.AndroidCompatibility;
+import com.android.tradefed.result.resultdb.utils.TestIdUtils;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Objects;
 
 /** Utility class for ResultDB reporter. */
 public final class ResultDBUtil {
+
+    public static final String NO_MODULE_NAME = "no-module-name";
+
+    private static final String JUNIT_CLASS_PLACEHOLDER = "no-class-name";
 
     /** Converts a byte array to a hexadecimal string. */
     public static String bytesToHex(byte[] bytes) {
@@ -36,17 +42,51 @@ public final class ResultDBUtil {
         return sb.toString();
     }
 
+    /** A simple class to hold the result of a truncation operation. */
+    public static final class TruncationResult {
+        private final String truncatedString;
+        private final boolean wasTruncated;
+
+        public TruncationResult(String truncatedString, boolean wasTruncated) {
+            this.truncatedString = truncatedString;
+            this.wasTruncated = wasTruncated;
+        }
+
+        public String getTruncatedString() {
+            return truncatedString;
+        }
+
+        public boolean wasTruncated() {
+            return wasTruncated;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) return true;
+            if (o == null || getClass() != o.getClass()) return false;
+            TruncationResult that = (TruncationResult) o;
+            return wasTruncated == that.wasTruncated
+                    && Objects.equals(truncatedString, that.truncatedString);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(truncatedString, wasTruncated);
+        }
+    }
+
     /**
      * Truncates the string to the given max bytes, avoiding breaking up a multi-byte character.
      *
      * @param input the string to truncate
      * @param maxBytes the maximum number of bytes (in utf-8 encoding) to truncate to
-     * @return the truncated string
+     * @return a {@link TruncationResult} containing the truncated string and a boolean indicating
+     *     if truncation happened.
      */
-    public static String truncateString(String input, int maxBytes) {
+    public static TruncationResult truncateString(String input, int maxBytes) {
         byte[] bytes = input.getBytes(StandardCharsets.UTF_8);
         if (bytes.length <= maxBytes) {
-            return input;
+            return new TruncationResult(input, false);
         }
 
         int byteCount = 0;
@@ -65,7 +105,7 @@ public final class ResultDBUtil {
                 break;
             }
         }
-        return result.toString();
+        return new TruncationResult(result.toString(), true);
     }
 
     /**
@@ -98,26 +138,6 @@ public final class ResultDBUtil {
     }
 
     /**
-     * Serializes a {@link SkipReason} into a summary HTML string.
-     *
-     * <p><b>Note:</b> The caller is responsible for truncating the returned string to comply with
-     * any field size limits (e.g., for the summary HTML field).
-     */
-    public static String testSkipReasonToSummaryHtml(SkipReason reason, boolean includeReason) {
-        StringBuilder summaryHtml = new StringBuilder();
-        if (!Strings.isNullOrEmpty(reason.getBugId())) {
-            summaryHtml.append("bug_id: ").append(reason.getBugId()).append("<br>");
-        }
-        if (!Strings.isNullOrEmpty(reason.getTrigger())) {
-            summaryHtml.append("trigger: ").append(reason.getTrigger()).append("<br>");
-        }
-        if (!Strings.isNullOrEmpty(reason.getReason()) && includeReason) {
-            summaryHtml.append("reason: ").append(reason.getReason()).append("<br>");
-        }
-        return summaryHtml.toString();
-    }
-
-    /**
      * Converts a TestDescription to a TestIdentifier.
      *
      * @param moduleName the module name
@@ -129,7 +149,7 @@ public final class ResultDBUtil {
      *     and character set.
      */
     public static TestIdentifier toTestIdentifier(
-            String moduleName, Variant moduleVariant, TestDescription testDescription) {
+            ModuleIdentifier moduleIdentifier, TestDescription testDescription) {
 
         String fullClassName = testDescription.getClassName();
         int lastDotIndex = fullClassName.lastIndexOf('.');
@@ -137,25 +157,78 @@ public final class ResultDBUtil {
         String packageName;
         String className;
         if (fullClassName.isEmpty()) {
-            packageName = "empty-package";
-            className = "empty-class";
+            packageName = TestIdUtils.JUNIT_PACKAGE_PLACEHOLDER;
+            className = JUNIT_CLASS_PLACEHOLDER;
         } else if (lastDotIndex == -1) {
-            packageName = "empty-package";
+            packageName = TestIdUtils.JUNIT_PACKAGE_PLACEHOLDER;
             className = fullClassName;
         } else {
             packageName = fullClassName.substring(0, lastDotIndex);
             className = fullClassName.substring(lastDotIndex + 1);
         }
-        if (Strings.isNullOrEmpty(moduleName)) {
-            moduleName = "empty-module";
-        }
+
         return TestIdentifier.newBuilder()
-                .setModuleName(moduleName)
+                .setModuleName(moduleIdentifier.getModuleName())
                 .setModuleScheme("junit")
-                .setModuleVariant(moduleVariant)
+                .setModuleVariant(moduleIdentifier.getModuleVariant())
                 .setCoarseName(packageName)
                 .setFineName(className)
-                .setCaseName(testDescription.getTestName())
+                .setCaseName(TestIdUtils.escapeCaseName(testDescription.getTestName()))
+                .build();
+    }
+
+    /**
+     * Create work unit resource name from root invocation id and work unit id.
+     *
+     * @param rootInvocationId The root invocation id.
+     * @param workUnitId The work unit id.
+     * @return The work unit resource name.
+     */
+    public static String makeWorkUnitName(String rootInvocationId, String workUnitId) {
+        return String.format("rootInvocations/%s/workUnits/%s", rootInvocationId, workUnitId);
+    }
+
+    /**
+     * Returns a StringPair that can be used to record an error type in the `tags` collection. The
+     * value matches AnTS error type values.
+     */
+    public static StringPair primaryErrorTypeTag(FailureStatus failureStatus) {
+        String val;
+        switch (failureStatus) {
+            case TEST_FAILURE:
+                val = "TEST_FAILURE";
+                break;
+            case TIMED_OUT:
+                val = "TIMEOUT";
+                break;
+            case CANCELLED:
+                val = "TEST_CANCELLED";
+                break;
+            case INFRA_FAILURE:
+                val = "INFRA_ERROR";
+                break;
+            case SYSTEM_UNDER_TEST_CRASHED:
+                val = "SYSTEM_UNDER_TEST_CRASHED";
+                break;
+            case NOT_EXECUTED:
+                val = "NOT_EXECUTED";
+                break;
+            case LOST_SYSTEM_UNDER_TEST:
+                val = "LOST_SYSTEM_UNDER_TEST";
+                break;
+            case DEPENDENCY_ISSUE:
+                val = "DEPENDENCY_ISSUE";
+                break;
+            case CUSTOMER_ISSUE:
+                val = "CUSTOMER_ISSUE";
+                break;
+            default:
+                val = "ERROR_TYPE_UNSPECIFIED";
+                break;
+        }
+        return StringPair.newBuilder()
+                .setKey(AndroidCompatibility.PRIMARY_ERROR_TYPE_TAG_KEY)
+                .setValue(val)
                 .build();
     }
 }

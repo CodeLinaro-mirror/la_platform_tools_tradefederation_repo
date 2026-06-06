@@ -17,9 +17,9 @@ package com.android.ddmlib;
 
 import com.android.annotations.NonNull;
 import com.android.annotations.Nullable;
-import com.android.tradefed.device.server.Client;
-import com.android.tradefed.device.server.ProfileableClient;
+import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.server.SyncService;
+import com.android.tradefed.log.LogUtil.CLog;
 
 import com.google.common.base.Splitter;
 import com.google.common.collect.Sets;
@@ -68,14 +68,8 @@ public interface IDevice extends IShellEnabledDevice {
     /** Device change bit mask: {@link DeviceState} change. */
     int CHANGE_STATE = 0x0001;
 
-    /** Device change bit mask: {@link Client} list change. */
-    int CHANGE_CLIENT_LIST = 0x0002;
-
     /** Device change bit mask: build info change. */
     int CHANGE_BUILD_INFO = 0x0004;
-
-    /** Device change bit mask: {@link ProfileableClient} list change. */
-    int CHANGE_PROFILEABLE_CLIENT_LIST = 0x0008;
 
     /** Device level software features. */
     enum Feature {
@@ -127,6 +121,7 @@ public interface IDevice extends IShellEnabledDevice {
         SIDELOAD("sideload"), // $NON-NLS-1$
         UNAUTHORIZED("unauthorized"), // $NON-NLS-1$
         DISCONNECTED("disconnected"), // $NON-NLS-1$
+        AUTHORIZING("authorizing"),
         ;
 
         private String mState;
@@ -148,6 +143,7 @@ public interface IDevice extends IShellEnabledDevice {
                     return deviceState;
                 }
             }
+            CLog.w("Failed to match device state for %s.", state);
             return null;
         }
 
@@ -337,25 +333,6 @@ public interface IDevice extends IShellEnabledDevice {
      * @return <code>true</code> if {@link #getState()} returns {@link DeviceState#BOOTLOADER}.
      */
     boolean isBootLoader();
-
-    /** Returns whether the {@link IDevice} has {@link Client}s. */
-    boolean hasClients();
-
-    /** Returns the array of clients. */
-    Client[] getClients();
-
-    /**
-     * Returns a {@link Client} by its application name.
-     *
-     * @param applicationName the name of the application
-     * @return the <code>Client</code> object or <code>null</code> if no match was found.
-     */
-    Client getClient(String applicationName);
-
-    /** Returns the array of profileable clients. */
-    default ProfileableClient[] getProfileableClients() {
-        return new ProfileableClient[0]; // Returns an empty array by default
-    }
 
     /**
      * Force stop an application by its application name. This removes all pending alarms and queued
@@ -577,13 +554,6 @@ public interface IDevice extends IShellEnabledDevice {
             throws TimeoutException, AdbCommandRejectedException, IOException {
         throw new UnsupportedOperationException();
     }
-
-    /**
-     * Returns the name of the client by pid or <code>null</code> if pid is unknown
-     *
-     * @param pid the pid of the client.
-     */
-    String getClientName(int pid);
 
     /**
      * Pushes several files or directories.
@@ -873,10 +843,10 @@ public interface IDevice extends IShellEnabledDevice {
      *
      * @param into the bootloader name to reboot into, or null to just reboot the device.
      * @throws TimeoutException in case of timeout on the connection.
-     * @throws AdbCommandRejectedException if adb rejects the command
+     * @throws DeviceNotAvailableException if device is not available after reboot.
      * @throws IOException
      */
-    void reboot(String into) throws TimeoutException, AdbCommandRejectedException, IOException;
+    void reboot(String into) throws TimeoutException, DeviceNotAvailableException, IOException;
 
     /**
      * Ask the adb daemon to become root on the device. This may silently fail, and can only succeed
@@ -966,6 +936,15 @@ public interface IDevice extends IShellEnabledDevice {
      */
     @NonNull
     Future<Integer> getBattery(long freshnessTime, @NonNull TimeUnit timeUnit);
+
+    /**
+     * Return the device's battery temperature, in degrees celsius.
+     *
+     * @return the battery temperature or 0 if it could not be retrieved
+     */
+    default Integer getBatteryTemperature() {
+        return 0;
+    }
 
     /**
      * Returns the ABIs supported by this device. The ABIs are sorted in preferred order, with the

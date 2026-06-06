@@ -20,7 +20,7 @@ import com.android.tradefed.result.LegacySubprocessResultsReporter;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.QuotationAwareTokenizer;
 import com.android.tradefed.util.StreamUtil;
-import com.android.tradefed.util.ZipUtil2;
+import com.android.tradefed.util.ZipUtil;
 
 import com.google.common.base.Strings;
 
@@ -101,7 +101,7 @@ public class SubprocessReportingHelper {
             createJar(reporterJar, manifest, classFiles, configFileName, patchedConfigFile);
         } else {
             // tfJar is the tradefed.jar when running with tradefed.
-            File extractedJar = ZipUtil2.extractZipToTemp(tfJar, "tmp-jar");
+            File extractedJar = ZipUtil.extractZipToTemp(tfJar, "tmp-jar");
             try {
                 Set<File> classFiles = FileUtil.findFilesObject(extractedJar, CLASS_FILTER);
                 File mf = FileUtil.findFile(extractedJar, "MANIFEST.MF");

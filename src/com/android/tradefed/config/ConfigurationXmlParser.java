@@ -412,6 +412,13 @@ class ConfigurationXmlParser {
             SAXParserFactory parserFactory = SAXParserFactory.newInstance();
             parserFactory.setNamespaceAware(true);
             SAXParser parser = parserFactory.newSAXParser();
+            try {
+                // Disable the JAXP total entity size limit to allow parsing large configuration
+                // files (like LTP) under newer JDK versions.
+                parser.setProperty("jdk.xml.totalEntitySizeLimit", 0);
+            } catch (SAXException e) {
+                // Ignore if the property is not supported by the parser implementation
+            }
             ConfigHandler configHandler =
                     new ConfigHandler(
                             configDef,

@@ -15,6 +15,8 @@
  */
 package com.android.tradefed.device;
 
+import java.util.concurrent.atomic.AtomicBoolean;
+
 /**
  * Similar to UserInfo class from platform.
  *
@@ -29,9 +31,11 @@ public final class UserInfo {
     public static final int USER_ALL = -1;
     public static final int USER_CURRENT = -2;
     public static final int USER_CURRENT_OR_SELF = -3;
+    public static final int PER_USER_RANGE = 100000;
 
     // From {@link android.content.pm.UserInfo}
     public static final int FLAG_PRIMARY = 0x00000001;
+    public static final int FLAG_ADMIN = 0x00000002;
     public static final int FLAG_GUEST = 0x00000004;
     public static final int FLAG_RESTRICTED = 0x00000008;
     public static final int FLAG_EPHEMERAL = 0x00000100;
@@ -49,6 +53,10 @@ public final class UserInfo {
     public static final String COMMUNAL_PROFILE_TYPE = "profile.COMMUNAL";
 
     public static final String PRIVATE_PROFILE_TYPE = "profile.PRIVATE";
+
+    public static final String USER_TYPE_FULL_SECONDARY = "android.os.usertype.full.SECONDARY";
+
+    public static final String USER_TYPE_SHORT_SECONDARY = "full.SECONDARY";
 
     private final int mUserId;
     private final String mUserName;
@@ -179,7 +187,8 @@ public final class UserInfo {
     }
 
     public boolean isSecondary() {
-        return !isSystem() && (mFlag & FLAGS_NOT_SECONDARY) == 0;
+        return USER_TYPE_FULL_SECONDARY.equals(mUserType)
+                || USER_TYPE_SHORT_SECONDARY.equals(mUserType);
     }
 
     public boolean isSystem() {
@@ -192,6 +201,10 @@ public final class UserInfo {
 
     public boolean isFull() {
         return (mFlag & FLAG_FULL) == FLAG_FULL;
+    }
+
+    public boolean isAdmin() {
+        return (mFlag & FLAG_ADMIN) == FLAG_ADMIN;
     }
 
     /**
@@ -256,5 +269,52 @@ public final class UserInfo {
             default:
                 throw new RuntimeException("Variant not covered: " + userType);
         }
+    }
+
+    @Override
+    public String toString() {
+        StringBuilder string =
+                new StringBuilder("UserInfo[id=")
+                        .append(mUserId)
+                        .append(", name=")
+                        .append(mUserName)
+                        .append(", flags=0x")
+                        .append(Integer.toHexString(mFlag));
+        if (mFlag != 0) {
+            string.append(" (");
+            AtomicBoolean isFirst = new AtomicBoolean(true);
+            // NOTE: flags are check in alphabetical order
+            appendFlag(string, isFirst, mFlag, FLAG_ADMIN, "ADMIN");
+            appendFlag(string, isFirst, mFlag, FLAG_EPHEMERAL, "EPHEMERAL");
+            appendFlag(string, isFirst, mFlag, FLAG_FOR_TESTING, "FOR_TESTING");
+            appendFlag(string, isFirst, mFlag, FLAG_FULL, "FULL");
+            appendFlag(string, isFirst, mFlag, FLAG_GUEST, "GUEST");
+            appendFlag(string, isFirst, mFlag, FLAG_MAIN, "MAIN");
+            appendFlag(string, isFirst, mFlag, FLAG_MANAGED_PROFILE, "MANAGED_PROFILE");
+            appendFlag(string, isFirst, mFlag, FLAG_PRIMARY, "PRIMARY");
+            appendFlag(string, isFirst, mFlag, FLAG_PROFILE, "PROFILE");
+            appendFlag(string, isFirst, mFlag, FLAG_RESTRICTED, "RESTRICTED");
+            string.append(')');
+        }
+        if (mUserType != null) {
+            string.append(", type=").append(mUserType);
+        }
+        if (mIsRunning) {
+            string.append(", running");
+        }
+        return string.append(']').toString();
+    }
+
+    private static void appendFlag(
+            StringBuilder string, AtomicBoolean isFirst, int flags, int flag, String name) {
+        if ((flags & flag) == 0) {
+            return;
+        }
+        if (isFirst.get()) {
+            isFirst.set(false);
+        } else {
+            string.append("|");
+        }
+        string.append(name);
     }
 }

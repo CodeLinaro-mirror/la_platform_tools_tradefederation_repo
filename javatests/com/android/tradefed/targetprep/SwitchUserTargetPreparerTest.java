@@ -43,18 +43,28 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
 import org.mockito.Mock;
-import org.mockito.MockitoAnnotations;
+import org.mockito.junit.MockitoJUnit;
+import org.mockito.junit.MockitoRule;
 
 import java.util.HashMap;
 import java.util.Map;
 
 import javax.annotation.Nullable;
 
-/** Unit tests for {@link SwitchUserTargetPreparer}. */
+/**
+ * Unit tests for {@link SwitchUserTargetPreparer}.
+ *
+ * @deprecated {@link SwitchUserTargetPreparer}'s main logic is handled by {@link UserSwitcher} and
+ *     tested by {@link UserSwitcherTest}; hence, this class is obsolete and shouldn't get new
+ *     tests, just fixes for changes of behavior (ideally it should be refactored to test the
+ *     interaction with {@link UserSwitcher} itself, but such refactoring is not worth the effort).
+ */
 @RunWith(JUnit4.class)
+@Deprecated
 public final class SwitchUserTargetPreparerTest {
 
     @Rule public final Expect expect = Expect.create();
+    @Rule public final MockitoRule mockito = MockitoJUnit.rule();
 
     @Mock private ITestDevice mMockDevice;
 
@@ -64,7 +74,6 @@ public final class SwitchUserTargetPreparerTest {
 
     @Before
     public void setUp() throws ConfigurationException {
-        MockitoAnnotations.initMocks(this);
         IInvocationContext context = new InvocationContext();
         context.addAllocatedDevice(ConfigurationDef.DEFAULT_DEVICE_NAME, mMockDevice);
         mTestInformation = TestInformation.newBuilder().setInvocationContext(context).build();
@@ -110,7 +119,8 @@ public final class SwitchUserTargetPreparerTest {
     }
 
     @Test
-    public void testSetUpRunAsSystem_ifSystemSwitchIsNotAllowed_switchToFull() throws Exception {
+    public void testSetUpRunAsSystem_ifSystemSwitchIsNotAllowed_noSwitchWithRequiredOnly()
+            throws Exception {
         mOptionSetter.setOptionValue("user-type", "system");
 
         // setup
@@ -124,14 +134,14 @@ public final class SwitchUserTargetPreparerTest {
 
         when(mMockDevice.isHeadlessSystemUserMode()).thenReturn(true);
         when(mMockDevice.canSwitchToHeadlessSystemUser()).thenReturn(false);
-        when(mMockDevice.switchUser(10)).thenReturn(true);
+        when(mMockDevice.getApiLevel()).thenReturn(34);
 
         // act
         mSwitchUserTargetPreparer.setUp(mTestInformation);
 
         // assert
-        expectPreparedUserId(10);
-        verify(mMockDevice).switchUser(10);
+        expectPreparedUserId(11);
+        verify(mMockDevice, never()).switchUser(anyInt());
     }
 
     @Test
@@ -150,6 +160,7 @@ public final class SwitchUserTargetPreparerTest {
 
         when(mMockDevice.isHeadlessSystemUserMode()).thenReturn(true);
         when(mMockDevice.canSwitchToHeadlessSystemUser()).thenReturn(false);
+        when(mMockDevice.getApiLevel()).thenReturn(34);
 
         // act
         mSwitchUserTargetPreparer.setUp(mTestInformation);
@@ -276,6 +287,58 @@ public final class SwitchUserTargetPreparerTest {
         assertThrows(
                 TargetSetupError.class, () -> mSwitchUserTargetPreparer.setUp(mTestInformation));
         expectPreparedUserId(/* userId= */ null);
+    }
+
+    @Test
+    public void testWorkflow_whenSetUpFailsAndCallerRetries_sameCurrentUserOn2ndCall()
+            throws Exception {
+        mOptionSetter.setOptionValue("user-type", "primary");
+        when(mMockDevice.getCurrentUser()).thenReturn(10, 10);
+
+        // 1st setup call
+        mockListUsersInfo(
+                mMockDevice,
+                /* userIds= */ new Integer[] {USER_SYSTEM, 10},
+                /* flags= */ new Integer[] {UserInfo.FLAG_PRIMARY, 0});
+        when(mMockDevice.switchUser(USER_SYSTEM)).thenReturn(false);
+        assertThrows(
+                TargetSetupError.class, () -> mSwitchUserTargetPreparer.setUp(mTestInformation));
+
+        // 2nd setup call
+        when(mMockDevice.switchUser(USER_SYSTEM)).thenReturn(true);
+        mSwitchUserTargetPreparer.setUp(mTestInformation);
+        expectPreparedUserId(/* userId= */ USER_SYSTEM);
+
+        // Teardown
+        mSwitchUserTargetPreparer.tearDown(mTestInformation, null);
+        expectPreparedUserId(/* userId= */ null);
+        verify(mMockDevice).switchUser(10);
+    }
+
+    @Test
+    public void testWorkflow_whenSetUpFailsAndCallerRetries_differentCurrentUserOn2ndCall()
+            throws Exception {
+        mOptionSetter.setOptionValue("user-type", "primary");
+        when(mMockDevice.getCurrentUser()).thenReturn(10, 11);
+
+        // 1st setup call
+        mockListUsersInfo(
+                mMockDevice,
+                /* userIds= */ new Integer[] {USER_SYSTEM, 10, 11},
+                /* flags= */ new Integer[] {UserInfo.FLAG_PRIMARY, 0, 0});
+        when(mMockDevice.switchUser(USER_SYSTEM)).thenReturn(false);
+        assertThrows(
+                TargetSetupError.class, () -> mSwitchUserTargetPreparer.setUp(mTestInformation));
+
+        // 2nd setup call
+        when(mMockDevice.switchUser(USER_SYSTEM)).thenReturn(true);
+        mSwitchUserTargetPreparer.setUp(mTestInformation);
+        expectPreparedUserId(/* userId= */ USER_SYSTEM);
+
+        // Teardown
+        mSwitchUserTargetPreparer.tearDown(mTestInformation, null);
+        expectPreparedUserId(/* userId= */ null);
+        verify(mMockDevice).switchUser(11);
     }
 
     @Test

@@ -36,7 +36,6 @@ import com.android.tradefed.command.remote.DeviceDescriptor;
 import com.android.tradefed.config.IGlobalConfiguration;
 import com.android.tradefed.config.OptionSetter;
 import com.android.tradefed.device.IManagedTestDevice.DeviceEventResponse;
-import com.android.tradefed.device.server.AndroidDebugBridge.IDeviceChangeListener;
 import com.android.tradefed.host.HostOptions;
 import com.android.tradefed.host.IHostOptions;
 import com.android.tradefed.log.ILogRegistry.EventType;
@@ -75,6 +74,7 @@ public class DeviceManagerTest {
     private static final String SIM_OPERATOR = "operator";
 
     @Mock IAndroidDebugBridge mMockAdbBridge;
+    @Mock AdbDeviceTracker mMockAdbDeviceTracker;
     @Mock IDevice mMockIDevice;
     @Mock IDeviceStateMonitor mMockStateMonitor;
     @Mock IRunUtil mMockRunUtil;
@@ -88,7 +88,7 @@ public class DeviceManagerTest {
      * a reference to the DeviceManager's IDeviceChangeListener. Used for triggering device
      * connection events
      */
-    private IDeviceChangeListener mDeviceListener;
+    private DeviceManager.ManagedDeviceListener mDeviceListener;
 
     static class MockProcess extends Process {
         /** {@inheritDoc} */
@@ -134,12 +134,21 @@ public class DeviceManagerTest {
 
         doAnswer(
                         invocation -> {
-                            Object arg0 = invocation.getArgument(0);
-                            mDeviceListener = (IDeviceChangeListener) arg0;
+                            mDeviceListener =
+                                    (DeviceManager.ManagedDeviceListener) invocation.getArgument(0);
                             return null;
                         })
                 .when(mMockAdbBridge)
-                .addDeviceChangeListener((IDeviceChangeListener) Mockito.any());
+                .addDeviceChangeListener(Mockito.any());
+
+        doAnswer(
+                        invocation -> {
+                            mDeviceListener =
+                                    (DeviceManager.ManagedDeviceListener) invocation.getArgument(0);
+                            return null;
+                        })
+                .when(mMockAdbDeviceTracker)
+                .addListener(Mockito.any());
 
         mMockDeviceFactory =
                 new ManagedTestDeviceFactory(false, null, null) {
@@ -227,6 +236,11 @@ public class DeviceManagerTest {
                     @Override
                     IAndroidDebugBridge createAdbBridge() {
                         return mMockAdbBridge;
+                    }
+
+                    @Override
+                    protected AdbDeviceTracker createAdbDeviceTracker() {
+                        return mMockAdbDeviceTracker;
                     }
 
                     @Override
@@ -625,6 +639,34 @@ public class DeviceManagerTest {
         verify(mMockTestDevice).setDeviceState(TestDeviceState.NOT_AVAILABLE);
 
         verify(newDevice, times(2)).getState();
+    }
+
+    /** Verify that when a device changes state (e.g. comes online), if the IDevice object
+     * has changed (e.g. from StubDevice to real DeviceImpl), the test device's IDevice reference
+     * is updated.
+     */
+    @Test
+    public void testDeviceChanged_updatesIDevice() {
+        setCheckAvailableDeviceExpectations();
+        when(mMockTestDevice.getAllocationState()).thenReturn(DeviceAllocationState.Allocated);
+        when(mMockTestDevice.handleAllocationEvent(DeviceEvent.ALLOCATE_REQUEST))
+                .thenReturn(new DeviceEventResponse(DeviceAllocationState.Allocated, true));
+        when(mMockTestDevice.handleAllocationEvent(DeviceEvent.STATE_CHANGE_ONLINE))
+                .thenReturn(new DeviceEventResponse(DeviceAllocationState.Allocated, true));
+
+        DeviceManager manager = createDeviceManager(null, mMockIDevice);
+        assertEquals(mMockTestDevice, manager.allocateDevice(mDeviceSelections));
+
+        // Create a NEW IDevice mock (representing the real device that came online)
+        IDevice newDevice = mock(IDevice.class);
+        when(newDevice.getSerialNumber()).thenReturn(DEVICE_SERIAL);
+        when(newDevice.getState()).thenReturn(DeviceState.ONLINE);
+
+        // Trigger deviceChanged
+        mDeviceListener.deviceChanged(newDevice, IDevice.CHANGE_STATE);
+
+        // Verify that setIDevice was called with the NEW device!
+        verify(mMockTestDevice).setIDevice(newDevice);
     }
 
     // TODO: add test for fastboot state changes

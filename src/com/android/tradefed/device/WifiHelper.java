@@ -530,6 +530,26 @@ public class WifiHelper implements IWifiHelper {
         }
     }
 
+    @VisibleForTesting
+    String getBandFromFrequency(String frequencyStr) {
+        if (frequencyStr == null) {
+            return "unknown";
+        }
+        try {
+            int frequency = Integer.parseInt(frequencyStr);
+            if (frequency >= 2400 && frequency <= 2484) {
+                return "2.4GHz";
+            } else if (frequency >= 5150 && frequency <= 5850) {
+                return "5GHz";
+            } else if (frequency >= 5925 && frequency <= 7125) {
+                return "6GHz";
+            }
+        } catch (NumberFormatException e) {
+            CLog.w("Failed to parse frequency: %s", frequencyStr);
+        }
+        return "unknown";
+    }
+
     /**
      * {@inheritDoc}
      */
@@ -592,7 +612,8 @@ public class WifiHelper implements IWifiHelper {
             return WifiConnectionResult.FAILED_TO_ENABLE;
         }
         if (!asBool(runWifiUtil("connectToNetwork", "ssid", ssid, "psk", psk, "urlToCheck",
-                urlToCheck, "scan_ssid", Boolean.toString(scanSsid)))) {
+                urlToCheck, "scan_ssid", Boolean.toString(scanSsid),
+                "disableMacRandomization", "true"))) {
             return WifiConnectionResult.FAILED_TO_CONNECT;
         }
         return WifiConnectionResult.SUCCESS;
@@ -614,12 +635,11 @@ public class WifiHelper implements IWifiHelper {
             return WifiConnectionResult.FAILED_TO_ENABLE;
         }
         // after enabling wifi, wait for scan results to appear
-        List<WifiCommandUtil.ScanResult> scanResults = getScanResults(120000L);
-        if (scanResults == null) {
+        String networkType = scanForSsid(ssid, 120000L);
+        if (networkType == null) {
             return WifiConnectionResult.FAILED_TO_CONNECT;
         }
-        String networkType = findNetworkType(ssid, scanResults);
-        if (networkType == null) {
+        if (networkType.isEmpty()) {
             if (defaultType != null) {
                 // Use the default network type if we fail to find it.
                 CLog.d(
@@ -632,7 +652,7 @@ public class WifiHelper implements IWifiHelper {
         }
         String connectCmd =
                 String.format(
-                        "cmd -w wifi connect-network %s %s %s",
+                        "cmd -w wifi connect-network %s %s %s -r none",
                         quote(ssid), networkType, quote(psk));
         if (scanSsid) {
             connectCmd += " -h";
@@ -642,6 +662,17 @@ public class WifiHelper implements IWifiHelper {
                 && checkConnectivityV2(120000L)) {
             CLog.i("Successfully connected to wifi network %s", ssid);
             InvocationMetricLogger.addInvocationMetrics(InvocationMetricKey.WIFI_AP_NAME, ssid);
+            try {
+                Map<String, String> wifiInfo = getWifiInfo();
+                String frequency = wifiInfo.get("frequency");
+                if (frequency != null) {
+                    String band = getBandFromFrequency(frequency);
+                    InvocationMetricLogger.addInvocationMetrics(
+                            InvocationMetricKey.WIFI_BAND, band);
+                }
+            } catch (Exception e) {
+                CLog.w("Failed to log wifi band: %s", e.getMessage());
+            }
             return WifiConnectionResult.SUCCESS;
         } else {
             CLog.w(
@@ -651,13 +682,13 @@ public class WifiHelper implements IWifiHelper {
         }
     }
 
-    /** Returns a list of scan result using the `wifi list-scan-results` command. */
-    private List<WifiCommandUtil.ScanResult> getScanResults(long timeout)
-            throws DeviceNotAvailableException {
+    /** Scans for a particular SSID with a given timeout. */
+    private String scanForSsid(String ssid, long timeout) throws DeviceNotAvailableException {
         // start a new scan
         mDevice.executeShellV2Command("cmd -w wifi start-scan");
         // we might need to wait for scan results to be available.
         long startTime = System.currentTimeMillis();
+        List<WifiCommandUtil.ScanResult> scanResults = new ArrayList<>();
         while (System.currentTimeMillis() < (startTime + timeout)) {
             CommandResult listOutput =
                     mDevice.executeShellV2Command(String.format("cmd -w wifi list-scan-results"));
@@ -668,28 +699,20 @@ public class WifiHelper implements IWifiHelper {
                 return null;
             }
 
-            List<WifiCommandUtil.ScanResult> scanResults =
-                    WifiCommandUtil.parseScanResults(listOutput.getStdout());
+            scanResults = WifiCommandUtil.parseScanResults(listOutput.getStdout());
             if (!scanResults.isEmpty()) {
-                return scanResults;
+                for (WifiCommandUtil.ScanResult scanResult : scanResults) {
+                    if (scanResult.getInfo("SSID").equals(ssid)) {
+                        CLog.d("Found SSID %s. Scan Results:\n%s", ssid, listOutput.getStdout());
+                        return WifiCommandUtil.resolveNetworkType(scanResult.getInfo("Flags"));
+                    }
+                }
             }
             CLog.d("Scan results is not available yet. Scan Results:\n%s", listOutput.getStdout());
             getRunUtil().sleep(getPollTime());
         }
         CLog.d("Failed to find scan results after timeout: %d ms", timeout);
-        return null;
-    }
-
-    /** Returns the network type for a given Ssid. */
-    private String findNetworkType(String ssid, List<WifiCommandUtil.ScanResult> scanResults) {
-        // Find the scan result for the ssid
-        for (WifiCommandUtil.ScanResult scanResult : scanResults) {
-            if (scanResult.getInfo("SSID").equals(ssid)) {
-                return WifiCommandUtil.resolveNetworkType(scanResult.getInfo("Flags"));
-            }
-        }
-        CLog.w("Failed to find scan result for ssid %s from scanResults: \n%s", ssid, scanResults);
-        return null;
+        return scanResults.isEmpty() ? null : "";
     }
 
     /**

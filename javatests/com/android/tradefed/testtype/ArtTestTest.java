@@ -20,6 +20,9 @@ package com.android.tradefed.testtype;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -34,7 +37,8 @@ import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.FileUtil;
 
-import org.json.JSONObject;
+import com.google.gson.Gson;
+
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -44,56 +48,58 @@ import org.mockito.Mock;
 import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
-import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /** Unit tests for {@link ArtTest}. */
 @RunWith(JUnit4.class)
 public class ArtTestTest {
-    public static final String INPUT =
-            String.join(
-                    "\n",
-                    "{",
-                    "    \"001-HelloWorld#1f5cdb07\": {",
-                    "      \"adb push\": [",
-                    "        [ \"../target/001-HelloWorld\",\"/data/local/tmp/art/test/1f5cdb07\""
-                            + " ],",
-                    "        [ \"001-HelloWorld/1f5cdb07.sh\","
-                            + " \"/data/local/tmp/art/test/1f5cdb07/run.sh\" ]",
-                    "      ],",
-                    "      \"adb shell\": [",
-                    "        [ \"sh\", \"/data/local/tmp/art/test/1f5cdb07/run.sh\" ]",
-                    "      ],",
-                    "      \"dependencies\": [",
-                    "        \"setup#compile-boot-image\"",
-                    "      ]",
-                    "    },",
-                    "    \"002-Foo#1f5cdb08\": {},",
-                    "    \"003-Bar#1f5cdb09\": {},",
-                    "    \"setup#compile-boot-image\": {",
-                    "      \"adb push\": [",
-                    "        [ \"setup.sh\", \"/data/local/tmp/art/setup.sh\" ]",
-                    "      ],",
-                    "      \"adb shell\": [",
-                    "        [ \"rm\", \"-rf\", \"/data/local/tmp/art/test\" ],",
-                    "        [ \"sh\", \"/data/local/tmp/art/setup.sh\" ]",
-                    "      ]",
-                    "    }",
-                    "}");
-
     private ArtTest mTest;
 
     @Mock ITestInvocationListener mListener;
     @Mock ITestDevice mDevice;
+    @Mock TestInformation mTestInfo;
 
     static class ArtTestForTesting extends ArtTest {
+        public static final List<String> TAGS = Arrays.asList("root", "no-root");
+
+        Test[] mockInput() {
+            return new Test[] {
+                new Test(
+                        "001-HelloWorld#1f5cdb07",
+                        TAGS,
+                        Arrays.asList("setup#compile-boot-image"),
+                        new Command(
+                                "push",
+                                "../target/001-HelloWorld",
+                                "/data/local/tmp/art/test/1f5cdb07"),
+                        new Command(
+                                "push",
+                                "001-HelloWorld/1f5cdb07.sh",
+                                "/data/local/tmp/art/test/1f5cdb07/run.sh"),
+                        new Command("shell", "sh", "/data/local/tmp/art/test/1f5cdb07/run.sh")),
+                new Test("002-Foo#1f5cdb08", TAGS, new ArrayList<>()),
+                new Test("003-Bar#1f5cdb09", TAGS, new ArrayList<>()),
+                new Test(
+                        "setup#compile-boot-image",
+                        TAGS,
+                        new ArrayList<>(),
+                        new Command("push", "setup.sh", "/data/local/tmp/art/setup.sh"),
+                        new Command("shell", "rm", "-rf", "/data/local/tmp/art/test"),
+                        new Command("shell", "sh", "/data/local/tmp/art/setup.sh")),
+            };
+        }
+
         @Override
         File extractTarBall(File dst_dir) throws IOException {
             File runnerDir = new File(dst_dir, "runner");
             runnerDir.mkdirs();
             try (FileWriter fw = new FileWriter(new File(runnerDir, "tests.json"))) {
-                fw.write(INPUT);
+                new Gson().toJson(mockInput(), fw);
             }
             return runnerDir;
         }
@@ -115,15 +121,32 @@ public class ArtTestTest {
 
         // Implement mocked methods by just always returning SUCCESS (no device is needed).
         CommandResult success = new CommandResult(CommandStatus.SUCCESS);
+        when(mDevice.executeShellCommand(eq("cat /proc/cpuinfo"))).thenReturn("processor: 8\n");
+        when(mDevice.pushFile(any(), any())).thenReturn(true);
+        when(mDevice.pushDir(any(), any())).thenReturn(true);
+        when(mDevice.executeShellV2Command(any(), anyLong(), any(), anyInt())).thenReturn(success);
         when(mDevice.executeShellV2Command(any())).thenReturn(success);
 
         // Run the test.
         mTest.run(info, mListener);
+        for (ArtTest.Test test : mTest.mTests) {
+            assertTrue(test.mResult.isPresent());
+            assertTrue(test.mResult.get());
+        }
 
         // Check the recorded behaviour of test.  We expected the following commands to be executed:
-        verify(mDevice).executeShellV2Command("rm -rf /data/local/tmp/art/test");
-        verify(mDevice).executeShellV2Command("sh /data/local/tmp/art/setup.sh");
-        verify(mDevice).executeShellV2Command("sh /data/local/tmp/art/test/1f5cdb07/run.sh");
+        verify(mDevice)
+                .executeShellV2Command(
+                        eq("rm -rf /data/local/tmp/art/test"), anyLong(), any(), anyInt());
+        verify(mDevice)
+                .executeShellV2Command(
+                        eq("sh /data/local/tmp/art/setup.sh"), anyLong(), any(), anyInt());
+        verify(mDevice)
+                .executeShellV2Command(
+                        eq("sh /data/local/tmp/art/test/1f5cdb07/run.sh"),
+                        anyLong(),
+                        any(),
+                        anyInt());
     }
 
     @Test
@@ -142,22 +165,74 @@ public class ArtTestTest {
             assertEquals(0, shard0.mShardIndex);
             assertEquals(2, shard0.mShardCount);
             shard0.mRunnerDir = shard0.extractTarBall(new File(tempDir, "shard0_basedir"));
-            Map<String, JSONObject> testsShard0 = shard0.loadTests();
-            assertEquals(3, testsShard0.size());
-            assertTrue(testsShard0.containsKey("001-HelloWorld#1f5cdb07"));
-            assertTrue(testsShard0.containsKey("003-Bar#1f5cdb09"));
-            assertTrue(testsShard0.containsKey("setup#compile-boot-image"));
+            List<ArtTest.Test> testsShard0 = shard0.loadTests();
+            Set<String> names0 = testsShard0.stream().map(t -> t.mName).collect(Collectors.toSet());
+            assertEquals(2, names0.size());
+            assertTrue(names0.contains("003-Bar#1f5cdb09"));
+            assertTrue(names0.contains("setup#compile-boot-image"));
 
             // Shard 1
             ArtTest shard1 = (ArtTest) ((List<IRemoteTest>) shards).get(1);
             assertEquals(1, shard1.mShardIndex);
             assertEquals(2, shard1.mShardCount);
             shard1.mRunnerDir = shard1.extractTarBall(new File(tempDir, "shard1_basedir"));
-            Map<String, JSONObject> testsShard1 = shard1.loadTests();
-            assertEquals(2, testsShard1.size());
-            assertTrue(testsShard1.containsKey("002-Foo#1f5cdb08"));
-            assertTrue(testsShard1.containsKey("setup#compile-boot-image"));
+            List<ArtTest.Test> testsShard1 = shard1.loadTests();
+            Set<String> names1 = testsShard1.stream().map(t -> t.mName).collect(Collectors.toSet());
+            assertEquals(3, names1.size());
+            assertTrue(names1.contains("001-HelloWorld#1f5cdb07"));
+            assertTrue(names1.contains("002-Foo#1f5cdb08"));
+            assertTrue(names1.contains("setup#compile-boot-image"));
 
+        } finally {
+            FileUtil.recursiveDelete(tempDir);
+        }
+    }
+
+    @Test
+    public void testIncludeFilter() throws Exception {
+        ArtTest test = new ArtTest();
+        test.addIncludeFilter("test1");
+        assertTrue(test.shouldIncludeTest("test1"));
+        assertTrue(!test.shouldIncludeTest("test2"));
+
+        test = new ArtTestForTesting();
+        test.addIncludeFilter("001-HelloWorld#1f5cdb07");
+        File tempDir = null;
+        try {
+            tempDir = FileUtil.createTempDir("art-test-sharding");
+            test.mRunnerDir = test.extractTarBall(tempDir);
+            List<ArtTest.Test> tests = test.loadTests();
+            Set<String> names = tests.stream().map(t -> t.mName).collect(Collectors.toSet());
+            assertEquals(2, tests.size());
+            assertTrue(names.contains("001-HelloWorld#1f5cdb07"));
+            assertTrue(!names.contains("002-Foo#1f5cdb08"));
+            assertTrue(!names.contains("003-Bar#1f5cdb09"));
+            assertTrue(names.contains("setup#compile-boot-image"));
+        } finally {
+            FileUtil.recursiveDelete(tempDir);
+        }
+    }
+
+    @Test
+    public void testExcludeFilter() throws Exception {
+        ArtTest test = new ArtTest();
+        test.addExcludeFilter("test1");
+        assertTrue(!test.shouldIncludeTest("test1"));
+        assertTrue(test.shouldIncludeTest("test2"));
+
+        test = new ArtTestForTesting();
+        test.addExcludeFilter("001-HelloWorld#1f5cdb07");
+        File tempDir = null;
+        try {
+            tempDir = FileUtil.createTempDir("art-test-sharding");
+            test.mRunnerDir = test.extractTarBall(tempDir);
+            List<ArtTest.Test> tests = test.loadTests();
+            Set<String> names = tests.stream().map(t -> t.mName).collect(Collectors.toSet());
+            assertEquals(3, tests.size());
+            assertTrue(!names.contains("001-HelloWorld#1f5cdb07"));
+            assertTrue(names.contains("002-Foo#1f5cdb08"));
+            assertTrue(names.contains("003-Bar#1f5cdb09"));
+            assertTrue(names.contains("setup#compile-boot-image"));
         } finally {
             FileUtil.recursiveDelete(tempDir);
         }

@@ -18,6 +18,7 @@ package com.android.tradefed.command;
 
 import com.android.tradefed.device.metric.AutoLogCollector;
 import com.android.tradefed.postprocessor.AutoLogProcessor;
+import com.android.tradefed.util.MultiMap;
 import com.android.tradefed.util.UniqueMultiMap;
 
 import java.io.File;
@@ -187,6 +188,12 @@ public interface ICommandOptions {
     /** Sets the set of auto log collectors that should be added to an invocation. */
     public void setAutoLogCollectors(Set<AutoLogCollector> autoLogCollectors);
 
+    /** Returns the list of options to pass to the auto collectors. */
+    public List<String> getAutoCollectorSetOptions();
+
+    /** Sets the list of options to pass to the auto collectors. */
+    public void setAutoCollectorSetOptions(List<String> autoCollectorSetOptions);
+
     /** Returns the set of auto log processors to be added for an invocation */
     public Set<AutoLogProcessor> getAutoLogProcessors();
 
@@ -200,13 +207,16 @@ public interface ICommandOptions {
     public boolean isExperimentEnabled();
 
     /** Returns the experimental flags map, that can be used to feature gate projects. */
-    public Map<String, String> getExperimentalFlags();
+    public MultiMap<String, String> getExperimentalFlags();
 
     /**
      * Returns the rollout flags map. Rollout flags are different from experimental flags, as they
      * are intended to be used for every invocation.
      */
-    public Map<String, String> getRolloutFlags();
+    public MultiMap<String, String> getRolloutFlags();
+
+    /** Returns a list of files containing rollout flags. */
+    public List<File> getRolloutFlagsFiles();
 
     /** Whether to skip experiments for TRYBOT runs. */
     public boolean skipTrybotExperiment();
@@ -348,4 +358,17 @@ public interface ICommandOptions {
 
     /** Whether to silence the prompt execution of models. */
     public boolean isGeminiLogOnlyMode();
+
+    /** Whether to enable device specific setup or not. */
+    public boolean shouldEnableDeviceSpecificSetup();
+
+    /** Whether to pass retry attempt number. */
+    public boolean shouldPassRetryAttemptNumber();
+
+    /**
+     * When a preparer failed for a test, it may fail test invocation as infra error, which leads to
+     * test run retry. This option allows such failure to be converted to a test failure, so infra
+     * does not waste resources to retry the whole test run.
+     */
+    public boolean shouldForcePreparerFailureAsTestFailure();
 }

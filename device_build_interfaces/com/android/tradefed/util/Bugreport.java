@@ -80,14 +80,14 @@ public class Bugreport implements Closeable {
             try {
                 try (ZipFile zip = new ZipFile(mBugreport)) {
                     // We get the main_entry.txt that contains the bugreport name.
-                    mainEntry = ZipUtil2.extractFileFromZip(zip, "main_entry.txt");
+                    mainEntry = ZipUtil.extractFileFromZip(zip, "main_entry.txt");
                     if (mainEntry == null) {
                         CLog.w("main_entry.txt was not found inside the bugreport");
                         return null;
                     }
                     String bugreportName = FileUtil.readStringFromFile(mainEntry).trim();
                     CLog.d("bugreport name: '%s'", bugreportName);
-                    return ZipUtil2.extractFileFromZip(zip, bugreportName);
+                    return ZipUtil.extractFileFromZip(zip, bugreportName);
                 }
             } catch (IOException e) {
                 CLog.e("Error while unzipping bugreportz");
@@ -143,7 +143,7 @@ public class Bugreport implements Closeable {
     private File extractFileBugreport(String name) {
         File bugreport = null;
         try (ZipFile zip = new ZipFile(mBugreport)) {
-            bugreport = ZipUtil2.extractFileFromZip(zip, name);
+            bugreport = ZipUtil.extractFileFromZip(zip, name);
             return bugreport;
         } catch (IOException e) {
             CLog.e("Error while unzipping bugreportz");

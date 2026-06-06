@@ -85,6 +85,7 @@ import com.android.tradefed.result.InputStreamSource;
 import com.android.tradefed.result.InvocationStatus;
 import com.android.tradefed.result.LogDataType;
 import com.android.tradefed.result.LogFile;
+import com.android.tradefed.result.TestDescription;
 import com.android.tradefed.result.TestSummary;
 import com.android.tradefed.result.error.InfraErrorIdentifier;
 import com.android.tradefed.result.proto.TestRecordProto.FailureStatus;
@@ -1343,6 +1344,79 @@ public class TestInvocationTest {
 
         verifyInvokeWithBuild();
         verifyMockFailureListeners(exception);
+
+        verifySummaryListener();
+    }
+
+    /**
+     * Test the invoke scenario where preparer throws {@link BuildError} and the option
+     * force-preparer-failure-as-test-failure is enabled.
+     *
+     * @throws Exception if unexpected error occurs
+     */
+    @Test
+    public void testInvoke_buildError_forceTestFailure() throws Throwable {
+        String testName = "mytest";
+        BuildError exception =
+                new BuildError(
+                        "error", mFakeDescriptor, InfraErrorIdentifier.ARTIFACT_DOWNLOAD_ERROR);
+        IRemoteTest test = Mockito.mock(IRemoteTest.class);
+        Mockito.doReturn(testName).when(test).toString();
+        mStubConfiguration.setTests(Collections.singletonList(test));
+        OptionSetter setter = new OptionSetter(mStubConfiguration.getCommandOptions());
+        setter.setOptionValue("force-preparer-failure-as-test-failure", "true");
+
+        stubEarlyDeviceReleaseExpectation();
+        stubMockSuccessListeners();
+        stubInvokeWithBuild();
+
+        Mockito.when(mMockBuildProvider.getBuild()).thenReturn(mMockBuildInfo);
+        doThrow(exception).when(mMockPreparer).setUp(Mockito.any());
+        Mockito.when(mMockDevice.getRecoveryMode()).thenReturn(RecoveryMode.AVAILABLE);
+        Mockito.when(mMockDevice.getBugreport())
+                .thenReturn(new ByteArrayInputStreamSource(new byte[0]));
+
+        mTestInvocation.invoke(mStubInvocationMetadata, mStubConfiguration, mockRescheduler);
+
+        verifyInvokeWithBuild();
+
+        // Verify fundamental lifecycle events in order
+        mInOrderTestListener.verify(mMockTestListener).invocationStarted(Mockito.any());
+        mInOrderTestListener.verify(mMockTestListener).getSummary();
+
+        // Verify the extra reporting from reportTestFailed happens BEFORE invocationEnded
+        TestDescription testDescription = new TestDescription(testName, testName);
+        mInOrderTestListener
+                .verify(mMockTestListener)
+                .testRunStarted(
+                        Mockito.eq(testName), Mockito.eq(1), Mockito.anyInt(), Mockito.anyLong());
+        mInOrderTestListener
+                .verify(mMockTestListener)
+                .testStarted(Mockito.eq(testDescription), Mockito.anyLong());
+
+        // Match the failure description
+        ArgumentCaptor<FailureDescription> failureCaptor =
+                ArgumentCaptor.forClass(FailureDescription.class);
+        mInOrderTestListener
+                .verify(mMockTestListener)
+                .testFailed(Mockito.eq(testDescription), failureCaptor.capture());
+        FailureDescription failure = failureCaptor.getValue();
+        assertTrue(failure.getErrorMessage().contains("error"));
+        assertEquals(FailureStatus.TEST_FAILURE, failure.getFailureStatus());
+
+        mInOrderTestListener
+                .verify(mMockTestListener)
+                .testEnded(
+                        Mockito.eq(testDescription),
+                        Mockito.anyLong(),
+                        (HashMap<String, Metric>) Mockito.any());
+        mInOrderTestListener
+                .verify(mMockTestListener)
+                .testRunEnded(Mockito.anyLong(), (HashMap<String, Metric>) Mockito.any());
+
+        mInOrderTestListener.verify(mMockTestListener).invocationEnded(Mockito.anyLong());
+        mInOrderSummaryListener.verify(mMockSummaryListener).putSummary(mUriCapture.capture());
+        mInOrderSummaryListener.verify(mMockSummaryListener).invocationEnded(Mockito.anyLong());
 
         verifySummaryListener();
     }
@@ -2614,5 +2688,67 @@ public class TestInvocationTest {
         verifyMocks(test, mockRescheduler);
         verifySummaryListener();
         */
+    }
+
+    /** Test that doTeardown is called when build fetching (provider) fails. */
+    @Test
+    public void testTeardown_onProviderFailure() throws Throwable {
+        IInvocationExecution mockExec = mock(IInvocationExecution.class);
+        TestInvocation spyInvoc = Mockito.spy(mTestInvocation);
+        doReturn(mockExec).when(spyInvoc).createInvocationExec(Mockito.any());
+
+        // Setup the fetchBuild call to fail
+        when(mockExec.fetchBuild(Mockito.any(), Mockito.any(), Mockito.any(), Mockito.any()))
+                .thenThrow(new BuildRetrievalError("No build found"));
+
+        when(mMockLogger.getLog()).thenReturn(mHostLogSource);
+
+        try {
+            spyInvoc.invoke(mStubInvocationMetadata, mStubConfiguration, mockRescheduler);
+            fail("Should have thrown an exception.");
+        } catch (BuildRetrievalError expected) {
+            // Expected
+        }
+
+        // Verify doTeardown is called in the finally block
+        verify(mockExec)
+                .doTeardown(
+                        Mockito.any(),
+                        Mockito.eq(mStubConfiguration),
+                        Mockito.any(),
+                        Mockito.any());
+    }
+
+    /** Test that doTeardown is called when the SkipManager decides to skip the invocation. */
+    @Test
+    public void testTeardown_onInvocationSkipped() throws Throwable {
+        IInvocationExecution mockExec = mock(IInvocationExecution.class);
+        TestInvocation spyInvoc = Mockito.spy(mTestInvocation);
+        doReturn(mockExec).when(spyInvoc).createInvocationExec(Mockito.any());
+
+        // Use the actual SkipManager class for mocking
+        com.android.tradefed.result.skipped.SkipManager mockSkipManager =
+                mock(com.android.tradefed.result.skipped.SkipManager.class);
+
+        // Inject the mock SkipManager into the configuration
+        mStubConfiguration.setSkipManager(mockSkipManager);
+
+        // Configure mocks to trigger the early skip block
+        when(mockExec.fetchBuild(Mockito.any(), Mockito.any(), Mockito.any(), Mockito.any()))
+                .thenReturn(true);
+        when(mockSkipManager.shouldSkipInvocation(Mockito.any(), Mockito.any())).thenReturn(true);
+        when(mockSkipManager.getInvocationSkipReason()).thenReturn("No changes");
+        when(mMockLogger.getLog()).thenReturn(mHostLogSource);
+
+        spyInvoc.invoke(mStubInvocationMetadata, mStubConfiguration, mockRescheduler);
+
+        // Verification: The Java finally block executes even after the 'return;' statement in the
+        // skip logic
+        verify(mockExec)
+                .doTeardown(
+                        Mockito.any(),
+                        Mockito.eq(mStubConfiguration),
+                        Mockito.any(),
+                        Mockito.any());
     }
 }

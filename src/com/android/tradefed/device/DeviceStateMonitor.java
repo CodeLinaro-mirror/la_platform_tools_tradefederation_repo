@@ -15,12 +15,10 @@
  */
 package com.android.tradefed.device;
 
-import com.android.ddmlib.AdbCommandRejectedException;
-import com.android.ddmlib.CollectingOutputReceiver;
 import com.android.ddmlib.IDevice;
-import com.android.ddmlib.ShellCommandUnresponsiveException;
 import com.android.ddmlib.TimeoutException;
 import com.android.tradefed.log.LogUtil.CLog;
+import com.android.tradefed.util.CommandResult;
 
 import java.io.IOException;
 import java.util.concurrent.TimeUnit;
@@ -47,18 +45,20 @@ public class DeviceStateMonitor extends NativeDeviceStateMonitor {
         long startTime = System.currentTimeMillis();
         int counter = 1;
         while (System.currentTimeMillis() - startTime < waitTime) {
-            final CollectingOutputReceiver receiver = createOutputReceiver();
             final String cmd = "pm path android";
             try {
-                getIDevice().executeShellCommand(cmd, receiver, MAX_OP_TIME, TimeUnit.MILLISECONDS);
-                String output = receiver.getOutput();
+                CommandResult result =
+                        getTestDevice()
+                                .executeShellV2CommandNoRecovery(
+                                        cmd, MAX_OP_TIME, TimeUnit.MILLISECONDS);
+                String output = result.getStdout();
                 CLog.v("%s returned %s", cmd, output);
                 if (output.contains("package:")) {
                     return true;
                 }
             } catch (TimeoutException e) {
                 CLog.i("%s on device %s failed: timeout", cmd, getSerialNumber());
-            } catch (IOException|AdbCommandRejectedException|ShellCommandUnresponsiveException e) {
+            } catch (IOException | DeviceNotAvailableException e) {
                 CLog.i("%s on device %s failed: %s(message: %s)", cmd, getSerialNumber(),
                        e.getClass().getSimpleName(), e.getMessage());
             }

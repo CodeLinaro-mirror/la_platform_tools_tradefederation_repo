@@ -52,7 +52,7 @@ public class ClangProfileIndexerTest {
 
     @Before
     public void setUp() throws Exception {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         mIndexer = new ClangProfileIndexer(new File("/path/to/llvm-tools"), mCommandArgumentCaptor);
     }

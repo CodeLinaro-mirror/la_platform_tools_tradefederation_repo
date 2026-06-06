@@ -19,7 +19,6 @@ import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.util.FileUtil;
-import com.android.tradefed.util.StreamUtil;
 
 import java.io.File;
 import java.util.Arrays;
@@ -174,23 +173,21 @@ public class DeviceFileReporter {
                     }
 
                     File file = null;
-                    InputStreamSource iss = null;
                     try {
                         CLog.d(
                                 "Trying to pull file '%s' from device %s",
                                 filename, mDevice.getSerialNumber());
                         file = mDevice.pullFile(filename);
-                        iss = createIssForFile(file);
-                        final LogDataType type = getDataType(filename, pat.getValue());
-                        CLog.d(
-                                "Local file %s has size %d and type %s",
-                                file, file.length(), type.getFileExt());
-                        mListener.testLog(filename, type, iss);
-                        filenames.add(filename);
-                        mReportedFiles.add(filename);
+                        try (InputStreamSource iss = createIssForFile(file)) {
+                            final LogDataType type = getDataType(filename, pat.getValue());
+                            CLog.d(
+                                    "Local file %s has size %d and type %s",
+                                    file, file.length(), type.getFileExt());
+                            mListener.testLog(filename, type, iss);
+                            filenames.add(filename);
+                            mReportedFiles.add(filename);
+                        }
                     } finally {
-                        StreamUtil.cancel(iss);
-                        iss = null;
                         FileUtil.deleteFile(file);
                     }
                 }

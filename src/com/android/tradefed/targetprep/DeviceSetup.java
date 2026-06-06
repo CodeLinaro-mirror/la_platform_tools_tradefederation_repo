@@ -29,6 +29,7 @@ import com.android.tradefed.dependencies.connectivity.NetworkDependency;
 import com.android.tradefed.dependencies.connectivity.TelephonyDependency;
 import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.ITestDevice;
+import com.android.tradefed.device.IWifiHelper.WifiConnectionResult;
 import com.android.tradefed.device.LocalAndroidVirtualDevice;
 import com.android.tradefed.device.StubDevice;
 import com.android.tradefed.device.TestDevice;
@@ -448,10 +449,18 @@ public class DeviceSetup extends BaseTargetPreparer implements IExternalDependen
     private Map<String, String> mPreviousSecureSettings = new HashMap<>();
     private Map<String, String> mPreviousGlobalSettings = new HashMap<>();
 
+    @Option(
+            name = "run-command-before-settings",
+            description =
+                    "Run an adb shell command before settings are applied. Option may be repeated")
     protected List<String> mRunCommandBeforeSettings = new ArrayList<>();
 
-    @Option(name = "run-command",
-            description = "Run an adb shell command. Option may be repeated")
+    private List<String> mBuiltInCommandBeforeSettings = new ArrayList<>();
+
+    @Option(
+            name = "run-command",
+            description =
+                    "Run an adb shell command after settings are applied. Option may be repeated")
     protected List<String> mRunCommandAfterSettings = new ArrayList<>();
 
     @Option(name = "disconnect-wifi-after-test",
@@ -594,6 +603,7 @@ public class DeviceSetup extends BaseTargetPreparer implements IExternalDependen
         // Change system props (will reboot device)
         changeSystemProps(device);
         // Run commands designated to be run before changing settings
+        runCommands(device, mBuiltInCommandBeforeSettings);
         runCommands(device, mRunCommandBeforeSettings);
         List<Callable<Boolean>> callableTasks = new ArrayList<>();
 
@@ -863,11 +873,14 @@ public class DeviceSetup extends BaseTargetPreparer implements IExternalDependen
         setSettingForBinaryState(mAutoRotate, mSystemSettings, "accelerometer_rotation", "1", "0");
 
         if (device.getApiLevel() < 22) {
-            setCommandForBinaryState(mBatterySaver, mRunCommandBeforeSettings,
-                "dumpsys battery set usb 0", null);
+            setCommandForBinaryState(
+                    mBatterySaver,
+                    mBuiltInCommandBeforeSettings,
+                    "dumpsys battery set usb 0",
+                    null);
         } else {
-            setCommandForBinaryState(mBatterySaver, mRunCommandBeforeSettings,
-                "dumpsys battery unplug", null);
+            setCommandForBinaryState(
+                    mBatterySaver, mBuiltInCommandBeforeSettings, "dumpsys battery unplug", null);
         }
         setSettingForBinaryState(mBatterySaver, mGlobalSettings, "low_power", "1", "0");
 
@@ -939,7 +952,8 @@ public class DeviceSetup extends BaseTargetPreparer implements IExternalDependen
         }
 
         if (mDisableDeviceConfigSync) {
-            mRunCommandBeforeSettings.add("device_config set_sync_disabled_for_tests persistent");
+            mBuiltInCommandBeforeSettings.add(
+                    "device_config set_sync_disabled_for_tests persistent");
         }
     }
 
@@ -1269,11 +1283,19 @@ public class DeviceSetup extends BaseTargetPreparer implements IExternalDependen
         if (mWifiSsid != null) {
             mWifiSsidToPsk.put(mWifiSsid, mWifiPsk);
         }
-        if (device.connectToWifiNetwork(mWifiSsidToPsk)) {
+        WifiConnectionResult result = device.connectToWifiNetworkWithResult(mWifiSsidToPsk);
+        if (WifiConnectionResult.SUCCESS.equals(result)) {
             return;
         }
 
         if (mWifiSsid != null || !mWifiSsidToPsk.isEmpty()) {
+            if (WifiConnectionResult.FAILED_TO_ENABLE.equals(result)) {
+                throw new TargetSetupError(
+                        String.format("Failed to enable wifi on %s", device.getSerialNumber()),
+                        device.getDeviceDescriptor(),
+                        DeviceErrorIdentifier.FAILED_TO_ENABLE_WIFI);
+            }
+
             String network = (mWifiSsid == null) ? mWifiSsidToPsk.toString() : mWifiSsid;
             InfraErrorIdentifier errorIdentifier = InfraErrorIdentifier.WIFI_FAILED_CONNECT;
             if (device instanceof RemoteAndroidVirtualDevice
@@ -1309,7 +1331,7 @@ public class DeviceSetup extends BaseTargetPreparer implements IExternalDependen
                     "local-data-path %s is not a directory", mLocalDataFile.getAbsolutePath()),
                     device.getDeviceDescriptor());
         }
-        String fullRemotePath = device.getIDevice().getMountPoint(IDevice.MNT_EXTERNAL_STORAGE);
+        String fullRemotePath = device.getMountPoint(IDevice.MNT_EXTERNAL_STORAGE);
         if (fullRemotePath == null) {
             throw new TargetSetupError(String.format(
                     "failed to get external storage path on device %s", device.getSerialNumber()),

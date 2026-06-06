@@ -17,6 +17,7 @@
 package com.android.tradefed.device;
 
 import com.android.ddmlib.IDevice;
+import com.android.tradefed.device.IWifiHelper.WifiConnectionResult;
 import com.android.tradefed.log.ITestLogger;
 import com.android.tradefed.result.InputStreamSource;
 import com.android.tradefed.util.Bugreport;
@@ -29,6 +30,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Provides an reliable and slightly higher level API to a ddmlib {@link IDevice}.
@@ -91,14 +93,28 @@ public interface ITestDevice extends INativeDevice {
 
     /** A simple struct class to store information about a single APEX */
     public static class ApexInfo {
+        // NOTE: this is the package name, specified in AndroidManifest.xml, not the APEX name.
         public final String name;
         public final long versionCode;
         public final String sourceDir;
+        public final boolean isFactory;
 
-        public ApexInfo(String name, long versionCode, String sourceDir) {
+        public ApexInfo(String name, long versionCode, String sourceDir, boolean isFactory) {
             this.name = name;
             this.versionCode = versionCode;
             this.sourceDir = sourceDir;
+            this.isFactory = isFactory;
+        }
+
+        public ApexInfo(String name, long versionCode, String sourceDir) {
+            // installed APEXes are located in /data/active/apex
+            // or /dev/block/dm-NNN (with the mount_before_data feature)
+            this(
+                    name,
+                    versionCode,
+                    sourceDir,
+                    !sourceDir.startsWith("/data/apex/active/")
+                            && !sourceDir.startsWith("/dev/block/dm-"));
         }
 
         public ApexInfo(String name, long versionCode) {
@@ -109,7 +125,10 @@ public interface ITestDevice extends INativeDevice {
         public boolean equals(Object other) {
             if (other != null && other instanceof ApexInfo) {
                 ApexInfo ai = (ApexInfo) other;
-                return name.equals(ai.name) && versionCode == ai.versionCode;
+                return name.equals(ai.name)
+                        && versionCode == ai.versionCode
+                        && sourceDir.equals(ai.sourceDir)
+                        && isFactory == ai.isFactory;
             }
             return false;
         }
@@ -159,8 +178,6 @@ public interface ITestDevice extends INativeDevice {
      * @return a {@link String} with an error code, or <code>null</code> if success.
      * @throws DeviceNotAvailableException if connection with device is lost and cannot be
      *     recovered.
-     * @throws UnsupportedOperationException if runtime permission is not supported by the platform
-     *     on device.
      */
     public String installPackage(
             File packageFile, boolean reinstall, boolean grantPermissions, String... extraArgs)
@@ -197,8 +214,6 @@ public interface ITestDevice extends INativeDevice {
      * @return a {@link String} with an error code, or <code>null</code> if success.
      * @throws DeviceNotAvailableException if connection with device is lost and cannot be
      *     recovered.
-     * @throws UnsupportedOperationException if runtime permission is not supported by the platform
-     *     on device.
      */
     public String installPackageForUser(
             File packageFile,
@@ -216,6 +231,62 @@ public interface ITestDevice extends INativeDevice {
      */
     public boolean installPackageWithIncrementalMode(
             File[] apkFiles, String[] extraArgs, String userId) throws DeviceNotAvailableException;
+
+    /**
+     * Install an Android package on device with adb command.
+     *
+     * @param packageFile the apk file to install
+     * @param reinstall <code>true</code> if a reinstall should be performed
+     * @param extraArgs optional extra arguments to pass. See 'adb shell pm -h' for available
+     *     options.
+     * @return a {@link String} with an error code, or <code>null</code> if success.
+     * @throws DeviceNotAvailableException if connection with device is lost and cannot be
+     *     recovered.
+     */
+    public String adbInstallPackage(File packageFile, boolean reinstall, String... extraArgs)
+            throws DeviceNotAvailableException;
+
+    /**
+     * Install an Android package on device with adb command and a customized timeout value.
+     *
+     * @param packageFile the apk file to install
+     * @param reinstall <code>true</code> if a reinstall should be performed
+     * @param maxTimeout the timeout value
+     * @param maxTimeUnit the {@link TimeUnit} for the timeout value
+     * @param extraArgs optional extra arguments to pass. See 'adb shell pm -h' for available
+     *     options.
+     * @return a {@link String} with an error code, or <code>null</code> if success.
+     * @throws DeviceNotAvailableException if connection with device is lost and cannot be
+     *     recovered.
+     */
+    public default String adbInstallPackage(
+            File packageFile,
+            boolean reinstall,
+            long maxTimeout,
+            TimeUnit maxTimeUnit,
+            String... extraArgs)
+            throws DeviceNotAvailableException {
+        throw new UnsupportedOperationException("No support for Package Manager's features");
+    }
+
+    /**
+     * Install an Android package on device with adb command.
+     *
+     * <p>Note: Only use cases that requires explicit control of granting runtime permission at
+     * install time should call this function.
+     *
+     * @param packageFile the apk file to install
+     * @param reinstall <code>true</code> if a reinstall should be performed
+     * @param grantPermissions if all runtime permissions should be granted at install time
+     * @param extraArgs optional extra arguments to pass. See 'adb shell pm -h' for available
+     *     options.
+     * @return a {@link String} with an error code, or <code>null</code> if success.
+     * @throws DeviceNotAvailableException if connection with device is lost and cannot be
+     *     recovered.
+     */
+    public String adbInstallPackage(
+            File packageFile, boolean reinstall, boolean grantPermissions, String... extraArgs)
+            throws DeviceNotAvailableException;
 
     /**
      * Uninstall an Android package from device.
@@ -407,39 +478,100 @@ public interface ITestDevice extends INativeDevice {
 
     /**
      * Connects to a wifi network.
-     * <p/>
-     * Turns on wifi and blocks until a successful connection is made to the specified wifi network.
-     * Once a connection is made, the instance will try to restore the connection after every reboot
-     * until {@link ITestDevice#disconnectFromWifi()} or
-     * {@link ITestDevice#clearLastConnectedWifiNetwork()} is called.
+     *
+     * <p>Turns on wifi and blocks until a successful connection is made to the specified wifi
+     * network. Once a connection is made, the instance will try to restore the connection after
+     * every reboot until {@link ITestDevice#disconnectFromWifi()} or {@link
+     * ITestDevice#clearLastConnectedWifiNetwork()} is called.
      *
      * @param wifiSsid the wifi ssid to connect to
      * @param wifiPsk PSK passphrase or null if unencrypted
-     * @return <code>true</code> if connected to wifi network successfully. <code>false</code>
-     *         otherwise
+     * @return the {@link WifiConnectionResult} indicating the status of the connection.
      * @throws DeviceNotAvailableException if connection with device is lost and cannot be
-     *             recovered.
+     *     recovered.
      */
-    public boolean connectToWifiNetwork(String wifiSsid, String wifiPsk)
+    public WifiConnectionResult connectToWifiNetworkWithResult(String wifiSsid, String wifiPsk)
             throws DeviceNotAvailableException;
 
     /**
      * Connects to a wifi network.
-     * <p/>
-     * Turns on wifi and blocks until a successful connection is made to the specified wifi network.
-     * Once a connection is made, the instance will try to restore the connection after every reboot
-     * until {@link ITestDevice#disconnectFromWifi()} or
-     * {@link ITestDevice#clearLastConnectedWifiNetwork()} is called.
+     *
+     * <p>Turns on wifi and blocks until a successful connection is made to the specified wifi
+     * network. Once a connection is made, the instance will try to restore the connection after
+     * every reboot until {@link ITestDevice#disconnectFromWifi()} or {@link
+     * ITestDevice#clearLastConnectedWifiNetwork()} is called.
+     *
+     * @param wifiSsid the wifi ssid to connect to
+     * @param wifiPsk PSK passphrase or null if unencrypted
+     * @return <code>true</code> if connected to wifi network successfully. <code>false</code>
+     *     otherwise
+     * @throws DeviceNotAvailableException if connection with device is lost and cannot be
+     *     recovered.
+     * @deprecated use {@link #connectToWifiNetworkWithResult(String, String)} instead.
+     */
+    @Deprecated
+    public default boolean connectToWifiNetwork(String wifiSsid, String wifiPsk)
+            throws DeviceNotAvailableException {
+        return WifiConnectionResult.SUCCESS.equals(
+                connectToWifiNetworkWithResult(wifiSsid, wifiPsk));
+    }
+
+    /**
+     * Connects to a wifi network.
+     *
+     * <p>Turns on wifi and blocks until a successful connection is made to the specified wifi
+     * network. Once a connection is made, the instance will try to restore the connection after
+     * every reboot until {@link ITestDevice#disconnectFromWifi()} or {@link
+     * ITestDevice#clearLastConnectedWifiNetwork()} is called.
+     *
+     * @param wifiSsid the wifi ssid to connect to
+     * @param wifiPsk PSK passphrase or null if unencrypted
+     * @param scanSsid whether to scan for hidden SSID for this network.
+     * @return the {@link WifiConnectionResult} indicating the status of the connection.
+     * @throws DeviceNotAvailableException if connection with device is lost and cannot be
+     *     recovered.
+     */
+    public WifiConnectionResult connectToWifiNetworkWithResult(
+            String wifiSsid, String wifiPsk, boolean scanSsid) throws DeviceNotAvailableException;
+
+    /**
+     * Connects to a wifi network.
+     *
+     * <p>Turns on wifi and blocks until a successful connection is made to the specified wifi
+     * network. Once a connection is made, the instance will try to restore the connection after
+     * every reboot until {@link ITestDevice#disconnectFromWifi()} or {@link
+     * ITestDevice#clearLastConnectedWifiNetwork()} is called.
      *
      * @param wifiSsid the wifi ssid to connect to
      * @param wifiPsk PSK passphrase or null if unencrypted
      * @param scanSsid whether to scan for hidden SSID for this network.
      * @return <code>true</code> if connected to wifi network successfully. <code>false</code>
-     *         otherwise
+     *     otherwise
      * @throws DeviceNotAvailableException if connection with device is lost and cannot be
-     *             recovered.
+     *     recovered.
+     * @deprecated use {@link #connectToWifiNetworkWithResult(String, String, boolean)} instead.
      */
-    public boolean connectToWifiNetwork(String wifiSsid, String wifiPsk, boolean scanSsid)
+    @Deprecated
+    public default boolean connectToWifiNetwork(String wifiSsid, String wifiPsk, boolean scanSsid)
+            throws DeviceNotAvailableException {
+        return WifiConnectionResult.SUCCESS.equals(
+                connectToWifiNetworkWithResult(wifiSsid, wifiPsk, scanSsid));
+    }
+
+    /**
+     * Connects to a wifi network.
+     *
+     * <p>Turns on wifi and blocks until a successful connection is made with one of the wifi
+     * networks given in the wifiSsidToPsk map. Once a connection is made, the instance will try to
+     * restore the connection after every reboot until {@link ITestDevice#disconnectFromWifi()} or
+     * {@link ITestDevice#clearLastConnectedWifiNetwork()} is called.
+     *
+     * @param wifiSsidToPsk A map of wifi SSIDs to passwords.
+     * @return the {@link WifiConnectionResult} indicating the status of the connection.
+     * @throws DeviceNotAvailableException if connection with device is lost and cannot be
+     *     recovered.
+     */
+    public WifiConnectionResult connectToWifiNetworkWithResult(Map<String, String> wifiSsidToPsk)
             throws DeviceNotAvailableException;
 
     /**
@@ -455,9 +587,30 @@ public interface ITestDevice extends INativeDevice {
      *     otherwise
      * @throws DeviceNotAvailableException if connection with device is lost and cannot be
      *     recovered.
+     * @deprecated use {@link #connectToWifiNetworkWithResult(Map)} instead.
      */
-    public boolean connectToWifiNetwork(Map<String, String> wifiSsidToPsk)
-            throws DeviceNotAvailableException;
+    @Deprecated
+    public default boolean connectToWifiNetwork(Map<String, String> wifiSsidToPsk)
+            throws DeviceNotAvailableException {
+        return WifiConnectionResult.SUCCESS.equals(connectToWifiNetworkWithResult(wifiSsidToPsk));
+    }
+
+    /**
+     * Connects to a wifi network.
+     *
+     * <p>Turns on wifi and blocks until a successful connection is made with one of the wifi
+     * networks given in the wifiSsidToPsk map. Once a connection is made, the instance will try to
+     * restore the connection after every reboot until {@link ITestDevice#disconnectFromWifi()} or
+     * {@link ITestDevice#clearLastConnectedWifiNetwork()} is called.
+     *
+     * @param wifiSsidToPsk A map of wifi SSIDs to passwords.
+     * @param scanSsid whether to scan for hidden SSIDs for this network.
+     * @return the {@link WifiConnectionResult} indicating the status of the connection.
+     * @throws DeviceNotAvailableException if connection with device is lost and cannot be
+     *     recovered.
+     */
+    public WifiConnectionResult connectToWifiNetworkWithResult(
+            Map<String, String> wifiSsidToPsk, boolean scanSsid) throws DeviceNotAvailableException;
 
     /**
      * Connects to a wifi network.
@@ -473,9 +626,26 @@ public interface ITestDevice extends INativeDevice {
      *     otherwise
      * @throws DeviceNotAvailableException if connection with device is lost and cannot be
      *     recovered.
+     * @deprecated use {@link #connectToWifiNetworkWithResult(Map, boolean)} instead.
      */
-    public boolean connectToWifiNetwork(Map<String, String> wifiSsidToPsk, boolean scanSsid)
-            throws DeviceNotAvailableException;
+    @Deprecated
+    public default boolean connectToWifiNetwork(Map<String, String> wifiSsidToPsk, boolean scanSsid)
+            throws DeviceNotAvailableException {
+        return WifiConnectionResult.SUCCESS.equals(
+                connectToWifiNetworkWithResult(wifiSsidToPsk, scanSsid));
+    }
+
+    /**
+     * A variant of {@link #connectToWifiNetwork(String, String)} that only connects if device
+     * currently does not have network connectivity.
+     *
+     * @param wifiSsid
+     * @param wifiPsk
+     * @return the {@link WifiConnectionResult} indicating the status of the connection.
+     * @throws DeviceNotAvailableException
+     */
+    public WifiConnectionResult connectToWifiNetworkIfNeededWithResult(
+            String wifiSsid, String wifiPsk) throws DeviceNotAvailableException;
 
     /**
      * A variant of {@link #connectToWifiNetwork(String, String)} that only connects if device
@@ -484,11 +654,29 @@ public interface ITestDevice extends INativeDevice {
      * @param wifiSsid
      * @param wifiPsk
      * @return <code>true</code> if connected to wifi network successfully. <code>false</code>
-     *         otherwise
+     *     otherwise
+     * @throws DeviceNotAvailableException
+     * @deprecated use {@link #connectToWifiNetworkIfNeededWithResult(String, String)} instead.
+     */
+    @Deprecated
+    public default boolean connectToWifiNetworkIfNeeded(String wifiSsid, String wifiPsk)
+            throws DeviceNotAvailableException {
+        return WifiConnectionResult.SUCCESS.equals(
+                connectToWifiNetworkIfNeededWithResult(wifiSsid, wifiPsk));
+    }
+
+    /**
+     * A variant of {@link #connectToWifiNetwork(String, String)} that only connects if device
+     * currently does not have network connectivity.
+     *
+     * @param wifiSsid
+     * @param wifiPsk
+     * @param scanSsid whether to scan for hidden SSID for this network
+     * @return the {@link WifiConnectionResult} indicating the status of the connection.
      * @throws DeviceNotAvailableException
      */
-    public boolean connectToWifiNetworkIfNeeded(String wifiSsid, String wifiPsk)
-            throws DeviceNotAvailableException;
+    public WifiConnectionResult connectToWifiNetworkIfNeededWithResult(
+            String wifiSsid, String wifiPsk, boolean scanSsid) throws DeviceNotAvailableException;
 
     /**
      * A variant of {@link #connectToWifiNetwork(String, String)} that only connects if device
@@ -498,11 +686,17 @@ public interface ITestDevice extends INativeDevice {
      * @param wifiPsk
      * @param scanSsid whether to scan for hidden SSID for this network
      * @return <code>true</code> if connected to wifi network successfully. <code>false</code>
-     *         otherwise
+     *     otherwise
      * @throws DeviceNotAvailableException
+     * @deprecated use {@link #connectToWifiNetworkIfNeededWithResult(String, String, boolean)}
+     *     instead.
      */
-    public boolean connectToWifiNetworkIfNeeded(String wifiSsid, String wifiPsk, boolean scanSsid)
-            throws DeviceNotAvailableException;
+    @Deprecated
+    public default boolean connectToWifiNetworkIfNeeded(
+            String wifiSsid, String wifiPsk, boolean scanSsid) throws DeviceNotAvailableException {
+        return WifiConnectionResult.SUCCESS.equals(
+                connectToWifiNetworkIfNeededWithResult(wifiSsid, wifiPsk, scanSsid));
+    }
 
     /**
      * Disconnects from a wifi network.
@@ -568,6 +762,19 @@ public interface ITestDevice extends INativeDevice {
     public boolean checkConnectivity() throws DeviceNotAvailableException;
 
     /**
+     * Check that device has network connectivity. It checks reachability to Internet regardless of
+     * connection type.
+     *
+     * @return <code>true</code> if device has a working network connection,
+     *          <code>false</code> overwise.
+     * @throws DeviceNotAvailableException if connection with device is lost and cannot be
+     *          recovered.
+     */
+    public default boolean checkNetworkConnectivity() throws DeviceNotAvailableException {
+        return checkConnectivity();
+    }
+
+    /**
      * Attempt to dismiss any error dialogs currently displayed on device UI.
      *
      * @return <code>true</code> if no dialogs were present or dialogs were successfully cleared.
@@ -601,6 +808,16 @@ public interface ITestDevice extends INativeDevice {
      * @throws DeviceNotAvailableException
      */
     public Set<String> getInstalledPackageNames() throws DeviceNotAvailableException;
+
+    /**
+     * Fetch the system SDK libraries present on the device.
+     *
+     * @return {@link Set} of {@link String} library names currently present on the device.
+     * @throws DeviceNotAvailableException
+     */
+    public default Set<String> getSystemSdkLibraries() throws DeviceNotAvailableException {
+        throw new UnsupportedOperationException("No support for Package Manager's features");
+    }
 
     /**
      * Query the device for a given package name to check if it's currently installed or not.
@@ -666,9 +883,16 @@ public interface ITestDevice extends INativeDevice {
     public List<PackageInfo> getAppPackageInfos() throws DeviceNotAvailableException;
 
     /**
-     * Determines if multi user is supported.
+     * Returns whether this device supports multiple switchable users with their own login and
+     * customizable space.
      *
-     * @return true if multi user is supported, false otherwise
+     * <p>Note that, even if false, multiple users might still be possible, as long as no login UI
+     * is required; e.g., profiles might still be supported, as they do not require a login UI.
+     *
+     * <p>This also checks config_enableMultiUserUI. By demand, we are allowed to assume that
+     * devices for which this is true are configured to allow adding secondary users via adb.
+     *
+     * @return whether the device supports multiple switchable users.
      * @throws DeviceNotAvailableException
      */
     public boolean isMultiUserSupported() throws DeviceNotAvailableException;
@@ -758,12 +982,36 @@ public interface ITestDevice extends INativeDevice {
     public Map<Integer, UserInfo> getUserInfos() throws DeviceNotAvailableException;
 
     /**
-     * Get the maximum number of supported users. Defaults to 0.
+     * Returns how many users of the given user type can be created on this device.
      *
-     * @return an integer indicating the number of supported users
+     * @param userType the type of user, as defined in UserManager, such as
+     *                 "android.os.usertype.full.SECONDARY".
+     * @return how many users of the given user type can be added
      * @throws DeviceNotAvailableException
      */
+    public int getRemainingCreatableUserCount(String userType) throws DeviceNotAvailableException;
+
+    /**
+     * Get the maximum number of supported switchable users, not including Guests. After api
+     * version 36, does not include non-switchable users (like profiles). Defaults to 0.
+     *
+     * @return an integer indicating the number of supported switchable users
+     * @throws DeviceNotAvailableException
+     * @deprecated use getMaxNumberOfUsersSupported(String userType) to obtain the max number of
+     *             supported users for a given user type.
+     */
+    @Deprecated
     public int getMaxNumberOfUsersSupported() throws DeviceNotAvailableException;
+
+    /**
+     * Get the maximum number of supported users of the given user type. Defaults to 0.
+     *
+     * @param userType the type of user, as defined in UserManager, such as
+     *                 "android.os.usertype.full.SECONDARY".
+     * @return an integer indicating the number of supported users of the given user type
+     * @throws DeviceNotAvailableException
+     */
+    public int getMaxNumberOfUsersSupported(String userType) throws DeviceNotAvailableException;
 
     /**
      * Get the maximum number of supported simultaneously running users. Defaults to 0.
@@ -896,6 +1144,17 @@ public interface ITestDevice extends INativeDevice {
      */
     public boolean isUserVisibleOnDisplay(int userId, int displayId)
             throws DeviceNotAvailableException;
+
+    /**
+     * Gets the user id of the visible user on the given display.
+     *
+     * @param displayId the id of the display.
+     * @return the user id of the visible user on the given display. It does not differentiate a
+     *     visible background user from the current foreground user as both types are visible. To
+     *     differentiate, further compare with the result of getCurrentUser().
+     * @throws DeviceNotAvailableException
+     */
+    public int getUserVisibleOnDisplay(int displayId) throws DeviceNotAvailableException;
 
     /**
      * Find and return the flags of a given user.

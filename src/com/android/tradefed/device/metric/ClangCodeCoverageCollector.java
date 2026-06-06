@@ -40,6 +40,7 @@ import com.android.tradefed.util.NativeCodeCoverageFlusher;
 import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.TarUtil;
 import com.android.tradefed.util.ZipUtil;
+import com.android.tradefed.invoker.tracing.CloseableTraceScope;
 
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Strings;
@@ -128,8 +129,10 @@ public final class ClangCodeCoverageCollector extends BaseDeviceMetricCollector
 
         for (ITestDevice device : getRealDevices()) {
             try (AdbRootElevator adbRoot = new AdbRootElevator(device)) {
-                if (mConfiguration.getCoverageOptions().isCoverageFlushEnabled()) {
-                    getCoverageFlusher(device).forceCoverageFlush();
+                try (CloseableTraceScope ignored = new CloseableTraceScope("forceCoverageFlush")) {
+                    if (mConfiguration.getCoverageOptions().isCoverageFlushEnabled()) {
+                        getCoverageFlusher(device).forceCoverageFlush();
+                    }
                 }
                 logCoverageMeasurement(device, generateMeasurementFileName());
             } catch (IOException e) {
@@ -177,13 +180,16 @@ public final class ClangCodeCoverageCollector extends BaseDeviceMetricCollector
                                 TimeUnit.MILLISECONDS, // Timeout units
                                 1); // Retry count
                     }
-
-                    File untarDir = TarUtil.extractTarGzipToTemp(coverageTarGz, "clang_coverage");
-                    untarDirs.put(devicePath, untarDir);
-                    rawProfileFiles.addAll(
-                            FileUtil.findFiles(
-                                    untarDir,
-                                    mConfiguration.getCoverageOptions().getProfrawFilter()));
+                    try (CloseableTraceScope ignored =
+                            new CloseableTraceScope("extractTarGzipToTemp")) {
+                        File untarDir =
+                                TarUtil.extractTarGzipToTemp(coverageTarGz, "clang_coverage");
+                        untarDirs.put(devicePath, untarDir);
+                        rawProfileFiles.addAll(
+                                FileUtil.findFiles(
+                                        untarDir,
+                                        mConfiguration.getCoverageOptions().getProfrawFilter()));
+                    }
                 } catch (IOException e) {
                     CLog.e("Failed to pull Clang coverage data from %s", devicePath);
                     CLog.e(e);
@@ -202,9 +208,11 @@ public final class ClangCodeCoverageCollector extends BaseDeviceMetricCollector
             ClangProfileIndexer indexer = new ClangProfileIndexer(getProfileTool(), mRunUtil);
 
             // Create the output file.
-            indexedProfileFile =
-                    FileUtil.createTempFile(runName + "_clang_runtime_coverage", ".profdata");
-            indexer.index(rawProfileFiles, indexedProfileFile);
+            try (CloseableTraceScope ignored = new CloseableTraceScope("indexProfileFiles")) {
+                indexedProfileFile =
+                        FileUtil.createTempFile(runName + "_clang_runtime_coverage", ".profdata");
+                indexer.index(rawProfileFiles, indexedProfileFile);
+            }
 
             try (FileInputStreamSource source =
                     new FileInputStreamSource(indexedProfileFile, true)) {
@@ -254,21 +262,30 @@ public final class ClangCodeCoverageCollector extends BaseDeviceMetricCollector
         // locally since the parent process is responsible for cleaning it up.
         File configurationTool = mConfiguration.getCoverageOptions().getLlvmProfdataPath();
         if (configurationTool != null) {
+            CLog.i(
+                    "Using llvm-profdata from configuration: %s",
+                    configurationTool.getAbsolutePath());
             return configurationTool;
         }
         if (mLlvmProfileTool != null && mLlvmProfileTool.exists()) {
+            CLog.i("Using cached llvm-profdata: %s", mLlvmProfileTool.getAbsolutePath());
             return mLlvmProfileTool;
         }
 
         // Otherwise, try to download llvm-profdata.zip from the build and cache it.
         File profileToolZip = null;
         for (IBuildInfo info : getBuildInfos()) {
+            CLog.i("Trying to find llvm-profdata.zip in build info: %s", info.getBuildId());
             if (info.getFile("llvm-profdata.zip") != null) {
+                CLog.i("Using llvm-profdata from build: %s", info.getBuildId());
                 profileToolZip = info.getFile("llvm-profdata.zip");
                 mLlvmProfileTool = ZipUtil.extractZipToTemp(profileToolZip, "llvm-profdata");
                 return mLlvmProfileTool;
+            } else {
+                CLog.i("Failed to find llvm-profdata.zip in build info: %s", info.getBuildId());
             }
         }
+        CLog.w("Failed to find llvm-profdata.zip in build artifacts.");
         return mLlvmProfileTool;
     }
 

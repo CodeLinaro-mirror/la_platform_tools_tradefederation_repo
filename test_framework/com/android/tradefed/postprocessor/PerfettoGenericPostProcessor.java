@@ -18,14 +18,18 @@ package com.android.tradefed.postprocessor;
 
 import com.android.tradefed.config.Option;
 import com.android.tradefed.config.OptionClass;
+import com.android.tradefed.dimensional_metrics.proto.DimensionalMetrics.MetricReport;
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.metrics.proto.MetricMeasurement.DataType;
 import com.android.tradefed.metrics.proto.MetricMeasurement.Metric;
+import com.android.tradefed.postprocessor.util.PerfettoV2MetricConverterUtil;
+import com.android.tradefed.postprocessor.util.PerfettoV2ToDimensionalMetricConverter;
+import com.android.tradefed.result.FileInputStreamSource;
+import com.android.tradefed.result.LogDataType;
 import com.android.tradefed.result.LogFile;
 import com.android.tradefed.result.TestDescription;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.ZipUtil;
-import com.android.tradefed.util.ZipUtil2;
 import com.android.tradefed.util.proto.TfMetricProtoUtil;
 
 import com.google.common.annotations.VisibleForTesting;
@@ -48,6 +52,7 @@ import perfetto.protos.V2Metric.TraceMetricV2Bundle.Row;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.FileReader;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -173,11 +178,28 @@ public class PerfettoGenericPostProcessor extends BasePostProcessor {
     private String mAllMetricPrefix = "perfetto";
 
     @Option(
+            name = "perfetto-indexed-duplicate-keys-field",
+            description = "Whether to prefix duplicate keys with a unique suffix.")
+    private boolean mPerfettoIndexedDuplicateKeys = false;
+
+    @Option(
             name = "perfetto-alternative-parse-format",
             description =
                     "Parse the metrics as key/value pair or JSON when corresponding proto "
                             + "definition is not found. One of [json|none]")
     private AlternativeParseFormat mAlternativeParseFormat = AlternativeParseFormat.none;
+
+    @Option(
+            name = "enable-dimensional-metrics",
+            description =
+                    "Enable conversion of Perfetto v2 metrics to Crystalball dimensional metrics.")
+    private boolean mEnableDimensionalMetrics = false;
+
+    @Option(
+            name = "perfetto-skip-message-field",
+            description =
+                    "List of proto field names (e.g. 'package') to completely skip during parsing.")
+    private Set<String> mPerfettoSkipMessageFields = new HashSet<>();
 
     // Matches 1.73, 1.73E+2
     private Pattern mNumberWithExponentPattern =
@@ -196,14 +218,14 @@ public class PerfettoGenericPostProcessor extends BasePostProcessor {
             HashMap<String, Metric> testMetrics,
             Map<String, LogFile> testLogs) {
         buildMetricFilterPatterns();
-        return processPerfettoMetrics(filterPerfeticMetricFiles(testLogs));
+        return processPerfettoMetrics(filterPerfeticMetricFiles(testLogs), testDescription);
     }
 
     @Override
     public Map<String, Metric.Builder> processRunMetricsAndLogs(
             HashMap<String, Metric> rawMetrics, Map<String, LogFile> runLogs) {
         buildMetricFilterPatterns();
-        return processPerfettoMetrics(filterPerfeticMetricFiles(runLogs));
+        return processPerfettoMetrics(filterPerfeticMetricFiles(runLogs), null);
     }
 
     /**
@@ -235,8 +257,14 @@ public class PerfettoGenericPostProcessor extends BasePostProcessor {
      * @param perfettoMetricFiles perfetto metric files to be processed.
      * @return key, value pairs processed from the metrics.
      */
-    private Map<String, Metric.Builder> processPerfettoMetrics(List<File> perfettoMetricFiles) {
+    private Map<String, Metric.Builder> processPerfettoMetrics(
+            List<File> perfettoMetricFiles, TestDescription testDescription) {
         Map<String, Metric.Builder> parsedMetrics = new HashMap<>();
+        MetricReport.Builder reportBuilder = MetricReport.newBuilder();
+        PerfettoV2ToDimensionalMetricConverter converter = null;
+        if (mEnableDimensionalMetrics) {
+            converter = new PerfettoV2ToDimensionalMetricConverter();
+        }
         long startTime = System.currentTimeMillis();
         File uncompressedDir = null;
         for (File perfettoMetricFile : perfettoMetricFiles) {
@@ -247,7 +275,7 @@ public class PerfettoGenericPostProcessor extends BasePostProcessor {
                         && ZipUtil.isZipFileValid(perfettoMetricFile, true)) {
                     ZipFile perfettoZippedFile = new ZipFile(perfettoMetricFile);
                     uncompressedDir = FileUtil.createTempDir("uncompressed_perfetto_metric");
-                    ZipUtil2.extractZip(perfettoZippedFile, uncompressedDir);
+                    ZipUtil.extractZip(perfettoZippedFile, uncompressedDir);
                     perfettoMetricFile = uncompressedDir.listFiles()[0];
                     perfettoZippedFile.close();
                 }
@@ -266,27 +294,53 @@ public class PerfettoGenericPostProcessor extends BasePostProcessor {
                         if (perfettoMetricFile.getName().contains("v2")) {
                             TraceSummary.Builder builderV2 = TraceSummary.newBuilder();
                             ALLOW_UNKNOWN_FIELD.merge(bufferedReader, builderV2);
-                            parsedMetrics.putAll(convertPerfettoProtoMessageV2(builderV2.build()));
+                            TraceSummary summary = builderV2.build();
+                            if (mEnableDimensionalMetrics) {
+                                MetricReport partialReport =
+                                        converter.convert(summary, testDescription);
+                                if (partialReport != null) {
+                                    reportBuilder.mergeFrom(partialReport);
+                                }
+                            }
+                            mergePerfettoV2Metrics(
+                                    parsedMetrics,
+                                    replaceAllMetricPrefix(convertPerfettoProtoMessageV2(summary)));
                         } else {
                             TraceMetrics.Builder builder = TraceMetrics.newBuilder();
                             ALLOW_UNKNOWN_FIELD.merge(bufferedReader, builder);
-                            parsedMetrics.putAll(
+                            Map<String, Metric.Builder> metrics =
                                     handlePrefixForProcessedMetrics(
-                                            convertPerfettoProtoMessage(builder.build())));
+                                            convertPerfettoProtoMessage(builder.build()));
+                            for (Map.Entry<String, Metric.Builder> entry : metrics.entrySet()) {
+                                putParsedMetric(parsedMetrics, entry.getKey(), entry.getValue());
+                            }
                         }
                         break;
                     case binary:
                         if (perfettoMetricFile.getName().contains("v2")) {
                             TraceSummary traceSummary =
                                     TraceSummary.parseFrom(new FileInputStream(perfettoMetricFile));
-                            parsedMetrics.putAll(convertPerfettoProtoMessageV2(traceSummary));
+                            if (mEnableDimensionalMetrics) {
+                                MetricReport partialReport =
+                                        converter.convert(traceSummary, testDescription);
+                                if (partialReport != null) {
+                                    reportBuilder.mergeFrom(partialReport);
+                                }
+                            }
+                            mergePerfettoV2Metrics(
+                                    parsedMetrics,
+                                    replaceAllMetricPrefix(
+                                            convertPerfettoProtoMessageV2(traceSummary)));
                         } else {
                             TraceMetrics metricProto = null;
                             metricProto =
                                     TraceMetrics.parseFrom(new FileInputStream(perfettoMetricFile));
-                            parsedMetrics.putAll(
+                            Map<String, Metric.Builder> metrics =
                                     handlePrefixForProcessedMetrics(
-                                            convertPerfettoProtoMessage(metricProto)));
+                                            convertPerfettoProtoMessage(metricProto));
+                            for (Map.Entry<String, Metric.Builder> entry : metrics.entrySet()) {
+                                putParsedMetric(parsedMetrics, entry.getKey(), entry.getValue());
+                            }
                         }
                         break;
                     case json:
@@ -297,10 +351,13 @@ public class PerfettoGenericPostProcessor extends BasePostProcessor {
                     CLog.e("Failed to merge the perfetto metric file. " + e.getMessage());
                 } else {
                     CLog.w("Failed to merge the perfetto metric file, trying alternative");
-                    parsedMetrics.putAll(
+                    Map<String, Metric.Builder> metrics =
                             handlePrefixForProcessedMetrics(
                                     processPerfettoMetricsWithAlternativeMethods(
-                                            perfettoMetricFile)));
+                                            perfettoMetricFile));
+                    for (Map.Entry<String, Metric.Builder> entry : metrics.entrySet()) {
+                        putParsedMetric(parsedMetrics, entry.getKey(), entry.getValue());
+                    }
                 }
             } catch (IOException ioe) {
                 CLog.e(
@@ -309,6 +366,29 @@ public class PerfettoGenericPostProcessor extends BasePostProcessor {
             } finally {
                 // Delete the uncompressed perfetto metric proto file directory.
                 FileUtil.recursiveDelete(uncompressedDir);
+            }
+        }
+
+        if (reportBuilder.getTestMetricResultsCount() > 0) {
+            File dimensionalMetricFile = null;
+            try {
+                dimensionalMetricFile = FileUtil.createTempFile("metrics_report", ".pb");
+                try (FileOutputStream outputStream =
+                        new FileOutputStream(dimensionalMetricFile)) {
+                    reportBuilder.build().writeTo(outputStream);
+                }
+
+                try (FileInputStreamSource source =
+                        new FileInputStreamSource(dimensionalMetricFile, true)) {
+                    testLog(
+                            dimensionalMetricFile.getName(),
+                            LogDataType.CB_METRICS_REPORT_FILE,
+                            source);
+                }
+            } catch (IOException e) {
+                CLog.e(e);
+            } finally {
+                FileUtil.deleteFile(dimensionalMetricFile);
             }
         }
 
@@ -375,12 +455,78 @@ public class PerfettoGenericPostProcessor extends BasePostProcessor {
                     .forEach(nested -> flattenJson(result, nested, new ArrayList<>(names)));
         } else {
             String name = names.stream().collect(Collectors.joining(METRIC_SEP));
-            result.put(
+            putParsedMetric(
+                    result,
                     name,
                     TfMetricProtoUtil.stringToMetric(node.getValue().getAsString()).toBuilder());
         }
 
         return result;
+    }
+
+    private void putParsedMetric(
+            Map<String, Metric.Builder> map, String key, Metric.Builder builder) {
+        if (!mPerfettoIndexedDuplicateKeys) {
+            map.put(key, builder);
+            return;
+        }
+
+        if (map.containsKey(key)) {
+            Metric.Builder original = map.remove(key);
+            map.put(key + METRIC_SEP + "1", original);
+            map.put(key + METRIC_SEP + "2", builder);
+        } else if (map.containsKey(key + METRIC_SEP + "1")) {
+            int i = 2;
+            while (map.containsKey(key + METRIC_SEP + i)) {
+                i++;
+            }
+            map.put(key + METRIC_SEP + i, builder);
+        } else {
+            map.put(key, builder);
+        }
+    }
+
+    private void mergePerfettoV2Metrics(
+            Map<String, Metric.Builder> parsedMetrics, Map<String, Metric.Builder> newMetrics) {
+        for (Map.Entry<String, Metric.Builder> newMetricEntry : newMetrics.entrySet()) {
+            String key = newMetricEntry.getKey();
+            Metric.Builder newMetricBuilder = newMetricEntry.getValue();
+            if (parsedMetrics.containsKey(key)) {
+                Metric.Builder existingMetricBuilder = parsedMetrics.get(key);
+                Metric existingMetric = existingMetricBuilder.build();
+                Metric newMetric = newMetricBuilder.build();
+
+                List<Double> allValues = new ArrayList<>();
+                if (existingMetric.getMeasurements().hasSingleDouble()) {
+                    allValues.add(existingMetric.getMeasurements().getSingleDouble());
+                }
+                if (existingMetric.getMeasurements().hasDoubleValues()) {
+                    allValues.addAll(
+                            existingMetric
+                                    .getMeasurements()
+                                    .getDoubleValues()
+                                    .getDoubleValueList());
+                }
+
+                if (newMetric.getMeasurements().hasSingleDouble()) {
+                    allValues.add(newMetric.getMeasurements().getSingleDouble());
+                }
+                if (newMetric.getMeasurements().hasDoubleValues()) {
+                    allValues.addAll(
+                            newMetric.getMeasurements().getDoubleValues().getDoubleValueList());
+                }
+
+                if (allValues.size() == 1) {
+                    parsedMetrics.put(
+                            key, TfMetricProtoUtil.doubleToMetric(allValues.get(0)).toBuilder());
+                } else {
+                    parsedMetrics.put(
+                            key, TfMetricProtoUtil.doubleArrayToMetric(allValues).toBuilder());
+                }
+            } else {
+                parsedMetrics.put(key, newMetricBuilder);
+            }
+        }
     }
 
     private Map<String, Metric.Builder> handlePrefixForProcessedMetrics(
@@ -389,8 +535,7 @@ public class PerfettoGenericPostProcessor extends BasePostProcessor {
         result.putAll(filterMetrics(processedMetrics));
         replacePrefix(result);
         // Generic prefix string is applied to all the metrics parsed from perfetto trace file.
-        replaceAllMetricPrefix(result);
-        return result;
+        return replaceAllMetricPrefix(result);
     }
 
     /**
@@ -410,14 +555,14 @@ public class PerfettoGenericPostProcessor extends BasePostProcessor {
                     String newKey =
                             metric.getKey()
                                     .replaceFirst(replaceEntry.getKey(), replaceEntry.getValue());
-                    finalMetrics.put(newKey, metric.getValue());
+                    putParsedMetric(finalMetrics, newKey, metric.getValue());
                     isReplaced = true;
                     break;
                 }
             }
             // If key is not replaced put the original key and value in the final metrics.
             if (!isReplaced) {
-                finalMetrics.put(metric.getKey(), metric.getValue());
+                putParsedMetric(finalMetrics, metric.getKey(), metric.getValue());
             }
         }
         processPerfettoMetrics.clear();
@@ -429,18 +574,17 @@ public class PerfettoGenericPostProcessor extends BasePostProcessor {
      *
      * @param processPerfettoMetrics metrics parsed from the perfetto proto file.
      */
-    private void replaceAllMetricPrefix(Map<String, Metric.Builder> processPerfettoMetrics) {
+    private Map<String, Metric.Builder> replaceAllMetricPrefix(
+            Map<String, Metric.Builder> processPerfettoMetrics) {
         if (mAllMetricPrefix == null || mAllMetricPrefix.isEmpty()) {
-            return;
+            return processPerfettoMetrics;
         }
         Map<String, Metric.Builder> finalMetrics = new HashMap<String, Metric.Builder>();
         for (Map.Entry<String, Metric.Builder> metric : processPerfettoMetrics.entrySet()) {
             String newKey = String.format("%s_%s", mAllMetricPrefix, metric.getKey());
             finalMetrics.put(newKey, metric.getValue());
-            CLog.d("Perfetto trace metric: key: %s value: %s", newKey, metric.getValue());
         }
-        processPerfettoMetrics.clear();
-        processPerfettoMetrics.putAll(finalMetrics);
+        return finalMetrics;
     }
 
     /**
@@ -477,6 +621,10 @@ public class PerfettoGenericPostProcessor extends BasePostProcessor {
 
         // TODO(b/15014555): Cleanup the parsing logic.
         for (Entry<FieldDescriptor, Object> entry : fields.entrySet()) {
+            // Skip the proto message field if it is in the skip list.
+            if (mPerfettoSkipMessageFields.contains(entry.getKey().toString())) {
+                continue;
+            }
             if (!(entry.getValue() instanceof Message) && !(entry.getValue() instanceof List)) {
                 if (isNumeric(entry.getValue().toString())) {
                     // Check if the current field has to be used as prefix for other fields
@@ -511,13 +659,15 @@ public class PerfettoGenericPostProcessor extends BasePostProcessor {
 
                     // Otherwise treat this numeric field as metric.
                     if (mNumberPattern.matcher(entry.getValue().toString()).matches()) {
-                        convertedMetrics.put(
+                        putParsedMetric(
+                                convertedMetrics,
                                 entry.getKey().getName(),
                                 TfMetricProtoUtil.stringToMetric(entry.getValue().toString())
                                         .toBuilder());
                     } else {
                         // Parse the exponent notation of string before adding it to metric.
-                        convertedMetrics.put(
+                        putParsedMetric(
+                                convertedMetrics,
                                 entry.getKey().getName(),
                                 TfMetricProtoUtil.stringToMetric(
                                         Long.toString(
@@ -531,7 +681,7 @@ public class PerfettoGenericPostProcessor extends BasePostProcessor {
                             String.join(
                                     METRIC_SEP,
                                     entry.getKey().getName().toString(),
-                                    entry.getValue().toString()));
+                                    entry.getValue().toString().replace(' ', '_')));
                     if (mPerfettoPrefixKeyFields.contains(entry.getKey().toString())) {
                         if (!keyPrefixOtherFields.isEmpty()) {
                             keyPrefixOtherFields = keyPrefixOtherFields.concat("-");
@@ -541,7 +691,7 @@ public class PerfettoGenericPostProcessor extends BasePostProcessor {
                                         String.format(
                                                 "%s-%s",
                                                 entry.getKey().getName().toString(),
-                                                entry.getValue().toString()));
+                                                entry.getValue().toString().replace(' ', '_')));
                     }
 
                     if (mPerfettoPrefixInnerMessagePrefixFields.contains(
@@ -554,7 +704,7 @@ public class PerfettoGenericPostProcessor extends BasePostProcessor {
                                         String.format(
                                                 "%s-%s",
                                                 entry.getKey().getName().toString(),
-                                                entry.getValue().toString()));
+                                                entry.getValue().toString().replace(' ', '_')));
                         prefixSetInCurrentMessage = true;
                         continue;
                     }
@@ -567,6 +717,10 @@ public class PerfettoGenericPostProcessor extends BasePostProcessor {
         // Used to cache the message prefix.
         String innerMessagePrefix = "";
         for (Entry<FieldDescriptor, Object> entry : fields.entrySet()) {
+            // Skip the proto message field if it is in the skip list.
+            if (mPerfettoSkipMessageFields.contains(entry.getKey().toString())) {
+                continue;
+            }
             if (entry.getValue() instanceof Message) {
                 Map<String, Metric.Builder> messageMetrics =
                         convertPerfettoProtoMessage((Message) entry.getValue());
@@ -576,7 +730,8 @@ public class PerfettoGenericPostProcessor extends BasePostProcessor {
                 for (Entry<String, Metric.Builder> metricEntry : messageMetrics.entrySet()) {
                     // Add prefix to the metrics parsed from this message.
                     for (String prefix : keyPrefixes) {
-                        convertedMetrics.put(
+                        putParsedMetric(
+                                convertedMetrics,
                                 String.join(
                                         METRIC_SEP,
                                         prefix,
@@ -585,7 +740,8 @@ public class PerfettoGenericPostProcessor extends BasePostProcessor {
                                 metricEntry.getValue());
                     }
                     if (keyPrefixes.isEmpty()) {
-                        convertedMetrics.put(
+                        putParsedMetric(
+                                convertedMetrics,
                                 String.join(
                                         METRIC_SEP, entry.getKey().getName(), metricEntry.getKey()),
                                 metricEntry.getValue());
@@ -604,7 +760,7 @@ public class PerfettoGenericPostProcessor extends BasePostProcessor {
                                         entry.getKey().getName(),
                                         String.valueOf(i + 1));
                     } else {
-                        metricKeyRoot = String.join(METRIC_SEP, entry.getKey().getName());
+                        metricKeyRoot = entry.getKey().getName();
                     }
                     if (listMetrics.get(i) instanceof Message) {
                         Map<String, Metric.Builder> messageMetrics =
@@ -615,7 +771,8 @@ public class PerfettoGenericPostProcessor extends BasePostProcessor {
                         for (Entry<String, Metric.Builder> metricEntry :
                                 messageMetrics.entrySet()) {
                             for (String prefix : keyPrefixes) {
-                                convertedMetrics.put(
+                                putParsedMetric(
+                                        convertedMetrics,
                                         String.join(
                                                 METRIC_SEP,
                                                 prefix,
@@ -624,14 +781,16 @@ public class PerfettoGenericPostProcessor extends BasePostProcessor {
                                         metricEntry.getValue());
                             }
                             if (keyPrefixes.isEmpty()) {
-                                convertedMetrics.put(
+                                putParsedMetric(
+                                        convertedMetrics,
                                         String.join(
                                                 METRIC_SEP, metricKeyRoot, metricEntry.getKey()),
                                         metricEntry.getValue());
                             }
                         }
                     } else {
-                        convertedMetrics.put(
+                        putParsedMetric(
+                                convertedMetrics,
                                 metricKeyRoot,
                                 TfMetricProtoUtil.stringToMetric(listMetrics.get(i).toString())
                                         .toBuilder());
@@ -645,7 +804,8 @@ public class PerfettoGenericPostProcessor extends BasePostProcessor {
                 new HashMap<String, Metric.Builder>();
         if (!keyPrefixOtherFields.isEmpty()) {
             for (Map.Entry<String, Metric.Builder> currentMetric : convertedMetrics.entrySet()) {
-                additionalConvertedMetrics.put(
+                putParsedMetric(
+                        additionalConvertedMetrics,
                         String.format("%s-%s", keyPrefixOtherFields, currentMetric.getKey()),
                         currentMetric.getValue());
             }
@@ -657,7 +817,8 @@ public class PerfettoGenericPostProcessor extends BasePostProcessor {
                             ? mPrefixFromInnerMessage
                             : innerMessagePrefix;
             for (Map.Entry<String, Metric.Builder> currentMetric : convertedMetrics.entrySet()) {
-                additionalConvertedMetrics.put(
+                putParsedMetric(
+                        additionalConvertedMetrics,
                         String.format("%s-%s", prefixToUse, currentMetric.getKey()),
                         currentMetric.getValue());
             }
@@ -668,7 +829,9 @@ public class PerfettoGenericPostProcessor extends BasePostProcessor {
         }
 
         // Not cleaning up the other metrics without prefix fields.
-        convertedMetrics.putAll(additionalConvertedMetrics);
+        for (Map.Entry<String, Metric.Builder> entry : additionalConvertedMetrics.entrySet()) {
+            putParsedMetric(convertedMetrics, entry.getKey(), entry.getValue());
+        }
 
         return convertedMetrics;
     }
@@ -686,34 +849,15 @@ public class PerfettoGenericPostProcessor extends BasePostProcessor {
         Map<String, ArrayList<Double>> collectedValuesForKey = new HashMap<>();
         for (TraceMetricV2Bundle bundle : reportMessage.getMetricBundlesList()) {
             for (Row row : bundle.getRowList()) {
-                StringBuilder dimensionBuilder = new StringBuilder();
-                for (Row.Dimension dimension : row.getDimensionList()) {
-                    switch (dimension.getValueOneofCase()) {
-                        case STRING_VALUE:
-                            dimensionBuilder.append("-").append(dimension.getStringValue());
-                            break;
-                        case INT64_VALUE:
-                            dimensionBuilder.append("-").append(dimension.getInt64Value());
-                            break;
-                        case DOUBLE_VALUE:
-                            dimensionBuilder.append("-").append(dimension.getDoubleValue());
-                            break;
-                        case NULL_VALUE:
-                            dimensionBuilder.append("-").append("null");
-                            break;
-                        default:
-                            dimensionBuilder.append("-").append("unknown");
-                            break;
-                    }
-                }
-                String dimensionsKey = dimensionBuilder.toString();
                 for (int i = 0; i < row.getValuesCount(); i++) {
                     Row.Value rowValue = row.getValues(i);
                     if (rowValue.hasNullValue()) {
                         continue;
                     }
                     // Store the value in a list associated with its fully constructed key.
-                    String finalRowKey = bundle.getSpecs(i).getId() + dimensionsKey;
+                    String finalRowKey =
+                            PerfettoV2MetricConverterUtil.createLegacyMetricKey(
+                                    bundle.getSpecs(i).getId(), row.getDimensionList());
                     collectedValuesForKey
                             .computeIfAbsent(finalRowKey, k -> new ArrayList<>())
                             .add(rowValue.getDoubleValue());
@@ -730,17 +874,12 @@ public class PerfettoGenericPostProcessor extends BasePostProcessor {
                 double singleValue = values.get(0);
                 convertedMetrics.put(
                         key, TfMetricProtoUtil.doubleToMetric(singleValue).toBuilder());
-                CLog.d(
-                        "Perfetto trace v2 metric (single): key: %s, value: %s",
-                        key, Double.toString(singleValue));
             } else {
                 convertedMetrics.put(
                         key, TfMetricProtoUtil.doubleArrayToMetric(values).toBuilder());
-                CLog.d(
-                        "Perfetto trace v2 metric (array): key: %s, values: %s",
-                        key, values.toString());
             }
         }
+        CLog.d("Perfetto trace v2 metrics: %s", collectedValuesForKey);
         return convertedMetrics;
     }
 

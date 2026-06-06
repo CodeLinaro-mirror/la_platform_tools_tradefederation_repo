@@ -27,6 +27,7 @@ public class RemoteAvdIDevice extends StubDevice
     private String mKnownDeviceIp = null;
     private boolean mIsTemporaryDevice = false;
     protected String mUser = null;
+    protected Integer mHostOrchestratorPort = null;
     protected Integer mDeviceNumOffset = null;
 
     /** @param serial placeholder for the real serial */
@@ -52,6 +53,14 @@ public class RemoteAvdIDevice extends StubDevice
         this.mDeviceNumOffset = offset;
     }
 
+    public RemoteAvdIDevice(
+            String serial, String knownDeviceIp, Integer hostOrchestratorPort, Integer offset) {
+        super(serial, false);
+        this.mKnownDeviceIp = knownDeviceIp;
+        this.mHostOrchestratorPort = hostOrchestratorPort;
+        this.mDeviceNumOffset = offset;
+    }
+
     /** {@inheritDoc} */
     @Override
     public String getKnownDeviceIp() {
@@ -73,5 +82,11 @@ public class RemoteAvdIDevice extends StubDevice
     @Override
     public boolean isTemporary() {
         return mIsTemporaryDevice;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public Integer getHostOrchestratorPort() {
+        return mHostOrchestratorPort;
     }
 }

@@ -21,7 +21,6 @@ import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 
-import com.android.ddmlib.IDevice;
 import com.android.ddmlib.IShellOutputReceiver;
 import com.android.tradefed.util.RunUtil;
 
@@ -46,7 +45,6 @@ public class BackgroundDeviceActionTest {
     private static final long JOIN_WAIT_TIME_MS = 5000;
 
     @Mock IShellOutputReceiver mMockReceiver;
-    @Mock IDevice mMockIDevice;
     @Mock ITestDevice mMockTestDevice;
 
     private BackgroundDeviceAction mBackgroundAction;
@@ -59,10 +57,7 @@ public class BackgroundDeviceActionTest {
 
         mDeviceState = TestDeviceState.ONLINE;
 
-        when(mMockIDevice.getSerialNumber()).thenReturn(MOCK_DEVICE_SERIAL);
-
         when(mMockTestDevice.getSerialNumber()).thenReturn(MOCK_DEVICE_SERIAL);
-        when(mMockTestDevice.getIDevice()).thenReturn(mMockIDevice);
     }
 
     /**
@@ -94,8 +89,8 @@ public class BackgroundDeviceActionTest {
         String action = "";
         when(mMockTestDevice.getDeviceState()).thenReturn(mDeviceState);
         doThrow(new IOException())
-                .when(mMockIDevice)
-                .executeShellCommand(
+                .when(mMockTestDevice)
+                .executeShellV2CommandNoRecovery(
                         Mockito.eq(action),
                         Mockito.same(mMockReceiver),
                         Mockito.anyLong(),

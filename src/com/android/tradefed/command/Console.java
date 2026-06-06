@@ -16,7 +16,6 @@
 
 package com.android.tradefed.command;
 
-import com.android.tradefed.build.FuseMountManager;
 import com.android.tradefed.build.FuseMountManagerFactory;
 import com.android.tradefed.clearcut.ClearcutClient;
 import com.android.tradefed.clearcut.TerminateClearcutClient;
@@ -1052,7 +1051,9 @@ public class Console extends Thread {
         }
     }
 
-    /** @return the text {@link String} to display for the console prompt */
+    /**
+     * @return the text {@link String} to display for the console prompt
+     */
     protected String getConsolePrompt() {
         return CONSOLE_PROMPT;
     }
@@ -1364,8 +1365,6 @@ public class Console extends Thread {
      */
     public static void startConsole(Console console, String[] args)
             throws InterruptedException, ConfigurationException {
-        registerShutdownHook();
-
         ClearcutClient client =
                 new ClearcutClient(
                         TestSuiteInfo.getInstance().didLoadFromProperties()
@@ -1445,23 +1444,12 @@ public class Console extends Thread {
                     .addShutdownHook(
                             new TerminateGRPCServers(
                                     server, invocationManagementServer, deviceManagementServer));
+            Runtime.getRuntime()
+                    .addShutdownHook(
+                            new Thread(
+                                    () -> {
+                                        FuseMountManagerFactory.cleanUp();
+                                    }));
         }
-    }
-
-    /** Registers a shutdown hook to unmount any orphaned FUSE mounts. */
-    private static void registerShutdownHook() {
-        Runtime.getRuntime()
-                .addShutdownHook(
-                        new Thread(
-                                () -> {
-                                    // DeviceBuildInfo unmounts device images it owns on shutdown.
-                                    // This is a best effort attempt to unmount any orphaned mounts.
-                                    List<FuseMountManager> liveManagers =
-                                            FuseMountManagerFactory.getLiveManagers();
-                                    CLog.i("Shutdown hook is running. Live FuseMountManagers: %s.", liveManagers.size());
-                                    liveManagers.stream().forEach(manager -> manager.unmountAll());
-                                    CLog.i("Shutdown hook completed.");
-                                }));
-        CLog.i("Registered shutdown hook for unmounting FUSE mounts.");
     }
 }

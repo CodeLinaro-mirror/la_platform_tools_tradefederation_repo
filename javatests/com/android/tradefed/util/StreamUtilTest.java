@@ -254,6 +254,23 @@ public class StreamUtilTest {
         assertEquals(text, baos.toString());
     }
 
+    @Test
+    public void testCancel_inputStreamSource() {
+        InputStreamSource mockSource = org.mockito.Mockito.mock(InputStreamSource.class);
+        // StreamUtil.cancel() is a deprecated method that wraps StreamUtil.close()
+        // for backward compatibility. Verify that calling cancel() correctly delegates
+        // to close() on the mock resource.
+        StreamUtil.cancel(mockSource);
+        org.mockito.Mockito.verify(mockSource).close();
+    }
+
+    @Test
+    public void testClose_inputStreamSource() {
+        InputStreamSource mockSource = org.mockito.Mockito.mock(InputStreamSource.class);
+        StreamUtil.close(mockSource);
+        org.mockito.Mockito.verify(mockSource).close();
+    }
+
     /**
      * Verify that {@link com.android.tradefed.util.StreamUtil#copyFileToStream(File, OutputStream)}
      * works as expected.

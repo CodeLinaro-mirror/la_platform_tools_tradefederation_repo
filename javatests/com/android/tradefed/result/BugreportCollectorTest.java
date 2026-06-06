@@ -84,7 +84,7 @@ public class BugreportCollectorTest {
 
     @Before
     public void setUp() throws Exception {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         mBugreportISS = new BugreportISS();
 

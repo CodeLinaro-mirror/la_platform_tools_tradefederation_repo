@@ -74,6 +74,12 @@ public class LogCollector {
                                                     "Could not resolve host: ",
                                                     "fetch_cvd_failure_resolve_host")),
                                     new AbstractMap.SimpleEntry<>(
+                                            Pattern.compile(".*fetch.*"),
+                                            new AbstractMap.SimpleEntry<>(
+                                                    "Quota exceeded for quota metric 'Android Build"
+                                                            + " V4 Private API requests'",
+                                                    "fetch_cvd_failure_build_api_quota_exhausted")),
+                                    new AbstractMap.SimpleEntry<>(
                                             Pattern.compile(".*vdl_stdout.*"),
                                             new AbstractMap.SimpleEntry<>(
                                                     "Could not connect to server",
@@ -148,7 +154,12 @@ public class LogCollector {
                                             Pattern.compile(".*host_orchestrator.*"),
                                             new AbstractMap.SimpleEntry<>(
                                                     "RESOURCE_EXHAUSTED",
-                                                    "gcp_resource_exhausted")))
+                                                    "gcp_resource_exhausted")),
+                                    new AbstractMap.SimpleEntry<>(
+                                            Pattern.compile(".*host_orchestrator.*"),
+                                            new AbstractMap.SimpleEntry<>(
+                                                    "invalid JSON in cuttlefish.cvd.config",
+                                                    "invalid_cvd_config")))
                             .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
 
     /**

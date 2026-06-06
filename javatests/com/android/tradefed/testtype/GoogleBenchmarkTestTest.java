@@ -73,7 +73,7 @@ public class GoogleBenchmarkTestTest {
     /** Helper to initialize the various EasyMocks we'll need. */
     @Before
     public void setUp() throws Exception {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         mDummyTest = new TestDescription("Class", "method");
         when(mMockITestDevice.getSerialNumber()).thenReturn("serial");

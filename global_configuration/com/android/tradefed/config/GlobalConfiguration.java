@@ -46,6 +46,7 @@ import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.MultiMap;
 import com.android.tradefed.util.hostmetric.IHostMonitor;
 import com.android.tradefed.util.keystore.IKeyStoreFactory;
+import com.android.tradefed.util.keystore.KeyStoreException;
 import com.android.tradefed.util.keystore.StubKeyStoreFactory;
 
 import com.google.common.annotations.VisibleForTesting;
@@ -237,6 +238,17 @@ public class GlobalConfiguration implements IGlobalConfiguration {
     }
 
     /**
+     * Returns the original argument used to specify the global configuration source.
+     * This can be a file path, "empty", or a config name from the config server.
+     */
+    public String getGlobalConfigPathUsed() {
+        if (mOriginalArgs != null && mOriginalArgs.length > 0) {
+            return mOriginalArgs[0];
+        }
+        return "unknown";
+    }
+
+    /**
      * Returns an {@link IConfigurationServer}, if one exists, or <code>null</code> if none could be
      * found.
      *
@@ -353,6 +365,18 @@ public class GlobalConfiguration implements IGlobalConfiguration {
     @Override
     public void setup() throws ConfigurationException {
         getHostResourceManager().setup();
+        // Force to load and parse keystore files, fail the console early if keystore files
+        // are corrupted.
+        try {
+            if (getKeyStoreFactory() != null) {
+                getKeyStoreFactory().createKeyStoreClient();
+            }
+        } catch (KeyStoreException e) {
+            CLog.e(e);
+            // Rethrow the KeyStoreException as a ConfigurationException as it's related to bad
+            // global config.
+            throw new ConfigurationException(e.getMessage());
+        }
     }
 
     /** {@inheritDoc} */

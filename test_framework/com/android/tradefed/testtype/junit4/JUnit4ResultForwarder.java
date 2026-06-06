@@ -258,7 +258,7 @@ public class JUnit4ResultForwarder extends RunListener {
                         LogHolder log = list.poll();
                         // upload log
                         mListener.testLog(log.mDataName, log.mDataType, log.mDataStream);
-                        StreamUtil.cancel(log.mDataStream);
+                        StreamUtil.close(log.mDataStream);
                     }
                 }
             }

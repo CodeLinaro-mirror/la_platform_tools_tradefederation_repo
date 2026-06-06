@@ -28,6 +28,8 @@ import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.MultiMap;
+import com.android.tradefed.util.RemoteFileUtil;
+import com.android.tradefed.util.RemoteSshUtil;
 import com.android.tradefed.util.ZipUtil;
 import com.android.tradefed.util.avd.HostOrchestratorUtil;
 
@@ -56,6 +58,14 @@ public class CommonLogRemoteFileUtil {
     /** The directory where to find Oxygen device logs. */
     public static final String OXYGEN_CUTTLEFISH_LOG_DIR =
             "/tmp/cfbase/3/cuttlefish/instances/cvd-1/logs/";
+
+    /** The path where to find Oxygen cuttlefish launcher logs. */
+    public static final String OXYGEN_CUTTLEFISH_LAUNCHER_LOG =
+            OXYGEN_CUTTLEFISH_LOG_DIR + "/launcher.log";
+
+    /** The path where to find Oxygen cuttlefish kernel logs. */
+    public static final String OXYGEN_CUTTLEFISH_KERNEL_LOG =
+            OXYGEN_CUTTLEFISH_LOG_DIR + "/kernel.log";
 
     /** cvd fetch log */
     public static final String OXYGEN_CUTTLEFISH_FETCH_LOG = "/tmp/cfbase/3/fetch.log";
@@ -154,6 +164,10 @@ public class CommonLogRemoteFileUtil {
         OXYGEN_LOG_FILES.add(
                 new KnownLogFileEntry(
                         OXYGEN_CUTTLEFISH_FETCH_LOG, null, LogDataType.CUTTLEFISH_LOG));
+        OXYGEN_LOG_FILES.add(
+                new KnownLogFileEntry(OXYGEN_CUTTLEFISH_KERNEL_LOG, null, LogDataType.CUTTLEFISH_LOG));
+        OXYGEN_LOG_FILES.add(
+                new KnownLogFileEntry(OXYGEN_CUTTLEFISH_FETCH_LOG, null, LogDataType.CUTTLEFISH_LOG));
         OXYGEN_LOG_FILES.add(new KnownLogFileEntry(OXYGEN_GOLDFISH_LOG_DIR, null, LogDataType.DIR));
         NETSIM_LOG_FILES.add(new KnownLogFileEntry(NETSIM_LOG_DIR, null, LogDataType.DIR));
         NETSIM_LOG_FILES.add(new KnownLogFileEntry(NETSIM_USER_LOG_DIR, null, LogDataType.DIR));
@@ -218,7 +232,12 @@ public class CommonLogRemoteFileUtil {
             // Override the list of logs to collect when the device is hosted by Oxygen service.
             toFetch.addAll(OXYGEN_LOG_FILES);
             if (!RemoteFileUtil.doesRemoteFileExist(
-                    gceAvd, options, runUtil, 60000, OXYGEN_CUTTLEFISH_LOG_DIR)) {
+                    gceAvd.hostAndPort().getHost(),
+                    options.getInstanceUser(),
+                    options.getSshPrivateKeyPath(),
+                    runUtil,
+                    60000,
+                    OXYGEN_CUTTLEFISH_LOG_DIR)) {
                 toFetch.addAll(OXYGEN_LOG_FILES_FALLBACK);
             }
         } else {
@@ -299,7 +318,14 @@ public class CommonLogRemoteFileUtil {
         cmd.add("exit");
         CommandStatus sshAttemptStatus =
                 RemoteSshUtil.remoteSshCommandExec(
-                                gceAvd, options, runUtil, 10000, cmd.toArray(new String[0]))
+                                options.useOxygenationDevice()
+                                        ? "localhost"
+                                        : gceAvd.hostAndPort().getHost(),
+                                options.getInstanceUser(),
+                                options.getSshPrivateKeyPath(),
+                                runUtil,
+                                10000,
+                                cmd.toArray(new String[0]))
                         .getStatus();
         if (!CommandStatus.SUCCESS.equals(sshAttemptStatus)) {
             CLog.e(
@@ -389,7 +415,14 @@ public class CommonLogRemoteFileUtil {
         if (resultList.getStdout().split("\n").length <= 0) {
             return;
         }
-        File tombstonesDir = RemoteFileUtil.fetchRemoteDir(gceAvd, options, runUtil, 120000, path);
+        File tombstonesDir =
+                RemoteFileUtil.fetchRemoteDir(
+                        gceAvd.hostAndPort().getHost(),
+                        options.getInstanceUser(),
+                        options.getSshPrivateKeyPath(),
+                        runUtil,
+                        120000,
+                        path);
         if (tombstonesDir == null) {
             CLog.w("No tombstones directory was pulled.");
             return;
@@ -447,9 +480,11 @@ public class CommonLogRemoteFileUtil {
         } else {
             CLog.i("CVD Logs is null, no logs collected from host orchestrator.");
         }
-
-        File tempFile =
-                hOUtil.downloadLogFile("host_orchestrator", HostOrchestratorUtil.URL_HO_LOG);
+        String logUrl = HostOrchestratorUtil.URL_HO_LOG;
+        if (options != null && options.getCreateWithHO()) {
+            logUrl = HostOrchestratorUtil.URL_DIRECT_HO_LOG;
+        }
+        File tempFile = hOUtil.downloadLogFile("host_orchestrator", logUrl);
         GceManager.collectErrorSignatures(tempFile);
         GceManager.logAndDeleteFile(tempFile, "host_orchestrator", logger);
         // The following logs endpoints are only available using the Cuttlefish Host Image.

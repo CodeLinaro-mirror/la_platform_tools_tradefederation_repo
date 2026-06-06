@@ -34,6 +34,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
@@ -127,29 +128,34 @@ public class TarUtil {
         CLog.i(String.format("Untaring %s to dir %s.", inputFile.getAbsolutePath(),
                 outputDir.getAbsolutePath()));
         final List<File> untaredFiles = new LinkedList<File>();
-        final InputStream is = new FileInputStream(inputFile);
-        TarArchiveInputStream debInputStream = null;
-        try {
-            debInputStream = (TarArchiveInputStream)
-                    new ArchiveStreamFactory().createArchiveInputStream("tar", is);
+        try (InputStream is = new FileInputStream(inputFile);
+                TarArchiveInputStream debInputStream =
+                        (TarArchiveInputStream)
+                                new ArchiveStreamFactory().createArchiveInputStream("tar", is)) {
             TarArchiveEntry entry = null;
-            while ((entry = (TarArchiveEntry)debInputStream.getNextEntry()) != null) {
+            while ((entry = (TarArchiveEntry) debInputStream.getNextEntry()) != null) {
                 if (!shouldExtract.test(entry.getName())) {
                     continue;
                 }
                 final File outputFile = new File(outputDir, entry.getName());
                 if (entry.isDirectory()) {
-                    CLog.i(String.format("Attempting to write output directory %s.",
-                            outputFile.getAbsolutePath()));
+                    CLog.i(
+                            String.format(
+                                    "Attempting to write output directory %s.",
+                                    outputFile.getAbsolutePath()));
                     if (!outputFile.exists()) {
-                        CLog.i(String.format("Attempting to create output directory %s.",
-                                outputFile.getAbsolutePath()));
+                        CLog.i(
+                                String.format(
+                                        "Attempting to create output directory %s.",
+                                        outputFile.getAbsolutePath()));
                         if (!outputFile.mkdirs()) {
                             throw new IllegalStateException(
-                                    String.format("Couldn't create directory %s.",
-                                    outputFile.getAbsolutePath()));
+                                    String.format(
+                                            "Couldn't create directory %s.",
+                                            outputFile.getAbsolutePath()));
                         }
                     }
+                    applyPermission(outputFile, entry);
                 } else {
                     final File parent = outputFile.getParentFile();
                     if (parent != null && !parent.exists()) {
@@ -167,10 +173,13 @@ public class TarUtil {
                                         outputFile.getAbsolutePath(), entry.getLinkName()));
                         FileUtil.symlinkFile(new File(entry.getLinkName()), outputFile);
                     } else {
-                        CLog.i(String.format("Creating file %s.", outputFile.getAbsolutePath()));
+                        CLog.i(
+                                String.format(
+                                        "Creating file %s.", outputFile.getAbsolutePath()));
                         try (OutputStream outputFileStream = new FileOutputStream(outputFile)) {
                             IOUtils.copy(debInputStream, outputFileStream);
                         }
+                        applyPermission(outputFile, entry);
                     }
                 }
                 untaredFiles.add(outputFile);
@@ -178,11 +187,15 @@ public class TarUtil {
         } catch (ArchiveException ae) {
             // We rethrow the ArchiveException through a more generic one.
             throw new IOException(ae);
-        } finally {
-            StreamUtil.close(debInputStream);
-            StreamUtil.close(is);
         }
         return untaredFiles;
+    }
+
+    private static void applyPermission(File targetFile, TarArchiveEntry entry) throws IOException {
+        if (entry.getMode() != 0) {
+            Files.setPosixFilePermissions(
+                    targetFile.toPath(), FileUtil.unixModeToPosix(entry.getMode()));
+        }
     }
 
     /**
@@ -204,15 +217,9 @@ public class TarUtil {
                         ? inputFile.getName().replace(".tgz", ".tar")
                         : inputFile.getName().substring(0, inputFile.getName().length() - 3);
         final File outputFile = new File(outputDir, outputFileName);
-        GZIPInputStream in = null;
-        FileOutputStream out = null;
-        try {
-            in = new GZIPInputStream(new FileInputStream(inputFile));
-            out = new FileOutputStream(outputFile);
+        try (GZIPInputStream in = new GZIPInputStream(new FileInputStream(inputFile));
+                FileOutputStream out = new FileOutputStream(outputFile)) {
             IOUtils.copy(in, out);
-        } finally {
-            StreamUtil.close(in);
-            StreamUtil.close(out);
         }
         return outputFile;
     }
@@ -226,19 +233,13 @@ public class TarUtil {
      */
     public static File gzip(final File inputFile) throws IOException {
         File outputFile = FileUtil.createTempFile(inputFile.getName(), ".gz");
-        GZIPOutputStream out = null;
-        FileInputStream in = null;
-        try {
-            out = new GZIPOutputStream(new FileOutputStream(outputFile));
-            in = new FileInputStream(inputFile);
+        try (GZIPOutputStream out = new GZIPOutputStream(new FileOutputStream(outputFile));
+                FileInputStream in = new FileInputStream(inputFile)) {
             IOUtils.copy(in, out);
         } catch (IOException e) {
             // delete the tmp file if we failed to gzip.
             FileUtil.deleteFile(outputFile);
             throw e;
-        } finally {
-            StreamUtil.close(in);
-            StreamUtil.close(out);
         }
         return outputFile;
     }
@@ -280,12 +281,8 @@ public class TarUtil {
     public static void extractAndLog(ITestLogger listener, File targzFile, String baseName)
             throws FileNotFoundException, IOException {
         // First upload the tar.gz file
-        InputStreamSource inputStream = null;
-        try {
-            inputStream = new FileInputStreamSource(targzFile);
+        try (InputStreamSource inputStream = new FileInputStreamSource(targzFile)) {
             listener.testLog(baseName, LogDataType.TAR_GZ, inputStream);
-        } finally {
-            StreamUtil.cancel(inputStream);
         }
 
         // extract and upload internal files.
@@ -295,13 +292,9 @@ public class TarUtil {
             ungzipLog = TarUtil.unGzip(targzFile, dir);
             List<File> logs = TarUtil.unTar(ungzipLog, dir);
             for (File f : logs) {
-                InputStreamSource s = null;
-                try {
-                    s = new FileInputStreamSource(f);
+                try (InputStreamSource s = new FileInputStreamSource(f)) {
                     listener.testLog(String.format("%s_%s", baseName, f.getName()),
                             LogDataType.TEXT, s);
-                } finally {
-                    StreamUtil.cancel(s);
                 }
             }
         } finally {

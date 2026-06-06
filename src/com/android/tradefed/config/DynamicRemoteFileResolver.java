@@ -15,7 +15,7 @@
  */
 package com.android.tradefed.config;
 
-import com.android.annotations.VisibleForTesting;
+import com.google.common.annotations.VisibleForTesting;
 import com.android.tradefed.build.BuildRetrievalError;
 import com.android.tradefed.config.OptionSetter.OptionFieldsForName;
 import com.android.tradefed.config.remote.ExtendedFile;
@@ -37,7 +37,6 @@ import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.IDisableable;
 import com.android.tradefed.util.MultiMap;
 import com.android.tradefed.util.ZipUtil;
-import com.android.tradefed.util.ZipUtil2;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
@@ -433,7 +432,7 @@ public class DynamicRemoteFileResolver {
                             FileUtil.createTempDir(
                                     FileUtil.getBaseName(downloadedFile.getName()),
                                     CurrentInvocation.getInfo(InvocationInfo.WORK_FOLDER));
-                    ZipUtil2.extractZip(downloadedFile, extractedDir);
+                    ZipUtil.extractZip(downloadedFile, extractedDir);
                     FileUtil.deleteFile(downloadedFile);
                     return extractedDir;
                 } else {

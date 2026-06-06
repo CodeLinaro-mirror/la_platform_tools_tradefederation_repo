@@ -23,7 +23,7 @@ import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.RunUtil;
-import com.android.tradefed.util.ZipUtil2;
+import com.android.tradefed.util.ZipUtil;
 
 import org.apache.commons.compress.archivers.zip.ZipFile;
 
@@ -142,7 +142,7 @@ public class CdmaDeviceFlasher extends FastbootDeviceFlasher {
     protected File extractSystemZip(IDeviceBuildInfo deviceBuild) throws IOException {
         File updateDir = FileUtil.createTempDir("CdmaDeviceFlasher");
         ZipFile updater = new ZipFile(deviceBuild.getDeviceImageFile().getAbsolutePath());
-        ZipUtil2.extractZip(updater, updateDir);
+        ZipUtil.extractZip(updater, updateDir);
         return updateDir;
     }
 

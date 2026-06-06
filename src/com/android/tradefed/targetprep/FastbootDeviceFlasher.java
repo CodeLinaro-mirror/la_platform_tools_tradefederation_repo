@@ -16,7 +16,7 @@
 
 package com.android.tradefed.targetprep;
 
-import com.android.annotations.VisibleForTesting;
+import com.google.common.annotations.VisibleForTesting;
 import com.android.tradefed.build.IDeviceBuildInfo;
 import com.android.tradefed.command.remote.DeviceDescriptor;
 import com.android.tradefed.config.GlobalConfiguration;
@@ -43,7 +43,7 @@ import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.FuseUtil;
 import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.RunUtil;
-import com.android.tradefed.util.ZipUtil2;
+import com.android.tradefed.util.ZipUtil;
 import com.android.tradefed.util.image.DeviceImageTracker;
 import com.android.tradefed.util.image.DeviceImageTracker.FileCacheTracker;
 import com.android.tradefed.util.image.IncrementalImageUtil;
@@ -69,6 +69,8 @@ import java.util.stream.Collectors;
 /** A class that relies on fastboot to flash an image on physical Android hardware. */
 public class FastbootDeviceFlasher implements IDeviceFlasher {
     public static final String BASEBAND_IMAGE_NAME = "radio";
+    private static final String SPARSE_FILE_ERROR = "Error reading sparse file";
+    private static final String PTS_FLASH_KNOWN_ISSUE_URL = "go/pts-flash-known-issue";
 
     private static final String FASTBOOT_VERSION = "fastboot_version";
     private static final int MAX_RETRY_ATTEMPTS = 3;
@@ -82,6 +84,8 @@ public class FastbootDeviceFlasher implements IDeviceFlasher {
             ImmutableSet.of("No space left on device", "failed to create temporary file");
     private static final Pattern BOOTLOADER_VERSION_ERROR =
             Pattern.compile("Checking\\s+'version-bootloader'\\s+FAILED");
+    private static final Pattern TRUSTY_VERSION_ERROR =
+            Pattern.compile("Checking\\s+'version-trusty'\\s+FAILED");
     private static final Pattern BASEBAND_VERSION_ERROR =
             Pattern.compile("Checking\\s+'version-baseband'\\s+FAILED");
 
@@ -222,7 +226,9 @@ public class FastbootDeviceFlasher implements IDeviceFlasher {
                 && shouldFlashSystem(mSystemBuildId, mSystemBuildFlavor, deviceBuild)) {
             try {
                 mIncrementalFlashing.updateDeviceWithNewFlow(
-                        deviceBuild.getBootloaderImageFile(), deviceBuild.getBasebandImageFile());
+                        deviceBuild.getBootloaderImageFile(),
+                        deviceBuild.getBasebandImageFile(),
+                        deviceBuild.getTrustyImageFile());
             } catch (TargetSetupError e) {
                 mIncrementalFlashing = null;
                 // In case of TargetSetupError for incremental flashing,
@@ -261,7 +267,7 @@ public class FastbootDeviceFlasher implements IDeviceFlasher {
         checkAndFlashSystem(device, mSystemBuildId, mSystemBuildFlavor, deviceBuild);
     }
 
-    private String[] buildFastbootCommand(String action, boolean skipReboot, String... args) {
+    protected String[] getFastbootCommandArgs(String action, boolean skipReboot, String... args) {
         List<String> cmdArgs = new ArrayList<>();
         boolean forceFlash = false;
         if ("flash".equals(action) || "update".equals(action) || "flashall".equals(action)) {
@@ -272,7 +278,6 @@ public class FastbootDeviceFlasher implements IDeviceFlasher {
             }
             cmdArgs.addAll(mFlashOptions);
         }
-
         // If the action is flash and the partition is bootloader or baseband, add --force to the
         // fastboot command to skip the version check.
         if ("flash".equals(action) && args.length >= 1) {
@@ -287,8 +292,7 @@ public class FastbootDeviceFlasher implements IDeviceFlasher {
             }
         }
         // If the action is flashall(system flash), add --force to the fastboot command to skip the
-        // version check
-        // for bootloader and baseband.
+        // version check for bootloader and baseband.
         if ("flashall".equals(action)
                 && (mSkipBootloaderVersionCheck || mSkipBasebandVersionCheck)) {
             CLog.d(
@@ -299,7 +303,13 @@ public class FastbootDeviceFlasher implements IDeviceFlasher {
         if (forceFlash) {
             cmdArgs.add(FORCE_FLASH_PARAM);
         }
+        return cmdArgs.toArray(new String[cmdArgs.size()]);
 
+    }
+
+    private String[] buildFastbootCommand(String action, boolean skipReboot, String... args) {
+        List<String> cmdArgs = new ArrayList<>();
+        cmdArgs.addAll(Arrays.asList(getFastbootCommandArgs(action, skipReboot, args)));
         cmdArgs.add(action);
         cmdArgs.addAll(Arrays.asList(args));
         return cmdArgs.toArray(new String[cmdArgs.size()]);
@@ -536,14 +546,16 @@ public class FastbootDeviceFlasher implements IDeviceFlasher {
     }
 
     /**
-     * Flashes the given bootloader image and reboots back into bootloader
+     * Flashes the given bootloader image.
      *
      * @param device the {@link ITestDevice} to flash
      * @param bootloaderImageFile the bootloader image {@link File}
+     * @param requireReboot whether to reboot after flashing
      * @throws DeviceNotAvailableException if device is not available
      * @throws TargetSetupError if failed to flash
      */
-    protected void flashBootloader(ITestDevice device, File bootloaderImageFile)
+    protected void flashBootloader(
+            ITestDevice device, File bootloaderImageFile, boolean requireReboot)
             throws DeviceNotAvailableException, TargetSetupError {
         // bootloader images are small, and flash quickly. so use the 'normal' timeout
         executeFastbootCmd(
@@ -553,7 +565,22 @@ public class FastbootDeviceFlasher implements IDeviceFlasher {
                         mShouldFlashRamdisk,
                         getBootPartitionName(),
                         bootloaderImageFile.getAbsolutePath()));
-        device.rebootIntoBootloader();
+        if (requireReboot) {
+            device.rebootIntoBootloader();
+        }
+    }
+
+    /**
+     * Flashes the given bootloader image and reboots back into bootloader
+     *
+     * @param device the {@link ITestDevice} to flash
+     * @param bootloaderImageFile the bootloader image {@link File}
+     * @throws DeviceNotAvailableException if device is not available
+     * @throws TargetSetupError if failed to flash
+     */
+    protected void flashBootloader(ITestDevice device, File bootloaderImageFile)
+            throws DeviceNotAvailableException, TargetSetupError {
+        flashBootloader(device, bootloaderImageFile, true);
     }
 
     /**
@@ -732,7 +759,7 @@ public class FastbootDeviceFlasher implements IDeviceFlasher {
         File userdataImg = null;
         try {
             try (ZipFile zip = new ZipFile(deviceBuild.getDeviceImageFile())) {
-                userdataImg = ZipUtil2.extractFileFromZip(zip, "userdata.img");
+                userdataImg = ZipUtil.extractFileFromZip(zip, "userdata.img");
             } catch (IOException ioe) {
                 throw new TargetSetupError("failed to extract userdata.img from image file", ioe,
                         device.getDeviceDescriptor());
@@ -858,7 +885,8 @@ public class FastbootDeviceFlasher implements IDeviceFlasher {
                 try {
                     mIncrementalFlashing.updateDevice(
                             deviceBuild.getBootloaderImageFile(),
-                            deviceBuild.getBasebandImageFile());
+                            deviceBuild.getBasebandImageFile(),
+                            deviceBuild.getTrustyImageFile());
                     shouldFlash = false;
                 } catch (TargetSetupError e) {
                     // In case of TargetSetupError for incremental flashing,
@@ -871,45 +899,66 @@ public class FastbootDeviceFlasher implements IDeviceFlasher {
                     }
                 }
             }
-            long startWait = System.currentTimeMillis();
-            if (shouldFlash && mIncrementalFlashing != null) {
-                // Take the permit in case of fallback from incremental
-                try (CloseableTraceScope waitFor =
-                        new CloseableTraceScope("wait_for_flashing_permit")) {
-                    // Only #flash is included in the critical section
-                    getHostOptions().takePermit(PermitLimitType.CONCURRENT_FLASHER);
-                    tookPermit = true;
-                    long queueTime = System.currentTimeMillis() - startWait;
-                    CLog.v(
-                            "Flashing permit obtained after %ds",
-                            TimeUnit.MILLISECONDS.toSeconds(queueTime));
-                    InvocationMetricLogger.addInvocationMetrics(
-                            InvocationMetricKey.FLASHING_PERMIT_LATENCY, queueTime);
+            int attempts = 0;
+            while (attempts < MAX_RETRY_ATTEMPTS) {
+                try {
+                    long startWait = System.currentTimeMillis();
+                    if (shouldFlash && mIncrementalFlashing != null && !tookPermit) {
+                        // Take the permit in case of fallback from incremental
+                        try (CloseableTraceScope waitFor =
+                                new CloseableTraceScope("wait_for_flashing_permit")) {
+                            // Only #flash is included in the critical section
+                            getHostOptions().takePermit(PermitLimitType.CONCURRENT_FLASHER);
+                            tookPermit = true;
+                            long queueTime = System.currentTimeMillis() - startWait;
+                            CLog.v(
+                                    "Flashing permit obtained after %ds",
+                                    TimeUnit.MILLISECONDS.toSeconds(queueTime));
+                            InvocationMetricLogger.addInvocationMetrics(
+                                    InvocationMetricKey.FLASHING_PERMIT_LATENCY, queueTime);
+                        }
+                    }
+                    if (shouldFlash) {
+                        if (deviceBuild.getDeviceImageFile().isDirectory()) {
+                            InvocationMetricLogger.addInvocationMetrics(
+                                    InvocationMetricKey.FLASHING_METHOD,
+                                    FlashingMethod.FASTBOOT_FLASH_ALL.toString());
+                            flashWithAll(device, deviceBuild);
+                        } else if (getHostOptions().shouldFlashWithFuseZip()
+                                && getFuseUtil().canMountZip()) {
+                            InvocationMetricLogger.addInvocationMetrics(
+                                    InvocationMetricKey.FLASHING_METHOD,
+                                    FlashingMethod.FASTBOOT_FLASH_ALL_FUSE_ZIP.toString());
+                            flashWithFuseZip(device, deviceBuild);
+                        } else {
+                            InvocationMetricLogger.addInvocationMetrics(
+                                    InvocationMetricKey.FLASHING_METHOD,
+                                    FlashingMethod.FASTBOOT_UPDATE.toString());
+                            flashWithUpdateCommand(device, deviceBuild);
+                        }
+                    }
+                    flashRamdiskIfNeeded(device, deviceBuild);
+                    // only transfer last fastboot command status over to system flash status after
+                    // having flashing the system partitions
+                    mSystemFlashStatus = mFbCmdStatus;
+                    break;
+                } catch (TargetSetupError e) {
+                    attempts++;
+                    if (e.getMessage() != null && e.getMessage().contains(SPARSE_FILE_ERROR)) {
+                        if (attempts < MAX_RETRY_ATTEMPTS) {
+                            CLog.w(
+                                    "Detected '%s', retrying. Attempt %d/%d",
+                                    SPARSE_FILE_ERROR, attempts, MAX_RETRY_ATTEMPTS);
+                            getRunUtil().sleep(RETRY_SLEEP);
+                            continue;
+                        }
+                        CLog.e(
+                                "Flashing failed due to a known issue: %s. See %s.",
+                                SPARSE_FILE_ERROR, PTS_FLASH_KNOWN_ISSUE_URL);
+                    }
+                    throw e;
                 }
             }
-            if (shouldFlash) {
-                if (deviceBuild.getDeviceImageFile().isDirectory()) {
-                    InvocationMetricLogger.addInvocationMetrics(
-                            InvocationMetricKey.FLASHING_METHOD,
-                            FlashingMethod.FASTBOOT_FLASH_ALL.toString());
-                    flashWithAll(device, deviceBuild);
-                } else if (getHostOptions().shouldFlashWithFuseZip()
-                        && getFuseUtil().canMountZip()) {
-                    InvocationMetricLogger.addInvocationMetrics(
-                            InvocationMetricKey.FLASHING_METHOD,
-                            FlashingMethod.FASTBOOT_FLASH_ALL_FUSE_ZIP.toString());
-                    flashWithFuseZip(device, deviceBuild);
-                } else {
-                    InvocationMetricLogger.addInvocationMetrics(
-                            InvocationMetricKey.FLASHING_METHOD,
-                            FlashingMethod.FASTBOOT_UPDATE.toString());
-                    flashWithUpdateCommand(device, deviceBuild);
-                }
-            }
-            flashRamdiskIfNeeded(device, deviceBuild);
-            // only transfer last fastboot command status over to system flash status after having
-            // flashing the system partitions
-            mSystemFlashStatus = mFbCmdStatus;
         } finally {
             // if system flash status is still null here, an exception has happened
             if (mSystemFlashStatus == null) {
@@ -1056,12 +1105,14 @@ public class FastbootDeviceFlasher implements IDeviceFlasher {
             CLog.v("Executing short fastboot command 'getvar %s'", versionQuery);
             CommandResult result = device.executeFastbootCommand("getvar", versionQuery);
             boolean skipBootloaderVersionCheck = false; // Doesn't apply to "getvar"
+            boolean skipTrustyVersionCheck = false; // Doesn't apply to "getvar"
             boolean skipBasebandVersionCheck = false; // Doesn't apply to "getvar"
             String queryOutput =
                     internalHandleFastbootResult(
                             device,
                             result,
                             skipBootloaderVersionCheck,
+                            skipTrustyVersionCheck,
                             skipBasebandVersionCheck,
                             false,
                             "getvar",
@@ -1197,6 +1248,7 @@ public class FastbootDeviceFlasher implements IDeviceFlasher {
                             device,
                             result,
                             mSkipBootloaderVersionCheck,
+                            shouldSkipTrustyVersionCheck(),
                             mSkipBasebandVersionCheck,
                             mSkipFastbootFailedMessage,
                             cmdArgs);
@@ -1209,14 +1261,22 @@ public class FastbootDeviceFlasher implements IDeviceFlasher {
     }
 
     public static boolean stderrContainsFailed(
-            String stderr, boolean skipBootloaderVersionCheck, boolean skipBasebandVersionCheck) {
+            String stderr,
+            boolean skipBootloaderVersionCheck,
+            boolean skipTrustyVersionCheck,
+            boolean skipBasebandVersionCheck) {
         return stderrContainsFailed(
-                stderr, skipBootloaderVersionCheck, skipBasebandVersionCheck, false);
+                stderr,
+                skipBootloaderVersionCheck,
+                skipTrustyVersionCheck,
+                skipBasebandVersionCheck,
+                false);
     }
 
     public static boolean stderrContainsFailed(
             String stderr,
             boolean skipBootloaderVersionCheck,
+            boolean skipTrustyVersionCheck,
             boolean skipBasebandVersionCheck,
             boolean skipFastbootFailedMessage) {
         if (skipFastbootFailedMessage) {
@@ -1225,6 +1285,10 @@ public class FastbootDeviceFlasher implements IDeviceFlasher {
         if (skipBootloaderVersionCheck) {
             CLog.d("Ignore bootloader version check failures");
             stderr = BOOTLOADER_VERSION_ERROR.matcher(stderr).replaceAll("");
+        }
+        if (skipTrustyVersionCheck) {
+            CLog.d("Ignore trusty version check failures");
+            stderr = TRUSTY_VERSION_ERROR.matcher(stderr).replaceAll("");
         }
         if (skipBasebandVersionCheck) {
             CLog.d("Ignore baseband version check failures");
@@ -1237,6 +1301,7 @@ public class FastbootDeviceFlasher implements IDeviceFlasher {
             ITestDevice device,
             CommandResult result,
             boolean skipBootloaderVersionCheck,
+            boolean skipTrustyVersionCheck,
             boolean skipBasebandVersionCheck,
             boolean skipFastbootFailedMessage,
             String... cmdArgs)
@@ -1263,6 +1328,7 @@ public class FastbootDeviceFlasher implements IDeviceFlasher {
                 && stderrContainsFailed(
                         result.getStderr(),
                         skipBootloaderVersionCheck,
+                        skipTrustyVersionCheck,
                         skipBasebandVersionCheck,
                         skipFastbootFailedMessage)) {
             // if output contains "FAILED", just override to failure
@@ -1271,6 +1337,16 @@ public class FastbootDeviceFlasher implements IDeviceFlasher {
         if (status != CommandStatus.SUCCESS) {
             if (errorIdentifier == null) {
                 errorIdentifier = DeviceErrorIdentifier.ERROR_AFTER_FLASHING;
+            }
+            try {
+                CLog.w(
+                        "Fastboot command %s failed. Dumping dmesg from device %s.",
+                        cmdArgs[0], device.getSerialNumber());
+                CommandResult dmesgResult = device.executeFastbootCommand("getvar", "dmesg");
+                CLog.w("fastboot getvar dmesg stdout: %s", dmesgResult.getStdout());
+                CLog.w("fastboot getvar dmesg stderr: %s", dmesgResult.getStderr());
+            } catch (DeviceNotAvailableException e) {
+                CLog.w("Could not get dmesg from %s: %s", device.getSerialNumber(), e.getMessage());
             }
             throw new TargetSetupError(
                     String.format(
@@ -1384,6 +1460,11 @@ public class FastbootDeviceFlasher implements IDeviceFlasher {
         mSkipBootloaderVersionCheck = skipBootloaderVersionCheck;
     }
 
+    protected void setSkipTrustyVersionCheck(boolean skipTrustyVersionCheck) {
+        // A hook for open source access (DeviceFlashPreparer). No-op by default. Overridden by
+        // child classes.
+    }
+
     protected void setSkipBasebandVersionCheck(boolean skipBasebandVersionCheck) {
         mSkipBasebandVersionCheck = skipBasebandVersionCheck;
     }
@@ -1406,5 +1487,9 @@ public class FastbootDeviceFlasher implements IDeviceFlasher {
 
     public boolean shouldCheckBasebandVersionAfterFlash() {
         return mCheckBasebandVersionAfterFlash;
+    }
+
+    public boolean shouldSkipTrustyVersionCheck() {
+        return false;
     }
 }

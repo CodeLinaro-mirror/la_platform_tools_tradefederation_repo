@@ -18,7 +18,7 @@ package com.android.tradefed.targetprep;
 import static com.android.tradefed.targetprep.UserHelper.RUN_TESTS_AS_USER_KEY;
 import static com.android.tradefed.targetprep.VisibleBackgroundUserPreparer.INSTALL_TEST_APK_FOR_ALL_USERS;
 
-import com.android.annotations.VisibleForTesting;
+import com.google.common.annotations.VisibleForTesting;
 import com.android.tradefed.build.IBuildInfo;
 import com.android.tradefed.build.IDeviceBuildInfo;
 import com.android.tradefed.config.Option;
@@ -59,6 +59,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -75,6 +76,13 @@ import java.util.stream.Stream;
 @OptionClass(alias = "tests-zip-app")
 public class TestAppInstallSetup extends BaseTargetPreparer
         implements IAbiReceiver, IDiscoverDependencies, IIncrementalSetup {
+
+    /**
+     * The key for a {@link TestInformation} property that contains a comma-separated list of
+     * package names of installed APKs. This is used to communicate the list of installed packages
+     * to other preparers, such as {@link RunOnSecondaryUserTargetPreparer}.
+     */
+    public static final String INSTALLED_PACKAGES_KEY = "INSTALLED_PACKAGES_KEY";
 
     /** The mode the apk should be install in. */
     private enum InstallMode {
@@ -94,6 +102,16 @@ public class TestAppInstallSetup extends BaseTargetPreparer
             "INSTALL_FAILED_CONFLICTING_PROVIDER";
     private static final Pattern CONFLICTING_PROVIDER_PATTERN =
         Pattern.compile("is already used by (?<packageName>[A-Za-z0-9\\.]+)");
+
+    // An error message that occurs when the install type is incompatible with some other
+    // installation flags supplied for the operation; or other circumstances such as trying to
+    // upgrade a system app via an Incremental or instant app install. When this occurs, the package
+    // is removed from the device so that installation can continue like normal.
+    private static final String INSTALL_FAILED_SESSION_INVALID = "INSTALL_FAILED_SESSION_INVALID";
+    private static final Pattern REPLACE_FULL_WITH_INSTANT_PATTERN =
+            Pattern.compile(
+                    "Can't replace full app with instant app: (?<packageName>[A-Za-z0-9\\.]+) for"
+                        + " user");
 
     @VisibleForTesting static final String TEST_FILE_NAME_OPTION = "test-file-name";
 
@@ -221,7 +239,13 @@ public class TestAppInstallSetup extends BaseTargetPreparer
 
     private IAbi mAbi = null;
     private Integer mUserId = null;
+    private Integer mSetterUserId = null;
+
+    @Option(
+            name = "grant-permissions",
+            description = "Whether or not to auto-grant all requested permissions")
     private Boolean mGrantPermission = null;
+
     // TODO: b/367468564 - Remove this flag once we have fixed the tests so that installation
     // for the system user is no longer required when conducting tests for
     // the secondary_user_on_secondary_display user type.
@@ -270,6 +294,27 @@ public class TestAppInstallSetup extends BaseTargetPreparer
         mSplitApkFileNames.clear();
     }
 
+    /**
+     * Transformation of the APK names to be installed.
+     *
+     * @param transformer A {@link Function} to transform the APK names.
+     */
+    public void transformTestFileNames(Function<String, String> transformer) {
+        if (!mTestFiles.isEmpty()) {
+            List<File> transformed = new ArrayList<>();
+            for (File apk : mTestFiles) {
+                String name = apk.getName();
+                String transformedName = transformer.apply(name);
+                if (!name.equals(transformedName)) {
+                    transformed.add(new File(transformedName));
+                } else {
+                    transformed.add(apk);
+                }
+            }
+            mTestFiles = transformed;
+        }
+    }
+
     /** Returns a copy of the list of specified test apk names. */
     public List<File> getTestsFileName() {
         return mTestFiles;
@@ -284,7 +329,7 @@ public class TestAppInstallSetup extends BaseTargetPreparer
      * If the apk should be installed for a particular user, sets the id of the user to install for.
      */
     public void setUserId(int userId) {
-        mUserId = userId;
+        mSetterUserId = userId;
     }
 
     /** If a userId is provided, grantPermission can be set for the apk installation. */
@@ -357,6 +402,8 @@ public class TestAppInstallSetup extends BaseTargetPreparer
     public void setUp(TestInformation testInfo)
             throws TargetSetupError, BuildError, DeviceNotAvailableException {
         mTestInfo = testInfo;
+        // Always reset tracked user
+        mUserId = null;
         if (mTestFiles.isEmpty() && mSplitApkFileNames.isEmpty()) {
             CLog.i("No test apps to install, skipping");
             return;
@@ -400,8 +447,9 @@ public class TestAppInstallSetup extends BaseTargetPreparer
                 mInstallArgs.add("--instant");
             }
         }
-
-        if (mUserId == null && testInfo.properties().get(RUN_TESTS_AS_USER_KEY) != null) {
+        if (mSetterUserId != null) {
+            mUserId = mSetterUserId;
+        } else if (testInfo.properties().get(RUN_TESTS_AS_USER_KEY) != null) {
             mUserId = Integer.parseInt(testInfo.properties().get(RUN_TESTS_AS_USER_KEY));
             if (!testInfo.getDevice().getUserInfos().containsKey(mUserId)) {
                 CLog.w("User requested: %s doesn't exist on device. Ignoring it.", mUserId);
@@ -446,6 +494,20 @@ public class TestAppInstallSetup extends BaseTargetPreparer
                     apkNames.stream().map(a -> new File(a)).collect(Collectors.toList());
             Map<File, String> appFilesAndPackages = resolveApkFiles(testInfo, apkFileNames);
             installer(testInfo, appFilesAndPackages);
+        }
+
+        // Record the package names of all installed APKs. This allows other preparers to know
+        // which packages to make available for other users.
+        for (String packageName : mPackagesInstalled) {
+            String currentPackages = testInfo.properties().get(INSTALLED_PACKAGES_KEY);
+            if (currentPackages == null) {
+                currentPackages = "";
+            }
+            if (!currentPackages.isEmpty()) {
+                currentPackages += ",";
+            }
+            currentPackages += packageName;
+            testInfo.properties().put(INSTALLED_PACKAGES_KEY, currentPackages);
         }
     }
 
@@ -572,7 +634,7 @@ public class TestAppInstallSetup extends BaseTargetPreparer
         String result = installPackage(testDevice, apkFiles);
 
         if (result != null) {
-            if (result.startsWith(INSTALL_FAILED_UPDATE_INCOMPATIBLE)) {
+            if (result.contains(INSTALL_FAILED_UPDATE_INCOMPATIBLE)) {
                 // Try to uninstall package and reinstall.
                 uninstallPackage(testDevice, packageName);
                 result = installPackage(testDevice, apkFiles);
@@ -580,9 +642,21 @@ public class TestAppInstallSetup extends BaseTargetPreparer
         }
 
         if (result != null) {
-            if (result.startsWith(INSTALL_FAILED_CONFLICTING_PROVIDER)) {
+            if (result.contains(INSTALL_FAILED_CONFLICTING_PROVIDER)) {
                 // Try to uninstall the conflicting package and reinstall this package.
                 Matcher matcher = CONFLICTING_PROVIDER_PATTERN.matcher(result);
+                if (matcher.find()) {
+                    String oldPackageName = matcher.group("packageName");
+                    uninstallPackage(testDevice, oldPackageName);
+                    result = installPackage(testDevice, apkFiles);
+                }
+            }
+        }
+
+        if (result != null) {
+            if (result.contains(INSTALL_FAILED_SESSION_INVALID)) {
+                // Try to uninstall the package in full mode and reinstall in instant mode.
+                Matcher matcher =  REPLACE_FULL_WITH_INSTANT_PATTERN.matcher(result);
                 if (matcher.find()) {
                     String oldPackageName = matcher.group("packageName");
                     uninstallPackage(testDevice, oldPackageName);

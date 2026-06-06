@@ -57,7 +57,7 @@ public class NativeBenchmarkTestTest {
 
     @Before
     public void setUp() {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         mBenchmark = new NativeBenchmarkTest();
 

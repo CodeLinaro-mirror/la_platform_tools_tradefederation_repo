@@ -46,7 +46,7 @@ public class RootTargetPreparerTest {
 
     @Before
     public void setUp() {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         mRootTargetPreparer = new RootTargetPreparer();
 

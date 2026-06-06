@@ -43,7 +43,7 @@ public class TestTimeoutEnforcerTest {
 
     @Before
     public void setUp() {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         mEnforcer = new TestTimeoutEnforcer(500L, TimeUnit.MILLISECONDS, mListener);
     }

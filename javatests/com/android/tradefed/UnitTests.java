@@ -34,6 +34,7 @@ import com.android.tradefed.build.content.ArtifactDetailsTest;
 import com.android.tradefed.build.content.ContentAnalysisResultsTest;
 import com.android.tradefed.build.content.DeviceImagePartitionTest;
 import com.android.tradefed.build.content.DeviceMerkleTreeTest;
+import com.android.tradefed.build.content.ImageContentAnalyzerTest;
 import com.android.tradefed.build.content.TestContentAnalyzerTest;
 import com.android.tradefed.cache.MerkleTreeTest;
 import com.android.tradefed.cache.UploadManifestTest;
@@ -94,12 +95,15 @@ import com.android.tradefed.device.DeviceSelectionOptionsTest;
 import com.android.tradefed.device.DeviceStateMonitorTest;
 import com.android.tradefed.device.DumpsysPackageReceiverTest;
 import com.android.tradefed.device.FastbootHelperTest;
+import com.android.tradefed.device.HsumHelperTest;
 import com.android.tradefed.device.LocalAndroidVirtualDeviceTest;
 import com.android.tradefed.device.ManagedDeviceListTest;
 import com.android.tradefed.device.ManagedTestDeviceFactoryTest;
 import com.android.tradefed.device.NativeDeviceTest;
 import com.android.tradefed.device.RemoteAndroidDeviceTest;
 import com.android.tradefed.device.TestDeviceTest;
+import com.android.tradefed.device.UserInfoTest;
+import com.android.tradefed.device.UserSwitcherTest;
 import com.android.tradefed.device.WaitDeviceRecoveryTest;
 import com.android.tradefed.device.WifiCommandUtilTest;
 import com.android.tradefed.device.WifiHelperTest;
@@ -111,7 +115,6 @@ import com.android.tradefed.device.cloud.GceSshTunnelMonitorTest;
 import com.android.tradefed.device.cloud.NestedRemoteDeviceTest;
 import com.android.tradefed.device.cloud.OxygenUtilTest;
 import com.android.tradefed.device.cloud.RemoteAndroidVirtualDeviceTest;
-import com.android.tradefed.device.cloud.RemoteFileUtilTest;
 import com.android.tradefed.device.connection.AdbSshConnectionTest;
 import com.android.tradefed.device.connection.AdbTcpConnectionTest;
 import com.android.tradefed.device.contentprovider.ContentProviderHandlerTest;
@@ -147,6 +150,7 @@ import com.android.tradefed.device.metric.PerfettoFilePullerCollectorTest;
 import com.android.tradefed.device.metric.PerfettoPullerMetricCollectorTest;
 import com.android.tradefed.device.metric.RebootReasonCollectorTest;
 import com.android.tradefed.device.metric.RuntimeRestartCollectorTest;
+import com.android.tradefed.device.metric.ScreenRecordOnFailureCollectorTest;
 import com.android.tradefed.device.metric.ScreenshotOnFailureCollectorTest;
 import com.android.tradefed.device.metric.ShowmapPullerMetricCollectorTest;
 import com.android.tradefed.device.metric.TraceCmdCollectorTest;
@@ -208,6 +212,8 @@ import com.android.tradefed.postprocessor.PerfettoTracePostProcessorTest;
 import com.android.tradefed.postprocessor.StatsdBeforeAfterGaugeMetricPostProcessorTest;
 import com.android.tradefed.postprocessor.StatsdEventMetricPostProcessorTest;
 import com.android.tradefed.postprocessor.StatsdGenericPostProcessorTest;
+import com.android.tradefed.postprocessor.util.PerfettoV2MetricConverterUtilTest;
+import com.android.tradefed.postprocessor.util.PerfettoV2ToDimensionalMetricConverterTest;
 import com.android.tradefed.result.ATestFileSystemLogSaverTest;
 import com.android.tradefed.result.BugreportCollectorTest;
 import com.android.tradefed.result.CollectingTestListenerTest;
@@ -278,9 +284,14 @@ import com.android.tradefed.suite.checker.baseline.SettingsBaselineSetterTest;
 import com.android.tradefed.targetprep.AllTestAppsInstallSetupTest;
 import com.android.tradefed.targetprep.AoaTargetPreparerTest;
 import com.android.tradefed.targetprep.AppSetupTest;
+import com.android.tradefed.targetprep.BaseSwitchUserTargetPreparerTest;
+import com.android.tradefed.targetprep.BaseSystemTestEnvPreparerTest;
 import com.android.tradefed.targetprep.BaseTargetPreparerTest;
+import com.android.tradefed.targetprep.CompatTargetPreparerTest;
 import com.android.tradefed.targetprep.CompileBootImageWithSpeedTargetPreparerTest;
 import com.android.tradefed.targetprep.CreateUserPreparerTest;
+import com.android.tradefed.targetprep.CrosDutTopologyPreparerTest;
+import com.android.tradefed.targetprep.CrosLsNexusPreparerTest;
 import com.android.tradefed.targetprep.DefaultTestsZipInstallerTest;
 import com.android.tradefed.targetprep.DeviceActionTargetPreparerTest;
 import com.android.tradefed.targetprep.DeviceFlashPreparerTest;
@@ -288,6 +299,7 @@ import com.android.tradefed.targetprep.DeviceOwnerTargetPreparerTest;
 import com.android.tradefed.targetprep.DeviceSetupTest;
 import com.android.tradefed.targetprep.DeviceStorageFillerTest;
 import com.android.tradefed.targetprep.DeviceStringPusherTest;
+import com.android.tradefed.targetprep.DexMetadataExtractorTest;
 import com.android.tradefed.targetprep.DisableSELinuxTargetPreparerTest;
 import com.android.tradefed.targetprep.DynamicSystemPreparerTest;
 import com.android.tradefed.targetprep.FastbootCommandPreparerTest;
@@ -317,6 +329,7 @@ import com.android.tradefed.targetprep.RunCommandTargetPreparerTest;
 import com.android.tradefed.targetprep.RunHostCommandTargetPreparerTest;
 import com.android.tradefed.targetprep.RunHostScriptTargetPreparerTest;
 import com.android.tradefed.targetprep.RunOnCloneProfileTargetPreparerTest;
+import com.android.tradefed.targetprep.RunOnPccSandboxTargetPreparerTest;
 import com.android.tradefed.targetprep.RunOnPrivateProfileTargetPreparerTest;
 import com.android.tradefed.targetprep.RunOnSdkSandboxTargetPreparerTest;
 import com.android.tradefed.targetprep.RunOnSecondaryUserTargetPreparerTest;
@@ -392,6 +405,7 @@ import com.android.tradefed.testtype.rust.RustTestBaseTest;
 import com.android.tradefed.testtype.rust.RustTestResultParserTest;
 import com.android.tradefed.testtype.suite.AtestRunnerTest;
 import com.android.tradefed.testtype.suite.BaseTestSuiteTest;
+import com.android.tradefed.testtype.suite.ExecutionPlanSuiteRunnerTest;
 import com.android.tradefed.testtype.suite.GranularRetriableTestWrapperTest;
 import com.android.tradefed.testtype.suite.ITestSuiteIntegrationTest;
 import com.android.tradefed.testtype.suite.ITestSuiteMultiTest;
@@ -418,10 +432,14 @@ import com.android.tradefed.testtype.suite.module.MaxSdkModuleControllerTest;
 import com.android.tradefed.testtype.suite.module.MinApiLevelModuleControllerTest;
 import com.android.tradefed.testtype.suite.module.NativeBridgeModuleControllerTest;
 import com.android.tradefed.testtype.suite.module.PackageInstalledModuleControllerTest;
+import com.android.tradefed.testtype.suite.module.SdkLibraryPresentModuleControllerTest;
 import com.android.tradefed.testtype.suite.module.ShippingApiLevelModuleControllerTest;
+import com.android.tradefed.testtype.suite.module.SkipSystemDriverANGLEModuleControllerTest;
+import com.android.tradefed.testtype.suite.params.CompatHandlerTest;
 import com.android.tradefed.testtype.suite.params.InstantAppHandlerTest;
 import com.android.tradefed.testtype.suite.params.MainlineModuleHandlerTest;
 import com.android.tradefed.testtype.suite.params.ModuleParametersHelperTest;
+import com.android.tradefed.testtype.suite.params.RunOnPccSandboxHandlerTest;
 import com.android.tradefed.testtype.suite.params.RunOnSdkSandboxHandlerTest;
 import com.android.tradefed.testtype.suite.params.SecondaryUserHandlerTest;
 import com.android.tradefed.testtype.suite.params.SecondaryUserOnSecondaryDisplayHandlerTest;
@@ -436,6 +454,7 @@ import com.android.tradefed.util.AbiFormatterTest;
 import com.android.tradefed.util.AbiUtilsTest;
 import com.android.tradefed.util.AdbRootElevatorTest;
 import com.android.tradefed.util.AppVersionFetcherTest;
+import com.android.tradefed.util.ArgUtilTest;
 import com.android.tradefed.util.ArrayUtilTest;
 import com.android.tradefed.util.BluetoothUtilsTest;
 import com.android.tradefed.util.BugreportTest;
@@ -476,11 +495,13 @@ import com.android.tradefed.util.PsParserTest;
 import com.android.tradefed.util.PythonVirtualenvHelperTest;
 import com.android.tradefed.util.QuotationAwareTokenizerTest;
 import com.android.tradefed.util.RegexTrieTest;
+import com.android.tradefed.util.RemoteFileUtilTest;
 import com.android.tradefed.util.RemoteZipTest;
 import com.android.tradefed.util.RequestUtilTest;
 import com.android.tradefed.util.ResourceUtilTest;
 import com.android.tradefed.util.RestApiHelperTest;
 import com.android.tradefed.util.RunUtilTest;
+import com.android.tradefed.util.SdkVersionUtilTest;
 import com.android.tradefed.util.SearchArtifactUtilTest;
 import com.android.tradefed.util.SerializationUtilTest;
 import com.android.tradefed.util.ShellOutputReceiverStreamTest;
@@ -505,6 +526,7 @@ import com.android.tradefed.util.VersionParserTest;
 import com.android.tradefed.util.ZipUtil2Test;
 import com.android.tradefed.util.ZipUtilTest;
 import com.android.tradefed.util.executor.ParallelDeviceExecutorTest;
+import com.android.tradefed.util.gcs.GCSFileDownloaderBaseTest;
 import com.android.tradefed.util.hostmetric.AbstractHostMonitorTest;
 import com.android.tradefed.util.hostmetric.HeapHostMonitorTest;
 import com.android.tradefed.util.image.DeviceImageTrackerTest;
@@ -523,6 +545,26 @@ import com.android.tradefed.util.testmapping.TestMappingTest;
 import com.android.tradefed.util.zip.CentralDirectoryInfoTest;
 import com.android.tradefed.util.zip.MergedZipEntryCollectionTest;
 
+import com.google.android.tradefed.build.AndroidBuildArtifactHelperTest;
+import com.google.android.tradefed.build.AndroidBuildDownloaderTest;
+import com.google.android.tradefed.build.CtsDeviceLaunchControlProviderTest;
+import com.google.android.tradefed.build.CtsLaunchControlProviderTest;
+import com.google.android.tradefed.build.DeviceLaunchControlProviderTest;
+import com.google.android.tradefed.build.LCUtilTest;
+import com.google.android.tradefed.build.LaunchControlProviderTest;
+import com.google.android.tradefed.build.RemoteBuildInfoTest;
+import com.google.android.tradefed.build.SsoClientHttpHelperTest;
+import com.google.android.tradefed.build.TfLaunchControlProviderTest;
+import com.google.android.tradefed.build.content.LastBuildInfoTest;
+import com.google.android.tradefed.config.remote.AndroidBuildRemoteFileResolverTest;
+import com.google.android.tradefed.result.AndroidBuildApiLogSaverTest;
+import com.google.android.tradefed.result.CoverageMetadataCollectorTest;
+import com.google.android.tradefed.result.teststorage.ConverterV3V4Test;
+import com.google.android.tradefed.result.teststorage.LogAssociationTest;
+import com.google.android.tradefed.result.teststorage.MetricFileUtilTest;
+import com.google.android.tradefed.result.teststorage.MetricUtilsTest;
+import com.google.android.tradefed.result.teststorage.ResultReporterTest;
+
 import org.junit.runner.RunWith;
 import org.junit.runners.Suite;
 import org.junit.runners.Suite.SuiteClasses;
@@ -535,10 +577,21 @@ import org.junit.runners.Suite.SuiteClasses;
  */
 @RunWith(Suite.class)
 @SuiteClasses({
-    // Auth
+    AndroidBuildDownloaderTest.class,
+    CtsDeviceLaunchControlProviderTest.class,
+    CtsLaunchControlProviderTest.class,
+    DeviceLaunchControlProviderTest.class,
+    LaunchControlProviderTest.class,
+    LCUtilTest.class,
+    RemoteBuildInfoTest.class,
+    SsoClientHttpHelperTest.class,
+    TfLaunchControlProviderTest.class,
+    LastBuildInfoTest.class,
+    AndroidBuildRemoteFileResolverTest.class,
     ServiceAccountKeyCredentialFactoryTest.class,
 
     // build
+    AndroidBuildArtifactHelperTest.class,
     AppDeviceBuildInfoTest.class,
     BootstrapBuildProviderTest.class,
     BuildInfoTest.class,
@@ -560,6 +613,7 @@ import org.junit.runners.Suite.SuiteClasses;
     ContentAnalysisResultsTest.class,
     DeviceImagePartitionTest.class,
     DeviceMerkleTreeTest.class,
+    ImageContentAnalyzerTest.class,
     TestContentAnalyzerTest.class,
 
     // cache
@@ -644,6 +698,7 @@ import org.junit.runners.Suite.SuiteClasses;
     DeviceStateMonitorTest.class,
     DumpsysPackageReceiverTest.class,
     FastbootHelperTest.class,
+    HsumHelperTest.class,
     LocalAndroidVirtualDeviceTest.class,
     ManagedDeviceListTest.class,
     ManagedTestDeviceFactoryTest.class,
@@ -652,6 +707,8 @@ import org.junit.runners.Suite.SuiteClasses;
     PropertyChangerTest.class,
     TargetFileUtilsTest.class,
     TestDeviceTest.class,
+    UserInfoTest.class,
+    UserSwitcherTest.class,
     WaitDeviceRecoveryTest.class,
     WifiHelperTest.class,
     WifiCommandUtilTest.class,
@@ -665,7 +722,6 @@ import org.junit.runners.Suite.SuiteClasses;
     NestedRemoteDeviceTest.class,
     OxygenUtilTest.class,
     RemoteAndroidVirtualDeviceTest.class,
-    RemoteFileUtilTest.class,
 
     // device.connection
     AdbSshConnectionTest.class,
@@ -711,6 +767,7 @@ import org.junit.runners.Suite.SuiteClasses;
     PerfettoPullerMetricCollectorTest.class,
     RebootReasonCollectorTest.class,
     RuntimeRestartCollectorTest.class,
+    ScreenRecordOnFailureCollectorTest.class,
     ScreenshotOnFailureCollectorTest.class,
     ShowmapPullerMetricCollectorTest.class,
     TraceCmdCollectorTest.class,
@@ -796,12 +853,19 @@ import org.junit.runners.Suite.SuiteClasses;
     StatsdEventMetricPostProcessorTest.class,
     StatsdGenericPostProcessorTest.class,
 
+    // postprocessor.util
+    PerfettoV2ToDimensionalMetricConverterTest.class,
+    PerfettoV2MetricConverterUtilTest.class,
+
     // result
+    AndroidBuildApiLogSaverTest.class,
     ATestFileSystemLogSaverTest.class,
     BugreportCollectorTest.class,
     CollectingTestListenerTest.class,
     ConsoleResultReporterTest.class,
     CountingTestResultListenerTest.class,
+    CoverageMetadataCollectorTest.class,
+    ConverterV3V4Test.class,
     DeviceFileReporterTest.class,
     FailureDescriptionTest.class,
     FileSystemLogSaverTest.class,
@@ -852,6 +916,12 @@ import org.junit.runners.Suite.SuiteClasses;
     FormattedGeneratorReporterTest.class,
     XmlSuiteResultFormatterTest.class,
 
+    // result.teststorage
+    LogAssociationTest.class,
+    MetricFileUtilTest.class,
+    MetricUtilsTest.class,
+    ResultReporterTest.class,
+
     // retry
     BaseRetryDecisionTest.class,
     ResultAggregatorTest.class,
@@ -861,8 +931,13 @@ import org.junit.runners.Suite.SuiteClasses;
     AoaTargetPreparerTest.class,
     AppSetupTest.class,
     BaseTargetPreparerTest.class,
+    BaseSwitchUserTargetPreparerTest.class,
+    BaseSystemTestEnvPreparerTest.class,
+    CompatTargetPreparerTest.class,
     CompileBootImageWithSpeedTargetPreparerTest.class,
     CreateUserPreparerTest.class,
+    CrosLsNexusPreparerTest.class,
+    CrosDutTopologyPreparerTest.class,
     DefaultTestsZipInstallerTest.class,
     DeviceActionTargetPreparerTest.class,
     DeviceFlashPreparerTest.class,
@@ -870,6 +945,7 @@ import org.junit.runners.Suite.SuiteClasses;
     DeviceSetupTest.class,
     DeviceStorageFillerTest.class,
     DeviceStringPusherTest.class,
+    DexMetadataExtractorTest.class,
     DisableSELinuxTargetPreparerTest.class,
     DynamicSystemPreparerTest.class,
     FastbootCommandPreparerTest.class,
@@ -899,6 +975,7 @@ import org.junit.runners.Suite.SuiteClasses;
     RunHostScriptTargetPreparerTest.class,
     RunOnCloneProfileTargetPreparerTest.class,
     RunOnPrivateProfileTargetPreparerTest.class,
+    RunOnPccSandboxTargetPreparerTest.class,
     RunOnSdkSandboxTargetPreparerTest.class,
     RunOnSecondaryUserTargetPreparerTest.class,
     RunOnSystemUserTargetPreparerTest.class,
@@ -1030,6 +1107,7 @@ import org.junit.runners.Suite.SuiteClasses;
     // testtype/suite
     AtestRunnerTest.class,
     BaseTestSuiteTest.class,
+    ExecutionPlanSuiteRunnerTest.class,
     GranularRetriableTestWrapperTest.class,
     ITestSuiteIntegrationTest.class,
     ITestSuiteMultiTest.class,
@@ -1058,13 +1136,17 @@ import org.junit.runners.Suite.SuiteClasses;
     MinApiLevelModuleControllerTest.class,
     NativeBridgeModuleControllerTest.class,
     PackageInstalledModuleControllerTest.class,
+    SdkLibraryPresentModuleControllerTest.class,
     ShippingApiLevelModuleControllerTest.class,
+    SkipSystemDriverANGLEModuleControllerTest.class,
 
     // testtype/suite/params
+    CompatHandlerTest.class,
     InstantAppHandlerTest.class,
     MainlineModuleHandlerTest.class,
     ModuleParametersHelperTest.class,
     RunOnSdkSandboxHandlerTest.class,
+    RunOnPccSandboxHandlerTest.class,
     RunOnSecondaryUserParameterHandlerTest.class,
     RunOnWorkProfileParameterHandlerTest.class,
     SecondaryUserHandlerTest.class,
@@ -1082,6 +1164,7 @@ import org.junit.runners.Suite.SuiteClasses;
     AbiUtilsTest.class,
     AdbRootElevatorTest.class,
     AppVersionFetcherTest.class,
+    ArgUtilTest.class,
     ArrayUtilTest.class,
     BluetoothUtilsTest.class,
     BugreportTest.class,
@@ -1102,6 +1185,7 @@ import org.junit.runners.Suite.SuiteClasses;
     FixedByteArrayOutputStreamTest.class,
     FuseUtilTest.class,
     GceRemoteCmdFormatterTest.class,
+    GCSFileDownloaderBaseTest.class,
     GCSFileDownloaderTest.class,
     GoogleApiClientUtilTest.class,
     HprofAllocSiteParserTest.class,
@@ -1123,11 +1207,13 @@ import org.junit.runners.Suite.SuiteClasses;
     PythonVirtualenvHelperTest.class,
     QuotationAwareTokenizerTest.class,
     RegexTrieTest.class,
+    RemoteFileUtilTest.class,
     RemoteZipTest.class,
     ResourceUtilTest.class,
     RestApiHelperTest.class,
     RequestUtilTest.class,
     RunUtilTest.class,
+    SdkVersionUtilTest.class,
     SearchArtifactUtilTest.class,
     SerializationUtilTest.class,
     ShellOutputReceiverStreamTest.class,
@@ -1185,6 +1271,8 @@ import org.junit.runners.Suite.SuiteClasses;
     // util/testmapping
     TestInfoTest.class,
     TestMappingTest.class,
+
+    // isolation
 
     // monitoring
     LabResourceDeviceMonitorTest.class,

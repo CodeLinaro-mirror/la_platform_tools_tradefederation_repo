@@ -15,17 +15,19 @@
  */
 package com.android.tradefed.build;
 
+import com.android.tradefed.log.LogUtil.CLog;
+
 import java.io.File;
 import java.io.IOException;
 import java.util.List;
 
 /**
- * A wrapper class that provides {@link FileDownloadCache} facilities while implementing the
- * {@link IFileDownloader} interface.
- * <p/>
- * Useful for cases where you want to abstract the use of the cache from callers.
+ * A wrapper class that provides {@link FileDownloadCache} facilities while implementing the {@link
+ * IFileDownloader} interface.
+ *
+ * <p>Useful for cases where you want to abstract the use of the cache from callers.
  */
-public class FileDownloadCacheWrapper implements IFileDownloader {
+public class FileDownloadCacheWrapper implements IFileDownloader, AutoCloseable {
 
     private final FileDownloadCache mCache;
     private final IFileDownloader mDelegateDownloader;
@@ -33,6 +35,17 @@ public class FileDownloadCacheWrapper implements IFileDownloader {
     public FileDownloadCacheWrapper(File cacheDir, IFileDownloader delegateDownloader) {
         mCache = FileDownloadCacheFactory.getInstance().getCache(cacheDir);
         mDelegateDownloader = delegateDownloader;
+    }
+
+    @Override
+    public void close() {
+        if (mDelegateDownloader instanceof AutoCloseable) {
+            try {
+                ((AutoCloseable) mDelegateDownloader).close();
+            } catch (Exception e) {
+                CLog.e(e);
+            }
+        }
     }
 
     /**

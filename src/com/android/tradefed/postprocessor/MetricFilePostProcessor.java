@@ -15,9 +15,10 @@
  */
 package com.android.tradefed.postprocessor;
 
-import com.android.annotations.VisibleForTesting;
+import com.google.common.annotations.VisibleForTesting;
 import com.android.tradefed.config.Option;
 import com.android.tradefed.config.OptionClass;
+import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.metrics.proto.MetricMeasurement.Metric;
 import com.android.tradefed.metrics.proto.MetricMeasurement.Metric.Builder;
 import com.android.tradefed.result.FileInputStreamSource;
@@ -26,22 +27,24 @@ import com.android.tradefed.result.LogDataType;
 import com.android.tradefed.result.LogFile;
 import com.android.tradefed.result.TestDescription;
 import com.android.tradefed.util.MetricUtility;
+import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.proto.TfMetricProtoUtil;
-
 import java.io.File;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 /**
  * Used for uploading the metrics log file collected during the test and run level.
  *
- * Use "aggregate-similar-tests" option to aggregate similar tests metrics at the test run level
- * and write it to a log file. Tests differ only by the iteration number or with the same name
- * are considered similar tests.
+ * <p>Use "aggregate-similar-tests" option to aggregate similar tests metrics at the test run level
+ * and write it to a log file. Tests differ only by the iteration number or with the same name are
+ * considered similar tests.
  *
- * This will have access to only raw metrics.
+ * <p>This will have access to only raw metrics.
  */
 @OptionClass(alias = "metric-file-post-processor")
 public class MetricFilePostProcessor extends BasePostProcessor {
@@ -49,30 +52,44 @@ public class MetricFilePostProcessor extends BasePostProcessor {
     private static final String AGGREGATE_TEST_SUFFIX = "_aggregate_test_metrics";
     private static final String AGGREGATE_RUN_SUFFIX = "_aggregate_run_metrics";
 
-    @Option(name = "enable-per-test-log", description = "Set this flag to false to disable"
-            + " writing the per test metrics to a file.")
-    private boolean mIsPerTestLogEnabled= true;
+    @Option(
+            name = "enable-per-test-log",
+            description =
+                    "Set this flag to false to disable"
+                            + " writing the per test metrics to a file.")
+    private boolean mIsPerTestLogEnabled = true;
 
-    @Option(name = "enable-run-log", description = "Set this flag to false to disable"
-            + " writing the run metrics to a file.")
-    private boolean mIsRunLogEnabled= true;
+    @Option(
+            name = "enable-run-log",
+            description =
+                    "Set this flag to false to disable" + " writing the run metrics to a file.")
+    private boolean mIsRunLogEnabled = true;
 
-    @Option(name = "aggregate-similar-tests", description = "To aggregate the metrics from test"
-            + " cases which differ only by iteration number or having the same test name."
-            + " Used only in context with the microbenchmark test runner. Set this flag to false"
-            + " to disable aggregating the metrics.")
-    private boolean mAggregateSimilarTests= false;
+    @Option(
+            name = "aggregate-similar-tests",
+            description =
+                    "To aggregate the metrics from test cases which differ only by iteration number"
+                            + " or having the same test name. Used only in context with the"
+                            + " microbenchmark test runner. Set this flag to false to disable"
+                            + " aggregating the metrics.")
+    private boolean mAggregateSimilarTests = false;
 
-    @Option(name = "aggregate-run-metrics", description = "Aggregate run metrics which has more"
-            + " than one value.")
-    private boolean mAggregateRunMetrics= false;
+    @Option(
+            name = "aggregate-run-metrics",
+            description = "Aggregate run metrics which has more" + " than one value.")
+    private boolean mAggregateRunMetrics = false;
 
-    @Option(name = "test-iteration-separator", description = "Separator used in between the test"
-            + " class name and the iteration number.")
+    @Option(
+            name = "test-iteration-separator",
+            description =
+                    "Separator used in between the test" + " class name and the iteration number.")
     private String mTestIterationSeparator = "$";
 
-    @Option(name = "report-percentiles", description = "Additional percentiles of each metric to"
-            + " report in integers in the 0 - 100 range. Can be repeated.")
+    @Option(
+            name = "report-percentiles",
+            description =
+                    "Additional percentiles of each metric to"
+                            + " report in integers in the 0 - 100 range. Can be repeated.")
     private Set<Integer> mPercentiles = new HashSet<>();
 
     @Option(
@@ -82,10 +99,26 @@ public class MetricFilePostProcessor extends BasePostProcessor {
                             + " test metrics and aggregated metrics.")
     private Set<String> mStrictIncludeRegEx = new HashSet<>();
 
-    private MetricUtility mMetricUtil = new MetricUtility();
+    @Option(
+            name = "metrics-stats-using-passed-iterations-count",
+            description =
+                    "A set of regular expressions for metrics that should use passed test"
+                        + " iterations for stats calculation. If set, only matched metrics will use"
+                        + " passed iterations, and the rest will use metric count.")
+    private Set<String> mMetricsStatsForPassedIterations = new HashSet<>();
 
-    public MetricFilePostProcessor() {
-    }
+    @Option(
+            name = "aggregate-dimensional-metrics",
+            description =
+                    "Aggregate dimensional metrics from Crystalball metric report files into count"
+                            + " metrics.")
+    private boolean mAggregateDimensionalMetrics = false;
+
+    private MetricUtility mMetricUtil = new MetricUtility();
+    private List<MetricUtility.DimensionalIterationData> mStoredDimensionalMetrics =
+            new ArrayList<>();
+
+    public MetricFilePostProcessor() {}
 
     @VisibleForTesting
     public MetricFilePostProcessor(MetricUtility metricUtil) {
@@ -98,10 +131,22 @@ public class MetricFilePostProcessor extends BasePostProcessor {
             HashMap<String, Metric> testMetrics,
             Map<String, LogFile> testLogs) {
 
+        boolean testFailed = isTestFailed();
+
         // Store the test metric and use it for aggregation later at the end of
         // test run.
         if (mAggregateSimilarTests) {
-            mMetricUtil.storeTestMetrics(testDescription, testMetrics);
+            mMetricUtil.storeTestMetrics(testDescription, testMetrics, testFailed);
+        }
+
+        if (mAggregateDimensionalMetrics) {
+            for (LogFile logFile : testLogs.values()) {
+                if (LogDataType.CB_METRICS_REPORT_FILE.equals(logFile.getType())) {
+                    mStoredDimensionalMetrics.add(
+                            new MetricUtility.DimensionalIterationData(
+                                    logFile, !testFailed, testDescription));
+                }
+            }
         }
 
         // Write test metric to a file and log it.
@@ -140,15 +185,44 @@ public class MetricFilePostProcessor extends BasePostProcessor {
 
         // Aggregate similar tests metric at the run level, write it to results file and upload it.
         if (mAggregateSimilarTests) {
-            File aggregateTestResultsFile = mMetricUtil
-                    .aggregateStoredTestMetricsAndWriteToFile(getRunName() + AGGREGATE_TEST_SUFFIX);
+            File aggregateTestResultsFile =
+                    mMetricUtil.aggregateStoredTestMetricsAndWriteToFile(
+                            getRunName() + AGGREGATE_TEST_SUFFIX);
             if (aggregateTestResultsFile != null) {
-                try (InputStreamSource source = new FileInputStreamSource(aggregateTestResultsFile,
-                        true)) {
-                    testLog(aggregateTestResultsFile.getName(), LogDataType.CB_METRICS_FILE,
+                try (InputStreamSource source =
+                        new FileInputStreamSource(aggregateTestResultsFile, true)) {
+                    testLog(
+                            aggregateTestResultsFile.getName(),
+                            LogDataType.CB_METRICS_FILE,
                             source);
                 }
             }
+        }
+
+        if (mAggregateDimensionalMetrics && !mStoredDimensionalMetrics.isEmpty()) {
+            CLog.i(
+                    "Starting dimensional metrics aggregation for %d report files.",
+                    mStoredDimensionalMetrics.size());
+            File aggregatedReportFile =
+                    mMetricUtil.aggregateDimensionalMetricsAndWriteToFile(
+                            mStoredDimensionalMetrics, mPercentiles, mTestIterationSeparator);
+            if (aggregatedReportFile != null) {
+                CLog.i(
+                        "Dimensional metrics aggregation complete. Uploading report: %s",
+                        aggregatedReportFile.getAbsolutePath());
+                try (InputStreamSource source =
+                        new FileInputStreamSource(aggregatedReportFile, true)) {
+                    testLog(
+                            "metrics_report_aggregated",
+                            LogDataType.CB_METRICS_REPORT_FILE,
+                            source);
+                } finally {
+                    FileUtil.deleteFile(aggregatedReportFile);
+                }
+            } else {
+                CLog.w("Aggregated dimensional metrics report was not generated.");
+            }
+            mStoredDimensionalMetrics.clear();
         }
         return new HashMap<String, Builder>();
     }
@@ -160,14 +234,10 @@ public class MetricFilePostProcessor extends BasePostProcessor {
      * @param testId
      */
     public void writeMetricFile(Map<String, Metric> metrics, String testId) {
-        Map<String, String> compatibleMetrics = TfMetricProtoUtil
-                .compatibleConvert(metrics);
-        File metricFile = mMetricUtil.writeResultsToFile(testId, testId,
-                compatibleMetrics,
-                null);
+        Map<String, String> compatibleMetrics = TfMetricProtoUtil.compatibleConvert(metrics);
+        File metricFile = mMetricUtil.writeResultsToFile(testId, testId, compatibleMetrics, null);
         if (metricFile != null) {
-            try (InputStreamSource source = new FileInputStreamSource(metricFile,
-                    true)) {
+            try (InputStreamSource source = new FileInputStreamSource(metricFile, true)) {
                 testLog(metricFile.getName(), LogDataType.CB_METRICS_FILE, source);
             }
         }
@@ -178,5 +248,6 @@ public class MetricFilePostProcessor extends BasePostProcessor {
         mMetricUtil.setPercentiles(mPercentiles);
         mMetricUtil.setIterationSeparator(mTestIterationSeparator);
         mMetricUtil.buildMetricFilterPatterns(mStrictIncludeRegEx);
+        mMetricUtil.setMetricsUseForTestIterations(mMetricsStatsForPassedIterations);
     }
 }

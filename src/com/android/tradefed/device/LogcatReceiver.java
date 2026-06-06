@@ -89,6 +89,11 @@ public class LogcatReceiver implements ILogcatReceiver {
     }
 
     @Override
+    public InputStreamSource getLogcatData(int maxBytes, long startTime) {
+        return mReceiver.getData(maxBytes, startTime);
+    }
+
+    @Override
     public void clear() {
         mReceiver.clear();
     }

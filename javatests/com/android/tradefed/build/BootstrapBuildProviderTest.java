@@ -48,7 +48,7 @@ public class BootstrapBuildProviderTest {
 
     @Before
     public void setUp() {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         mProvider =
                 new BootstrapBuildProvider() {

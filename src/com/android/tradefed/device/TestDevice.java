@@ -43,11 +43,12 @@ import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.KeyguardControllerState;
+import com.android.tradefed.util.QuotationAwareTokenizer;
 import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.ShellOutputReceiverStream;
 import com.android.tradefed.util.StreamUtil;
 import com.android.tradefed.util.TimeUtil;
-import com.android.tradefed.util.ZipUtil2;
+import com.android.tradefed.util.ZipUtil;
 
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Strings;
@@ -164,6 +165,9 @@ public class TestDevice extends NativeDevice {
     /** Time given to a file to be dumped on device side */
     private static final long DUMPHEAP_TIME = 5000L;
 
+    /** Shell command to get aconfig flags. */
+    private static final String DUMP_DEVICE_ACONFIG_FLAGS_CMD = "device_config list";
+
     /** Timeout in minutes for the package installation */
     static final long INSTALL_TIMEOUT_MINUTES = 4;
     /** Max timeout to output for package installation */
@@ -176,6 +180,13 @@ public class TestDevice extends NativeDevice {
 
     /** Contains a set of Microdroid instances running in this TestDevice, and their resources. */
     private Map<Process, MicrodroidTracker> mStartedMicrodroids = new HashMap<>();
+
+    /**
+     * Tracks secondary users started on background displays during the test invocation. Maps userId
+     * -> displayId so they can be automatically restarted across device reboots (e.g. during module
+     * retries with REBOOT_ISOLATED).
+     */
+    private Map<Integer, Integer> mVisibleBackgroundUsers = new LinkedHashMap<>();
 
     private static final String TEST_ROOT = "/data/local/tmp/virt/tradefed/";
     private static final String VIRT_APEX = "/apex/com.android.virt/";
@@ -232,6 +243,110 @@ public class TestDevice extends NativeDevice {
             return false;
         }
         return hasFeature("android.software.app_enumeration");
+    }
+
+    /**
+     * Core implementation of package installation, with retries around {@link
+     * IDevice#installPackage(String, boolean, String...)}
+     *
+     * @param packageFile
+     * @param reinstall
+     * @param extraArgs
+     * @param maxTimeoutMs
+     * @return the response from the installation
+     * @throws DeviceNotAvailableException
+     */
+    private String adbInternalInstallPackage(
+            final File packageFile,
+            final boolean reinstall,
+            final List<String> extraArgs,
+            long maxTimeoutMs)
+            throws DeviceNotAvailableException {
+        long startTime = System.currentTimeMillis();
+        File tmpAPKFile = null;
+        try {
+            List<String> adbCmd = new ArrayList<>();
+            adbCmd.add("install");
+            if (packageFile.getName().endsWith(APEX_SUFFIX)) {
+                adbCmd.add(APEX_ARG);
+            }
+
+            if (reinstall) {
+                adbCmd.add("-r");
+            }
+            for (String arg : extraArgs) {
+                String[] commandArgs = QuotationAwareTokenizer.tokenizeLine(arg, false);
+                adbCmd.addAll(Arrays.asList(commandArgs));
+            }
+
+            if (packageFile.getName().endsWith(".tmp")) {
+                tmpAPKFile = FileUtil.createTempFile("tmpapkfile", ".apk");
+                boolean success = packageFile.renameTo(tmpAPKFile);
+                if (success) {
+                    adbCmd.add(tmpAPKFile.getAbsolutePath());
+                } else {
+                    throw new DeviceNotAvailableException(
+                            String.format(
+                                    "Failed to convert .tmp file to .apk file: %s",
+                                    packageFile.getAbsolutePath()),
+                            getSerialNumber());
+                }
+            } else {
+                adbCmd.add(packageFile.getAbsolutePath());
+            }
+            final String[] response = new String[1];
+            DeviceAction installAction =
+                    new DeviceAction() {
+                        @Override
+                        public boolean run() throws InstallException {
+                            try {
+                                CommandResult res =
+                                        executeAdbV2Command(
+                                                maxTimeoutMs,
+                                                new HashMap<>(),
+                                                adbCmd.toArray(new String[0]));
+                                response[0] = handleInstallationResult(res);
+                            } catch (DeviceNotAvailableException e) {
+                                response[0] = e.getMessage();
+                            }
+                            return response[0] == null;
+                        }
+                    };
+            CLog.v(
+                    "Installing package file %s with args %s on %s",
+                    packageFile.getAbsolutePath(), extraArgs.toString(), getSerialNumber());
+            performDeviceAction(
+                    String.format("install %s", packageFile.getAbsolutePath()),
+                    installAction,
+                    MAX_RETRY_ATTEMPTS);
+            List<File> packageFiles = new ArrayList<>();
+            packageFiles.add(packageFile);
+            allowLegacyStorageForApps(packageFiles);
+            return response[0];
+        } catch (IOException e) {
+            CLog.e("Faild to create temp apk file: %s", packageFile.getAbsolutePath());
+            return e.getMessage();
+        } finally {
+            InvocationMetricLogger.addInvocationMetrics(
+                    InvocationMetricKey.PACKAGE_INSTALL_COUNT, 1);
+            InvocationMetricLogger.addInvocationMetrics(
+                    InvocationMetricKey.PACKAGE_INSTALL_TIME,
+                    System.currentTimeMillis() - startTime);
+            FileUtil.deleteFile(tmpAPKFile);
+        }
+    }
+
+    private String handleInstallationResult(CommandResult res) {
+        if (res.getStatus() == CommandStatus.SUCCESS) {
+            return null;
+        }
+        // For ADB client side error it show in stderr
+        if (res.getStderr() != null) {
+            return res.getStderr();
+        }
+
+        // For device side error eg.INSTALL_FAILED_ALREADY_EXISTS it will show in stdout.
+        return res.getStdout();
     }
 
     /**
@@ -328,10 +443,10 @@ public class TestDevice extends NativeDevice {
             }
             try (ZipFile zip = new ZipFile(bugreportzFile)) {
                 // We get the main_entry.txt that contains the bugreport name.
-                mainEntry = ZipUtil2.extractFileFromZip(zip, "main_entry.txt");
+                mainEntry = ZipUtil.extractFileFromZip(zip, "main_entry.txt");
                 String bugreportName = FileUtil.readStringFromFile(mainEntry).trim();
                 CLog.d("bugreport name: '%s'", bugreportName);
-                File bugreport = ZipUtil2.extractFileFromZip(zip, bugreportName);
+                File bugreport = ZipUtil.extractFileFromZip(zip, bugreportName);
                 return new FileInputStreamSource(bugreport, true);
             }
         } catch (IOException e) {
@@ -350,18 +465,15 @@ public class TestDevice extends NativeDevice {
     /** {@inheritDoc} */
     @Override
     public boolean logBugreport(String dataName, ITestLogger listener) {
-        InputStreamSource bugreport = null;
-        LogDataType type = null;
-        try {
-            bugreport = getBugreportz();
-            type = LogDataType.BUGREPORTZ;
+        try (InputStreamSource bugreport = getBugreportz()) {
             // log what we managed to capture.
             if (bugreport != null && bugreport.size() > 0L) {
-                listener.testLog(dataName, type, bugreport);
+                listener.testLog(dataName, LogDataType.BUGREPORTZ, bugreport);
                 return true;
             }
-        } finally {
-            StreamUtil.cancel(bugreport);
+        }
+        try (InputStreamSource source = getLogcatDump()) {
+            listener.testLog(dataName + "_logcat", LogDataType.LOGCAT, source);
         }
         CLog.d(
                 "logBugreport() was not successful in collecting and logging the bugreport "
@@ -451,6 +563,7 @@ public class TestDevice extends NativeDevice {
                 CLog.e(
                         "Something went went wrong during bugreportz collection: '%s'",
                         res.getStdout());
+                getDetailLogInfoForBugreportFailed();
                 FileUtil.deleteFile(zipFile);
                 return null;
             }
@@ -481,6 +594,23 @@ public class TestDevice extends NativeDevice {
         }
     }
 
+    private void getDetailLogInfoForBugreportFailed() {
+        if (getDeviceState() == TestDeviceState.NOT_AVAILABLE) {
+            CLog.w("Device %s is currently not avliable");
+        }
+        CLog.w("Device %s is currently on status: %s", getSerialNumber(), getDeviceState());
+        try {
+            CommandResult res =
+                    executeShellV2Command(
+                            "dumpsys usb", BUGREPORT_TIMEOUT, TimeUnit.MILLISECONDS, 0);
+            CLog.w(
+                    "USB connection info between host and device %s: %s",
+                    getSerialNumber(), res.getStdout());
+        } catch (DeviceNotAvailableException e) {
+            CLog.e("Failed to get usb informaciton for device %s. ", getSerialNumber());
+        }
+    }
+
     /**
      * {@inheritDoc}
      */
@@ -493,7 +623,8 @@ public class TestDevice extends NativeDevice {
         if (runtimePermissionSupported) {
             args.add("-g");
         }
-        return internalInstallPackage(packageFile, reinstall, args);
+        return adbInternalInstallPackage(
+                packageFile, reinstall, args, TimeUnit.MINUTES.toMillis(INSTALL_TIMEOUT_MINUTES));
     }
 
     /**
@@ -507,7 +638,8 @@ public class TestDevice extends NativeDevice {
         if (grantPermissions) {
             args.add("-g");
         }
-        return internalInstallPackage(packageFile, reinstall, args);
+        return adbInternalInstallPackage(
+                packageFile, reinstall, args, TimeUnit.MINUTES.toMillis(INSTALL_TIMEOUT_MINUTES));
     }
 
     /**
@@ -524,7 +656,8 @@ public class TestDevice extends NativeDevice {
         }
         args.add("--user");
         args.add(Integer.toString(userId));
-        return internalInstallPackage(packageFile, reinstall, args);
+        return adbInternalInstallPackage(
+                packageFile, reinstall, args, TimeUnit.MINUTES.toMillis(INSTALL_TIMEOUT_MINUTES));
     }
 
     /**
@@ -541,7 +674,8 @@ public class TestDevice extends NativeDevice {
         }
         args.add("--user");
         args.add(Integer.toString(userId));
-        return internalInstallPackage(packageFile, reinstall, args);
+        return adbInternalInstallPackage(
+                packageFile, reinstall, args, TimeUnit.MINUTES.toMillis(INSTALL_TIMEOUT_MINUTES));
     }
 
     /** {@inheritDoc} */
@@ -579,6 +713,54 @@ public class TestDevice extends NativeDevice {
                     DeviceErrorIdentifier.APK_INSTALLATION_FAILED);
         }
         return true;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public String adbInstallPackage(
+            final File packageFile, final boolean reinstall, final String... extraArgs)
+            throws DeviceNotAvailableException {
+        boolean runtimePermissionSupported = isRuntimePermissionSupported();
+        List<String> args = new ArrayList<>(Arrays.asList(extraArgs));
+        // grant all permissions by default if feature is supported
+        if (runtimePermissionSupported) {
+            args.add("-g");
+        }
+        return adbInternalInstallPackage(
+                packageFile, reinstall, args, TimeUnit.MINUTES.toMillis(INSTALL_TIMEOUT_MINUTES));
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public String adbInstallPackage(
+            final File packageFile,
+            final boolean reinstall,
+            long maxTimeout,
+            TimeUnit maxTimeUnit,
+            final String... extraArgs)
+            throws DeviceNotAvailableException {
+        boolean runtimePermissionSupported = isRuntimePermissionSupported();
+        List<String> args = new ArrayList<>(Arrays.asList(extraArgs));
+        // grant all permissions by default if feature is supported
+        if (runtimePermissionSupported) {
+            args.add("-g");
+        }
+        return adbInternalInstallPackage(
+                packageFile, reinstall, args, maxTimeUnit.toMillis(maxTimeout));
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public String adbInstallPackage(
+            File packageFile, boolean reinstall, boolean grantPermissions, String... extraArgs)
+            throws DeviceNotAvailableException {
+        ensureRuntimePermissionSupported();
+        List<String> args = new ArrayList<>(Arrays.asList(extraArgs));
+        if (grantPermissions) {
+            args.add("-g");
+        }
+        return adbInternalInstallPackage(
+                packageFile, reinstall, args, TimeUnit.MINUTES.toMillis(INSTALL_TIMEOUT_MINUTES));
     }
 
     /**
@@ -877,8 +1059,7 @@ public class TestDevice extends NativeDevice {
             // Return an error in the buffer
             CLog.e("Error: device reported error for screenshot:");
             CLog.e("stdout: %s\nstderr: %s", result.getStdout(), result.getStderr());
-            return new ByteArrayInputStreamSource(
-                    "Error: device reported null for screenshot.".getBytes());
+            return new ByteArrayInputStreamSource("".getBytes());
         }
         try {
             File tmpScreenshot = pullFile(tmpDevicePath);
@@ -895,8 +1076,7 @@ public class TestDevice extends NativeDevice {
         } finally {
             deleteFile(tmpDevicePath);
         }
-        return new ByteArrayInputStreamSource(
-                "Error: device reported null for screenshot.".getBytes());
+        return new ByteArrayInputStreamSource("".getBytes());
     }
 
     @VisibleForTesting
@@ -1030,8 +1210,7 @@ public class TestDevice extends NativeDevice {
         // store compressed image in memory, and let callers write to persistent storage
         // use initial buffer size of 128K
         byte[] imageData = null;
-        ByteArrayOutputStream imageOut = new ByteArrayOutputStream(128*1024);
-        try {
+        try (ByteArrayOutputStream imageOut = new ByteArrayOutputStream(128 * 1024)) {
             if (ImageIO.write(image, format, imageOut)) {
                 imageData = imageOut.toByteArray();
             } else {
@@ -1041,7 +1220,6 @@ public class TestDevice extends NativeDevice {
             CLog.e("Failed to compress screenshot to png");
             CLog.e(e);
         }
-        StreamUtil.close(imageOut);
         return imageData;
     }
 
@@ -1241,7 +1419,6 @@ public class TestDevice extends NativeDevice {
                     CLog.v("framework reboot: can't detect framework running");
                     return false;
                 }
-                notifyRebootStarted();
                 String command = "svc power reboot";
                 String mode = rebootMode.formatRebootCommand(reason);
                 if (mode != null && !mode.isEmpty()) {
@@ -1253,8 +1430,6 @@ public class TestDevice extends NativeDevice {
                     CLog.e(
                             "Reboot was called too early: stdout: %s.\nstderr: %s.",
                             result.getStdout(), result.getStderr());
-                    // notify of this reboot end, since reboot will be retried again at later stage.
-                    notifyRebootEnded();
                     return false;
                 }
             } catch (DeviceUnresponsiveException due) {
@@ -1297,6 +1472,22 @@ public class TestDevice extends NativeDevice {
     @Override
     public Set<String> getInstalledPackageNames() throws DeviceNotAvailableException {
         return getInstalledPackageNames(null, null);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public Set<String> getSystemSdkLibraries() throws DeviceNotAvailableException {
+        Set<String> libraries = new HashSet<>();
+        String output = executeShellCommand("pm list libraries");
+        if (output != null) {
+            for (String line : output.split("\n")) {
+                line = line.trim();
+                if (line.startsWith("library:")) {
+                    libraries.add(line.substring("library:".length()));
+                }
+            }
+        }
+        return libraries;
     }
 
     // TODO: convert this to use DumpPkgAction
@@ -1734,15 +1925,52 @@ public class TestDevice extends NativeDevice {
         }
     }
 
+    /** {@inheritDoc} */
+    @Override
+    public int getRemainingCreatableUserCount(String userType) throws DeviceNotAvailableException {
+        if (!doesApiLevelHaveNoMaxUsersLimit()) {
+            // Without the flag, this command won't work. But we can adopt the same crude estimation
+            // that CTS tests were using before this was introduced, to preserve pre-flag behaviour.
+            return getMaxNumberOfUsersSupported() - listUsers().size();
+        }
+        String command = "pm get-remaining-user-count --user-type " + userType;
+        String commandOutput = executeShellCommand(command);
+        try {
+            return Integer.parseInt(commandOutput.substring(commandOutput.lastIndexOf(" ")).trim());
+        } catch (NumberFormatException e) {
+            CLog.e("Failed to parse result: %s", commandOutput);
+        }
+        return 0;
+    }
+
     /**
      * {@inheritDoc}
      */
     @Override
+    @Deprecated
     public int getMaxNumberOfUsersSupported() throws DeviceNotAvailableException {
+        return getMaxNumberOfUsersSupported(null);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public int getMaxNumberOfUsersSupported(@Nullable String userType)
+            throws DeviceNotAvailableException {
         String command = "pm get-max-users";
+        if (userType != null) {
+            if (doesApiLevelHaveNoMaxUsersLimit()) {
+                command += " --user-type " + userType;
+            }
+            // Note that, if the device doesn't reach this api level, the user-type parameter won't
+            // work. But we can still crudely estimate the max in such a case by reporting what
+            // (back then) was the overall max, and subtracting off 1 for the system user, below.
+            // This preserves the old parameterless getMaxNumberOfUsersSupported() behaviour.
+        }
         String commandOutput = executeShellCommand(command);
         try {
-            return Integer.parseInt(commandOutput.substring(commandOutput.lastIndexOf(" ")).trim());
+            return Integer.parseInt(commandOutput.substring(commandOutput.lastIndexOf(" ")).trim())
+                    // if flag is off on new builds, -1 for the system user.
+                    + (userType != null && !doesApiLevelHaveNoMaxUsersLimit() ? -1 : 0);
         } catch (NumberFormatException e) {
             CLog.e("Failed to parse result: %s", commandOutput);
         }
@@ -1763,9 +1991,8 @@ public class TestDevice extends NativeDevice {
         return 0;
     }
 
-    /**
-     * {@inheritDoc}
-     */
+    /** {@inheritDoc} */
+    // Remember that this only refers to whether multiple *switchable* users are supported.
     @Override
     public boolean isMultiUserSupported() throws DeviceNotAvailableException {
         checkApiLevelAgainstNextRelease("get-max-running-users", 28);
@@ -1783,6 +2010,7 @@ public class TestDevice extends NativeDevice {
                 return false;
             }
         }
+        // old API version
         return getMaxNumberOfUsersSupported() > 1;
     }
 
@@ -1870,6 +2098,7 @@ public class TestDevice extends NativeDevice {
             CLog.e("Failed to remove user %d on device %s: %s", userId, getSerialNumber(), output);
             return false;
         }
+        mVisibleBackgroundUsers.remove(userId);
         return true;
     }
 
@@ -1906,6 +2135,17 @@ public class TestDevice extends NativeDevice {
     }
 
     @Override
+    public void postBootSetup() throws DeviceNotAvailableException {
+        super.postBootSetup();
+        for (Map.Entry<Integer, Integer> entry : mVisibleBackgroundUsers.entrySet()) {
+            CLog.d(
+                    "Restarting visible background user %d on display %d after reboot",
+                    entry.getKey(), entry.getValue());
+            startVisibleBackgroundUser(entry.getKey(), entry.getValue(), /* waitFlag= */ true);
+        }
+    }
+
+    @Override
     public boolean startVisibleBackgroundUser(int userId, int displayId, boolean waitFlag)
             throws DeviceNotAvailableException {
         checkApiLevelAgainstNextRelease("startVisibleBackgroundUser", 34);
@@ -1920,7 +2160,11 @@ public class TestDevice extends NativeDevice {
                     "Command  '" + cmd + "' failed: " + res,
                     DeviceErrorIdentifier.SHELL_COMMAND_ERROR);
         }
-        return res.getStdout().trim().startsWith("Success");
+        boolean success = res.getStdout().trim().startsWith("Success");
+        if (success) {
+            mVisibleBackgroundUsers.put(userId, displayId);
+        }
+        return success;
     }
 
     /**
@@ -1968,6 +2212,7 @@ public class TestDevice extends NativeDevice {
             CLog.w("User Id: %s is still running after the stop-user command.", userId);
             return false;
         }
+        mVisibleBackgroundUsers.remove(userId);
         return true;
     }
 
@@ -2044,6 +2289,30 @@ public class TestDevice extends NativeDevice {
 
         return executeShellV2CommandThatReturnsBoolean(
                 "cmd user is-user-visible --display %d %d", displayId, userId);
+    }
+
+    @Override
+    public int getUserVisibleOnDisplay(int displayId) throws DeviceNotAvailableException {
+        checkApiLevelAgainstNextRelease("getUserVisibleOnDisplay", 34);
+
+        if (!isVisibleBackgroundUsersSupported()) {
+            CLog.e("Visible background users are not supported on this device");
+            return INVALID_USER_ID;
+        }
+
+        // Note: Utilize this car specific cmd for now only because this cmd is not in Core and we
+        // need to accommodate Automotive OEMs adopting past releases.
+        // TODO(b/443148169): Move this cmd to Core so that future releases can stop relying on car
+        // specifc cmd.
+        String command = String.format("cmd car_service get-user-by-display %d", displayId);
+        String commandOutput = executeShellCommand(command);
+        try {
+            int visibleUserId = Integer.parseInt(commandOutput.trim());
+            return visibleUserId;
+        } catch (NumberFormatException e) {
+            CLog.e("Failed to parse result: %s", commandOutput);
+        }
+        return INVALID_USER_ID;
     }
 
     private Matcher findUserInfo(String pmListUsersOutput) {
@@ -2147,22 +2416,28 @@ public class TestDevice extends NativeDevice {
 
         resetContentProviderSetup();
         long initialTime = getHostCurrentTime();
-        String output = executeShellCommand(switchCommand);
+        long timeoutDeadline = initialTime + timeout;
+        CommandResult res = executeShellV2Command(switchCommand);
+        boolean commandErr = !CommandStatus.SUCCESS.equals(res.getStatus());
         boolean success = userId == getCurrentUser();
-
-        while (!success && (getHostCurrentTime() - initialTime <= timeout)) {
+        while (!commandErr && !success && (getHostCurrentTime() <= timeoutDeadline)) {
             // retry
             RunUtil.getDefault().sleep(getCheckNewUserSleep());
-            output = executeShellCommand(String.format(switchCommand));
+            res = executeShellV2Command(switchCommand);
+            commandErr = !CommandStatus.SUCCESS.equals(res.getStatus());
             success = userId == getCurrentUser();
         }
 
+        if (commandErr) {
+            CLog.e("Faild to switch user due to error: %s", res.getStderr());
+            return false;
+        }
         CLog.d("switchUser took %d ms", getHostCurrentTime() - initialTime);
         if (success) {
             prePostBootSetup();
             return true;
         } else {
-            CLog.e("User did not switch in the given %d timeout: %s", timeout, output);
+            CLog.e("User did not switch in the given %d timeout: %s", timeout, res.getStdout());
             return false;
         }
     }
@@ -2389,6 +2664,7 @@ public class TestDevice extends NativeDevice {
     @Override
     public void postInvocationTearDown(Throwable exception) {
         mFirstBootloaderReboot = false;
+        mVisibleBackgroundUsers.clear();
         super.postInvocationTearDown(exception);
         // If wifi was installed and it's a real device, attempt to clean it.
         if (mWasWifiHelperInstalled) {
@@ -2731,7 +3007,7 @@ public class TestDevice extends NativeDevice {
      * @param protectedVm true if microdroid is intended to run on protected VM.
      * @return returns true if the preconditions are satisfied, false otherwise.
      */
-    public boolean supportsMicrodroid(boolean protectedVm) throws Exception {
+    public boolean supportsMicrodroid(boolean protectedVm) throws DeviceNotAvailableException {
         CommandResult result = executeShellV2Command("getprop ro.product.cpu.abi");
         if (result.getStatus() != CommandStatus.SUCCESS) {
             return false;
@@ -2798,7 +3074,7 @@ public class TestDevice extends NativeDevice {
             getRunUtil().allowInterrupt(true);
             // Manually execute the adb action to avoid any kind of recovery
             // since it hard to interrupt the forwarding
-            final String[] fullCmd = buildAdbShellCommand(logwrapperCmd, false);
+            final String[] fullCmd = buildAdbShellCommand(logwrapperCmd, false, false);
             AdbShellAction adbActionV2 =
                     new AdbShellAction(
                             fullCmd,
@@ -2890,6 +3166,8 @@ public class TestDevice extends NativeDevice {
                 Strings.isNullOrEmpty(builder.mDumpDt)
                         ? ""
                         : "--dump-device-tree " + builder.mDumpDt;
+        final String enableEarlycon = builder.mEnableEarlycon ? "--enable-earlycon" : "";
+        final String ramdump = builder.mRamdump ? "--ramdump" : "";
 
         List<String> args =
                 new ArrayList<>(
@@ -2914,9 +3192,9 @@ public class TestDevice extends NativeDevice {
                                 builder.mApkPath,
                                 outApkIdsigPath,
                                 builder.mInstanceImg,
-                                "--config-path",
-                                builder.mConfigPath,
-                                dumpDt));
+                                dumpDt,
+                                enableEarlycon,
+                                ramdump));
         if (isVirtFeatureEnabled("com.android.kvm.LLPVM_CHANGES")) {
             args.add("--instance-id-file");
             args.add(builder.mInstanceIdFile);
@@ -2932,7 +3210,14 @@ public class TestDevice extends NativeDevice {
             args.add("--devices");
             args.add(path);
         }
-
+        if (builder.mConfigPath != null) {
+            args.add("--config-path");
+            args.add(builder.mConfigPath);
+        }
+        if (builder.mPayloadBinaryName != null) {
+            args.add("--payload-binary-name");
+            args.add(builder.mPayloadBinaryName);
+        }
         // Run the VM
         String cid = null;
         Process process = null;
@@ -2963,6 +3248,26 @@ public class TestDevice extends NativeDevice {
                     forwardFileToLog(logPath, "MicrodroidLog");
                 });
 
+        long adbConnectTimeoutMs = builder.mAdbConnectTimeoutMs;
+        if (builder.mForceStartAdbd) {
+            long timeoutTimeNs =
+                    System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(adbConnectTimeoutMs);
+            while (System.nanoTime() < timeoutTimeNs) {
+                // Explicitly turn on adbd in the VM.
+                // This may fail if VM is in early boot stage and hasn't registered guest agent.
+                CommandResult res = executeShellV2Command("vm start-adbd --cid " + cid);
+                if (res.getStatus() == CommandStatus.SUCCESS) {
+                    break;
+                }
+            }
+            long remainingTimeMs = TimeUnit.NANOSECONDS.toMillis(timeoutTimeNs - System.nanoTime());
+            if (remainingTimeMs <= 0) {
+                throw new DeviceRuntimeException(
+                        "vm start-adbd has failed", DeviceErrorIdentifier.SHELL_COMMAND_ERROR);
+            }
+            adbConnectTimeoutMs -= remainingTimeMs;
+        }
+
         int vmAdbPort = forwardMicrodroidAdbPort(cid);
         String microdroidSerial = "localhost:" + vmAdbPort;
 
@@ -2992,7 +3297,7 @@ public class TestDevice extends NativeDevice {
         ((IManagedTestDevice) microdroid).setIDevice(new RemoteAvdIDevice(microdroidSerial));
 
         try {
-            adbConnectToMicrodroid(cid, microdroidSerial, vmAdbPort, builder.mAdbConnectTimeoutMs);
+            adbConnectToMicrodroid(cid, microdroidSerial, vmAdbPort, adbConnectTimeoutMs);
         } catch (DeviceRuntimeException e) {
             // Before passing the exception, try to pull logs to see what went wrong
             try {
@@ -3254,6 +3559,7 @@ public class TestDevice extends NativeDevice {
         private File mApkFile;
         private String mApkPath;
         private String mConfigPath;
+        private String mPayloadBinaryName;
         private String mDebugLevel;
         private int mMemoryMib;
         private Integer mNumCpus;
@@ -3272,12 +3578,25 @@ public class TestDevice extends NativeDevice {
         private boolean mHugePages;
         private String mName;
         private String mDumpDt;
+        private boolean mEnableEarlycon = false;
+        private boolean mForceStartAdbd;
+        private boolean mRamdump;
 
-        /** Creates a builder for the given APK/apkPath and the payload config file in APK. */
-        private MicrodroidBuilder(File apkFile, String apkPath, @Nonnull String configPath) {
+        /** Creates a builder for the given APK/apkPath. */
+        private MicrodroidBuilder(
+                File apkFile, String apkPath, String configPath, String payloadBinaryName) {
+            if (configPath == null && payloadBinaryName == null) {
+                throw new IllegalArgumentException("Either configPath or payloadBinaryName must be"
+                        + " specified");
+            }
+            if (configPath != null && payloadBinaryName != null) {
+                throw new IllegalArgumentException("Only one of configPath or payloadBinaryName"
+                        + " can be specified");
+            }
             mApkFile = apkFile;
             mApkPath = apkPath;
             mConfigPath = configPath;
+            mPayloadBinaryName = payloadBinaryName;
             mDebugLevel = null;
             mMemoryMib = 0;
             mNumCpus = null;
@@ -3286,7 +3605,8 @@ public class TestDevice extends NativeDevice {
             mProtectedVm = false; // Vm is unprotected by default.
             mTestDeviceOptions = new LinkedHashMap<>();
             mBootFiles = new LinkedHashMap<>();
-            mAdbConnectTimeoutMs = MICRODROID_DEFAULT_ADB_CONNECT_TIMEOUT_MINUTES * 60 * 1000;
+            mAdbConnectTimeoutMs =
+                    TimeUnit.MINUTES.toMillis(MICRODROID_DEFAULT_ADB_CONNECT_TIMEOUT_MINUTES);
             mAssignedDevices = new ArrayList<>();
             mInstanceIdFile = null;
             mInstanceImg = null;
@@ -3297,7 +3617,7 @@ public class TestDevice extends NativeDevice {
         /** Creates a Microdroid builder for the given APK and the payload config file in APK. */
         public static MicrodroidBuilder fromFile(
                 @Nonnull File apkFile, @Nonnull String configPath) {
-            return new MicrodroidBuilder(apkFile, null, configPath);
+            return new MicrodroidBuilder(apkFile, null, configPath, null);
         }
 
         /**
@@ -3305,7 +3625,15 @@ public class TestDevice extends NativeDevice {
          */
         public static MicrodroidBuilder fromDevicePath(
                 @Nonnull String apkPath, @Nonnull String configPath) {
-            return new MicrodroidBuilder(null, apkPath, configPath);
+            return new MicrodroidBuilder(null, apkPath, configPath, null);
+        }
+
+        /**
+         * Creates a Microdroid builder for the given apkPath and the payload binary name in APK.
+         */
+        public static MicrodroidBuilder fromDevicePathWithPayloadBinaryName(
+                @Nonnull String apkPath, @Nonnull String payloadBinaryName) {
+            return new MicrodroidBuilder(null, apkPath, null, payloadBinaryName);
         }
 
         /**
@@ -3421,9 +3749,14 @@ public class TestDevice extends NativeDevice {
         /**
          * Sets the timeout for adb connect to microdroid TestDevice in millis.
          *
+         * <p>This should be positive to prevent test hangs.
+         *
          * @param timeoutMs The timeout in millis
          */
         public MicrodroidBuilder setAdbConnectTimeoutMs(long timeoutMs) {
+            if (timeoutMs <= 0) {
+                throw new IllegalArgumentException("adb connection timeout must be positive");
+            }
             mAdbConnectTimeoutMs = timeoutMs;
             return this;
         }
@@ -3481,12 +3814,46 @@ public class TestDevice extends NativeDevice {
         }
 
         /**
+         * Sets whether to turn off crash kernel for ramdumps.
+         *
+         * @return the microdroid builder.
+         */
+        public MicrodroidBuilder ramdump(boolean useRamdump) {
+            mRamdump = useRamdump;
+            return this;
+        }
+
+        /**
          * Sets name for this VM.
          *
          * @return the microdroid builder.
          */
         public MicrodroidBuilder name(String name) {
             mName = name;
+            return this;
+        }
+
+        /**
+         * Enables the earlycon logs for this VM.
+         *
+         * <p>NOTE: On the older API levels (before SDK 36) this function is a no-op.
+         *
+         * @return the microdroid builder.
+         */
+        public MicrodroidBuilder enableEarlycon(boolean enableEarlycon) {
+            mEnableEarlycon = enableEarlycon;
+            return this;
+        }
+
+        /**
+         * Forcefully calls `vm start-adbd` between `vm run` and `adb forward`
+         *
+         * <p>NOTE: On the older API levels (before SDK 36) this function is a no-op.
+         *
+         * @return the microdroid builder.
+         */
+        public MicrodroidBuilder forceStartAdbd(boolean forceStartAdbd) {
+            mForceStartAdbd = true;
             return this;
         }
 
@@ -3524,6 +3891,16 @@ public class TestDevice extends NativeDevice {
                 mInstanceImg = TEST_ROOT + INSTANCE_IMG;
             }
 
+            if (device.getApiLevel() < 36) {
+                // `--enable-earlycon` flag was introduced in SDK level 36.
+                mEnableEarlycon = false;
+            }
+
+            if (device.getApiLevel() < 37) {
+                // `--start-adbd` flag was introduced in SDK level 37.
+                mForceStartAdbd = false;
+            }
+
             return device.startMicrodroid(this);
         }
     }
@@ -3557,5 +3934,34 @@ public class TestDevice extends NativeDevice {
             throw new DeviceRuntimeException(message, DeviceErrorIdentifier.DEVICE_CRASHED);
         }
         return error;
+    }
+
+    /**
+     * Returns whether the device api level is such that there is no overall user max and supports
+     * per-user-type max value shell commands.
+     */
+    private boolean doesApiLevelHaveNoMaxUsersLimit() throws DeviceNotAvailableException {
+        // TODO(b/472054808): Change to just checking ApiLevel >= 36.1 once possible.
+        return getApiLevel() >= 37 || getDeviceConfigFlag(
+                "multiuser/android.multiuser.consistent_max_users");
+    }
+
+    /**
+     * Returns the value corresponding to the given aconfig flag name.
+     * @param flagName fully qualified aconfig flag name, including its namespace,
+     *                 like "namespace/android.area.flagname".
+     */
+    private boolean getDeviceConfigFlag(String flagName) throws DeviceNotAvailableException {
+        // The logic here is derived from android.platform.test.flag.junit.host.DeviceFlags.
+        String deviceConfigList = executeShellCommand(DUMP_DEVICE_ACONFIG_FLAGS_CMD);
+        for (String deviceConfig : deviceConfigList.split("\n")) {
+            if (deviceConfig.contains("=")) {
+                String[] flagNameValue = deviceConfig.split("=", 2);
+                if (flagName.equals(flagNameValue[0])) {
+                    return Boolean.parseBoolean(flagNameValue[1]);
+                }
+            }
+        }
+        return false;
     }
 }

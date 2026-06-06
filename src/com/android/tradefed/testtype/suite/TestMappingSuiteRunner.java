@@ -28,7 +28,7 @@ import com.android.tradefed.result.error.InfraErrorIdentifier;
 import com.android.tradefed.testtype.IAbi;
 import com.android.tradefed.testtype.IRemoteTest;
 import com.android.tradefed.util.FileUtil;
-import com.android.tradefed.util.ZipUtil2;
+import com.android.tradefed.util.ZipUtil;
 import com.android.tradefed.util.testmapping.TestInfo;
 import com.android.tradefed.util.testmapping.TestMapping;
 import com.android.tradefed.util.testmapping.TestOption;
@@ -574,7 +574,7 @@ public class TestMappingSuiteRunner extends BaseTestSuite {
                 } else {
                     try (ZipFile zipFile = new ZipFile(testListZip)) {
                         testListFile =
-                                ZipUtil2.extractFileFromZip(
+                                ZipUtil.extractFileFromZip(
                                         zipFile, Files.getNameWithoutExtension(testList));
                         deleteFile = true;
                     }

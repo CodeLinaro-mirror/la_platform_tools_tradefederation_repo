@@ -110,8 +110,16 @@ public final class NativeCodeCoverageFlusher {
         mDevice.waitForDeviceAvailable();
     }
 
-    /** Finds processes that handle the native coverage flush signal (37). */
-    private List<Integer> findSignalHandlingPids(List<String> processNames)
+    /**
+     * Finds processes that handle the native coverage flush signal (37).
+     *
+     * <p>Signal 37 is user-defined for asking processes to flush coverage data. Only the processes
+     * installing handlers for the signal 37 will be asked to flush coverage data.
+     *
+     * @param coverageProcessNames a list of process names to check. This is configured in {@link
+     *     CoverageOptions} and is a configurable value in ATP test config.
+     */
+    private List<Integer> findSignalHandlingPids(List<String> coverageProcessNames)
             throws DeviceNotAvailableException {
         // Get a list of all running pids.
         List<ProcessInfo> allProcessInfo =
@@ -138,8 +146,8 @@ public final class NativeCodeCoverageFlusher {
                 // Check the signal bit is set and either no processes are set, or this specific
                 // process is in the process list.
                 if ((sigCgt & SIGNAL_37_BIT) == SIGNAL_37_BIT
-                        && (processNames.isEmpty()
-                                || processNames.contains(processInfo.getName()))) {
+                        && (coverageProcessNames.isEmpty()
+                                || coverageProcessNames.contains(processInfo.getName()))) {
                     signalHandlingPids.add(processInfo.getPid());
                 }
             }

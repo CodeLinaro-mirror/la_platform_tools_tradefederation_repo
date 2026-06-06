@@ -27,6 +27,7 @@ import com.android.tradefed.config.ConfigurationDef;
 import com.android.tradefed.invoker.IInvocationContext;
 import com.android.tradefed.invoker.InvocationContext;
 import com.android.tradefed.invoker.TestInformation;
+import com.android.tradefed.result.skipped.AnalysisHeuristic;
 import com.android.tradefed.util.FileUtil;
 
 import org.junit.Before;
@@ -78,7 +79,8 @@ public class TestContentAnalyzerTest {
                             false,
                             Arrays.asList(analysisContext),
                             new ArrayList<String>(),
-                            new ArrayList<String>());
+                            new ArrayList<String>(),
+                            AnalysisHeuristic.REMOVE_EXEMPTION);
             ContentAnalysisResults results = analyzer.evaluate();
             assertNotNull(results);
             assertTrue(results.hasAnyTestsChange());
@@ -108,7 +110,8 @@ public class TestContentAnalyzerTest {
                             false,
                             Arrays.asList(analysisContext),
                             new ArrayList<String>(),
-                            new ArrayList<String>());
+                            new ArrayList<String>(),
+                            AnalysisHeuristic.REMOVE_EXEMPTION);
             ContentAnalysisResults results = analyzer.evaluate();
             assertNotNull(results);
             assertFalse(results.hasAnyTestsChange());
@@ -127,8 +130,9 @@ public class TestContentAnalyzerTest {
         testCases.mkdirs();
         new File(testCases, "module1").mkdirs();
         new File(testCases, "module1/someapk.apk").createNewFile();
+        generateConfigurationFile(testCases, "module1/module1.config");
         new File(testCases, "module2").mkdirs();
-        new File(testCases, "module2/otherfile.xml").createNewFile();
+        generateConfigurationFile(testCases, "module2/otherfile.xml");
         mBuildInfo.setFile(BuildInfoFileKey.ROOT_DIRECTORY, rootDir, "P8888");
         ContentInformation contentInfo =
                 new ContentInformation(
@@ -144,7 +148,8 @@ public class TestContentAnalyzerTest {
                             false,
                             Arrays.asList(analysisContext),
                             new ArrayList<String>(),
-                            new ArrayList<String>());
+                            new ArrayList<String>(),
+                            AnalysisHeuristic.REMOVE_EXEMPTION);
             ContentAnalysisResults results = analyzer.evaluate();
             assertNotNull(results);
             assertTrue(results.hasAnyTestsChange());
@@ -164,7 +169,7 @@ public class TestContentAnalyzerTest {
         new File(testCases, "module1").mkdirs();
         new File(testCases, "module1/someapk.apk").createNewFile();
         new File(testCases, "module2").mkdirs();
-        new File(testCases, "module2/otherfile.xml").createNewFile();
+        generateConfigurationFile(testCases, "module2/otherfile.xml");
         mBuildInfo.setFile(BuildInfoFileKey.ROOT_DIRECTORY, rootDir, "P8888");
         ContentInformation contentInfo =
                 new ContentInformation(
@@ -180,7 +185,8 @@ public class TestContentAnalyzerTest {
                             false,
                             Arrays.asList(analysisContext),
                             Arrays.asList("module2"),
-                            new ArrayList<String>());
+                            new ArrayList<String>(),
+                            AnalysisHeuristic.REMOVE_EXEMPTION);
             ContentAnalysisResults results = analyzer.evaluate();
             assertNotNull(results);
             // Only module2 is considered and didn't change
@@ -199,7 +205,7 @@ public class TestContentAnalyzerTest {
         File testCases = new File(rootDir, "testcases");
         testCases.mkdirs();
         new File(testCases, "module2").mkdirs();
-        new File(testCases, "module2/otherfile.xml").createNewFile();
+        generateConfigurationFile(testCases, "module2/otherfile.xml");
         mBuildInfo.setFile(BuildInfoFileKey.ROOT_DIRECTORY, rootDir, "P8888");
         ContentInformation contentInfo =
                 new ContentInformation(
@@ -215,7 +221,8 @@ public class TestContentAnalyzerTest {
                             false,
                             Arrays.asList(analysisContext),
                             new ArrayList<String>(),
-                            new ArrayList<String>());
+                            new ArrayList<String>(),
+                            AnalysisHeuristic.REMOVE_EXEMPTION);
             ContentAnalysisResults results = analyzer.evaluate();
             assertNotNull(results);
             assertFalse(results.hasAnyTestsChange());
@@ -308,5 +315,29 @@ public class TestContentAnalyzerTest {
                     + "]";
         FileUtil.writeToFile(currentContent, content);
         return content;
+    }
+
+    private File generateConfigurationFile(File dir, String subPath) throws IOException {
+        File configFile = new File(dir, subPath);
+        String configContent =
+                "<configuration description=\"Config for the test CTS config "
+                        + "change test cases\">\n"
+                        + "    <option name=\"test-suite-tag\" value=\"cts\" />\n"
+                        + "    <option name=\"config-descriptor:metadata\" key=\"component\" "
+                        + "value=\"framework\" />\n"
+                        + "\n"
+                        + "    <target_preparer class=\"com.android.tradefed.targetprep.suite"
+                        + ".SuiteApkInstaller\">\n"
+                        + "        <option name=\"cleanup-apks\" value=\"true\" />\n"
+                        + "        <option name=\"test-file-name\" value=\"module.apk\" />\n"
+                        + "    </target_preparer>\n"
+                        + "    <test class=\"com.android.compatibility.common.tradefed.testtype"
+                        + ".JarHostTest\" >\n"
+                        + "        <option name=\"jar\" value=\"module.jar\" "
+                        + "/>\n"
+                        + "    </test>\n"
+                        + "</configuration>";
+        FileUtil.writeToFile(configContent, configFile);
+        return configFile;
     }
 }

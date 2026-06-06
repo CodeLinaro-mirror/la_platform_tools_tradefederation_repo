@@ -15,7 +15,7 @@
  */
 package com.android.tradefed.build.cache;
 
-import com.android.annotations.VisibleForTesting;
+import com.google.common.annotations.VisibleForTesting;
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.util.FileUtil;
 
@@ -27,7 +27,7 @@ import com.google.common.cache.RemovalNotification;
 
 import java.io.File;
 import java.io.IOException;
-import java.util.concurrent.TimeUnit;
+import java.time.Duration;
 
 /**
  * Utility to cache partial download files based on their content. This is based of the zip content
@@ -79,7 +79,7 @@ public class PartialZipDownloadCache {
         mFileCache =
                 CacheBuilder.newBuilder()
                         .maximumSize(20000)
-                        .expireAfterAccess(3, TimeUnit.HOURS)
+                        .expireAfterAccess(Duration.ofHours(3))
                         .removalListener(listener)
                         .build(
                                 new CacheLoader<String, File>() {

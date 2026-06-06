@@ -26,6 +26,7 @@ public enum LogDataType {
     MP4("mp4", "video/mp4", true, false),
     EAR("ear", "application/octet-stream", true, false),
     ZIP("zip", "application/zip", true, false),
+    H264("h264", "video/h264", true, false),
     SEVEN_Z("7z", "application/x-7z-compressed", true, false),
     BITS("bits", "application/octet-stream", true, false),
     JPEG("jpeg", "image/jpeg", true, false),
@@ -57,12 +58,18 @@ public enum LogDataType {
             "application/octet-stream",
             false, // Not compressed by default, so we can gzip them
             false), // binary method trace file
+    DATA(
+            "data",
+            "application/octet-stream",
+            true /* do not compress */,
+            false), // binary method trace file
     /* Specific text file types */
     ANRS("txt", "text/plain", true, true),
     BUGREPORT("txt", "text/plain", false, true),
     BUGREPORTZ("zip", "application/zip", true, false),
     HOST_LOG("txt", "text/plain", true, true),
     LOGCAT("txt", "text/plain", true, true),
+    SELINUX_DENIALS_LOG("txt", "text/plain", true, true),
     GEMINI_PROMPT("txt", "text/plain", true, true),
     GEMINI_RESPONSE("txt", "text/plain", true, true),
     KERNEL_LOG("txt", "text/plain", true, true),
@@ -73,6 +80,7 @@ public enum LogDataType {
             "text/plain",
             true /* TODO(b/228497046): Allow compression when supported */,
             true),
+    CB_METRICS_REPORT_FILE("pb", "application/octet-stream", true, false),
     PROCRANK("txt", "text/plain", false, true),
     MEM_INFO("txt", "text/plain", false, true),
     TOP("txt", "text/plain", false, true),
@@ -106,6 +114,7 @@ public enum LogDataType {
     BT_SNOOP_LOG("log", "application/octet-stream", false, false), // Bluetooth HCI snoop logs
     WINSCOPE("winscope", "application/octet-stream", true, false),
     BMP("bmp", "image/bmp", true, false),
+    WAV("wav", "audio/wav", true /* do not compress */, false),
     /* Unknown file type */
     UNKNOWN("dat", "text/plain", false, false);
 

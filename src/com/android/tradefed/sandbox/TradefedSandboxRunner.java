@@ -15,7 +15,7 @@
  */
 package com.android.tradefed.sandbox;
 
-import com.android.annotations.VisibleForTesting;
+import com.google.common.annotations.VisibleForTesting;
 import com.android.ddmlib.Log.LogLevel;
 import com.android.tradefed.command.CommandRunner.ExitCode;
 import com.android.tradefed.command.ICommandScheduler;

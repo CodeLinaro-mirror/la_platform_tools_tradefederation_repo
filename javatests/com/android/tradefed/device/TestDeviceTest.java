@@ -42,8 +42,6 @@ import com.android.ddmlib.AdbCommandRejectedException;
 import com.android.ddmlib.IDevice;
 import com.android.ddmlib.IDevice.DeviceState;
 import com.android.ddmlib.IShellOutputReceiver;
-import com.android.ddmlib.InstallException;
-import com.android.ddmlib.InstallReceiver;
 import com.android.ddmlib.RawImage;
 import com.android.ddmlib.ShellCommandUnresponsiveException;
 import com.android.ddmlib.TimeoutException;
@@ -76,7 +74,7 @@ import com.android.tradefed.util.KeyguardControllerState;
 import com.android.tradefed.util.Pair;
 import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.StreamUtil;
-import com.android.tradefed.util.ZipUtil2;
+import com.android.tradefed.util.ZipUtil;
 
 import com.google.common.truth.Expect;
 
@@ -111,6 +109,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 
 import javax.annotation.Nullable;
 
@@ -147,6 +146,11 @@ public class TestDeviceTest {
 
     /** A {@link TestDevice} that is suitable for running tests against */
     private class TestableTestDevice extends TestDevice {
+
+        private Function<RebootDeviceAction, String> mDoAdbRebootCallback;
+
+        private @Nullable String mRebootReason;
+
         public TestableTestDevice() {
             super(mMockIDevice, mMockStateMonitor, mMockDvcMonitor);
         }
@@ -162,8 +166,24 @@ public class TestDeviceTest {
         }
 
         @Override
-        void doReboot(RebootMode rebootMode, @Nullable final String reason)
-                throws DeviceNotAvailableException, UnsupportedOperationException {}
+        void doReboot(RebootMode rebootMode, @Nullable String reason)
+                throws DeviceNotAvailableException, UnsupportedOperationException {
+            CLog.i("doReboot(): rebootMode=%s, reason=%s", rebootMode, reason);
+            mRebootReason = reason;
+        }
+
+        /** Sets behavior of {@link #doAdbReboot(RebootDeviceAction)}. */
+        private void setDoAdbRebootCallback(Function<RebootDeviceAction, String> callback) {
+            mDoAdbRebootCallback = callback;
+        }
+
+        @Override
+        String doAdbReboot(RebootDeviceAction rebootAction) throws DeviceNotAvailableException {
+            if (mDoAdbRebootCallback == null) {
+                throw new IllegalStateException("setDoAdbRebootCallback() not called");
+            }
+            return mDoAdbRebootCallback.apply(rebootAction);
+        }
 
         @Override
         IHostOptions getHostOptions() {
@@ -179,6 +199,11 @@ public class TestDeviceTest {
         @Override
         protected AaptParser createParser(File appFile) {
             return null;
+        }
+
+        @Override
+        public boolean isShellV2Support() throws DeviceNotAvailableException {
+            return true;
         }
     }
 
@@ -282,6 +307,11 @@ public class TestDeviceTest {
             }
             return this;
         }
+
+        @Override
+        public boolean isShellV2Support() throws DeviceNotAvailableException {
+            return true;
+        }
     }
 
     private TestableTestDeviceV2 newTestDeviceForDevelopmentApiLevel(int apiLevel) {
@@ -297,7 +327,6 @@ public class TestDeviceTest {
         MockitoAnnotations.initMocks(this);
 
         when(mMockIDevice.getSerialNumber()).thenReturn(MOCK_DEVICE_SERIAL);
-        when(mMockIDevice.supportsFeature(IDevice.Feature.SHELL_V2)).thenReturn(true);
 
         // A TestDevice with a no-op recoverDevice() implementation
         mTestDevice =
@@ -402,6 +431,65 @@ public class TestDeviceTest {
         when(mMockStateMonitor.waitForDeviceNotAvailable(Mockito.anyLong()))
                 .thenReturn(Boolean.TRUE);
         when(mMockStateMonitor.waitForDeviceOnline()).thenReturn(mMockIDevice);
+    }
+
+    private void setAdbInstallCommandExepectations(CommandResult result) throws Exception {
+        when(mMockRunUtil.runTimedCmd(
+                        Mockito.anyLong(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq(MOCK_DEVICE_SERIAL),
+                        Mockito.eq("install"),
+                        Mockito.eq("-r"),
+                        Mockito.eq("-g"),
+                        Mockito.anyString()))
+                .thenReturn(result);
+
+        when(mMockRunUtil.runTimedCmd(
+                        Mockito.anyLong(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq(MOCK_DEVICE_SERIAL),
+                        Mockito.eq("install"),
+                        Mockito.eq("-r"),
+                        Mockito.anyString()))
+                .thenReturn(result);
+
+        when(mMockRunUtil.runTimedCmd(
+                        Mockito.anyLong(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq(MOCK_DEVICE_SERIAL),
+                        Mockito.eq("install"),
+                        Mockito.eq("-r"),
+                        Mockito.eq("--user"),
+                        Mockito.anyString(),
+                        Mockito.anyString()))
+                .thenReturn(result);
+
+        when(mMockRunUtil.runTimedCmd(
+                        Mockito.anyLong(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq(MOCK_DEVICE_SERIAL),
+                        Mockito.eq("install"),
+                        Mockito.eq("-r"),
+                        Mockito.eq("-g"),
+                        Mockito.eq("--user"),
+                        Mockito.anyString(),
+                        Mockito.anyString()))
+                .thenReturn(result);
+
+        when(mMockRunUtil.runTimedCmd(
+                        Mockito.anyLong(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq(MOCK_DEVICE_SERIAL),
+                        Mockito.eq("install"),
+                        Mockito.eq("--apex"),
+                        Mockito.eq("-r"),
+                        Mockito.anyString()))
+                .thenReturn(result);
     }
 
     /**
@@ -643,6 +731,7 @@ public class TestDeviceTest {
                         return true;
                     }
                 };
+        testDevice.setDeviceState(TestDeviceState.NOT_AVAILABLE);
         testDevice.setRecovery(
                 new IDeviceRecovery() {
                     @Override
@@ -829,6 +918,7 @@ public class TestDeviceTest {
                             throws DeviceNotAvailableException, UnsupportedOperationException {}
                 };
         mTestDevice.setRecovery(mMockRecovery);
+        mTestDevice.setDeviceState(TestDeviceState.NOT_AVAILABLE);
         final String testCommand = "simple command";
         doAnswer(
                         invocation -> {
@@ -911,6 +1001,7 @@ public class TestDeviceTest {
                             throws DeviceNotAvailableException, UnsupportedOperationException {}
                 };
         mTestDevice.setRecovery(mMockRecovery);
+        mTestDevice.setDeviceState(TestDeviceState.NOT_AVAILABLE);
         final String testCommand = "simple command";
         // expect shell command to be called - and never return from that call
         // then expect shellCommand to be executed again, and succeed
@@ -980,6 +1071,7 @@ public class TestDeviceTest {
                             throws DeviceNotAvailableException, UnsupportedOperationException {}
                 };
         mTestDevice.setRecovery(mMockRecovery);
+        mTestDevice.setDeviceState(TestDeviceState.NOT_AVAILABLE);
         final String testCommand = "simple command";
         doThrow(new IOException())
                 .when(mMockIDevice)
@@ -1081,7 +1173,19 @@ public class TestDeviceTest {
     public void testGetExternalStoreFreeSpace_emptyOutput() throws Exception {
         final String mntPoint = "/mnt/sdcard";
         final String expectedCmd = "df " + mntPoint;
-        when(mMockStateMonitor.getMountPoint(IDevice.MNT_EXTERNAL_STORAGE)).thenReturn(mntPoint);
+        CommandResult echoResult = new CommandResult(CommandStatus.SUCCESS);
+        echoResult.setStdout(mntPoint);
+        when(mMockRunUtil.runTimedCmd(
+                        Mockito.anyLong(),
+                        (OutputStream) Mockito.isNull(),
+                        (OutputStream) Mockito.isNull(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq(MOCK_DEVICE_SERIAL),
+                        Mockito.eq("shell"),
+                        Mockito.eq("echo"),
+                        Mockito.eq("$EXTERNAL_STORAGE")))
+                .thenReturn(echoResult);
         // expect shell command to be called, and return the empty df output
         mMockShellResponse = mock(IShellResponse.class);
         final String dfOutput =
@@ -1103,9 +1207,25 @@ public class TestDeviceTest {
             throws Exception {
         final String mntPoint = "/mnt/sdcard";
         final String expectedCmd = "df " + mntPoint;
-        when(mMockStateMonitor.getMountPoint(IDevice.MNT_EXTERNAL_STORAGE)).thenReturn(mntPoint);
+        mMockShellResponse = mock(IShellResponse.class);
+
+        when(mMockShellResponse.getResponse()).thenReturn(dfOutput);
+        injectShellResponse(expectedCmd, mMockShellResponse);
+
         // expect shell command to be called, and return the test df output
-        injectShellResponse(expectedCmd, dfOutput);
+        CommandResult echoResult = new CommandResult(CommandStatus.SUCCESS);
+        echoResult.setStdout(mntPoint);
+        when(mMockRunUtil.runTimedCmd(
+                        Mockito.anyLong(),
+                        (OutputStream) Mockito.isNull(),
+                        (OutputStream) Mockito.isNull(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq(MOCK_DEVICE_SERIAL),
+                        Mockito.eq("shell"),
+                        Mockito.eq("echo"),
+                        Mockito.eq("$EXTERNAL_STORAGE")))
+                .thenReturn(echoResult);
 
         assertEquals(expectedFreeSpaceKB, mTestDevice.getExternalStoreFreeSpace());
     }
@@ -1154,6 +1274,8 @@ public class TestDeviceTest {
         doThrow(new DeviceNotAvailableException("test", "serial"))
                 .when(mMockRecovery)
                 .recoverDevice(Mockito.eq(mMockStateMonitor), Mockito.eq(false));
+
+        mRecoveryTestDevice.setDeviceState(TestDeviceState.NOT_AVAILABLE);
 
         try {
             mRecoveryTestDevice.runInstrumentationTests(mockRunner, listeners);
@@ -1435,28 +1557,22 @@ public class TestDeviceTest {
      */
     @Test
     public void testInstallPackage_default_runtimePermissionNotSupported() throws Exception {
-        mTestDevice =
-                new TestableTestDevice() {
-                    @Override
-                    InstallReceiver createInstallReceiver() {
-                        InstallReceiver receiver = new InstallReceiver();
-                        receiver.processNewLines(new String[] {"Success"});
-                        return receiver;
-                    }
-                };
         final String apkFile = "foo.apk";
         setMockIDeviceRuntimePermissionNotSupported();
         setMockIDeviceAppOpsToPersist();
+        CommandResult adbSuccessResult = new CommandResult(CommandStatus.SUCCESS);
+        setAdbInstallCommandExepectations(adbSuccessResult);
 
         assertNull(mTestDevice.installPackage(new File(apkFile), true));
-        verify(mMockIDevice, times(1))
-                .installPackage(
-                        Mockito.contains(apkFile),
-                        Mockito.eq(true),
-                        Mockito.any(),
-                        Mockito.eq(TestDevice.INSTALL_TIMEOUT_MINUTES),
-                        Mockito.eq(TestDevice.INSTALL_TIMEOUT_TO_OUTPUT_MINUTES),
-                        Mockito.eq(TimeUnit.MINUTES));
+        verify(mMockRunUtil, times(1))
+                .runTimedCmd(
+                        Mockito.anyLong(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq(MOCK_DEVICE_SERIAL),
+                        Mockito.eq("install"),
+                        Mockito.eq("-r"),
+                        Mockito.anyString());
     }
 
     /**
@@ -1507,22 +1623,15 @@ public class TestDeviceTest {
         final String apkFile = "foo.apk";
         setMockIDeviceRuntimePermissionNotSupported();
         setMockIDeviceAppOpsToPersist();
-        doThrow(new InstallException(new TimeoutException()))
-                .when(mMockIDevice)
-                .installPackage(
-                        Mockito.contains(apkFile),
-                        Mockito.eq(true),
-                        Mockito.any(),
-                        Mockito.eq(TestDevice.INSTALL_TIMEOUT_MINUTES),
-                        Mockito.eq(TestDevice.INSTALL_TIMEOUT_TO_OUTPUT_MINUTES),
-                        Mockito.eq(TimeUnit.MINUTES));
+        CommandResult adbTimeoutResult = new CommandResult(CommandStatus.TIMED_OUT);
+        setAdbInstallCommandExepectations(adbTimeoutResult);
 
-        assertTrue(
-                mTestDevice
-                        .installPackage(new File(apkFile), true)
-                        .contains(
-                                "InstallException during package installation. cause:"
-                                        + " com.android.ddmlib.InstallException"));
+        assertEquals(
+                String.format(
+                        "Attempted adb install multiple times on device %s without communication"
+                                + " success. Aborting.",
+                        MOCK_DEVICE_SERIAL),
+                mTestDevice.installPackage(new File(apkFile), true));
         verifyMockIDeviceRuntimePermissionNotSupported();
         verifyMockIDeviceAppOpsToPersist();
     }
@@ -1534,29 +1643,49 @@ public class TestDeviceTest {
      */
     @Test
     public void testInstallPackage_default_runtimePermissionSupported() throws Exception {
-        mTestDevice =
-                new TestableTestDevice() {
-                    @Override
-                    InstallReceiver createInstallReceiver() {
-                        InstallReceiver receiver = new InstallReceiver();
-                        receiver.processNewLines(new String[] {"Success"});
-                        return receiver;
-                    }
-                };
         final String apkFile = "foo.apk";
         setMockIDeviceRuntimePermissionSupported();
         setMockIDeviceAppOpsToPersist();
+        CommandResult adbSuccessResult = new CommandResult(CommandStatus.SUCCESS);
+        setAdbInstallCommandExepectations(adbSuccessResult);
 
         assertNull(mTestDevice.installPackage(new File(apkFile), true));
-        verify(mMockIDevice, times(1))
-                .installPackage(
-                        Mockito.contains(apkFile),
-                        Mockito.eq(true),
-                        Mockito.any(),
-                        Mockito.eq(TestDevice.INSTALL_TIMEOUT_MINUTES),
-                        Mockito.eq(TestDevice.INSTALL_TIMEOUT_TO_OUTPUT_MINUTES),
-                        Mockito.eq(TimeUnit.MINUTES),
-                        Mockito.eq("-g"));
+        verify(mMockRunUtil, times(1))
+                .runTimedCmd(
+                        Mockito.anyLong(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq(MOCK_DEVICE_SERIAL),
+                        Mockito.eq("install"),
+                        Mockito.eq("-r"),
+                        Mockito.eq("-g"),
+                        Mockito.anyString());
+    }
+
+    /**
+     * Test adbInstallPackage with a customized timeout value has expected list of args.
+     *
+     * @throws Exception
+     */
+    @Test
+    public void testAdbInstallPackage_withTimeout_success() throws Exception {
+        final String apkFile = "foo.apk";
+        setMockIDeviceRuntimePermissionSupported();
+        setMockIDeviceAppOpsToPersist();
+        CommandResult adbSuccessResult = new CommandResult(CommandStatus.SUCCESS);
+        setAdbInstallCommandExepectations(adbSuccessResult);
+
+        assertNull(mTestDevice.adbInstallPackage(new File(apkFile), true, 10, TimeUnit.SECONDS));
+        verify(mMockRunUtil, times(1))
+                .runTimedCmd(
+                        Mockito.eq(10000L),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq(MOCK_DEVICE_SERIAL),
+                        Mockito.eq("install"),
+                        Mockito.eq("-r"),
+                        Mockito.eq("-g"),
+                        Mockito.anyString());
     }
 
     /**
@@ -1567,31 +1696,25 @@ public class TestDeviceTest {
      */
     @Test
     public void testinstallPackageForUser_default_runtimePermissionNotSupported() throws Exception {
-        mTestDevice =
-                new TestableTestDevice() {
-                    @Override
-                    InstallReceiver createInstallReceiver() {
-                        InstallReceiver receiver = new InstallReceiver();
-                        receiver.processNewLines(new String[] {"Success"});
-                        return receiver;
-                    }
-                };
         final String apkFile = "foo.apk";
         int uid = 123;
         setMockIDeviceRuntimePermissionNotSupported();
         setMockIDeviceAppOpsToPersist();
+        CommandResult adbSuccessResult = new CommandResult(CommandStatus.SUCCESS);
+        setAdbInstallCommandExepectations(adbSuccessResult);
 
         assertNull(mTestDevice.installPackageForUser(new File(apkFile), true, uid));
-        verify(mMockIDevice, times(1))
-                .installPackage(
-                        Mockito.contains(apkFile),
-                        Mockito.eq(true),
-                        Mockito.any(),
-                        Mockito.eq(TestDevice.INSTALL_TIMEOUT_MINUTES),
-                        Mockito.eq(TestDevice.INSTALL_TIMEOUT_TO_OUTPUT_MINUTES),
-                        Mockito.eq(TimeUnit.MINUTES),
+        verify(mMockRunUtil, times(1))
+                .runTimedCmd(
+                        Mockito.anyLong(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq(MOCK_DEVICE_SERIAL),
+                        Mockito.eq("install"),
+                        Mockito.eq("-r"),
                         Mockito.eq("--user"),
-                        Mockito.eq(Integer.toString(uid)));
+                        Mockito.eq("123"),
+                        Mockito.anyString());
     }
 
     /**
@@ -1602,32 +1725,26 @@ public class TestDeviceTest {
      */
     @Test
     public void testinstallPackageForUser_default_runtimePermissionSupported() throws Exception {
-        mTestDevice =
-                new TestableTestDevice() {
-                    @Override
-                    InstallReceiver createInstallReceiver() {
-                        InstallReceiver receiver = new InstallReceiver();
-                        receiver.processNewLines(new String[] {"Success"});
-                        return receiver;
-                    }
-                };
         final String apkFile = "foo.apk";
         int uid = 123;
         setMockIDeviceRuntimePermissionSupported();
         setMockIDeviceAppOpsToPersist();
+        CommandResult adbSuccessResult = new CommandResult(CommandStatus.SUCCESS);
+        setAdbInstallCommandExepectations(adbSuccessResult);
 
         assertNull(mTestDevice.installPackageForUser(new File(apkFile), true, uid));
-        verify(mMockIDevice, times(1))
-                .installPackage(
-                        Mockito.contains(apkFile),
-                        Mockito.eq(true),
-                        Mockito.any(),
-                        Mockito.eq(TestDevice.INSTALL_TIMEOUT_MINUTES),
-                        Mockito.eq(TestDevice.INSTALL_TIMEOUT_TO_OUTPUT_MINUTES),
-                        Mockito.eq(TimeUnit.MINUTES),
+        verify(mMockRunUtil, times(1))
+                .runTimedCmd(
+                        Mockito.anyLong(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq(MOCK_DEVICE_SERIAL),
+                        Mockito.eq("install"),
+                        Mockito.eq("-r"),
                         Mockito.eq("-g"),
                         Mockito.eq("--user"),
-                        Mockito.eq(Integer.toString(uid)));
+                        Mockito.eq("123"),
+                        Mockito.anyString());
     }
 
     /**
@@ -1658,59 +1775,40 @@ public class TestDeviceTest {
      */
     @Test
     public void testInstallPackage_grant_runtimePermissionSupported() throws Exception {
-        mTestDevice =
-                new TestableTestDevice() {
-                    @Override
-                    InstallReceiver createInstallReceiver() {
-                        InstallReceiver receiver = new InstallReceiver();
-                        receiver.processNewLines(new String[] {"Success"});
-                        return receiver;
-                    }
-                };
         final String apkFile = "foo.apk";
         setMockIDeviceRuntimePermissionSupported();
         setMockIDeviceAppOpsToPersist();
+        CommandResult adbSuccessResult = new CommandResult(CommandStatus.SUCCESS);
+        setAdbInstallCommandExepectations(adbSuccessResult);
 
         assertNull(mTestDevice.installPackage(new File(apkFile), true, true));
-        verify(mMockIDevice, times(1))
-                .installPackage(
-                        Mockito.contains(apkFile),
-                        Mockito.eq(true),
-                        Mockito.any(),
-                        Mockito.eq(TestDevice.INSTALL_TIMEOUT_MINUTES),
-                        Mockito.eq(TestDevice.INSTALL_TIMEOUT_TO_OUTPUT_MINUTES),
-                        Mockito.eq(TimeUnit.MINUTES),
-                        Mockito.eq("-g"));
+        verify(mMockRunUtil, times(1))
+                .runTimedCmd(
+                        Mockito.anyLong(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq(MOCK_DEVICE_SERIAL),
+                        Mockito.eq("install"),
+                        Mockito.eq("-r"),
+                        Mockito.eq("-g"),
+                        Mockito.anyString());
     }
 
     /** Test installing an apk that times out without any messages. */
     @Test
     public void testInstallPackage_timeout() throws Exception {
-        mTestDevice =
-                new TestableTestDevice() {
-                    @Override
-                    InstallReceiver createInstallReceiver() {
-                        InstallReceiver receiver = new InstallReceiver();
-                        receiver.processNewLines(new String[] {});
-                        return receiver;
-                    }
-                };
         final String apkFile = "foo.apk";
         setMockIDeviceRuntimePermissionSupported();
         setMockIDeviceAppOpsToPersist();
+        CommandResult adbResult = new CommandResult(CommandStatus.TIMED_OUT);
+        adbResult.setStderr(
+                String.format("Installation of %s timed out", new File(apkFile).getAbsolutePath()));
+        setAdbInstallCommandExepectations(adbResult);
 
-        assertEquals(
-                String.format("Installation of %s timed out", new File(apkFile).getAbsolutePath()),
-                mTestDevice.installPackage(new File(apkFile), true, true));
-        verify(mMockIDevice, times(1))
-                .installPackage(
-                        Mockito.contains(apkFile),
-                        Mockito.eq(true),
-                        Mockito.any(),
-                        Mockito.eq(TestDevice.INSTALL_TIMEOUT_MINUTES),
-                        Mockito.eq(TestDevice.INSTALL_TIMEOUT_TO_OUTPUT_MINUTES),
-                        Mockito.eq(TimeUnit.MINUTES),
-                        Mockito.eq("-g"));
+        assertTrue(
+                mTestDevice
+                        .installPackage(new File(apkFile), true, true)
+                        .contains("without communication success"));
     }
 
     /**
@@ -1721,28 +1819,22 @@ public class TestDeviceTest {
      */
     @Test
     public void testInstallPackage_noGrant_runtimePermissionSupported() throws Exception {
-        mTestDevice =
-                new TestableTestDevice() {
-                    @Override
-                    InstallReceiver createInstallReceiver() {
-                        InstallReceiver receiver = new InstallReceiver();
-                        receiver.processNewLines(new String[] {"Success"});
-                        return receiver;
-                    }
-                };
         final String apkFile = "foo.apk";
         setMockIDeviceRuntimePermissionSupported();
         setMockIDeviceAppOpsToPersist();
+        CommandResult adbSuccessResult = new CommandResult(CommandStatus.SUCCESS);
+        setAdbInstallCommandExepectations(adbSuccessResult);
 
         assertNull(mTestDevice.installPackage(new File(apkFile), true, false));
-        verify(mMockIDevice, times(1))
-                .installPackage(
-                        Mockito.contains(apkFile),
-                        Mockito.eq(true),
-                        Mockito.any(),
-                        Mockito.eq(TestDevice.INSTALL_TIMEOUT_MINUTES),
-                        Mockito.eq(TestDevice.INSTALL_TIMEOUT_TO_OUTPUT_MINUTES),
-                        Mockito.eq(TimeUnit.MINUTES));
+        verify(mMockRunUtil, times(1))
+                .runTimedCmd(
+                        Mockito.anyLong(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq(MOCK_DEVICE_SERIAL),
+                        Mockito.eq("install"),
+                        Mockito.eq("-r"),
+                        Mockito.anyString());
     }
 
     /**
@@ -1773,32 +1865,26 @@ public class TestDeviceTest {
      */
     @Test
     public void testInstallPackageForUser_grant_runtimePermissionSupported() throws Exception {
-        mTestDevice =
-                new TestableTestDevice() {
-                    @Override
-                    InstallReceiver createInstallReceiver() {
-                        InstallReceiver receiver = new InstallReceiver();
-                        receiver.processNewLines(new String[] {"Success"});
-                        return receiver;
-                    }
-                };
         final String apkFile = "foo.apk";
         int uid = 123;
         setMockIDeviceRuntimePermissionSupported();
         setMockIDeviceAppOpsToPersist();
+        CommandResult adbSuccessResult = new CommandResult(CommandStatus.SUCCESS);
+        setAdbInstallCommandExepectations(adbSuccessResult);
 
         assertNull(mTestDevice.installPackageForUser(new File(apkFile), true, true, uid));
-        verify(mMockIDevice, times(1))
-                .installPackage(
-                        Mockito.contains(apkFile),
-                        Mockito.eq(true),
-                        Mockito.any(),
-                        Mockito.eq(TestDevice.INSTALL_TIMEOUT_MINUTES),
-                        Mockito.eq(TestDevice.INSTALL_TIMEOUT_TO_OUTPUT_MINUTES),
-                        Mockito.eq(TimeUnit.MINUTES),
+        verify(mMockRunUtil, times(1))
+                .runTimedCmd(
+                        Mockito.anyLong(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq(MOCK_DEVICE_SERIAL),
+                        Mockito.eq("install"),
+                        Mockito.eq("-r"),
                         Mockito.eq("-g"),
                         Mockito.eq("--user"),
-                        Mockito.eq(Integer.toString(uid)));
+                        Mockito.eq("123"),
+                        Mockito.anyString());
     }
 
     /**
@@ -1809,31 +1895,25 @@ public class TestDeviceTest {
      */
     @Test
     public void testInstallPackageForUser_noGrant_runtimePermissionSupported() throws Exception {
-        mTestDevice =
-                new TestableTestDevice() {
-                    @Override
-                    InstallReceiver createInstallReceiver() {
-                        InstallReceiver receiver = new InstallReceiver();
-                        receiver.processNewLines(new String[] {"Success"});
-                        return receiver;
-                    }
-                };
         final String apkFile = "foo.apk";
         int uid = 123;
         setMockIDeviceRuntimePermissionSupported();
         setMockIDeviceAppOpsToPersist();
+        CommandResult adbSuccessResult = new CommandResult(CommandStatus.SUCCESS);
+        setAdbInstallCommandExepectations(adbSuccessResult);
 
         assertNull(mTestDevice.installPackageForUser(new File(apkFile), true, false, uid));
-        verify(mMockIDevice, times(1))
-                .installPackage(
-                        Mockito.contains(apkFile),
-                        Mockito.eq(true),
-                        Mockito.any(),
-                        Mockito.eq(TestDevice.INSTALL_TIMEOUT_MINUTES),
-                        Mockito.eq(TestDevice.INSTALL_TIMEOUT_TO_OUTPUT_MINUTES),
-                        Mockito.eq(TimeUnit.MINUTES),
+        verify(mMockRunUtil, times(1))
+                .runTimedCmd(
+                        Mockito.anyLong(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq(MOCK_DEVICE_SERIAL),
+                        Mockito.eq("install"),
+                        Mockito.eq("-r"),
                         Mockito.eq("--user"),
-                        Mockito.eq(Integer.toString(uid)));
+                        Mockito.eq("123"),
+                        Mockito.anyString());
     }
 
     /**
@@ -1843,29 +1923,33 @@ public class TestDeviceTest {
      */
     @Test
     public void testInstallPackage_apex() throws Exception {
-        mTestDevice =
-                new TestableTestDevice() {
-                    @Override
-                    InstallReceiver createInstallReceiver() {
-                        InstallReceiver receiver = new InstallReceiver();
-                        receiver.processNewLines(new String[] {"Success"});
-                        return receiver;
-                    }
-                };
         final String apexFile = "foo.apex";
         setMockIDeviceRuntimePermissionNotSupported();
         setMockIDeviceAppOpsToPersist();
+        CommandResult adbSuccessResult = new CommandResult(CommandStatus.SUCCESS);
+
+        when(mMockRunUtil.runTimedCmd(
+                        Mockito.anyLong(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq(MOCK_DEVICE_SERIAL),
+                        Mockito.eq("install"),
+                        Mockito.eq("--apex"),
+                        Mockito.eq("-r"),
+                        Mockito.anyString()))
+                .thenReturn(adbSuccessResult);
 
         assertNull(mTestDevice.installPackage(new File(apexFile), true));
-        verify(mMockIDevice, times(1))
-                .installPackage(
-                        Mockito.contains(apexFile),
-                        Mockito.eq(true),
-                        Mockito.any(),
-                        Mockito.eq(TestDevice.INSTALL_TIMEOUT_MINUTES),
-                        Mockito.eq(TestDevice.INSTALL_TIMEOUT_TO_OUTPUT_MINUTES),
-                        Mockito.eq(TimeUnit.MINUTES),
-                        Mockito.eq("--apex"));
+        verify(mMockRunUtil, times(1))
+                .runTimedCmd(
+                        Mockito.anyLong(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq(MOCK_DEVICE_SERIAL),
+                        Mockito.eq("install"),
+                        Mockito.eq("--apex"),
+                        Mockito.eq("-r"),
+                        Mockito.anyString());
     }
 
     /** Test SplitApkInstaller with Split Apk Supported */
@@ -2304,9 +2388,61 @@ public class TestDeviceTest {
     /** Test normal success case for {@link TestDevice#reboot()} */
     @Test
     public void testReboot() throws Exception {
+        TestableTestDevice testableDevice = (TestableTestDevice) mTestDevice;
         setRebootExpectations();
 
-        mTestDevice.reboot();
+        testableDevice.reboot();
+
+        assertWithMessage("reboot reason").that(testableDevice.mRebootReason).isNull();
+        verifyRebootExpectations();
+    }
+
+    /** Test normal success case for {@link TestDevice#reboot(String))} */
+    @Test
+    public void testReboot_withReason() throws Exception {
+        TestableTestDevice testableDevice = (TestableTestDevice) mTestDevice;
+        setRebootExpectations();
+
+        String reason = "To get to the other side faster";
+
+        testableDevice.reboot(reason);
+
+        assertWithMessage("reboot reason").that(testableDevice.mRebootReason).isEqualTo(reason);
+        verifyRebootExpectations();
+    }
+
+    /** Test invalid arg case for {@link TestDevice#reboot(String, String)} */
+    @Test
+    public void testReboot_withNullCommand() throws Exception {
+        assertThrows(NullPointerException.class, () -> mTestDevice.reboot(null, null));
+    }
+
+    /** Test normal success case for {@link TestDevice#reboot(String, String)} */
+    @Test
+    public void testRebootWithCommand() throws Exception {
+        TestableTestDevice testableDevice = (TestableTestDevice) mTestDevice;
+        setRebootExpectations();
+        String cmd = "Dude, where is my car?"; // make sure it has spaces
+        String reason = "able";
+        String response = "sweet";
+
+        testableDevice.setDoAdbRebootCallback(
+                action -> {
+                    String[] adbCmd = action.getCmd();
+                    assertWithMessage(
+                                    "Command passed to adb (full command: %s))",
+                                    Arrays.toString(adbCmd))
+                            .that(adbCmd[adbCmd.length - 1])
+                            .isEqualTo(cmd);
+                    assertWithMessage("reason").that(action.getReason()).isEqualTo(reason);
+                    return response;
+                });
+
+        String result = mTestDevice.reboot(cmd, reason);
+
+        assertWithMessage("result of reboot").that(result).isEqualTo(response);
+        // Reason should be part of RebootDeviceAction
+        assertWithMessage("reboot reason").that(testableDevice.mRebootReason).isNull();
         verifyRebootExpectations();
     }
 
@@ -2333,6 +2469,7 @@ public class TestDeviceTest {
         setGetPropertyExpectation("ro.crypto.state", "unsupported");
         when(mMockStateMonitor.waitForDeviceAvailable(Mockito.anyLong())).thenReturn(null);
 
+        mRecoveryTestDevice.setDeviceState(TestDeviceState.NOT_AVAILABLE);
         mRecoveryTestDevice.reboot();
 
         verifyShellResponse("id", 4);
@@ -2353,6 +2490,17 @@ public class TestDeviceTest {
         assertTrue(actualPkgs.contains("com.android.wallpaper"));
         assertTrue(actualPkgs.contains("com.android.wallpaper.livepicker"));
         verifyShellResponse(TestDevice.LIST_PACKAGES_CMD);
+    }
+
+    /** Unit test for {@link TestDevice#getSystemSdkLibraries()}. */
+    @Test
+    public void testGetSystemSdkLibraries() throws Exception {
+        final String output = "library:library.a\n" + "library:library.b\n" + "foo:bar\n";
+        injectShellResponse("pm list libraries", output);
+
+        Set<String> actualLibs = mTestDevice.getSystemSdkLibraries();
+        assertThat(actualLibs).containsExactly("library.a", "library.b");
+        verifyShellResponse("pm list libraries");
     }
 
     /** Unit test for {@link TestDevice#isPackageInstalled(String, String)}. */
@@ -2395,6 +2543,36 @@ public class TestDeviceTest {
 
         Set<String> actualPkgs = mTestDevice.getInstalledPackageNames();
         assertEquals(0, actualPkgs.size());
+    }
+
+    /** Unit test for {@link TestDevice#getActiveApexes()}. */
+    @Test
+    public void testGetActiveApexesWithIsFactory() throws Exception {
+        final String output =
+                "package:/system/apex/com.android.foo.apex=com.android.foo versionCode:100\n"
+                        + "package:/dev/block/dm-12=com.android.bar versionCode:200\n"
+                        + "package:/data/apex/active/com.android.baz@200.apex=com.android.baz"
+                        + " versionCode:300";
+        injectShellResponse(TestDevice.LIST_APEXES_CMD, output);
+
+        assertThat(mTestDevice.getActiveApexes())
+                .isEqualTo(
+                        Set.of(
+                                new ApexInfo(
+                                        "com.android.foo",
+                                        100,
+                                        "/system/apex/com.android.foo.apex", /*isFactory*/
+                                        true),
+                                new ApexInfo(
+                                        "com.android.bar",
+                                        200,
+                                        "/dev/block/dm-12", /*isFactory*/
+                                        false),
+                                new ApexInfo(
+                                        "com.android.baz",
+                                        300,
+                                        "/data/apex/active/com.android.baz@200.apex", /*isFactory*/
+                                        false)));
     }
 
     /** Unit test for {@link TestDevice#getActiveApexes()}. */
@@ -2851,14 +3029,50 @@ public class TestDeviceTest {
     }
 
     /**
+     * Test that multiuser output is handled by {@link TestDevice#getRemainingCreatableUserCount()}.
+     */
+    @Test
+    public void testGetRemainingCreatableUserCount() throws Exception {
+        // Feature is only supported after 36.
+        injectSystemProperty(SDK_VERSION, "37");
+        injectSystemProperty(BUILD_CODENAME, "REL");
+
+        final String userType = "android.os.usertype.full.SECONDARY";
+        final String getMaxUsersCommand = "pm get-remaining-user-count --user-type " + userType;
+        injectShellResponse(getMaxUsersCommand, "Remaining user count: 4");
+
+        assertEquals(4, mTestDevice.getRemainingCreatableUserCount(userType));
+    }
+
+    /**
      * Test that multi user output is handled by {@link TestDevice#getMaxNumberOfUsersSupported()}.
      */
     @Test
     public void testMaxNumberOfUsersSupported() throws Exception {
         final String getMaxUsersCommand = "pm get-max-users";
-        injectShellResponse(getMaxUsersCommand, "Maximum supported users: 4");
+        injectShellResponse(getMaxUsersCommand, "Maximum supported switchable users: 4");
 
         assertEquals(4, mTestDevice.getMaxNumberOfUsersSupported());
+    }
+
+    /**
+     * Test that multi user output is handled by {@link TestDevice#getMaxNumberOfUsersSupported()}
+     * when a user-type parameter is passed in.
+     */
+    @Test
+    public void testMaxNumberOfUsersSupported_userType() throws Exception {
+        // Feature is only supported after 36.
+        injectSystemProperty(SDK_VERSION, "37");
+        injectSystemProperty(BUILD_CODENAME, "REL");
+
+        final String getMaxUsersCommand =
+                "pm get-max-users --user-type android.os.usertype.profile.MANAGED";
+        injectShellResponse(
+                getMaxUsersCommand,
+                "Maximum supported users of type android.os.usertype.profile.MANAGED: 1");
+
+        assertEquals(
+                1, mTestDevice.getMaxNumberOfUsersSupported("android.os.usertype.profile.MANAGED"));
     }
 
     /** Test that invalid output is handled by {@link TestDevice#getMaxNumberOfUsersSupported()}. */
@@ -2917,7 +3131,7 @@ public class TestDeviceTest {
         injectSystemProperty(SDK_VERSION, "28");
         injectSystemProperty(BUILD_CODENAME, "REL");
         final String getMaxUsersCommand = "pm get-max-users";
-        injectShellResponse(getMaxUsersCommand, "Maximum supported users: 1");
+        injectShellResponse(getMaxUsersCommand, "Maximum supported switchable users: 1");
 
         assertFalse(mTestDevice.isMultiUserSupported());
     }
@@ -2939,7 +3153,7 @@ public class TestDeviceTest {
         injectSystemProperty(SDK_VERSION, "28");
         injectSystemProperty(BUILD_CODENAME, "REL");
         final String getMaxUsersCommand = "pm get-max-users";
-        injectShellResponse(getMaxUsersCommand, "Maximum supported users: 4");
+        injectShellResponse(getMaxUsersCommand, "Maximum supported switchable users: 4");
 
         assertTrue(mTestDevice.isMultiUserSupported());
     }
@@ -3337,6 +3551,47 @@ public class TestDeviceTest {
                                 "am start-user --display 108 42", "Success:blah-blah-blah");
 
         assertThat(testDevice.startVisibleBackgroundUser(42, 108, false)).isTrue();
+    }
+
+    @Test
+    public void testPostBootSetup_restartsVisibleBackgroundUsers() throws Exception {
+        TestDevice testDevice =
+                Mockito.spy(
+                        newTestDeviceForDevelopmentApiLevel(33)
+                                .injectShellV2Command(
+                                        "am start-user -w --display 108 42",
+                                        "Success: blah-blah-blah"));
+
+        OptionSetter setter = new OptionSetter(testDevice.getOptions());
+        setter.setOptionValue("disable-reboot", "true");
+
+        assertThat(testDevice.startVisibleBackgroundUser(42, 108, true)).isTrue();
+
+        testDevice.postBootSetup();
+
+        Mockito.verify(testDevice, Mockito.times(2)).startVisibleBackgroundUser(42, 108, true);
+    }
+
+    @Test
+    public void testRemoveUser_clearsVisibleBackgroundUsers() throws Exception {
+        TestDevice testDevice =
+                Mockito.spy(
+                        newTestDeviceForDevelopmentApiLevel(33)
+                                .injectShellV2Command(
+                                        "am start-user -w --display 108 42",
+                                        "Success: blah-blah-blah"));
+
+        OptionSetter setter = new OptionSetter(testDevice.getOptions());
+        setter.setOptionValue("disable-reboot", "true");
+
+        assertThat(testDevice.startVisibleBackgroundUser(42, 108, true)).isTrue();
+
+        Mockito.doReturn("Success").when(testDevice).executeShellCommand("pm remove-user 42");
+        testDevice.removeUser(42);
+
+        testDevice.postBootSetup();
+
+        Mockito.verify(testDevice, Mockito.times(1)).startVisibleBackgroundUser(42, 108, true);
     }
 
     /**
@@ -3964,10 +4219,11 @@ public class TestDeviceTest {
                     }
 
                     @Override
-                    public String executeShellCommand(String command)
+                    public CommandResult executeShellV2Command(String cmd)
                             throws DeviceNotAvailableException {
                         ret = 10;
-                        return "";
+                        CommandResult res = new CommandResult(CommandStatus.SUCCESS);
+                        return res;
                     }
 
                     @Override
@@ -4013,9 +4269,10 @@ public class TestDeviceTest {
                     }
 
                     @Override
-                    public String executeShellCommand(String command)
+                    public CommandResult executeShellV2Command(String command)
                             throws DeviceNotAvailableException {
-                        return "";
+                        CommandResult res = new CommandResult(CommandStatus.SUCCESS);
+                        return res;
                     }
 
                     @Override
@@ -4066,10 +4323,11 @@ public class TestDeviceTest {
                     }
 
                     @Override
-                    public String executeShellCommand(String command)
+                    public CommandResult executeShellV2Command(String command)
                             throws DeviceNotAvailableException {
                         ret = 0;
-                        return "";
+                        CommandResult res = new CommandResult(CommandStatus.SUCCESS);
+                        return res;
                     }
 
                     @Override
@@ -4120,11 +4378,12 @@ public class TestDeviceTest {
                     }
 
                     @Override
-                    public String executeShellCommand(String command)
+                    public CommandResult executeShellV2Command(String cmd)
                             throws DeviceNotAvailableException {
                         RunUtil.getDefault().sleep(100);
                         ret = 10;
-                        return "";
+                        CommandResult res = new CommandResult(CommandStatus.SUCCESS);
+                        return res;
                     }
 
                     @Override
@@ -4168,9 +4427,10 @@ public class TestDeviceTest {
                     }
 
                     @Override
-                    public String executeShellCommand(String command)
+                    public CommandResult executeShellV2Command(String cmd)
                             throws DeviceNotAvailableException {
-                        return "";
+                        CommandResult res = new CommandResult(CommandStatus.SUCCESS);
+                        return res;
                     }
 
                     @Override
@@ -4227,6 +4487,13 @@ public class TestDeviceTest {
                             throws DeviceNotAvailableException {
                         CommandResult res = new CommandResult(CommandStatus.SUCCESS);
                         res.setStdout("Error:");
+                        return res;
+                    }
+
+                    @Override
+                    public CommandResult executeShellV2Command(String cmd)
+                            throws DeviceNotAvailableException {
+                        CommandResult res = new CommandResult(CommandStatus.SUCCESS);
                         return res;
                     }
 
@@ -5160,11 +5427,10 @@ public class TestDeviceTest {
                         "-p",
                         "/data/local/tmp/display_default.png"))
                 .thenReturn(res);
-        InputStreamSource data = mTestDevice.getScreenshot();
-        assertNotNull(data);
-        assertEquals(
-                "Error: device reported null for screenshot.",
-                StreamUtil.getStringFromStream(data.createInputStream()));
+        try (InputStreamSource data = mTestDevice.getScreenshot()) {
+            assertNotNull(data);
+            assertEquals("", StreamUtil.getStringFromStream(data.createInputStream()));
+        }
     }
 
     /** Test for {@link TestDevice#getScreenshot()} when action succeed. */
@@ -5197,9 +5463,10 @@ public class TestDeviceTest {
                         "-p",
                         "/data/local/tmp/display_default.png"))
                 .thenReturn(res);
-        InputStreamSource data = mTestDevice.getScreenshot();
-        assertNotNull(data);
-        assertTrue(data instanceof ByteArrayInputStreamSource);
+        try (InputStreamSource data = mTestDevice.getScreenshot()) {
+            assertNotNull(data);
+            assertTrue(data instanceof ByteArrayInputStreamSource);
+        }
     }
 
     /** Helper to retrieve the test file */
@@ -5208,7 +5475,7 @@ public class TestDeviceTest {
         File imageZipFile = FileUtil.createTempFile("rawImage", ".zip");
         try {
             FileUtil.writeToFile(imageZip, imageZipFile);
-            File dir = ZipUtil2.extractZipToTemp(imageZipFile, "test-raw-image");
+            File dir = ZipUtil.extractZipToTemp(imageZipFile, "test-raw-image");
             return new File(dir, "rawImageScreenshot.raw");
         } finally {
             FileUtil.deleteFile(imageZipFile);
@@ -5921,9 +6188,9 @@ public class TestDeviceTest {
                         "/data/local/tmp/display_0.png"))
                 .thenReturn(res);
 
-        InputStreamSource source = mTestDevice.getScreenshot(0);
-        assertNotNull(source);
-        StreamUtil.close(source);
+        try (InputStreamSource source = mTestDevice.getScreenshot(0)) {
+            assertNotNull(source);
+        }
 
         verify(mMockIDevice)
                 .executeShellCommand(
@@ -6272,15 +6539,8 @@ public class TestDeviceTest {
                         return null;
                     }
                 };
-        FileInputStreamSource f = null;
-        try {
-            f = (FileInputStreamSource) mTestDevice.getBugreportz();
-            assertNull(f);
-        } finally {
-            StreamUtil.cancel(f);
-            if (f != null) {
-                f.cleanFile();
-            }
+        try (InputStreamSource source = mTestDevice.getBugreportz()) {
+            assertNull(source);
         }
     }
 
@@ -6299,16 +6559,9 @@ public class TestDeviceTest {
                         return null;
                     }
                 };
-        FileInputStreamSource f = null;
 
-        try {
-            f = (FileInputStreamSource) mTestDevice.getBugreportz();
-            assertNull(f);
-        } finally {
-            StreamUtil.cancel(f);
-            if (f != null) {
-                f.cleanFile();
-            }
+        try (InputStreamSource source = mTestDevice.getBugreportz()) {
+            assertNull(source);
         }
     }
 
@@ -6354,6 +6607,11 @@ public class TestDeviceTest {
                     @Override
                     public int getApiLevel() throws DeviceNotAvailableException {
                         return 23;
+                    }
+
+                    @Override
+                    public InputStreamSource getLogcatDump() {
+                        return new ByteArrayInputStreamSource(new byte[0]);
                     }
                 };
         ITestLogger listener = mock(ITestLogger.class);
@@ -6460,12 +6718,8 @@ public class TestDeviceTest {
                         return 22;
                     }
                 };
-        InputStreamSource res = null;
-        try {
-            res = mTestDevice.getBugreport();
+        try (InputStreamSource res = mTestDevice.getBugreport()) {
             assertEquals(0, res.size());
-        } finally {
-            StreamUtil.cancel(res);
         }
     }
 
@@ -6494,12 +6748,8 @@ public class TestDeviceTest {
                     }
                 };
 
-        InputStreamSource res = null;
-        try {
-            res = mTestDevice.getBugreport();
+        try (InputStreamSource res = mTestDevice.getBugreport()) {
             assertEquals(0, res.size());
-        } finally {
-            StreamUtil.cancel(res);
         }
     }
 
@@ -6522,12 +6772,8 @@ public class TestDeviceTest {
                         return 24;
                     }
                 };
-        InputStreamSource res = null;
-        try {
-            res = mTestDevice.getBugreport();
+        try (InputStreamSource res = mTestDevice.getBugreport()) {
             assertNotNull(res);
-        } finally {
-            StreamUtil.cancel(res);
         }
     }
 
@@ -6535,7 +6781,6 @@ public class TestDeviceTest {
     @Test
     public void testGetBugreportz() throws IOException {
         String fakeRep = "OK:/data/0/com.android.shell/bugreports/bugreport1970-10-27.zip";
-        File tmpFile = File.createTempFile("bug", ".zip");
         mTestDevice =
                 new TestableTestDevice() {
                     @Override
@@ -6546,7 +6791,8 @@ public class TestDeviceTest {
                             String... cmdArgs) {
                         CommandResult res = new CommandResult();
                         try {
-                            FileWriter writer = new FileWriter(tmpFile);
+                            assertTrue(cmdArgs.length > 1);
+                            FileWriter writer = new FileWriter(cmdArgs[1]);
                             writer.write(fakeRep);
                             writer.flush();
                         } catch (java.lang.Exception e) {
@@ -6562,17 +6808,10 @@ public class TestDeviceTest {
                         return 24;
                     }
                 };
-        FileInputStreamSource f = null;
-        try {
-            f = (FileInputStreamSource) mTestDevice.getBugreportz();
-            assertNotNull(tmpFile);
-            assertEquals(tmpFile.length(), fakeRep.length());
-        } finally {
-            FileUtil.deleteFile(tmpFile);
-            StreamUtil.cancel(f);
-            if (f != null) {
-                f.cleanFile();
-            }
+        try (InputStreamSource source = mTestDevice.getBugreportz()) {
+            assertNotNull(source);
+            assertTrue(source instanceof FileInputStreamSource);
+            assertEquals(source.size(), fakeRep.length());
         }
     }
 

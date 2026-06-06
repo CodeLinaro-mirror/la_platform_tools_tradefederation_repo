@@ -18,6 +18,7 @@ package com.android.tradefed.util;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -42,12 +43,24 @@ public final class ITestDeviceMockHelper {
         when(mMockDevice.getCurrentUser()).thenReturn(userId);
     }
 
+    public void mockGetUserVisibleOnDisplay(int displayId, Integer userId) throws Exception {
+        when(mMockDevice.getUserVisibleOnDisplay(eq(displayId))).thenReturn(userId);
+    }
+
     public void mockGetUserInfos(Map<Integer, UserInfo> existingUsers) throws Exception {
         when(mMockDevice.getUserInfos()).thenReturn(existingUsers);
     }
 
     public void mockGetMaxNumberOfUsersSupported(int max) throws Exception {
         when(mMockDevice.getMaxNumberOfUsersSupported()).thenReturn(max);
+    }
+
+    public void mockGetRemainingCreatableUserCount(String userType, int count) throws Exception {
+        when(mMockDevice.getRemainingCreatableUserCount(eq(userType))).thenReturn(count);
+    }
+
+    public void mockHasFeature(String feature, boolean value) throws Exception {
+        when(mMockDevice.hasFeature(feature)).thenReturn(value);
     }
 
     public void mockSwitchUser(int userId) throws Exception {
@@ -70,6 +83,10 @@ public final class ITestDeviceMockHelper {
 
     public void mockCreateUser(int userId) throws Exception {
         when(mMockDevice.createUser(any())).thenReturn(userId);
+    }
+
+    public void mockCreateUser(String name, int userId) throws Exception {
+        when(mMockDevice.createUser(eq(name))).thenReturn(userId);
     }
 
     public IllegalStateException mockCreateUserFailure(String message) throws Exception {
@@ -102,6 +119,40 @@ public final class ITestDeviceMockHelper {
 
     public void verifyUserCreated() throws Exception {
         verify(mMockDevice).createUser(any());
+    }
+
+    public void verifyUserCreated(String name) throws Exception {
+        verify(mMockDevice).createUser(eq(name));
+    }
+
+    public void verifySetPin(int userId, String pin) throws Exception {
+        verify(mMockDevice)
+                .executeShellCommand(
+                        eq(String.format("locksettings set-pin --user %d %s", userId, pin)));
+    }
+
+    public void verifySetLockscreenEnabled(int userId, boolean enabled) throws Exception {
+        verify(mMockDevice)
+                .executeShellCommand(
+                        eq(
+                                String.format(
+                                        "locksettings set-lockscreen-enabled --user %d %s",
+                                        userId, enabled)));
+    }
+
+    public void verifyNoLockscreenCommand(int userId) throws Exception {
+        verify(mMockDevice, never())
+                .executeShellCommand(
+                        eq(
+                                String.format(
+                                        "locksettings set-lockscreen-enabled --user %d true",
+                                        userId)));
+        verify(mMockDevice, never())
+                .executeShellCommand(
+                        eq(
+                                String.format(
+                                        "locksettings set-lockscreen-enabled --user %d false",
+                                        userId)));
     }
 
     public void verifyNoUserSwitched() throws Exception {

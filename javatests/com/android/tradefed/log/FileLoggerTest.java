@@ -87,7 +87,7 @@ public class FileLoggerTest {
         }
         finally {
             StreamUtil.close(logFileReader);
-            StreamUtil.cancel(logSource);
+            StreamUtil.close(logSource);
             logger.closeLog();
         }
     }
@@ -218,7 +218,7 @@ public class FileLoggerTest {
             String content = StreamUtil.getStringFromSource(logSource);
             assertTrue(content.isEmpty());
         } finally {
-            StreamUtil.cancel(logSource);
+            StreamUtil.close(logSource);
             logger.closeLog();
         }
     }
@@ -243,7 +243,7 @@ public class FileLoggerTest {
             String content = StreamUtil.getStringFromSource(logSource);
             assertTrue(content.contains(message));
         } finally {
-            StreamUtil.cancel(logSource);
+            StreamUtil.close(logSource);
             logger.closeLog();
         }
     }

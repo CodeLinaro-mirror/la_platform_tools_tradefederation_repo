@@ -15,7 +15,6 @@
  */
 package com.android.tradefed.invoker.shard;
 
-import com.android.annotations.VisibleForTesting;
 import com.android.tradefed.build.BuildRetrievalError;
 import com.android.tradefed.config.Configuration;
 import com.android.tradefed.config.ConfigurationException;
@@ -53,6 +52,8 @@ import com.android.tradefed.testtype.suite.BaseTestSuite;
 import com.android.tradefed.testtype.suite.ITestSuite;
 import com.android.tradefed.util.StreamUtil;
 import com.android.tradefed.util.TimeUtil;
+
+import com.google.common.annotations.VisibleForTesting;
 
 import java.util.HashMap;
 import java.util.List;
@@ -177,14 +178,6 @@ public final class TestsPoolPoller
                             "Caught an Exception in a test: %s. Proceeding to next test.",
                             test.getClass());
                     CLog.e(e);
-                } catch (DeviceUnresponsiveException due) {
-                    // being able to catch a DeviceUnresponsiveException here implies that recovery
-                    // was successful, and test execution should proceed to next test.
-                    CLog.w(
-                            "Ignored DeviceUnresponsiveException because recovery was "
-                                    + "successful, proceeding with next test. Stack trace:");
-                    CLog.w(due);
-                    CLog.w("Proceeding to the next test.");
                 } catch (DeviceNotAvailableException dnae) {
                     handleDeviceNotAvailable(dnae, test);
                 } catch (ConfigurationException | BuildRetrievalError e) {
@@ -228,8 +221,18 @@ public final class TestsPoolPoller
             if (attemptNumber + 1 <= mConfig.getRetryDecision().getMaxTestRunAttempts()) {
                 // requeue the module for execution
                 remotePool.returnToRemotePool(testModule, attemptNumber + 1);
+                CLog.i("Test returned to remote pool: %s", testModule.getDirectModule().getId());
             } else {
                 // module has run out of retries
+            }
+
+            if (originalException instanceof DeviceUnresponsiveException) {
+                // being able to catch a DeviceUnresponsiveException here implies that recovery
+                // was successful, and test execution should proceed to next test.
+                CLog.i(
+                        "Ignored DeviceUnresponsiveException because recovery was successful,"
+                                + " proceeding with next test.");
+                return;
             }
 
             // We catch and rethrow in order to log that the poller associated with the device
@@ -268,6 +271,15 @@ public final class TestsPoolPoller
                 }
             } catch (DeviceNotAvailableException e) {
                 // ignore this exception
+            }
+
+            if (originalException instanceof DeviceUnresponsiveException) {
+                // being able to catch a DeviceUnresponsiveException here implies that recovery
+                // was successful, and test execution should proceed to next test.
+                CLog.i(
+                        "Ignored DeviceUnresponsiveException because recovery was successful,"
+                                + " proceeding with next test.");
+                return;
             }
 
             // We catch and rethrow in order to log that the poller associated with the device

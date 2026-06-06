@@ -57,11 +57,16 @@ public class GceAvdInfo {
 
     private static final Pattern OXYGEN_LEASE_RESPONSE_PATTERN =
             Pattern.compile(
-                    "session_id:\\s?\"(.*?)\".*?server_url:\\s?\"(.*?)\".*?oxygen_version:\\s?\"(.*?)\"",
+                    "session_id:\\s?\"(.*?)\""
+                            + ".*?server_url:\\s?\"(.*?)\""
+                            + ".*?oxygen_version:\\s?\"(.*?)\"",
                     Pattern.DOTALL);
     private static final Pattern OXYGENATION_LEASE_RESPONSE_PATTERN =
             Pattern.compile(
-                    "session_id:\\s?\"(.*?)\".*?server_url:\\s?\"(.*?)\".*?oxygen_version:\\s?\"(.*?)\".*?device_id:\\s?\"(.*?)\"",
+                    "session_id:[\\t\\s]*?\"(.*?)\""
+                            + ".*?server_url:[\\t\\s]*?\"(.*?)\""
+                            + ".*?oxygen_version:[\\t\\s]*?\"(.*?)\""
+                            + ".*?device_id:[\\t\\s]*?\"(.*?)\"",
                     Pattern.DOTALL);
 
     static {
@@ -169,6 +174,7 @@ public class GceAvdInfo {
     private boolean mIsIpPreconfigured = false;
     private Integer mDeviceOffset = null;
     private String mInstanceUser = null;
+    private Integer mHostOrchestratorPort = null;
     // Skip collecting device log if set to true.
     private boolean mSkipDeviceLogCollection = false;
     private String mOxygenationDeviceId = null;
@@ -210,6 +216,8 @@ public class GceAvdInfo {
                 + mDeviceOffset
                 + ", mInstanceUser="
                 + mInstanceUser
+                + ", mHostOrchestratorPort="
+                + mHostOrchestratorPort
                 + ", mErrorType="
                 + mErrorType
                 + ", mErrors="
@@ -298,6 +306,14 @@ public class GceAvdInfo {
 
     public String getInstanceUser() {
         return mInstanceUser;
+    }
+
+    public void setHostOrchestratorPort(Integer port) {
+        mHostOrchestratorPort = port;
+    }
+
+    public Integer getHostOrchestratorPort() {
+        return mHostOrchestratorPort;
     }
 
     /**

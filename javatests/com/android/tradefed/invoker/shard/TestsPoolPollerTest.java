@@ -182,8 +182,8 @@ public class TestsPoolPollerTest {
     }
 
     /**
-     * Tests that {@link TestsPoolPoller#run(TestInformation, ITestInvocationListener)} will
-     * continue to run tests even if one of them throws a {@link DeviceUnresponsiveException}.
+     * Tests that {@link TestsPoolPoller#run(TestInformation, ITestInvocationListener)} will NOT
+     * stop to run tests if one of them throws a {@link DeviceUnresponsiveException}.
      */
     @Test
     public void testRun_deviceUnresponsive() throws Exception {
@@ -205,12 +205,55 @@ public class TestsPoolPollerTest {
         ITestsPool pool = new LocalPool(testsList, null);
         TestsPoolPoller poller = new TestsPoolPoller(pool, tracker);
         poller.setMetricCollectors(mMetricCollectors);
+        poller.setLogRegistry(mMockRegistry);
+
         poller.run(mTestInfo, mListener);
+
+        // We expect callbacks on these, poller should NOT stop early.
         Mockito.verify(mListener, Mockito.times(numTests))
                 .testRunStarted(Mockito.anyString(), Mockito.anyInt());
         Mockito.verify(mListener, Mockito.times(numTests))
                 .testRunEnded(Mockito.anyLong(), Mockito.<HashMap<String, Metric>>any());
         assertEquals(0, tracker.getCount());
+    }
+
+    /**
+     * If a device unresponsive exception is thrown from a tests, and the poller is not the last one
+     * alive, we wait and attempt to recover the device. In case of success, execution will proceed.
+     */
+    @Test
+    public void testRun_deviceUnresponsive_NotLastDevice() throws Exception {
+        List<IRemoteTest> testsList = new ArrayList<>();
+        // Add one bad test first that will throw an exception.
+        IRemoteTest badTest = new StubTest();
+        OptionSetter setter = new OptionSetter(badTest);
+        setter.setOptionValue("test-throw-unresponsive", "true");
+        testsList.add(badTest);
+        // Add tests that can run
+        int numTests = 5;
+        for (int i = 0; i < numTests; i++) {
+            IRemoteTest test = new StubTest();
+            OptionSetter s = new OptionSetter(test);
+            s.setOptionValue("run-a-test", "true");
+            testsList.add(test);
+        }
+        CountDownLatch tracker = new CountDownLatch(3);
+        ITestsPool pool = new LocalPool(testsList, null);
+        TestsPoolPoller poller = new TestsPoolPoller(pool, tracker);
+        poller.setMetricCollectors(mMetricCollectors);
+
+        poller.run(mTestInfo, mListener);
+        // The callbacks from all the other tests because the device was recovered
+        Mockito.verify(mListener, Mockito.times(numTests))
+                .testRunStarted(Mockito.anyString(), Mockito.anyInt());
+        Mockito.verify(mListener, Mockito.times(numTests)).testStarted(Mockito.any());
+        Mockito.verify(mListener, Mockito.times(numTests))
+                .testEnded(Mockito.any(), Mockito.<HashMap<String, Metric>>any());
+        Mockito.verify(mListener, Mockito.times(numTests))
+                .testRunEnded(Mockito.anyLong(), Mockito.<HashMap<String, Metric>>any());
+        Mockito.verify(mDevice).waitForDeviceAvailable(Mockito.anyLong());
+        Mockito.verify(mDevice).reboot();
+        assertEquals(2, tracker.getCount());
     }
 
     /**

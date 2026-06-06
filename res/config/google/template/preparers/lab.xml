@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2022 Google Inc. All Rights Reserved -->
+<!-- Common build provider and preparers for lab templates. -->
+<configuration description="Common build provider and preparers for lab templates." >
+    <option name="bugreport-on-invocation-ended" value="true" />
+    <template-include name="device-updater" default="google/template/preparers/flash" />
+    <lab_preparer class="com.google.android.tradefed.targetprep.GoogleAppsSetup" >
+        <option name="disable" value="true" />
+    </lab_preparer>
+    <lab_preparer class="com.google.android.tradefed.targetprep.GoogleDeviceSetup">
+        <option name="set-global-setting" key="verifier_verify_adb_installs" value="0" />
+        <option name="set-global-setting" key="verifier_engprod" value="1" />
+        <!-- below 3 settings disables GMSCore and mainline updates, and autoOTA download -->
+        <option name="set-global-setting" key="google_play_store_system_component_update" value="0" />
+        <option name="set-global-setting" key="google_play_store_system_component_update_last_user_id" value="-1" />
+        <option name="set-global-setting" key="google_ota_automatic_download" value="0" />
+        <option name="screen-always-on" value="on" />
+        <option name="screen-adaptive-brightness" value="off" />
+        <option name="screen-brightness" value="30" />
+    </lab_preparer>
+    <lab_preparer class="com.google.android.tradefed.targetprep.GrantPermissionPreparer">
+	<option name="disable" value="true" />
+    </lab_preparer>
+    <target_preparer class="com.android.tradefed.targetprep.FeatureFlagTargetPreparer" />
+    <!-- put DeviceCleaner first to be called last in TearDown -->
+    <target_preparer class="com.android.tradefed.targetprep.DeviceCleaner" />
+</configuration>

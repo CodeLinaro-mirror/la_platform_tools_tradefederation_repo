@@ -46,7 +46,7 @@ public class MetricsXMLResultReporterTest {
     @Before
     public void setUp() throws Exception {
         mOutputStream = new ByteArrayOutputStream();
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
         OptionSetter optionSetter = new OptionSetter(mResultReporter);
         optionSetter.setOptionValue("metrics-folder", "/tmp");
         doReturn(mOutputStream).when(mResultReporter).createOutputStream();

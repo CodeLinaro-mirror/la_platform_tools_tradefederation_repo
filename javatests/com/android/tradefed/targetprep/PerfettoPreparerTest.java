@@ -49,7 +49,7 @@ public class PerfettoPreparerTest {
 
     @Before
     public void setUp() throws Exception {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         when(mMockDevice.getDeviceDescriptor()).thenReturn(null);
         when(mMockDevice.getSerialNumber()).thenReturn("SERIAL");

@@ -17,6 +17,7 @@
 
 package com.android.tradefed.util;
 
+
 import com.google.common.io.CountingOutputStream;
 
 import java.io.BufferedOutputStream;
@@ -91,12 +92,33 @@ public class SizeLimitedOutputStream extends OutputStream {
      * @return The collected output as a {@link InputStream}.
      */
     public synchronized InputStream getData() throws IOException {
+        return getData(-1);
+    }
+
+    /**
+     * Gets the collected output as a {@link InputStream} that contains data since startTime.
+     *
+     * <p>It is recommended to buffer returned stream before using.
+     *
+     * @param startTime if startTime > 0, stream will exclude data from all files that were last
+     *     modified before the startTime.
+     * @return The collected output as a {@link InputStream}.
+     */
+    public synchronized InputStream getData(long startTime) throws IOException {
         flush();
         InputStream combinedStream = null;
         for (int i = 0; i < mFiles.length; i++) {
             // oldest/starting file is always the next one up from current
             int currentPos = (mCurrentFilePos + i + 1) % mFiles.length;
             if (mFiles[currentPos] != null) {
+                // skip a file if it was last modified before the start time, since this file
+                // will not contain any data that came after startTime.
+                if (startTime > 0
+                        && mFiles[currentPos].lastModified() != 0L
+                        && mFiles[currentPos].lastModified() < startTime) {
+                    continue;
+                }
+
                 @SuppressWarnings("resource")
                 FileInputStream fStream = new FileInputStream(mFiles[currentPos]);
                 if (combinedStream == null) {

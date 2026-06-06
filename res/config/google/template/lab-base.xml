@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2016 Google Inc. All Rights Reserved -->
+<!-- Template for Android Infra Lab Run. -->
+<configuration description="Template for Lab.">
+    <!-- Gce enabled this configuration -->
+    <include name="google/template/virtual/default_acloud" />
+
+    <build_provider class="com.google.android.tradefed.build.DeviceLaunchControlProvider" />
+    <!-- Usual preparers needed in the lab -->
+    <template-include name="lab-preparers" default="google/template/preparers/lab" />
+
+    <template-include name="preparers" default="empty" />
+
+    <template-include name="test" default="empty" />
+
+    <include name="google/template/reporters/lab" />
+
+    <template-include name="reporters" default="empty" />
+
+    <!-- For reporting results to parent process in versioned TF run -->
+    <result_reporter class="com.android.tradefed.result.SubprocessResultsReporter" />
+    <template-include name="metrics_collectors" default="empty" />
+    <template-include name="metric_post_processor" default="empty" />
+</configuration>

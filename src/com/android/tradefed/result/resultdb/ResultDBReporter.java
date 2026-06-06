@@ -15,15 +15,12 @@
  */
 package com.android.tradefed.result.resultdb;
 
-import com.android.resultdb.proto.Artifact;
-import com.android.resultdb.proto.CreateInvocationRequest;
-import com.android.resultdb.proto.FailureReason;
 import com.android.resultdb.proto.Invocation;
-import com.android.resultdb.proto.SkippedReason;
-import com.android.resultdb.proto.StringPair;
-import com.android.resultdb.proto.TestIdentifier;
-import com.android.resultdb.proto.TestResult;
-import com.android.resultdb.proto.Variant;
+import com.android.resultdb.proto.ProducerResource;
+import com.android.resultdb.proto.RootInvocation;
+import com.android.resultdb.proto.Sources;
+import com.android.resultdb.proto.SubmittedAndroidBuild;
+import com.android.resultdb.proto.WorkUnit;
 import com.android.tradefed.build.IBuildInfo;
 import com.android.tradefed.config.IConfiguration;
 import com.android.tradefed.config.IConfigurationReceiver;
@@ -44,31 +41,15 @@ import com.android.tradefed.result.TestDescription;
 import com.android.tradefed.result.TestSummary;
 import com.android.tradefed.result.retry.ISupportGranularResults;
 import com.android.tradefed.result.skipped.SkipReason;
-import com.android.tradefed.testtype.suite.ModuleDefinition;
-import com.android.tradefed.testtype.suite.SuiteTestFilter;
-import com.android.tradefed.util.MultiMap;
 
+import com.google.android.tradefed.build.AbLocalBuildProvider;
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Strings;
-import com.google.common.collect.ImmutableSet;
-import com.google.protobuf.util.Durations;
-import com.google.protobuf.util.Timestamps;
+import com.google.common.collect.ImmutableList;
+import com.google.protobuf.FieldMask;
 
-import java.net.URI;
-import java.net.URISyntaxException;
-import java.security.NoSuchAlgorithmException;
-import java.security.SecureRandom;
-import java.util.Arrays;
 import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Map.Entry;
-import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /** Result reporter that uploads test results to ResultDB. */
 @OptionClass(alias = "resultdb-reporter")
@@ -80,25 +61,6 @@ public class ResultDBReporter
 
     private static final String BUILD_ENV_INVOCATION_CONTEXT_KEY = "android-build-environment";
 
-    private static final int MAX_SUMMARY_HTML_BYTES = 4096;
-
-    private static final int MAX_ERROR_MESSAGE_BYTES = 1024;
-    private static final int MAX_SKIP_REASON_MESSAGE_BYTES = 1024;
-
-    // Link to redirect to the result page.
-    private static final String RESULT_LINK = "https://ci.chromium.org/ui/inv/invocations/%s";
-
-    // Set containing the allowed variant module parameter keys
-    private static final Set<String> ALLOWED_MODULE_PARAMETERS =
-            ImmutableSet.of(ModuleDefinition.MODULE_ABI, ModuleDefinition.MODULE_PARAMETERIZATION);
-    // Tag name for the test mapping source
-    private static final String TEST_MAPPING_TAG = "test_mapping_source";
-
-    // Pattern to extract artifact id from logsaver URL.
-    private static final Pattern LOGSAVER_PATTERN =
-            Pattern.compile(
-                    "https:\\/\\/android-build.googleplex.com\\/builds\\/.+\\/.+\\/.+\\/.+\\/tests\\/\\d+\\/(.+)");
-
     @Option(name = "disable", description = "Set to true if reporter is disabled")
     private boolean mDisable = false;
 
@@ -108,27 +70,43 @@ public class ResultDBReporter
             description = "Create a local invocation if invocation is not provided in the context")
     private boolean mCreateLocalInvocation = false;
 
+    @Option(
+            name = "enable-work-unit-reporting",
+            description = "Enable work unit reporting, used for rate control work unit reporting.")
+    private boolean mEnableWorkUnitReporting = true;
+
+    @Option(name = "enable-al-test-properties")
+    protected boolean mEnableAlTestProperties = false;
+
+    private String mRealm = "android:ants-experiment";
+
+    // Invocation context for the tradefed invocation.
+    protected IInvocationContext mContext;
     private IConfiguration mConfiguration;
     private String mInvocationId;
+    private String mTopWorkUnitId;
+    private String mRootInvocationId;
     // Set to true if the reporter is responsible for updating and finalizing the invocation.
     private boolean mManageInvocation = false;
-    private IRecorderClient mRecorder;
 
-    // Common variant values for all test in this TF invocation.
-    private Variant mBaseVariant;
-    // Module level variant for test in the same test module.
-    private Variant mModuleVariant;
-    private String mCurrentModule;
-    private IInvocationContext mModuleContext;
-    private TestResult mCurrentTestResult;
-    // Counter for generate test result ID.
-    private AtomicInteger mResultCounter = new AtomicInteger(0);
-    // Base for generate test result ID.
-    private String mResultIdBase;
-    // No more log associations can be added to the upload queue after this set to true.
-    private boolean mUploadQueueFinalized = false;
-    // A map from resource ID to TestArtifact.
-    private Map<String, Artifact> mTestArtifacts = new ConcurrentHashMap<>();
+    // A legacy recorder client that uploading test results to legacy invocation.
+    // Only set when report to legacy invocation is enabled, and mInvocationId is set.
+    private IRecorderClientLegacy mRecorderLegacy;
+    // A recorder client that uploading test results to work unit.
+    // Only set when report to root invocation and work unit is enabled, and mRootInvocationId,
+    // mTopWorkUnitId are set.
+    private IRecorderClient mRecorder;
+    private boolean mIsStaging = false;
+    private ILogSaver mLogSaver;
+
+    private TestResultHandler mTestResultHandler;
+    private WorkUnitHandler mWorkUnitHandler;
+    private final TestArtifactHandler mTestArtifactHandler = new TestArtifactHandler();
+
+    @VisibleForTesting
+    TestResultHandler createTestResultHandler() {
+        return new TestResultHandler(mRecorderLegacy, mRecorder, mContext, mEnableAlTestProperties);
+    }
 
     @Override
     public void setConfiguration(IConfiguration configuration) {
@@ -145,33 +123,20 @@ public class ResultDBReporter
         if (mDisable) {
             return;
         }
-
-        String resourceId = getAntsResourceId(logFile);
-        if (resourceId.isEmpty()) {
-            // Ignore logs with empty resource id.
-            return;
+        if (skipAnTSUpload()) {
+            mTestArtifactHandler.handleLogAssociationForResultDBLogSaver(
+                    dataName,
+                    logFile,
+                    mWorkUnitHandler.getCurrentWorkUnitId(),
+                    mTestResultHandler.getCurrentTestResult(),
+                    mRecorder);
+        } else {
+            mTestArtifactHandler.handleLogAssociationForAnTSLogSaver(
+                    dataName,
+                    logFile,
+                    mWorkUnitHandler.getCurrentWorkUnitId(),
+                    mTestResultHandler.getCurrentTestResult());
         }
-        Artifact.Builder artifactBuilder = Artifact.newBuilder().setArtifactId(resourceId);
-
-        CLog.v(
-                "Received association %s %s %s %s",
-                dataName, resourceId, logFile.getPath(), logFile.getUrl());
-
-        if (mCurrentTestResult != null) {
-            TestIdentifier testId = mCurrentTestResult.getTestIdStructured();
-
-            artifactBuilder
-                    .setTestIdStructured(
-                            TestIdentifier.newBuilder()
-                                    .setModuleName(testId.getModuleName())
-                                    .setModuleScheme(testId.getModuleScheme())
-                                    .setCoarseName(testId.getCoarseName())
-                                    .setFineName(testId.getFineName())
-                                    .setCaseName(testId.getCaseName()))
-                    .setResultId(mCurrentTestResult.getResultId());
-        }
-        mTestArtifacts.put(resourceId, artifactBuilder.build());
-        CLog.v("Received association %s %s %s", dataName, logFile.getPath(), logFile.getUrl());
     }
 
     /**
@@ -193,7 +158,8 @@ public class ResultDBReporter
      * system, as they are not finalized by this reporter. This does not apply to locally created
      * invocations, which are finalized in {@link #invocationEnded(long)}.
      *
-     * <p>TODO(beining): Remove this method once we can properly migrate AnTS artifacts to ResultDB.
+     * <p>TODO(b/464941055): Remove this method once we can properly migrate AnTS artifacts to
+     * ResultDB.
      *
      * @param resourceId The resource ID of the artifact.
      * @param storagePath The storage path of the artifact (e.g., a /bigstore/ path).
@@ -203,71 +169,13 @@ public class ResultDBReporter
         if (mDisable) {
             return;
         }
-        if (mRecorder == null) {
-            CLog.w(
-                    "Recorder is not initialized, skipping upload storage path %s %s",
-                    resourceId, storagePath);
-            return;
-        }
-        CLog.v("Uploading storage path %s %s", resourceId, storagePath);
-        Artifact artifact = mTestArtifacts.remove(resourceId);
-        if (artifact == null) {
-            // If the artifact is not found, it means the log association is not called before.
-            // Upload the artifact to the top work unit.
-            CLog.d(
-                    "Artifact for resource ID %s not found, upload to the top work unit.",
-                    resourceId);
-            artifact = Artifact.newBuilder().setArtifactId(resourceId).build();
-        }
-        if (!storagePath.matches("^/bigstore/([^/]+)/.+$")) {
-            return;
-        }
-        // The storage path is a valid bigstore path, set the artifact to with GCS URI.
-        String contentType = logFile.getType().getContentType();
-        // Convert storage path to GCS URI.
-        String gcsUri = storagePath.replaceFirst("^/bigstore/", "gs://");
-        artifact =
-                artifact.toBuilder()
-                        .setGcsUri(gcsUri)
-                        .setContentType(contentType)
-                        .setSizeBytes(logFile.getSize())
-                        .build();
-
-        if (mUploadQueueFinalized) {
-            // If the upload queue is finalized, make block call to upload the artifact directly.
-            CLog.d("Upload queue is finalized, has been called, upload the artifact directly.");
-            mRecorder.uploadArtifact(artifact);
-            return;
-        }
-        // Queue the artifact for upload.
-        mRecorder.enqueueArtifact(artifact);
-    }
-
-    // Returns the AnTS artifact resource ID.
-    private String getAntsResourceId(LogFile logFile) {
-        // We need to decode the resourceId because the backend expects that it is unencoded,
-        // but TF gives as the url that is already encoded.
-        String resourceId = "";
-        if (logFile.getUrl() == null) {
-            resourceId = "";
-        } else {
-            Matcher m = LOGSAVER_PATTERN.matcher(logFile.getUrl());
-            if (!m.find()) {
-                resourceId = "";
-            } else {
-                try {
-                    resourceId = new URI(m.group(1)).getPath();
-                } catch (URISyntaxException e) {
-                    // ignore
-                }
-            }
-        }
-        return resourceId;
+        mTestArtifactHandler.uploadStoragePath(
+                resourceId, storagePath, logFile, mTopWorkUnitId, mRecorderLegacy, mRecorder);
     }
 
     @Override
     public void setLogSaver(ILogSaver logSaver) {
-        // TODO: implement this method.
+        mLogSaver = logSaver;
     }
 
     @Override
@@ -277,23 +185,31 @@ public class ResultDBReporter
     }
 
     @VisibleForTesting
-    IRecorderClient createRecorderClient(
+    IRecorderClientLegacy createRecorderClientLegacy(
             String invocationId, String updateToken, Boolean isStaging) {
-        return RecorderClient.create(invocationId, updateToken, isStaging);
+        return RecorderClientLegacy.createLegacy(invocationId, updateToken, isStaging);
     }
 
     @VisibleForTesting
-    IRecorderClient createRecorderClient(CreateInvocationRequest request, Boolean isStaging) {
-        return RecorderClient.createWithNewInvocation(request, isStaging);
+    IRecorderClientLegacy createRecorderClientLegacy(
+            String invocationId, Invocation invocation, Boolean isStaging) {
+        return RecorderClientLegacy.createLegacyWithNewInvocation(
+                invocationId, invocation, isStaging);
     }
 
-    // Generate a random hexadecimal string of length 8.
     @VisibleForTesting
-    String randomHexString() throws NoSuchAlgorithmException {
-        SecureRandom random = SecureRandom.getInstance("SHA1PRNG");
-        byte[] bytes = new byte[4];
-        random.nextBytes(bytes);
-        return ResultDBUtil.bytesToHex(bytes);
+    IRecorderClient createRecorderClient(
+            String rootInvocationId, String updateToken, Boolean isStaging) {
+        return RecorderClient.create(rootInvocationId, updateToken, isStaging);
+    }
+
+    @VisibleForTesting
+    IRecorderClient createRecorderClient(
+            String rootInvocationId,
+            RootInvocation rootInvocation,
+            WorkUnit rootWorkUnit,
+            Boolean isStaging) {
+        return RecorderClient.create(rootInvocationId, rootInvocation, rootWorkUnit, isStaging);
     }
 
     @Override
@@ -302,74 +218,219 @@ public class ResultDBReporter
             CLog.i("ResultDBReporter is disabled");
             return;
         }
+        String realm = context.getAttribute("resultdb_realm");
+        if (!Strings.isNullOrEmpty(realm)) {
+            mRealm = realm;
+        }
+        mIsStaging = isStaging(context);
+        mContext = context;
+        boolean successLegacy = initRecorderLegacy(context);
+        boolean success = initRecorder(context);
+        if (!success && !successLegacy) {
+            mDisable = true;
+            CLog.i("ResultDBReporter is disabled");
+            return;
+        }
+        mTestResultHandler = createTestResultHandler();
+        mWorkUnitHandler =
+                new WorkUnitHandler(
+                        mTopWorkUnitId, mRecorder, context, mEnableAlTestProperties, mRealm);
+        if (mRecorder != null) {
+            mWorkUnitHandler.setTopWorkUnitInfo(
+                    mTopWorkUnitId, WorkUnitHandler.TF_INVOCATION_WORK_UNIT_TYPE);
+        }
+        CLog.logAndDisplay(LogLevel.INFO, "Result links: %s", String.join(", ", getResultLinks()));
+    }
+
+    private ImmutableList<String> getResultLinks() {
+        String host = "";
+        if (mIsStaging) {
+            host = "https://luci-milo-dev.appspot.com";
+        } else {
+            host = "https://ci.chromium.org";
+        }
+        ImmutableList.Builder<String> links = ImmutableList.builder();
+        if (mInvocationId != null) {
+            links.add(String.format("%s/ui/inv/%s", host, mInvocationId));
+        }
+        if (!Strings.isNullOrEmpty(mRootInvocationId)) {
+            links.add(
+                    String.format(
+                            "%s/ui/test-investigate/invocations/%s", host, mRootInvocationId));
+        }
+        return links.build();
+    }
+
+    private IBuildInfo getPrimaryBuild(IInvocationContext context) {
+        if (context.getBuildInfos().isEmpty()) {
+            return null;
+        }
+        if (context.getBuildInfo(AbLocalBuildProvider.LOCAL_BUILD) != null) {
+            return context.getBuildInfo(AbLocalBuildProvider.LOCAL_BUILD);
+        }
+        return context.getBuildInfos().get(0);
+    }
+
+    /**
+     * Initializes the ResultDB client with root invocation, work unit information from the context.
+     *
+     * @return true if the client is initialized successfully, false otherwise. If it succeeds,
+     *     mRecorder, mRootInvocationId and mTopWorkUnitId are set, otherwise none of them is set.
+     */
+    private boolean initRecorder(IInvocationContext context) {
+        try {
+            // Read root invocation and work unit context.
+            String rootInvocationId = context.getAttribute("resultdb_root_invocation_id");
+            String workUnitId = context.getAttribute("resultdb_work_unit_id");
+            String workUnitUpdateToken = context.getAttribute("resultdb_work_unit_update_token");
+
+            if (!rootInvocationId.isEmpty()) {
+                if (workUnitId.isEmpty() || workUnitUpdateToken.isEmpty()) {
+                    CLog.w(
+                            "both resultdb_work_unit_id and resultdb_work_unit_update_token are"
+                                    + " required when resultdb_root_invocation_id is provided %s",
+                            rootInvocationId);
+                    return false;
+                }
+                CLog.i(
+                        "ResultDBReporter received root invocation ID: %s, work unit ID: %s and"
+                                + " update token",
+                        rootInvocationId, workUnitId);
+                if (!mEnableWorkUnitReporting) {
+                    CLog.i("Work unit reporting is disabled by the mEnableWorkUnitReporting flag.");
+                    return false;
+                }
+                mTopWorkUnitId = workUnitId;
+                mRootInvocationId = rootInvocationId;
+                mRecorder =
+                        createRecorderClient(
+                                rootInvocationId, workUnitUpdateToken, isStaging(context));
+            } else if (mCreateLocalInvocation) {
+                IBuildInfo primaryBuild = getPrimaryBuild(context);
+                if (primaryBuild == null) {
+                    CLog.w("No primary build found, skipping ResultDBReporter initialization.");
+                    return false;
+                }
+                String branch =
+                        primaryBuild.getBuildBranch() != null
+                                ? primaryBuild.getBuildBranch()
+                                : "unknown";
+                // TODO(b/463830449): Update the sources field with the correct information. Set
+                // temporary data
+                // to unblock upload.
+                Sources sources =
+                        Sources.newBuilder()
+                                .setSubmittedAndroidBuild(
+                                        SubmittedAndroidBuild.newBuilder()
+                                                .setDataRealm("prod")
+                                                .setBranch(branch)
+                                                .setBuildId(
+                                                        Long.parseLong(primaryBuild.getBuildId()))
+                                                .build())
+                                .build();
+                ProducerResource producerResource =
+                        ProducerResource.newBuilder()
+                                .setSystem("tradefed")
+                                .setDataRealm("prod")
+                                .setName("runs/" + randomUUIDString())
+                                .build();
+                RootInvocation rootInvocation =
+                        RootInvocation.newBuilder()
+                                .setRealm(mRealm)
+                                .setSources(sources)
+                                .setStreamingExportState(
+                                        RootInvocation.StreamingExportState.WAIT_FOR_METADATA)
+                                .setProducerResource(producerResource)
+                                .build();
+                mRootInvocationId = "u-" + randomUUIDString().toString();
+
+                WorkUnit rootWorkUnit =
+                        WorkUnit.newBuilder()
+                                .setState(WorkUnit.State.RUNNING)
+                                .setKind(WorkUnitHandler.TF_INVOCATION_WORK_UNIT_TYPE)
+                                .build();
+                mRecorder =
+                        createRecorderClient(
+                                mRootInvocationId,
+                                rootInvocation,
+                                rootWorkUnit,
+                                isStaging(context));
+                mTopWorkUnitId = "root"; // Top work unit is the root work unit.
+                mManageInvocation = true;
+            } else {
+                CLog.i(
+                        "ResultDBReporter is disabled as root invocation ID, work unit ID and"
+                                + " update token are not provided.");
+                return false;
+            }
+        } catch (RuntimeException e) {
+            CLog.e("Failed to create ResultDB client. Error: %s", e.getMessage());
+            if (mRecorder != null) {
+                // Make sure we cancel the client, otherwise it will leak a thread since
+                // invocationEnded will skip the finalization.
+                mRecorder.finalizeUpload();
+                try {
+                    mRecorder.close();
+                } catch (Exception ex) {
+                    CLog.e("Error closing recorder: " + ex.getMessage());
+                    CLog.e(ex);
+                }
+            }
+            mRecorder = null;
+            mRootInvocationId = null;
+            mTopWorkUnitId = null;
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * Initializes the ResultDB client with legacy invocation information from the context.
+     *
+     * @return true if the client is initialized successfully, false otherwise. If it succeeds,
+     *     mInvocationId and mRecorderLegacy are set, otherwise none of them is set.
+     */
+    private boolean initRecorderLegacy(IInvocationContext context) {
         try {
             // Obtain invocation ID from context.
             String invocationId = context.getAttribute("resultdb_invocation_id");
             String updateToken = context.getAttribute("resultdb_invocation_update_token");
             if (!invocationId.isEmpty() && !updateToken.isEmpty()) {
                 mInvocationId = invocationId;
-                mRecorder = createRecorderClient(invocationId, updateToken, isStaging(context));
+                mRecorderLegacy =
+                        createRecorderClientLegacy(invocationId, updateToken, isStaging(context));
             } else if (mCreateLocalInvocation) {
                 Invocation invocation =
-                        Invocation.newBuilder()
-                                .setRealm("android:ants-experiment")
-                                .setIsExportRoot(true)
-                                .build();
+                        Invocation.newBuilder().setRealm(mRealm).setIsExportRoot(true).build();
                 mInvocationId = "u-" + randomUUIDString().toString();
-                mRecorder =
-                        createRecorderClient(
-                                CreateInvocationRequest.newBuilder()
-                                        .setInvocation(invocation)
-                                        .setInvocationId(mInvocationId)
-                                        .build(),
-                                isStaging(context));
+                mRecorderLegacy =
+                        createRecorderClientLegacy(mInvocationId, invocation, isStaging(context));
                 mManageInvocation = true;
-
             } else {
-                mDisable = true;
                 CLog.i(
                         "ResultDBReporter is disabled as invocation ID or update token is not"
                                 + " provided.");
-                return;
+                return false;
             }
         } catch (RuntimeException e) {
-            mDisable = true;
-            CLog.e("Failed to create ResultDB client.");
-            if (mRecorder != null) {
+            CLog.e("Failed to create ResultDB client legacy. Error: %s", e.getMessage());
+            if (mRecorderLegacy != null) {
                 // Make sure we cancel the client, otherwise it will leak a thread since
-                // invocationEnded will be skipped.
-                mRecorder.finalizeUpload();
-                mUploadQueueFinalized = true;
+                // invocationEnded will skip the finalization.
+                mRecorderLegacy.finalizeUpload();
+                mTestArtifactHandler.setUploadQueueFinalized();
+                try {
+                    mRecorderLegacy.close();
+                } catch (Exception ex) {
+                    CLog.e("Error closing legacy recorder: " + ex.getMessage());
+                    CLog.e(ex);
+                }
             }
-            throw new RuntimeException(e);
+            mRecorderLegacy = null;
+            mInvocationId = null;
+            return false;
         }
-        try {
-            mResultIdBase = this.randomHexString();
-        } catch (NoSuchAlgorithmException e) {
-            mDisable = true;
-            CLog.e("Failed to generate random result ID base.");
-            return;
-        }
-        // Variant contains properties in go/consistent-test-identifiers, excluding
-        // properties in ResultDB test identifier.
-        // TODO: Add Test definition properties eg. cluster_id.
-        Variant.Builder mBaseVariantBuilder =
-                Variant.newBuilder()
-                        .putDef("scheduler", "ATP") // ATP is the only scheduler supported for now.
-                        .putDef("name", Strings.nullToEmpty(context.getTestTag()));
-
-        if (!context.getBuildInfos().isEmpty()) {
-            IBuildInfo primaryBuild = context.getBuildInfos().get(0);
-            mBaseVariantBuilder =
-                    mBaseVariantBuilder
-                            .putDef("build_provider", "androidbuild")
-                            .putDef("branch", Strings.nullToEmpty(primaryBuild.getBuildBranch()))
-                            .putDef("target", Strings.nullToEmpty(primaryBuild.getBuildFlavor()));
-        }
-        mBaseVariant = mBaseVariantBuilder.build();
-
-        CLog.logAndDisplay(
-                LogLevel.INFO, "Result link: %s", String.format(RESULT_LINK, mInvocationId));
+        return true;
     }
 
     private Boolean isStaging(IInvocationContext context) {
@@ -397,14 +458,48 @@ public class ResultDBReporter
         if (mDisable) {
             return;
         }
-        mRecorder.finalizeUpload();
-        mUploadQueueFinalized = true;
-        if (mManageInvocation) {
-            mRecorder.finalizeInvocation();
+        try {
+            if (mRecorderLegacy != null) {
+                mRecorderLegacy.finalizeUpload();
+                mTestArtifactHandler.setUploadQueueFinalized();
+                if (mManageInvocation) {
+                    mRecorderLegacy.finalizeInvocation();
+                }
+            }
+            if (mRecorder != null) {
+                mRecorder.finalizeUpload();
+                if (mManageInvocation) {
+                    mRecorder.updateWorkUnit(
+                            WorkUnit.newBuilder()
+                                    .setName(
+                                            String.format(
+                                                    "rootInvocations/%s/workUnits/root",
+                                                    mRootInvocationId))
+                                    .setState(WorkUnit.State.SUCCEEDED)
+                                    .build(),
+                            FieldMask.newBuilder().addPaths("state").build());
+                }
+            }
+        } finally {
+            if (mRecorderLegacy != null) {
+                try {
+                    mRecorderLegacy.close();
+                } catch (Exception e) {
+                    CLog.e("Error closing legacy recorder: " + e.getMessage());
+                    CLog.e(e);
+                }
+            }
+            if (mRecorder != null) {
+                try {
+                    mRecorder.close();
+                } catch (Exception e) {
+                    CLog.e("Error closing recorder: " + e.getMessage());
+                    CLog.e(e);
+                }
+            }
         }
-        CLog.logAndDisplay(
-                LogLevel.INFO, "Result link: %s", String.format(RESULT_LINK, mInvocationId));
-        // TODO: Update ResultDB invocation with information from TF invocation.
+        CLog.logAndDisplay(LogLevel.INFO, "Result links: %s", String.join(", ", getResultLinks()));
+        // TODO(b/463830449): Update ResultDB invocation with information from TF invocation.
     }
 
     @Override
@@ -412,31 +507,15 @@ public class ResultDBReporter
         if (mDisable) {
             return;
         }
-        mModuleContext = moduleContext;
-        // Extract module informations.
-        mCurrentModule = moduleContext.getConfigurationDescriptor().getModuleName();
-        mModuleVariant = getModuleVariant(moduleContext.getAttributes());
-    }
-
-    /*
-     * Only module-abi and module-param are used in the variant, so filter other values.
-     */
-    private Variant getModuleVariant(MultiMap<String, String> properties) {
-        Variant.Builder variantBuilder = Variant.newBuilder();
-        for (Map.Entry<String, String> property : properties.entries()) {
-            if (ALLOWED_MODULE_PARAMETERS.contains(property.getKey())) {
-                variantBuilder.putDef(
-                        ResultDBUtil.makeValidKey(property.getKey()), property.getValue());
-            }
-        }
-        return variantBuilder.build();
+        mWorkUnitHandler.testModuleStarted(moduleContext);
     }
 
     @Override
     public void testModuleEnded() {
-        // Clear module context.
-        mModuleContext = null;
-        mModuleVariant = null;
+        if (mDisable) {
+            return;
+        }
+        mWorkUnitHandler.testModuleEnded(mRootInvocationId);
     }
 
     @Override
@@ -446,77 +525,18 @@ public class ResultDBReporter
             return;
         }
         try {
-            reportDemotedTests();
+            mTestResultHandler.reportDemotedTests(
+                    mConfiguration,
+                    mWorkUnitHandler.getModuleContext(),
+                    currentTimestamp(),
+                    mWorkUnitHandler.getCurrentModuleIdentifier(),
+                    mWorkUnitHandler.getCurrentWorkUnitId(),
+                    mWorkUnitHandler.getCurrentAntsModuleParameters());
         } catch (RuntimeException e) {
             CLog.e("error during skip reporting:");
             CLog.e(e);
         }
-    }
-
-    private void reportDemotedTests() {
-        String moduleAbi = null;
-        String moduleName = null;
-        if (mModuleContext != null) {
-            moduleAbi = mModuleContext.getAttribute(ModuleDefinition.MODULE_ABI);
-            moduleName = mModuleContext.getAttribute(ModuleDefinition.MODULE_NAME);
-        }
-        Variant.Builder variantBuilder = Variant.newBuilder();
-        if (mModuleVariant != null) {
-            variantBuilder = variantBuilder.mergeFrom(mModuleVariant);
-        }
-        if (mBaseVariant != null) {
-            variantBuilder = variantBuilder.mergeFrom(mBaseVariant);
-        }
-        for (Entry<String, SkipReason> entry :
-                mConfiguration.getSkipManager().getDemotedTests().entrySet()) {
-            String key = entry.getKey();
-            SuiteTestFilter filter = SuiteTestFilter.createFrom(key);
-            // If module filter has an ABI, we expect the filter to match it to be applicable
-            // not having it is a bit ambiguous so we default to report for all abi similar
-            // to how filters are applied.
-            if (filter.getAbi() != null && !filter.getAbi().equals(moduleAbi)) {
-                continue;
-            }
-            if (!filter.getName().equals(moduleName)) {
-                continue;
-            }
-            if (filter.getTest() == null) {
-                continue;
-            }
-            TestDescription test = TestDescription.fromString(filter.getTest());
-            // String skipReasonString = ResultDBUtil.testSkipReasonToString(entry.getValue(),
-            // "\n");
-            SkippedReason skippedReason =
-                    SkippedReason.newBuilder()
-                            .setKind(SkippedReason.Kind.DEMOTED)
-                            .setReasonMessage(
-                                    ResultDBUtil.truncateString(
-                                            entry.getValue().getReason(),
-                                            MAX_SKIP_REASON_MESSAGE_BYTES))
-                            .build();
-            // Some skip reason field doesn't have a dedicated field in ResultDB, put them in the
-            // summary HTML field for now.
-            String summaryHtml =
-                    ResultDBUtil.truncateString(
-                            ResultDBUtil.testSkipReasonToSummaryHtml(entry.getValue(), false),
-                            MAX_SUMMARY_HTML_BYTES);
-            TestResult currentTest =
-                    TestResult.newBuilder()
-                            .setTestIdStructured(
-                                    ResultDBUtil.toTestIdentifier(
-                                            mCurrentModule, variantBuilder.build(), test))
-                            .setResultId(
-                                    String.format(
-                                            "%s-%05d",
-                                            mResultIdBase, mResultCounter.incrementAndGet()))
-                            .setStartTime(Timestamps.fromMillis(currentTimestamp()))
-                            .setStatusV2(TestResult.Status.SKIPPED)
-                            .setSkippedReason(skippedReason)
-                            .setSummaryHtml(summaryHtml)
-                            .build();
-            mRecorder.enqueueTestResult(currentTest);
-            CLog.d("Backfilled %s SKIPPED", currentTest);
-        }
+        mWorkUnitHandler.testRunEnded(mRootInvocationId, mTopWorkUnitId);
     }
 
     @Override
@@ -531,17 +551,20 @@ public class ResultDBReporter
 
     @Override
     public void testRunStarted(String runName, int testCount) {
-        // TODO: implement this method.
+        testRunStarted(runName, testCount, 0);
     }
 
     @Override
     public void testRunStarted(String runName, int testCount, int attemptNumber) {
-        // TODO: implement this method.
+        testRunStarted(runName, testCount, attemptNumber, currentTimestamp());
     }
 
     @Override
     public void testRunStarted(String runName, int testCount, int attemptNumber, long startTime) {
-        // TODO: implement this method.
+        if (mDisable) {
+            return;
+        }
+        mWorkUnitHandler.testRunStarted(runName, testCount, attemptNumber, startTime);
     }
 
     @VisibleForTesting
@@ -569,25 +592,11 @@ public class ResultDBReporter
         if (mDisable) {
             return;
         }
-        Variant.Builder variantBuilder = Variant.newBuilder();
-        if (mModuleVariant != null) {
-            variantBuilder = variantBuilder.mergeFrom(mModuleVariant);
-        }
-        if (mBaseVariant != null) {
-            variantBuilder = variantBuilder.mergeFrom(mBaseVariant);
-        }
-
-        mCurrentTestResult =
-                TestResult.newBuilder()
-                        .setTestIdStructured(
-                                ResultDBUtil.toTestIdentifier(
-                                        mCurrentModule, variantBuilder.build(), test))
-                        .setResultId(
-                                String.format(
-                                        "%s-%05d", mResultIdBase, mResultCounter.incrementAndGet()))
-                        .setStartTime(Timestamps.fromMillis(startTime))
-                        .setStatusV2(TestResult.Status.PASSED)
-                        .build();
+        mTestResultHandler.testStarted(
+                test,
+                startTime,
+                mWorkUnitHandler.getCurrentModuleIdentifier(),
+                mWorkUnitHandler.getCurrentAntsModuleParameters());
     }
 
     @Override
@@ -600,25 +609,8 @@ public class ResultDBReporter
         if (mDisable) {
             return;
         }
-        if (mCurrentTestResult == null) {
-            CLog.e("Received #testAssumptionFailure(%s) without a valid testStart before.", test);
-            return;
-        }
-
-        SkippedReason skippedReason =
-                SkippedReason.newBuilder()
-                        .setKind(SkippedReason.Kind.SKIPPED_BY_TEST_BODY)
-                        .setReasonMessage(
-                                extractAndTruncateFirstLine(
-                                        failure.getErrorMessage(), MAX_SKIP_REASON_MESSAGE_BYTES))
-                        .build();
-        mCurrentTestResult =
-                mCurrentTestResult.toBuilder()
-                        .setStatusV2(TestResult.Status.SKIPPED)
-                        .setSkippedReason(skippedReason)
-                        .build();
-        // TODO: Full error message is too long to fit in any test result field.
-        // Upload it as test artifact.
+        mTestResultHandler.testAssumptionFailure(
+                test, failure, mWorkUnitHandler.getCurrentWorkUnitId());
     }
 
     @Override
@@ -626,27 +618,7 @@ public class ResultDBReporter
         if (mDisable) {
             return;
         }
-        if (mCurrentTestResult == null) {
-            CLog.e("Received #testSkipped(%s) without a valid testStart before.", test);
-            return;
-        }
-
-        String summaryHtml = ResultDBUtil.testSkipReasonToSummaryHtml(reason, true);
-
-        // TODO: Skip reason can be too long to fit in any test result field.
-        // Upload it as test artifact.
-
-        mCurrentTestResult =
-                mCurrentTestResult.toBuilder()
-                        // Execution errored is used for tests that did not run to completion,
-                        // because an infrastructure error precluded it from doing so.
-                        .setStatusV2(TestResult.Status.EXECUTION_ERRORED)
-                        // Put the skip reason in the summary HTML field, because the SkippedReason
-                        // field and FailureReason failure can only be set when the status is
-                        // SKIPPED or FAILED, respectively.
-                        .setSummaryHtml(
-                                ResultDBUtil.truncateString(summaryHtml, MAX_SUMMARY_HTML_BYTES))
-                        .build();
+        mTestResultHandler.testSkipped(test, reason, mWorkUnitHandler.getCurrentWorkUnitId());
     }
 
     @Override
@@ -654,26 +626,13 @@ public class ResultDBReporter
         if (mDisable) {
             return;
         }
-        if (mCurrentTestResult == null) {
-            CLog.e("Received #testFailed(%s) without a valid testStart before.", test);
-            return;
-        }
-        FailureReason.Error error =
-                FailureReason.Error.newBuilder()
-                        .setMessage(extractAndTruncateFirstLine(trace, MAX_ERROR_MESSAGE_BYTES))
-                        .build();
-        FailureReason failureReason =
-                FailureReason.newBuilder()
-                        .addErrors(error)
-                        .setKind(FailureReason.Kind.ORDINARY)
-                        .build();
-        mCurrentTestResult =
-                mCurrentTestResult.toBuilder()
-                        .setFailureReason(failureReason)
-                        .setStatusV2(TestResult.Status.FAILED)
-                        .build();
-        // TODO: extract local instruction from test description and set in ResultDB test result.
-        // TODO: trace is too long to fit in any test result field. Upload it as test artifact.
+        LocalInstructions instructions =
+                new LocalInstructions(mContext, mWorkUnitHandler.getModuleContext());
+        mTestResultHandler.testFailed(
+                test,
+                FailureDescription.create(trace),
+                mWorkUnitHandler.getCurrentWorkUnitId(),
+                instructions);
     }
 
     @Override
@@ -681,51 +640,10 @@ public class ResultDBReporter
         if (mDisable) {
             return;
         }
-        if (mCurrentTestResult == null) {
-            CLog.e("Received #testFailed(%s) without a valid testStart before.", test);
-            return;
-        }
-
-        FailureReason.Kind kind = FailureReason.Kind.ORDINARY;
-        if (failure.getFailureStatus() != null) {
-            switch (failure.getFailureStatus()) {
-                case TIMED_OUT:
-                    kind = FailureReason.Kind.TIMEOUT;
-                    break;
-                case CANCELLED:
-                case INFRA_FAILURE:
-                case SYSTEM_UNDER_TEST_CRASHED:
-                    kind = FailureReason.Kind.CRASH;
-                    break;
-                default:
-                    kind = FailureReason.Kind.ORDINARY;
-                    break;
-            }
-        }
-        String truncatedFailureReason =
-                extractAndTruncateFirstLine(failure.getErrorMessage(), MAX_ERROR_MESSAGE_BYTES);
-
-        FailureReason failureReason =
-                FailureReason.newBuilder()
-                        .addErrors(
-                                FailureReason.Error.newBuilder()
-                                        .setMessage(truncatedFailureReason)
-                                        .build())
-                        .setKind(kind)
-                        .build();
-
-        TestResult.Builder testResultBuilder =
-                mCurrentTestResult.toBuilder()
-                        .setFailureReason(failureReason)
-                        .setStatusV2(TestResult.Status.FAILED);
-
-        // Set the TF error type in the summary HTML.
-        if (failure.getFailureStatus() != null) {
-            testResultBuilder.setSummaryHtml("TF error type: " + failure.getFailureStatus());
-        }
-        mCurrentTestResult = testResultBuilder.build();
-        // TODO: extract local instruction from test description and set in ResultDB test result.
-        // TODO: trace is too long to fit in any test result field. Upload it as test artifact.
+        LocalInstructions instructions =
+                new LocalInstructions(mContext, mWorkUnitHandler.getModuleContext());
+        mTestResultHandler.testFailed(
+                test, failure, mWorkUnitHandler.getCurrentWorkUnitId(), instructions);
     }
 
     @Override
@@ -733,17 +651,7 @@ public class ResultDBReporter
         if (mDisable) {
             return;
         }
-        if (mCurrentTestResult == null) {
-            CLog.e("Received #testIgnored(%s) without a valid testStart before.", test);
-            return;
-        }
-        mCurrentTestResult =
-                mCurrentTestResult.toBuilder()
-                        .setStatusV2(TestResult.Status.SKIPPED)
-                        .setSkippedReason(
-                                SkippedReason.newBuilder()
-                                        .setKind(SkippedReason.Kind.DISABLED_AT_DECLARATION))
-                        .build();
+        mTestResultHandler.testIgnored(test);
     }
 
     @Override
@@ -760,35 +668,8 @@ public class ResultDBReporter
         if (mDisable) {
             return;
         }
-        long startTimeMillis = Timestamps.toMillis(mCurrentTestResult.getStartTime());
-        TestResult.Builder testResultBuilder =
-                mCurrentTestResult.toBuilder()
-                        .setDuration(Durations.fromMillis(endTime - startTimeMillis));
-
-        // Add test mapping sources to test result as tags.
-        if (testMetrics.get(TEST_MAPPING_TAG) != null) {
-            // Get Test Mapping sources from string formatting with list such as "[path1, path2]".
-            // Note: Some test mapping sources may not be recorded. This is because a test module
-            // can be defined across multiple TEST_MAPPING files, and TF doesn't run it again if
-            // it's passed in the previous run.
-            String testMappingMeasurement =
-                    testMetrics
-                            .get(TEST_MAPPING_TAG)
-                            .getMeasurements()
-                            .getSingleString()
-                            .replaceAll("^\\[| |\\]$", "");
-            List<String> testMappingSources = Arrays.asList(testMappingMeasurement.split(","));
-
-            for (String testMappingSource : testMappingSources) {
-                testResultBuilder.addTags(
-                        StringPair.newBuilder()
-                                .setKey(ResultDBUtil.makeValidKey(TEST_MAPPING_TAG))
-                                .setValue(testMappingSource));
-            }
-        }
-        mCurrentTestResult = testResultBuilder.build();
-        mRecorder.enqueueTestResult(mCurrentTestResult);
-        mCurrentTestResult = null;
+        mTestResultHandler.testEnded(
+                test, endTime, testMetrics, mWorkUnitHandler.getCurrentWorkUnitId());
     }
 
     @Override
@@ -796,17 +677,13 @@ public class ResultDBReporter
         return true;
     }
 
-    /**
-     * Extract the first line of the stack trace as the error message, and truncate the string to
-     * the given max bytes.
-     *
-     * <p>In most cases, this ends up being the exception + error message.
-     */
-    String extractAndTruncateFirstLine(String trace, int maxBytes) {
-        String firstLine = trace.split("[\\r\\n]+", 2)[0];
-        if (!firstLine.trim().isEmpty()) {
-            return ResultDBUtil.truncateString(firstLine, maxBytes);
-        }
-        return "";
+    public boolean isDisabled() {
+        return mDisable;
+    }
+
+    private boolean skipAnTSUpload() {
+        return mLogSaver instanceof ResultDBLogSaver
+                && mContext != null
+                && !Strings.isNullOrEmpty(mContext.getAttribute("resultdb_gcs_base_path"));
     }
 }

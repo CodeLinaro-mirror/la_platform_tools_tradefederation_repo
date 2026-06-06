@@ -17,7 +17,7 @@ package com.android.tradefed.targetprep.incremental;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 
-import com.android.annotations.VisibleForTesting;
+import com.google.common.annotations.VisibleForTesting;
 import com.android.ddmlib.MultiLineReceiver;
 import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.ITestDevice;

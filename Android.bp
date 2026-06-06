@@ -42,6 +42,19 @@ java_library_host {
     java_version: "11",
 }
 
+java_library {
+    name: "dimensional_metrics_proto",
+    srcs: ["proto/crystalball/dimensional_metrics.proto"],
+    static_libs: [
+        "libprotobuf-java-full",
+    ],
+    proto: {
+        type: "full",
+    },
+    host_supported: true,
+    device_supported: false,
+}
+
 java_library_host {
     name: "lab-resource-grpc",
     srcs: [
@@ -303,8 +316,8 @@ java_library_host {
         "auto_value_annotations",
         "google-api-services-compute",
         "google-api-services-storage",
-        "google-auth-library-credentials-1.23.0",
-        "google-auth-library-oauth2-http-1.23.0",
+        "google-auth-library-java-credentials",
+        "google-auth-library-java-oauth2_http",
         "google-http-client-jackson2-1.28.0",
         "gson",
         "jackson-core",
@@ -317,6 +330,7 @@ java_library_host {
         // TODO(b/1859290570: Delete platform-test-annotations dep
         "platform-test-annotations",
         "snakeyaml",
+        "test_configs_proto_java",
         "tf-remote-client",
         "tradefed-protos",
         "tradefed-isolation-protos",
@@ -328,6 +342,8 @@ java_library_host {
         "opencensus-java-contrib-grpc-metrics",
         "libandroid_build_v2beta1_java",
         "libandroid_build_v3_java",
+        "libandroid_build_v4_java",
+        "libandroid_testresults_ants_v4_java",
     ],
     libs: [
         "loganalysis",
@@ -451,6 +467,7 @@ java_genrule_host {
         ":tradefed",
         ":tradefed-avd-util-tests",
         ":tradefed-contrib",
+        ":tradefed-isolation-tests",
         ":tradefed-tests",
         "script_help.sh",
         "tools/content_uploader.py",
@@ -494,6 +511,7 @@ phony_rule {
         "compatibility-tradefed",
         "tradefed-avd-util-tests",
         "tradefed-core",
+        "tradefed-isolation-tests",
         "tradefed-tests",
         "tradefed_win",
     ],

@@ -34,6 +34,7 @@ import static org.mockito.Mockito.verify;
 import com.android.tradefed.build.DeviceBuildInfo;
 import com.android.tradefed.config.OptionSetter;
 import com.android.tradefed.device.ITestDevice;
+import com.android.tradefed.invoker.ExecutionFiles;
 import com.android.tradefed.invoker.IInvocationContext;
 import com.android.tradefed.invoker.InvocationContext;
 import com.android.tradefed.invoker.TestInformation;
@@ -466,9 +467,9 @@ public class MoblyBinaryHostTestTest {
         File testResult = new File(mSpyTest.getLogDirAbsolutePath(), TEST_RESULT_FILE_NAME);
         String testResultContent =
                 "---\n"
-                    + "{Result: ERROR, Stacktrace: 'Some other error message', Test Name:"
-                    + " setup_test, Type: Record}\n"
-                    + "...";
+                        + "{Result: ERROR, Stacktrace: 'Some other error message', Test Name:"
+                        + " setup_test, Type: Record}\n"
+                        + "...";
         FileUtil.writeToFile(testResultContent, testResult);
         Mockito.when(mMockRunUtil.runTimedCmd(anyLong(), any()))
                 .thenAnswer(
@@ -514,6 +515,24 @@ public class MoblyBinaryHostTestTest {
                             "--log_path=" + LOG_PATH,
                             "--option1",
                             "--option2=test_option"
+                        });
+    }
+
+    @Test
+    public void testBuildCommandLineArray_withNoDoubleDash() throws Exception {
+        OptionSetter setter = new OptionSetter(mSpyTest);
+        setter.setOptionValue("no-double-dash", "true");
+        Mockito.doReturn(DEVICE_SERIAL).when(mMockDevice).getSerialNumber();
+        Mockito.doReturn(LOG_PATH).when(mSpyTest).getLogDirAbsolutePath();
+
+        String[] cmdArray = mSpyTest.buildCommandLineArray(BINARY_PATH, null);
+
+        Truth.assertThat(cmdArray)
+                .isEqualTo(
+                        new String[] {
+                            BINARY_PATH,
+                            "--device_serial=" + DEVICE_SERIAL,
+                            "--log_path=" + LOG_PATH,
                         });
     }
 
@@ -961,6 +980,46 @@ public class MoblyBinaryHostTestTest {
     }
 
     @Test
+    public void testRun_usesConfigFromTestInfo() throws Exception {
+        OptionSetter setter = new OptionSetter(mSpyTest);
+        setter.setOptionValue("mobly-binaries", mMoblyBinary.getAbsolutePath());
+        File configFile = FileUtil.createTempFile("config", ".yaml", mMoblyTestDir);
+        FileUtil.writeToFile("TestBeds:\n", configFile, true);
+        FileUtil.writeToFile("- Name: LocalTestBed\n", configFile, true);
+        FileUtil.writeToFile("  Controllers:\n", configFile, true);
+        FileUtil.writeToFile("    AndroidDevice: \"*\"\n", configFile, true);
+        mTestInfo
+                .properties()
+                .put(
+                        ExecutionFiles.FilesKey.MOBLY_CONFIG_FILEPATH.toString(),
+                        configFile.getAbsolutePath());
+
+        Mockito.doReturn(configFile)
+                .when(mTestInfo)
+                .getDependencyFile(eq(configFile.getAbsolutePath()), eq(false));
+
+        File testResult = new File(mSpyTest.getLogDirAbsolutePath(), TEST_RESULT_FILE_NAME);
+        // Mimics the behavior of a successful test run.
+        Mockito.when(mMockRunUtil.runTimedCmd(anyLong(), any()))
+                .thenAnswer(
+                        invocation -> {
+                            CommandResult res = new CommandResult(CommandStatus.SUCCESS);
+                            res.setStdout("==========> FooTest <==========\ntest_foo");
+                            return res;
+                        })
+                .thenAnswer(
+                        invocation -> {
+                            testResult.createNewFile();
+                            return new CommandResult(CommandStatus.SUCCESS);
+                        });
+
+        mSpyTest.run(mTestInfo, Mockito.mock(ITestInvocationListener.class));
+
+        // Verify that the config file name was updated and used.
+        verify(mTestInfo).getDependencyFile(eq(configFile.getAbsolutePath()), eq(false));
+    }
+
+    @Test
     public void testRun_withSharding() throws Exception {
         OptionSetter setter = new OptionSetter(mSpyTest);
         setter.setOptionValue("mobly-par-file-name", mMoblyBinary2.getName());
@@ -987,6 +1046,7 @@ public class MoblyBinaryHostTestTest {
             ITestInvocationListener mockListener = Mockito.mock(ITestInvocationListener.class);
             MoblyBinaryHostTest test = Mockito.spy((MoblyBinaryHostTest) shard);
             Mockito.doReturn(mMockRunUtil).when(test).getRunUtil();
+            Mockito.doReturn("not_adb").when(test).getAdbPath();
             test.run(mTestInfo, mockListener);
             verify(mockListener, times(1)).testRunStarted(anyString(), eq(2));
         }
@@ -1016,6 +1076,7 @@ public class MoblyBinaryHostTestTest {
             ITestInvocationListener mockListener = Mockito.mock(ITestInvocationListener.class);
             MoblyBinaryHostTest test = Mockito.spy((MoblyBinaryHostTest) shard);
             Mockito.doReturn(mMockRunUtil).when(test).getRunUtil();
+            Mockito.doReturn("not_adb").when(test).getAdbPath();
 
             test.run(mTestInfo, mockListener);
 
@@ -1287,5 +1348,27 @@ public class MoblyBinaryHostTestTest {
         assertThat(updatedConfigString).contains(DEVICE_SERIAL_2);
         // Check if original still exists.
         assertThat(updatedConfigString).contains(LOG_PATH);
+    }
+
+    @Test
+    public void testBuildCommandLineForListTests() throws Exception {
+        String[] cmdArray = mSpyTest.buildCommandLineForListTests(BINARY_PATH);
+        Truth.assertThat(cmdArray)
+                .isEqualTo(
+                        new String[] {
+                            BINARY_PATH, "--", "--list_tests",
+                        });
+    }
+
+    @Test
+    public void testBuildCommandLineForListTests_noDoubleDash() throws Exception {
+        OptionSetter setter = new OptionSetter(mSpyTest);
+        setter.setOptionValue("no-double-dash", "true");
+        String[] cmdArray = mSpyTest.buildCommandLineForListTests(BINARY_PATH);
+        Truth.assertThat(cmdArray)
+                .isEqualTo(
+                        new String[] {
+                            BINARY_PATH, "--list_tests",
+                        });
     }
 }

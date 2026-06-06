@@ -15,7 +15,7 @@
  */
 package com.android.tradefed.cluster;
 
-import com.android.annotations.VisibleForTesting;
+import com.google.common.annotations.VisibleForTesting;
 import com.android.tradefed.build.BuildInfoKey;
 import com.android.tradefed.build.BuildRetrievalError;
 import com.android.tradefed.build.IBuildInfo;
@@ -29,7 +29,7 @@ import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.FuseUtil;
 import com.android.tradefed.util.TarUtil;
-import com.android.tradefed.util.ZipUtil2;
+import com.android.tradefed.util.ZipUtil;
 
 import org.apache.commons.compress.archivers.zip.ZipFile;
 import org.json.JSONException;
@@ -351,13 +351,13 @@ public class ClusterBuildProvider implements IBuildProvider {
         try (ZipFile zip = new ZipFile(archive)) {
             if (fileNames.isEmpty()) {
                 CLog.i("Extracting %s to %s...", archive, destDir);
-                ZipUtil2.extractZip(zip, destDir);
+                ZipUtil.extractZip(zip, destDir);
             } else {
                 for (String name : fileNames) {
                     File destFile = new File(destDir, name);
                     CLog.i("Extracting %s from %s to %s", name, archive, destFile);
                     destFile.getParentFile().mkdirs();
-                    if (!ZipUtil2.extractFileFromZip(zip, name, destFile)) {
+                    if (!ZipUtil.extractFileFromZip(zip, name, destFile)) {
                         throw new IOException(
                                 String.format("%s is not found in %s", name, archive));
                     }

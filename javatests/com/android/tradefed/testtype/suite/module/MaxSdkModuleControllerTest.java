@@ -48,7 +48,7 @@ public class MaxSdkModuleControllerTest {
 
     @Before
     public void setUp() {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         mController = new MaxSdkModuleController();
 

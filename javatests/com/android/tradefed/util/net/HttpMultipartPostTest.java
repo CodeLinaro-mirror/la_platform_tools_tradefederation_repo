@@ -44,7 +44,7 @@ public class HttpMultipartPostTest {
 
     @Before
     public void setUp() throws Exception {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         mFile = File.createTempFile("http-multipart-test", null);
         PrintWriter writer = new PrintWriter(new FileOutputStream(mFile));

@@ -17,21 +17,32 @@ package com.android.tradefed.postprocessor;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 import com.android.tradefed.config.ConfigurationException;
 import com.android.tradefed.config.OptionSetter;
 import com.android.tradefed.metrics.proto.MetricMeasurement.Metric;
+import com.android.tradefed.result.ITestInvocationListener;
+import com.android.tradefed.result.LogDataType;
+import com.android.tradefed.result.LogFile;
 import com.android.tradefed.result.TestDescription;
+import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.MetricUtility;
+import com.android.tradefed.util.MetricUtility.DimensionalIterationData;
 
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
+import org.mockito.Mockito;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Unit tests for {@link MetricFilePostProcessor}. */
 @RunWith(JUnit4.class)
@@ -47,17 +58,26 @@ public class MetricFilePostProcessorTest {
         boolean isMetricWrittenToFile = false;
         boolean isRunMetricAggregated = false;
         boolean isTestMetricAggregated = false;
+        boolean testFailedInStore = false;
+        boolean isDimensionalMetricAggregated = false;
+        int dimensionalFilesAggregatedCount = 0;
         Map<String, String> mMetricsInFile;
 
         @Override
-        public void storeTestMetrics(TestDescription testDescription,
-                Map<String, Metric> testMetrics) {
+        public void storeTestMetrics(
+                TestDescription testDescription,
+                Map<String, Metric> testMetrics,
+                boolean testFailed) {
             isMetricStored = true;
+            testFailedInStore = testFailed;
         }
 
         @Override
-        public File writeResultsToFile(String testFileSuffix, String testHeaderName,
-                Map<String, String> metrics, File resultsFile) {
+        public File writeResultsToFile(
+                String testFileSuffix,
+                String testHeaderName,
+                Map<String, String> metrics,
+                File resultsFile) {
             isMetricWrittenToFile = true;
             mMetricsInFile = metrics;
             return null;
@@ -75,11 +95,24 @@ public class MetricFilePostProcessorTest {
             return null;
         }
 
+        @Override
+        public File aggregateDimensionalMetricsAndWriteToFile(
+                List<DimensionalIterationData> dimensionalMetricFiles,
+                Set<Integer> percentiles,
+                String testIterationSeparator) {
+            isDimensionalMetricAggregated = true;
+            dimensionalFilesAggregatedCount = dimensionalMetricFiles.size();
+            try {
+                return File.createTempFile("aggregated-report", ".pb");
+            } catch (IOException e) {
+                return null;
+            }
+        }
+
         public Map<String, String> getMetricsInFile() {
             return mMetricsInFile;
         }
     }
-
 
     @Before
     public void setUp() {
@@ -127,6 +160,33 @@ public class MetricFilePostProcessorTest {
 
         // Store the metrics to aggregate later at the end of test run.
         assertTrue(mTestableMetricUtil.isMetricStored);
+        // Verify that the test was considered passed.
+        assertFalse(mTestableMetricUtil.testFailedInStore);
+    }
+
+    @Test
+    public void processTestMetricWithAggregate_failedTest() throws ConfigurationException {
+        ITestInvocationListener mockListener = Mockito.mock(ITestInvocationListener.class);
+        mMetricFilePostProcessor.init(mockListener);
+
+        OptionSetter setter = new OptionSetter(mMetricFilePostProcessor);
+        setter.setOptionValue("aggregate-similar-tests", "true");
+
+        HashMap<String, Metric> firstTestMetric = new HashMap<String, Metric>();
+        Metric.Builder metricBuilder1 = Metric.newBuilder();
+        metricBuilder1.getMeasurementsBuilder().setSingleString("2.9");
+        Metric currentTestMetric = metricBuilder1.build();
+        firstTestMetric.put("first_test_metric", currentTestMetric);
+
+        // Simulate a test failure by calling the official listener method.
+        mMetricFilePostProcessor.testFailed(TEST_1, "I am a failure");
+
+        mMetricFilePostProcessor.processTestMetricsAndLogs(TEST_1, firstTestMetric, null);
+
+        // Store the metrics to aggregate later at the end of test run.
+        assertTrue(mTestableMetricUtil.isMetricStored);
+        // Verify that the test was considered failed.
+        assertTrue(mTestableMetricUtil.testFailedInStore);
     }
 
     @Test
@@ -170,10 +230,16 @@ public class MetricFilePostProcessorTest {
         assertFalse(mTestableMetricUtil.isTestMetricAggregated);
         assertTrue(
                 mTestableMetricUtil.getMetricsInFile().get("run_metric_1").equalsIgnoreCase("2.9"));
-        assertTrue(mTestableMetricUtil.getMetricsInFile().get("run_metric_2")
-                .equalsIgnoreCase("2.9,5.6"));
-        assertTrue(mTestableMetricUtil.getMetricsInFile().get("run_metric_3")
-                .equalsIgnoreCase("value_3"));
+        assertTrue(
+                mTestableMetricUtil
+                        .getMetricsInFile()
+                        .get("run_metric_2")
+                        .equalsIgnoreCase("2.9,5.6"));
+        assertTrue(
+                mTestableMetricUtil
+                        .getMetricsInFile()
+                        .get("run_metric_3")
+                        .equalsIgnoreCase("value_3"));
     }
 
     @Test
@@ -220,5 +286,111 @@ public class MetricFilePostProcessorTest {
         assertFalse(mTestableMetricUtil.isRunMetricAggregated);
         assertTrue(mTestableMetricUtil.isTestMetricAggregated);
         assertTrue(mTestableMetricUtil.isMetricWrittenToFile);
+    }
+
+    @Test
+    public void processDimensionalMetrics_aggregationEnabled()
+            throws ConfigurationException, IOException {
+        MetricUtility mockMetricUtil = Mockito.mock(MetricUtility.class);
+        MetricFilePostProcessor processor = new MetricFilePostProcessor(mockMetricUtil);
+        ITestInvocationListener mockListener = Mockito.mock(ITestInvocationListener.class);
+        processor.init(mockListener);
+        OptionSetter setter = new OptionSetter(processor);
+        setter.setOptionValue("aggregate-dimensional-metrics", "true");
+
+        HashMap<String, Metric> testMetrics = new HashMap<>();
+        Map<String, LogFile> testLogs = new HashMap<>();
+        File dimensionalMetricsFile1 =
+                FileUtil.createTempFile("dimensional-metrics1", ".pb");
+        LogFile dimensionalMetricsLogFile1 =
+                new LogFile(
+                        dimensionalMetricsFile1.getAbsolutePath(),
+                        "url",
+                        LogDataType.CB_METRICS_REPORT_FILE);
+        testLogs.put("dimensional-metrics-file1", dimensionalMetricsLogFile1);
+        File otherFile = FileUtil.createTempFile("other-file", ".txt");
+        LogFile otherLogFile = new LogFile(otherFile.getAbsolutePath(), "url", LogDataType.TEXT);
+        testLogs.put("other-log-file", otherLogFile);
+        final File aggregatedReportFile =
+                FileUtil.createTempFile("aggregated-report", ".pb");
+
+        Mockito.when(
+                        mockMetricUtil.aggregateDimensionalMetricsAndWriteToFile(
+                                Mockito.anyList(), Mockito.anySet(), Mockito.anyString()))
+                .thenReturn(aggregatedReportFile);
+
+        try {
+            processor.setUp();
+            processor.processTestMetricsAndLogs(TEST_1, testMetrics, testLogs);
+            processor.processRunMetricsAndLogs(new HashMap<>(), new HashMap<>());
+
+            verify(mockMetricUtil)
+                    .aggregateDimensionalMetricsAndWriteToFile(
+                            Mockito.anyList(), Mockito.anySet(), Mockito.anyString());
+        } finally {
+            FileUtil.deleteFile(dimensionalMetricsFile1);
+            FileUtil.deleteFile(otherFile);
+            FileUtil.deleteFile(aggregatedReportFile);
+        }
+    }
+
+    @Test
+    public void processDimensionalMetrics_aggregationDisabled() throws IOException {
+        MetricUtility mockMetricUtil = Mockito.mock(MetricUtility.class);
+        MetricFilePostProcessor processor = new MetricFilePostProcessor(mockMetricUtil);
+        ITestInvocationListener mockListener = Mockito.mock(ITestInvocationListener.class);
+        processor.init(mockListener);
+
+        HashMap<String, Metric> testMetrics = new HashMap<>();
+        Map<String, LogFile> testLogs = new HashMap<>();
+        File dimensionalMetricsFile1 =
+                FileUtil.createTempFile("dimensional-metrics1", ".pb");
+        LogFile dimensionalMetricsLogFile1 =
+                new LogFile(
+                        dimensionalMetricsFile1.getAbsolutePath(),
+                        "url",
+                        LogDataType.CB_METRICS_REPORT_FILE);
+        testLogs.put("dimensional-metrics-file1", dimensionalMetricsLogFile1);
+
+        try {
+            processor.setUp();
+            processor.processTestMetricsAndLogs(TEST_1, testMetrics, testLogs);
+            processor.processRunMetricsAndLogs(new HashMap<>(), new HashMap<>());
+
+            verify(mockMetricUtil, never())
+                    .aggregateDimensionalMetricsAndWriteToFile(
+                            Mockito.anyList(), Mockito.anySet(), Mockito.anyString());
+        } finally {
+            FileUtil.deleteFile(dimensionalMetricsFile1);
+        }
+    }
+
+    @Test
+    public void processDimensionalMetrics_noFilesToAggregate()
+            throws ConfigurationException, IOException {
+        MetricUtility mockMetricUtil = Mockito.mock(MetricUtility.class);
+        MetricFilePostProcessor processor = new MetricFilePostProcessor(mockMetricUtil);
+        ITestInvocationListener mockListener = Mockito.mock(ITestInvocationListener.class);
+        processor.init(mockListener);
+        OptionSetter setter = new OptionSetter(processor);
+        setter.setOptionValue("aggregate-dimensional-metrics", "true");
+
+        HashMap<String, Metric> testMetrics = new HashMap<>();
+        Map<String, LogFile> testLogs = new HashMap<>();
+        File otherFile = FileUtil.createTempFile("other-file", ".txt");
+        LogFile otherLogFile = new LogFile(otherFile.getAbsolutePath(), "url", LogDataType.TEXT);
+        testLogs.put("other-log-file", otherLogFile);
+
+        try {
+            processor.setUp();
+            processor.processTestMetricsAndLogs(TEST_1, testMetrics, testLogs);
+            processor.processRunMetricsAndLogs(new HashMap<>(), new HashMap<>());
+
+            verify(mockMetricUtil, never())
+                    .aggregateDimensionalMetricsAndWriteToFile(
+                            Mockito.anyList(), Mockito.anySet(), Mockito.anyString());
+        } finally {
+            FileUtil.deleteFile(otherFile);
+        }
     }
 }

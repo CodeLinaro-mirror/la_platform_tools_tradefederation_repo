@@ -17,7 +17,7 @@ package com.android.tradefed.testtype.suite.retry;
 
 import static org.junit.Assert.assertNull;
 
-import com.android.annotations.VisibleForTesting;
+import com.google.common.annotations.VisibleForTesting;
 import com.android.tradefed.config.ConfigurationException;
 import com.android.tradefed.config.ConfigurationFactory;
 import com.android.tradefed.config.IConfiguration;

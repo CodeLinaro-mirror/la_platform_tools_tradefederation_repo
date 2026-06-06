@@ -96,6 +96,9 @@ public interface IHostOptions {
     /** Known preconfigured virtual device pool. */
     List<String> getKnownPreconfigureVirtualDevicePool();
 
+    /** Known preconfigured dockerized virtual device pool. */
+    List<String> getKnownPreconfiguredDockerizedVirtualDevicePool();
+
     /** Known preconfigured native device ip pool. */
     List<String> getKnownPreconfigureNativeDevicePool();
 
@@ -137,4 +140,7 @@ public interface IHostOptions {
 
     /** Returns whether host metric reporting should be disabled. */
     public boolean isHostMetricReportingDisabled();
+
+    /** Returns whether to use the v4 Android Build API. */
+    public boolean useAndroidBuildApiV4();
 }

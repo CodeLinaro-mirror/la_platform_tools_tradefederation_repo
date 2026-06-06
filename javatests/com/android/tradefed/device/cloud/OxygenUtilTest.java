@@ -148,6 +148,30 @@ public class OxygenUtilTest {
         }
     }
 
+    /** Test collectErrorSignatures for quota exceeded error in fetch logs. */
+    @Test
+    public void testCollectErrorSignatures_quotaExceeded() throws Exception {
+        File tmpDir = null;
+        try {
+            tmpDir = FileUtil.createTempDir("logs");
+            File file1 = FileUtil.createTempFile("fetch.txt", ".randomstring", tmpDir);
+            String content =
+                    "some content\n"
+                            + "Quota exceeded for quota metric 'Android Build V4 Private API"
+                            + " requests'\n"
+                            + "some other content";
+            FileUtil.writeToFile(content, file1);
+            List<String> signatures = LogCollector.collectErrorSignatures(tmpDir);
+            // It should contain both because "Completed all fetches" is missing (must-have failed)
+            // and "Quota exceeded..." is present.
+            assertEquals(2, signatures.size());
+            assertEquals("fetch_cvd_failure_build_api_quota_exhausted", signatures.get(0));
+            assertEquals("fetch_cvd_failure_general", signatures.get(1));
+        } finally {
+            FileUtil.recursiveDelete(tmpDir);
+        }
+    }
+
     /**
      * Test collectDeviceLaunchMetrics before introducing cuttlefish-host-resources and
      * cuttlefish-operator replacing cuttlefish-common.

@@ -40,6 +40,8 @@ import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.GoogleApiClientUtil;
 import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.MultiMap;
+import com.android.tradefed.util.RemoteFileUtil;
+import com.android.tradefed.util.RemoteSshUtil;
 import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.avd.AcloudUtil;
 import com.android.tradefed.util.avd.HostOrchestratorUtil;
@@ -47,6 +49,7 @@ import com.android.tradefed.util.avd.InspectionUtil;
 import com.android.tradefed.util.avd.LogCollector;
 import com.android.tradefed.util.avd.OxygenClient;
 
+import com.google.android_cuttlefish.base.cvd.cuttlefish.host.commands.cvd.cli.parser.CvdConfig;
 import com.google.api.client.googleapis.javanet.GoogleNetHttpTransport;
 import com.google.api.client.http.HttpRequestInitializer;
 import com.google.api.client.json.JsonFactory;
@@ -57,6 +60,8 @@ import com.google.api.services.compute.ComputeScopes;
 import com.google.api.services.compute.model.SerialPortOutput;
 import com.google.auth.Credentials;
 import com.google.auth.http.HttpCredentialsAdapter;
+import com.google.auth.oauth2.AccessToken;
+import com.google.auth.oauth2.GoogleCredentials;
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Strings;
 import com.google.common.collect.Lists;
@@ -65,10 +70,14 @@ import com.google.common.net.HostAndPort;
 import java.io.File;
 import java.io.IOException;
 import java.lang.ProcessBuilder.Redirect;
+import java.nio.charset.Charset;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -208,7 +217,7 @@ public class GceManager {
     public GceAvdInfo startGce(
             String ipDevice, String user, Integer offset, MultiMap<String, String> attributes)
             throws TargetSetupError {
-        return startGce(ipDevice, user, offset, attributes, null);
+        return startGce(ipDevice, user, offset, null, attributes, null);
     }
 
     /**
@@ -229,6 +238,7 @@ public class GceManager {
             String ipDevice,
             String user,
             Integer offset,
+            Integer hostOrchestratorPort,
             MultiMap<String, String> attributes,
             ITestLogger logger)
             throws TargetSetupError {
@@ -264,6 +274,10 @@ public class GceManager {
             // with more parameters passed in.
             return startGceWithOxygenClient(logger, attributes);
         } else {
+            if (getTestDeviceOptions().getCreateWithHO()) {
+                return createWithHO(
+                        logger, ipDevice, user, offset, hostOrchestratorPort, attributes);
+            }
             return startGceWithAcloud(ipDevice, user, offset, attributes);
         }
     }
@@ -401,9 +415,6 @@ public class GceManager {
                 return mGceAvdInfo;
             }
             if (getTestDeviceOptions().getExtraOxygenArgs().containsKey("no_wait_for_boot")) {
-                CLog.d(
-                        "Device leased without waiting for boot to finish. Poll emulator_stderr.txt"
-                                + " for flag `VIRTUAL_DEVICE_BOOT_COMPLETED`");
                 // When leasing without wait for boot to finish, use the time spent so far as the
                 // best estimate of cf_fetch_artifact_time_ms.
                 fetchTime = System.currentTimeMillis() - startTime;
@@ -426,8 +437,14 @@ public class GceManager {
                                     OxygenUtil.getTargetRegion(getTestDeviceOptions()),
                                     getTestDeviceOptions().getOxygenAccountingUser(),
                                     oxygenClient);
+                    CLog.d(
+                            "Device leased without waiting for boot to finish. Wait for device to"
+                                    + " complete boot through Host Orchestrator.");
                     bootSuccess = mHOUtil.deviceBootCompleted(timeout);
                 } else {
+                    CLog.d(
+                            "Device leased without waiting for boot to finish. Poll"
+                                + " emulator_stderr.txt for flag `VIRTUAL_DEVICE_BOOT_COMPLETED`");
                     final String remoteFile =
                             CommonLogRemoteFileUtil.OXYGEN_EMULATOR_LOG_DIR
                                     + "3/emulator_stderr.txt";
@@ -603,11 +620,18 @@ public class GceManager {
             // process any info in the invocation context that should be passed onto GCE driver
             // as meta data to be associated with the VM instance
             if (attributes != null) {
+                List<String> gceMetadata = new ArrayList<>();
                 for (String key : getTestDeviceOptions().getInvocationAttributeToMetadata()) {
-                    for (String value : attributes.get(key)) {
-                        extraArgs.add("--gce-metadata");
-                        extraArgs.add(String.format("%s:%s", key, value));
+                    List<String> values = attributes.get(key);
+                    if (values != null) {
+                        for (String value : values) {
+                            gceMetadata.add(String.format("%s:%s", key, value));
+                        }
                     }
+                }
+                if (!gceMetadata.isEmpty()) {
+                    extraArgs.add("--gce-metadata");
+                    extraArgs.add(String.join(",", gceMetadata));
                 }
             }
             // Get extra params by instance type
@@ -728,6 +752,112 @@ public class GceManager {
     }
 
     /**
+     * Attempt to start a gce instance via HO API.
+     *
+     * @param logger The {@link ITestLogger} where to log the file.
+     * @param ipDevice the initial IP of the GCE instance to run AVD in, <code>null</code> if not
+     *     applicable
+     * @param user the host running user of AVD, <code>null</code> if not applicable
+     * @param offset the device num offset of the AVD in the host, <code>null</code> if not
+     *     applicable
+     * @param attributes attributes associated with current invocation, used for passing applicable
+     *     information down to the GCE instance to be added as VM metadata
+     * @return a {@link GceAvdInfo} describing the GCE instance. Could be a BOOT_FAIL instance.
+     * @throws TargetSetupError
+     */
+    private GceAvdInfo createWithHO(
+            ITestLogger logger,
+            String ipDevice,
+            String user,
+            Integer offset,
+            Integer hostOrchestratorPort,
+            MultiMap<String, String> attributes)
+            throws TargetSetupError {
+        if (ipDevice == null) {
+            throw new TargetSetupError(
+                    "remote host ip is empty",
+                    mDeviceDescriptor,
+                    InfraErrorIdentifier.OPTION_CONFIGURATION_ERROR);
+        }
+        File avdConfigFile = getAvdConfigFile();
+        if (avdConfigFile != null) {
+            try {
+                String pathStr = avdConfigFile.getAbsolutePath();
+                CLog.i("avd config file absolute path: %s", pathStr);
+                Path path = Path.of(pathStr);
+                String content = Files.readString(path, Charset.defaultCharset());
+                CLog.i("avd config file content: %s", content);
+            } catch (IOException e) {
+                throw new TargetSetupError(
+                        e.getMessage(),
+                        mDeviceDescriptor,
+                        InfraErrorIdentifier.OPTION_CONFIGURATION_ERROR);
+            }
+        }
+        CLog.i("The connect device and port is: %s:%s", ipDevice, hostOrchestratorPort);
+        mGceAvdInfo =
+                new GceAvdInfo(
+                        mGceInstanceName,
+                        HostAndPort.fromString(ipDevice)
+                                .withDefaultPort(mDeviceOptions.getRemoteAdbPort()));
+        mGceAvdInfo.setIpPreconfigured(ipDevice != null);
+        mGceAvdInfo.setDeviceOffset(offset);
+        mGceAvdInfo.setInstanceUser(user);
+        mGceAvdInfo.setHostOrchestratorPort(hostOrchestratorPort);
+        mHOUtil =
+                new HostOrchestratorUtil(
+                        ipDevice,
+                        hostOrchestratorPort != null ? String.valueOf(hostOrchestratorPort) : null);
+        String buildTarget = mBuildInfo.getBuildFlavor();
+        if (mBuildInfo.getBuildAttributes().containsKey("build_target")) {
+            // If BuildInfo contains the attribute for a build target, use that.
+            buildTarget = mBuildInfo.getBuildAttributes().get("build_target");
+        }
+        String buildSpec = buildTarget;
+        if (!Strings.isNullOrEmpty(mBuildInfo.getBuildId())) {
+            buildSpec = String.format("@ab/%s/%s", mBuildInfo.getBuildId(), buildTarget);
+        }
+        CLog.i("Using build specification for Cuttlefish Host Orchestrator: %s", buildSpec);
+
+        CvdConfig.Disk.Builder diskBuilder = CvdConfig.Disk.newBuilder();
+        diskBuilder.setDownloadImgZip(true);
+        diskBuilder.setDefaultBuild(buildSpec);
+        CvdConfig.Instance.Builder instanceBuilder = CvdConfig.Instance.newBuilder();
+        instanceBuilder.setDisk(diskBuilder.build());
+        CvdConfig.EnvironmentSpecification.Builder envSpecBuilder =
+                CvdConfig.EnvironmentSpecification.newBuilder();
+        envSpecBuilder.addInstances(instanceBuilder.build());
+        CvdConfig.EnvironmentSpecification envSpec = envSpecBuilder.build();
+        CLog.i(
+                "Creating cuttlefish instance with environment specification: %s",
+                envSpec.toString());
+        long startTime = System.currentTimeMillis();
+        String buildApiCreds = getBuildApiCredentialToken();
+        CommandResult res = mHOUtil.createCvd(envSpec, buildApiCreds);
+        if (!CommandStatus.SUCCESS.equals(res.getStatus())) {
+            CLog.w("create cvd request failed: %s", mGceAvdInfo);
+            mGceAvdInfo.setErrorType(InfraErrorIdentifier.CUTTLEFISH_LAUNCH_FAILURE_HO_CALL_FAILED);
+            mGceAvdInfo.setStatus(GceStatus.FAIL);
+            mGceAvdInfo.setErrors("`create cvd` request failed");
+            return mGceAvdInfo;
+        }
+        long timeout =
+                startTime + getTestDeviceOptions().getGceCmdTimeout() - System.currentTimeMillis();
+        boolean bootOk = mHOUtil.deviceBootCompleted(timeout);
+        // TODO(dshi): parse metrics for fetch and launch time.
+        if (!bootOk) {
+            mGceAvdInfo.setErrorType(
+                    InfraErrorIdentifier.CUTTLEFISH_LAUNCH_FAILURE_HO_BOOT_TIMEOUT);
+            mGceAvdInfo.setStatus(GceStatus.BOOT_FAIL);
+            mGceAvdInfo.setErrors("Waiting for boot complete timed out");
+            CLog.w("Waiting for boot complete timed out");
+            CommonLogRemoteFileUtil.pullCommonCvdLogs(
+                    mGceAvdInfo, mHOUtil, logger, getTestDeviceOptions());
+        }
+        return mGceAvdInfo;
+    }
+
+    /**
      * Retrieve the instance name from the gce boot logs. Search for the 'name': 'gce-<name>'
      * pattern to extract the name of it. We extract from the logs instead of result file because on
      * gce boot failure, the attempted instance name won't show in json.
@@ -752,9 +882,20 @@ public class GceManager {
     public boolean shutdownGce() {
         if (getTestDeviceOptions().useOxygen() || getTestDeviceOptions().useCvdCF()) {
             return shutdownGceWithOxygen();
+        } else if (getTestDeviceOptions().getCreateWithHO()) {
+            return shutdownGceWithHO();
         } else {
             return shutdownGceWithAcloud();
         }
+    }
+
+    private boolean shutdownGceWithHO() {
+        if (mHOUtil == null) {
+            CLog.w("Host Orchestrator utility is not initialized, cannot shutdown instance.");
+            return false;
+        }
+        CommandResult result = mHOUtil.removeInstance();
+        return CommandStatus.SUCCESS.equals(result.getStatus());
     }
 
     /**
@@ -977,8 +1118,16 @@ public class GceManager {
         }
         String remoteFilePath = match.group(2);
         File localTmpFile = FileUtil.createTempFile("bugreport-ssh", ".zip");
+        String hostname =
+                options.useOxygenationDevice() ? "localhost" : gceAvd.hostAndPort().getHost();
         if (!RemoteFileUtil.fetchRemoteFile(
-                gceAvd, options, runUtil, REMOTE_FILE_OP_TIMEOUT, remoteFilePath, localTmpFile)) {
+                hostname,
+                options.getInstanceUser(),
+                options.getSshPrivateKeyPath(),
+                runUtil,
+                REMOTE_FILE_OP_TIMEOUT,
+                remoteFilePath,
+                localTmpFile)) {
             FileUtil.deleteFile(localTmpFile);
             return null;
         }
@@ -1065,7 +1214,13 @@ public class GceManager {
         String remoteFilePath = "./" + new File(deviceFilePath).getName();
         File localTmpFile = FileUtil.createTempFile("bugreport-ssh", ".zip");
         if (!RemoteFileUtil.fetchRemoteFile(
-                gceAvd, options, runUtil, REMOTE_FILE_OP_TIMEOUT, remoteFilePath, localTmpFile)) {
+                gceAvd.hostAndPort().getHost(),
+                options.getInstanceUser(),
+                options.getSshPrivateKeyPath(),
+                runUtil,
+                REMOTE_FILE_OP_TIMEOUT,
+                remoteFilePath,
+                localTmpFile)) {
             FileUtil.deleteFile(localTmpFile);
             return null;
         }
@@ -1116,11 +1271,47 @@ public class GceManager {
             String remoteFilePath,
             LogDataType type,
             String baseName) {
+        return logNestedRemoteFile(
+                logger, gceAvd, options, runUtil, remoteFilePath, type, baseName, null);
+    }
+
+    /**
+     * Fetch a remote file from a nested instance and log it.
+     *
+     * @param logger The {@link ITestLogger} where to log the file.
+     * @param gceAvd The {@link GceAvdInfo} that describe the device.
+     * @param options a {@link TestDeviceOptions} describing the device options to be used for the
+     *     GCE device.
+     * @param runUtil a {@link IRunUtil} to execute commands.
+     * @param remoteFilePath The remote path where to find the file.
+     * @param type the {@link LogDataType} of the logged file.
+     * @param baseName The base name to use to log the file. If null the actual file name will be
+     *     used.
+     * @param scpArgs extra args to be passed to the scp command
+     * @return whether the file is logged successfully.
+     */
+    public static boolean logNestedRemoteFile(
+            ITestLogger logger,
+            GceAvdInfo gceAvd,
+            TestDeviceOptions options,
+            IRunUtil runUtil,
+            String remoteFilePath,
+            LogDataType type,
+            String baseName,
+            List<String> scpArgs) {
         File remoteFile;
+        String hostname =
+                options.useOxygenationDevice() ? "localhost" : gceAvd.hostAndPort().getHost();
         if (type == LogDataType.DIR) {
             remoteFile =
                     RemoteFileUtil.fetchRemoteDir(
-                            gceAvd, options, runUtil, REMOTE_FILE_OP_TIMEOUT, remoteFilePath);
+                            hostname,
+                            options.getInstanceUser(),
+                            options.getSshPrivateKeyPath(),
+                            scpArgs,
+                            runUtil,
+                            REMOTE_FILE_OP_TIMEOUT,
+                            remoteFilePath);
 
             if (remoteFile != null && remoteFile.listFiles().length == 0) {
                 // If the retrieved directory is empty, delete it as there is no file to log anyway
@@ -1167,7 +1358,13 @@ public class GceManager {
         } else {
             remoteFile =
                     RemoteFileUtil.fetchRemoteFile(
-                            gceAvd, options, runUtil, REMOTE_FILE_OP_TIMEOUT, remoteFilePath);
+                            hostname,
+                            options.getInstanceUser(),
+                            options.getSshPrivateKeyPath(),
+                            scpArgs,
+                            runUtil,
+                            REMOTE_FILE_OP_TIMEOUT,
+                            remoteFilePath);
             if (remoteFile != null) {
                 if (InstanceType.GCE.equals(options.getInstanceType())
                         || InstanceType.CUTTLEFISH.equals(options.getInstanceType())) {
@@ -1236,7 +1433,13 @@ public class GceManager {
             IRunUtil runUtil,
             long timeoutMs,
             String... command) {
-        return RemoteSshUtil.remoteSshCommandExec(gceAvd, options, runUtil, timeoutMs, command);
+        return RemoteSshUtil.remoteSshCommandExec(
+                options.useOxygenationDevice() ? "localhost" : gceAvd.hostAndPort().getHost(),
+                options.getInstanceUser(),
+                options.getSshPrivateKeyPath(),
+                runUtil,
+                timeoutMs,
+                command);
     }
 
     private static String remoteSshCommandExec(
@@ -1382,6 +1585,32 @@ public class GceManager {
                     InvocationMetricKey.CLOUD_DEVICE_MACHINE_TYPE,
                     config.getValueForKey(AcloudKeys.MACHINE_TYPE));
         }
+    }
+
+    private String getBuildApiCredentialToken() {
+        try {
+            File keyFile = getTestDeviceOptions().getServiceAccountJsonKeyFile();
+            if (keyFile == null || !keyFile.exists()) {
+                CLog.d("No service account JSON key file found.");
+                return null;
+            }
+            List<String> scopes =
+                    Collections.singletonList(
+                            "https://www.googleapis.com/auth/androidbuild.internal");
+            Credentials credentials =
+                    GoogleApiClientUtil.createCredentialFromJsonKeyFile(keyFile, scopes);
+            if (credentials instanceof GoogleCredentials) {
+                GoogleCredentials googleCreds = (GoogleCredentials) credentials;
+                googleCreds.refreshIfExpired();
+                AccessToken accessToken = googleCreds.getAccessToken();
+                if (accessToken != null) {
+                    return accessToken.getTokenValue();
+                }
+            }
+        } catch (Exception e) {
+            CLog.e("Failed to generate Build API token from key file: %s", e.getMessage());
+        }
+        return null;
     }
 
     /**

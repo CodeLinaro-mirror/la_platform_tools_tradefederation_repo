@@ -29,6 +29,7 @@ import com.android.tradefed.device.IDeviceMonitor.DeviceLister;
 import com.android.tradefed.device.IManagedTestDevice.DeviceEventResponse;
 import com.android.tradefed.device.cloud.VmRemoteDevice;
 import com.android.tradefed.device.server.AndroidDebugBridge.IDeviceChangeListener;
+import com.android.tradefed.device.server.DeviceImpl;
 import com.android.tradefed.host.IHostOptions;
 import com.android.tradefed.invoker.tracing.CloseableTraceScope;
 import com.android.tradefed.log.ILogRegistry.EventType;
@@ -46,7 +47,7 @@ import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.SizeLimitedOutputStream;
 import com.android.tradefed.util.StreamUtil;
 import com.android.tradefed.util.TableFormatter;
-import com.android.tradefed.util.ZipUtil2;
+import com.android.tradefed.util.ZipUtil;
 import com.android.tradefed.util.hostmetric.IHostMonitor;
 
 import com.google.common.annotations.VisibleForTesting;
@@ -65,6 +66,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -81,11 +83,6 @@ public class DeviceManager implements IDeviceManager {
     private static final long FASTBOOT_CMD_TIMEOUT = 1 * 60 * 1000;
     /** time to wait in ms between fastboot devices requests */
     private static final long FASTBOOT_POLL_WAIT_TIME = 5 * 1000;
-    /**
-     * time to wait for device adb shell responsive connection before declaring it unavailable for
-     * testing
-     */
-    private static final int CHECK_WAIT_DEVICE_AVAIL_MS = 30 * 1000;
 
     /* the max size of the emulator output in bytes */
     private static final long MAX_EMULATOR_OUTPUT = 20 * 1024 * 1024;
@@ -172,6 +169,18 @@ public class DeviceManager implements IDeviceManager {
     private String mAdbPath = "adb";
 
     @Option(
+            name = "shell-wait-time",
+            description =
+                    "maximum time to wait for device adb shell responsive connection before "
+                            + "declaring it unavailable for testing.")
+    private long mShellWaitTime = 30 * 1000;
+
+    @Option(
+            name = "shell-check-cmd-time",
+            description = "the timeout in ms to check device shell availability.")
+    private long mShellCheckCmdTime = 10 * 1000;
+
+    @Option(
         name = "fastboot-path",
         description = "path of the fastboot binary to use, default use the one in $PATH."
     )
@@ -183,6 +192,16 @@ public class DeviceManager implements IDeviceManager {
                     "Whether or not to check the file system type as part of device storage "
                             + "readiness")
     private boolean mMountFileSystemCheckEnabled = true;
+
+    @Option(
+            name = "enable-adb-device-tracker",
+            description =
+                    "Use the new AdbDeviceTracker for device detection instead of the ddmlib"
+                            + " listener.")
+    private boolean mEnableAdbDeviceTracker = false;
+
+    private AdbDeviceTracker mAdbDeviceTracker;
+    private Thread mAdbDeviceTrackerThread;
 
     private File mUnpackedFastbootDir = null;
     private File mUnpackedFastboot = null;
@@ -257,8 +276,7 @@ public class DeviceManager implements IDeviceManager {
         if (".zip".equals(FileUtil.getExtension(mFastbootFile.getName()))) {
             // Unzip the fastboot files
             try {
-                mUnpackedFastbootDir =
-                        ZipUtil2.extractZipToTemp(mFastbootFile, "unpacked-fastboot");
+                mUnpackedFastbootDir = ZipUtil.extractZipToTemp(mFastbootFile, "unpacked-fastboot");
                 mUnpackedFastboot = FileUtil.findFile(mUnpackedFastbootDir, "fastboot");
             } catch (IOException e) {
                 CLog.e("Failed to unpacked zipped fastboot.");
@@ -301,9 +319,19 @@ public class DeviceManager implements IDeviceManager {
         DdmPreferences.setTimeOut(120 * 1000);
         mAdbBridge = createAdbBridge();
         mManagedDeviceListener = new ManagedDeviceListener();
-        // It's important to add the listener before initializing the ADB bridge to avoid a race
-        // condition when detecting devices.
-        mAdbBridge.addDeviceChangeListener(mManagedDeviceListener);
+        if (mEnableAdbDeviceTracker) {
+            CLog.i("Using new AdbDeviceTracker for device event detection.");
+            mAdbDeviceTracker = createAdbDeviceTracker();
+            mAdbDeviceTracker.addListener(mManagedDeviceListener);
+            mAdbDeviceTrackerThread = new Thread(mAdbDeviceTracker, "AdbDeviceTrackerThread");
+            mAdbDeviceTrackerThread.setDaemon(true);
+            mAdbDeviceTrackerThread.start();
+        } else {
+            CLog.i("Using default ddmlib IDeviceChangeListener for device event detection.");
+            // It's important to add the listener before initializing the ADB bridge to avoid a race
+            // condition when detecting devices.
+            mAdbBridge.addDeviceChangeListener(mManagedDeviceListener);
+        }
         if (mDvcMon != null && !mDvcMonRunning) {
             mDvcMon.setDeviceLister(
                     new DeviceLister() {
@@ -321,7 +349,7 @@ public class DeviceManager implements IDeviceManager {
             mDvcMonRunning = true;
         }
 
-        mAdbBridge.init(false /* client support */, mAdbPath);
+        mAdbBridge.init(mAdbPath);
         try (CloseableTraceScope add = new CloseableTraceScope("add_devices")) {
             addEmulators();
             addNullDevices();
@@ -454,31 +482,42 @@ public class DeviceManager implements IDeviceManager {
         }
 
         final String threadName = String.format("Check device %s", testDevice.getSerialNumber());
-        Runnable checkRunnable = new Runnable() {
-            @Override
-            public void run() {
-                CLog.d("checking new '%s' '%s' responsiveness", testDevice.getClass().getName(),
-                        testDevice.getSerialNumber());
-                if (testDevice.getMonitor().waitForDeviceShell(CHECK_WAIT_DEVICE_AVAIL_MS)) {
-                    DeviceEventResponse r = mManagedDeviceList.handleDeviceEvent(testDevice,
-                            DeviceEvent.AVAILABLE_CHECK_PASSED);
-                    if (r.stateChanged && r.allocationState == DeviceAllocationState.Available) {
-                        CLog.logAndDisplay(LogLevel.INFO, "Detected new device %s",
-                                testDevice.getSerialNumber());
-                    } else {
-                        CLog.d("Device %s failed or ignored responsiveness check, ",
-                                testDevice.getSerialNumber());
+        Runnable checkRunnable =
+                new Runnable() {
+                    @Override
+                    public void run() {
+                        CLog.d(
+                                "checking new '%s' '%s' responsiveness",
+                                testDevice.getClass().getName(), testDevice.getSerialNumber());
+                        if (testDevice.getMonitor().waitForDeviceShell(mShellWaitTime)) {
+                            DeviceEventResponse r =
+                                    mManagedDeviceList.handleDeviceEvent(
+                                            testDevice, DeviceEvent.AVAILABLE_CHECK_PASSED);
+                            if (r.stateChanged
+                                    && r.allocationState == DeviceAllocationState.Available) {
+                                CLog.logAndDisplay(
+                                        LogLevel.INFO,
+                                        "Detected new device %s",
+                                        testDevice.getSerialNumber());
+                            } else {
+                                CLog.d(
+                                        "Device %s failed or ignored responsiveness check, ",
+                                        testDevice.getSerialNumber());
+                            }
+                        } else {
+                            DeviceEventResponse r =
+                                    mManagedDeviceList.handleDeviceEvent(
+                                            testDevice, DeviceEvent.AVAILABLE_CHECK_FAILED);
+                            if (r.stateChanged
+                                    && r.allocationState == DeviceAllocationState.Unavailable) {
+                                CLog.w(
+                                        "Device %s is unresponsive, will not be available for"
+                                                + " testing",
+                                        testDevice.getSerialNumber());
+                            }
+                        }
                     }
-                } else {
-                    DeviceEventResponse r = mManagedDeviceList.handleDeviceEvent(testDevice,
-                            DeviceEvent.AVAILABLE_CHECK_FAILED);
-                    if (r.stateChanged && r.allocationState == DeviceAllocationState.Unavailable) {
-                        CLog.w("Device %s is unresponsive, will not be available for testing",
-                                testDevice.getSerialNumber());
-                    }
-                }
-            }
-        };
+                };
         if (mSynchronousMode) {
             checkRunnable.run();
         } else {
@@ -560,6 +599,34 @@ public class DeviceManager implements IDeviceManager {
                     serial += "-" + user;
                 }
                 addAvailableDevice(new RemoteAvdIDevice(serial, hostUsers.getKey(), user, i));
+            }
+        }
+
+        Map<String, List<Integer>> preconfiguredDockerizedHosts = new HashMap<>();
+        for (String preconfiguredDockerizedDevice :
+                getGlobalConfig()
+                        .getHostOptions()
+                        .getKnownPreconfiguredDockerizedVirtualDevicePool()) {
+            // Expect format $hostname:$port
+            String[] parts = preconfiguredDockerizedDevice.split(":", 2);
+            String host = parts[0];
+            Integer port = parts.length > 1 ? Integer.parseInt(parts[1]) : null;
+            preconfiguredDockerizedHosts.putIfAbsent(host, new ArrayList<>());
+            preconfiguredDockerizedHosts.get(host).add(port);
+        }
+        for (Map.Entry<String, List<Integer>> hostPorts : preconfiguredDockerizedHosts.entrySet()) {
+            for (int i = 0; i < hostPorts.getValue().size(); i++) {
+                Integer port = hostPorts.getValue().get(i);
+                String serial =
+                        String.format("%s-%s-%d", GCE_DEVICE_SERIAL_PREFIX, hostPorts.getKey(), i);
+                if (port != null) {
+                    serial += "-" + port;
+                    addAvailableDevice(new RemoteAvdIDevice(serial, hostPorts.getKey(), port, i));
+                } else {
+                    CLog.w(
+                            "Invalid host port configuration for %s, port should not be null",
+                            hostPorts.getKey());
+                }
             }
         }
 
@@ -715,6 +782,18 @@ public class DeviceManager implements IDeviceManager {
      */
     synchronized IAndroidDebugBridge createAdbBridge() {
         return new AndroidDebugBridgeWrapper();
+    }
+
+    /**
+     * Creates the {@link AdbDeviceTracker} to use.
+     *
+     * <p>Exposed so tests can mock this.
+     *
+     * @return the {@link AdbDeviceTracker}
+     */
+    @VisibleForTesting
+    protected AdbDeviceTracker createAdbDeviceTracker() {
+        return new AdbDeviceTracker(mAdbPath);
     }
 
     /**
@@ -1091,7 +1170,17 @@ public class DeviceManager implements IDeviceManager {
     /** Stop adb bridge and services depending on adb connection. */
     private synchronized void stopAdbBridgeAndDependentServices() {
         terminateDeviceRecovery();
-        mAdbBridge.removeDeviceChangeListener(mManagedDeviceListener);
+        if (mEnableAdbDeviceTracker) {
+            if (mAdbDeviceTracker != null) {
+                mAdbDeviceTracker.removeListener(mManagedDeviceListener);
+                mAdbDeviceTracker.stop();
+            }
+            if (mAdbDeviceTrackerThread != null) {
+                mAdbDeviceTrackerThread.interrupt();
+            }
+        } else {
+            mAdbBridge.removeDeviceChangeListener(mManagedDeviceListener);
+        }
         mAdbBridge.terminate();
     }
 
@@ -1296,50 +1385,31 @@ public class DeviceManager implements IDeviceManager {
                     new ArrayList<>(
                             Arrays.asList(
                                     serial,
-                                    desc.getDeviceState().toString(),
-                                    desc.getState().toString(),
+                                    Objects.toString(desc.getDeviceState()),
+                                    Objects.toString(desc.getState()),
                                     desc.getProduct(),
                                     desc.getProductVariant(),
                                     desc.getBuildId(),
                                     desc.getBatteryLevel()));
             if (includeStub) {
                 infos.add(desc.getDeviceClass());
-                infos.add(desc.getTestDeviceState().toString());
+                infos.add(Objects.toString(desc.getTestDeviceState()));
             }
             displayRows.add(infos);
         }
     }
 
-    /**
-     * A class to listen for and act on device presence updates from ddmlib
-     */
-    private class ManagedDeviceListener implements IDeviceChangeListener {
-
-        /**
-         * {@inheritDoc}
-         */
+    /** A class to listen for and act on device presence updates from ddmlib */
+    @VisibleForTesting
+    class ManagedDeviceListener implements IDeviceChangeListener, IAdbDeviceChangeListener {
+        // Method from IDeviceChangeListener
+        // These will be called when the feature flag is OFF.
+        /** {@inheritDoc} */
         @Override
         public void deviceChanged(IDevice idevice, int changeMask) {
             if ((changeMask & IDevice.CHANGE_STATE) != 0) {
-                IManagedTestDevice testDevice = mManagedDeviceList.findOrCreate(idevice);
-                if (testDevice == null) {
-                    return;
-                }
-                TestDeviceState newState = TestDeviceState.getStateByDdms(idevice.getState());
-                testDevice.setDeviceState(newState);
-                if (newState == TestDeviceState.ONLINE) {
-                    DeviceEventResponse r = mManagedDeviceList.handleDeviceEvent(testDevice,
-                            DeviceEvent.STATE_CHANGE_ONLINE);
-                    if (r.stateChanged && r.allocationState ==
-                            DeviceAllocationState.Checking_Availability) {
-                        checkAndAddAvailableDevice(testDevice);
-                    }
-                } else if (DeviceState.OFFLINE.equals(idevice.getState()) ||
-                        DeviceState.UNAUTHORIZED.equals(idevice.getState())) {
-                    // handle device changing to offline or unauthorized.
-                    mManagedDeviceList.handleDeviceEvent(testDevice,
-                            DeviceEvent.STATE_CHANGE_OFFLINE);
-                }
+                // To avoid code duplication, we extract the core logic.
+                handleDeviceChanged(idevice);
             }
         }
 
@@ -1348,6 +1418,107 @@ public class DeviceManager implements IDeviceManager {
          */
         @Override
         public void deviceConnected(IDevice idevice) {
+            // To avoid code duplication, we extract the core logic.
+            handleDeviceConnected(idevice);
+        }
+
+        /** {@inheritDoc} */
+        @Override
+        public void deviceDisconnected(IDevice disconnectedDevice) {
+            // To avoid code duplication, we extract the core logic.
+            handleDeviceDisconnected(disconnectedDevice);
+        }
+
+        // ---IAdbDeviceChangeListener METHODS ---
+        // These will be called when the feature flag is ON.
+        /** {@inheritDoc} */
+        @Override
+        public void deviceConnected(String serial, String state) {
+            CLog.d("Tracker reported CONNECTED for %s", serial);
+            DeviceState deviceState = mapAdbState(state);
+            IDevice device = new DeviceImpl(serial, deviceState);
+            handleDeviceConnected(device);
+        }
+
+        /** {@inheritDoc} */
+        @Override
+        public void deviceChanged(String serial, String newState) {
+            CLog.d("Tracker reported CHANGED for %s", serial);
+            DeviceState deviceState = mapAdbState(newState);
+            IDevice device = new DeviceImpl(serial, deviceState);
+            IManagedTestDevice testDevice = mManagedDeviceList.find(serial);
+            if (testDevice != null) {
+                testDevice.setIDevice(device);
+            }
+            handleDeviceChanged(device);
+        }
+
+        /** {@inheritDoc} */
+        @Override
+        public void deviceDisconnected(String serial) {
+            CLog.d("Tracker reported DISCONNECTED for %s", serial);
+            IManagedTestDevice d = mManagedDeviceList.find(serial);
+            if (d != null) {
+                mManagedDeviceList.handleDeviceEvent(d, DeviceEvent.DISCONNECTED);
+                d.setDeviceState(TestDeviceState.NOT_AVAILABLE);
+                logDeviceEvent(EventType.DEVICE_DISCONNECTED, serial);
+            } else {
+                CLog.w(
+                        "AdbDeviceTracker reported disconnect for %s, but it was not found.",
+                        serial);
+            }
+        }
+
+        private DeviceState mapAdbState(String state) {
+            if (state != null) {
+                state = state.toLowerCase();
+            }
+            if ("device".equals(state)) {
+                return DeviceState.ONLINE;
+            } else if ("offline".equals(state)) {
+                return DeviceState.OFFLINE;
+            } else if ("bootloader".equals(state)) {
+                return DeviceState.BOOTLOADER;
+            } else if ("recovery".equals(state)) {
+                return DeviceState.RECOVERY;
+            } else if ("unauthorized".equals(state)) {
+                return DeviceState.UNAUTHORIZED;
+            } else if ("sideload".equals(state)) {
+                return DeviceState.SIDELOAD;
+            }
+            return DeviceState.OFFLINE; // Fallback
+        }
+
+        /** Helper to find a live ddmlib IDevice object from the bridge using its serial. */
+        private void handleDeviceChanged(IDevice idevice) {
+            IManagedTestDevice testDevice = mManagedDeviceList.findOrCreate(idevice);
+            if (testDevice == null) {
+                return;
+            }
+            if (!testDevice.getIDevice().equals(idevice)) {
+                CLog.d(
+                        "Updating IDevice for device %s in handleDeviceChanged",
+                        idevice.getSerialNumber());
+                testDevice.setIDevice(idevice);
+            }
+            TestDeviceState newState = TestDeviceState.getStateByDdms(idevice.getState());
+            testDevice.setDeviceState(newState);
+            if (newState == TestDeviceState.ONLINE) {
+                DeviceEventResponse r =
+                        mManagedDeviceList.handleDeviceEvent(
+                                testDevice, DeviceEvent.STATE_CHANGE_ONLINE);
+                if (r.stateChanged
+                        && r.allocationState == DeviceAllocationState.Checking_Availability) {
+                    checkAndAddAvailableDevice(testDevice);
+                }
+            } else if (DeviceState.OFFLINE.equals(idevice.getState())
+                    || DeviceState.UNAUTHORIZED.equals(idevice.getState())) {
+                // handle device changing to offline or unauthorized.
+                mManagedDeviceList.handleDeviceEvent(testDevice, DeviceEvent.STATE_CHANGE_OFFLINE);
+            }
+        }
+
+        private void handleDeviceConnected(IDevice idevice) {
             CLog.d("Detected device connect %s, id %d", idevice.getSerialNumber(),
                     idevice.hashCode());
             String threadName = String.format("Connected device %s", idevice.getSerialNumber());
@@ -1402,11 +1573,7 @@ public class DeviceManager implements IDeviceManager {
             }
         }
 
-        /**
-         * {@inheritDoc}
-         */
-        @Override
-        public void deviceDisconnected(IDevice disconnectedDevice) {
+        private void handleDeviceDisconnected(IDevice disconnectedDevice) {
             IManagedTestDevice d = mManagedDeviceList.find(disconnectedDevice.getSerialNumber());
             if (d != null) {
                 mManagedDeviceList.handleDeviceEvent(d, DeviceEvent.DISCONNECTED);
@@ -1668,5 +1835,11 @@ public class DeviceManager implements IDeviceManager {
     @Override
     public boolean isFileSystemMountCheckEnabled() {
         return mMountFileSystemCheckEnabled;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public long getShellCheckCmdTime() {
+        return mShellCheckCmdTime;
     }
 }

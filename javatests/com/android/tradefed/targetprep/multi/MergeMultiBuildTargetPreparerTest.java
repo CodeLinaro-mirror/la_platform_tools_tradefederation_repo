@@ -52,7 +52,7 @@ public class MergeMultiBuildTargetPreparerTest {
 
     @Before
     public void setUp() {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         when(mMockDevice1.getDeviceDescriptor()).thenReturn(null);
         mMockInfo1 = new DeviceBuildInfo("id1", "target1");

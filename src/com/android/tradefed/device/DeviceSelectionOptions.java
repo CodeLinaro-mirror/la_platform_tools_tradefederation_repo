@@ -15,7 +15,7 @@
  */
 package com.android.tradefed.device;
 
-import com.android.annotations.VisibleForTesting;
+import com.google.common.annotations.VisibleForTesting;
 import com.android.ddmlib.IDevice;
 import com.android.tradefed.config.Option;
 import com.android.tradefed.config.OptionUpdateRule;
@@ -604,8 +604,7 @@ public class DeviceSelectionOptions implements IDeviceSelection {
                 }
 
                 // Extract the temperature from the file
-                BatteryTemperature temp = new BatteryTemperature();
-                Integer deviceBatteryTemp = temp.getBatteryTemperature(device);
+                Integer deviceBatteryTemp = device.getBatteryTemperature();
 
                 if (deviceBatteryTemp <= 0) {
                     // Couldn't determine battery temp when that check is required; reject device

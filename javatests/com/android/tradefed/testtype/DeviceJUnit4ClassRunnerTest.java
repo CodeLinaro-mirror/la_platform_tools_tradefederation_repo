@@ -151,7 +151,7 @@ public class DeviceJUnit4ClassRunnerTest {
 
     @Before
     public void setUp() throws Exception {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         mHostTest = new HostTest();
         mHostTest.setBuild(new BuildInfo());

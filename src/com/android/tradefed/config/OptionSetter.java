@@ -25,7 +25,7 @@ import com.android.tradefed.util.MultiMap;
 import com.android.tradefed.util.TimeVal;
 import com.android.tradefed.util.keystore.IKeyStoreClient;
 
-import com.google.common.base.Objects;
+import java.util.Objects;
 
 import java.io.File;
 import java.lang.reflect.Field;
@@ -121,9 +121,9 @@ public class OptionSetter {
 
             if (obj instanceof FieldDef) {
                 FieldDef other = (FieldDef)obj;
-                return Objects.equal(this.object, other.object) &&
-                        Objects.equal(this.field, other.field) &&
-                        Objects.equal(this.key, other.key);
+                return Objects.equals(this.object, other.object) &&
+                        Objects.equals(this.field, other.field) &&
+                        Objects.equals(this.key, other.key);
             }
 
             return false;
@@ -131,7 +131,7 @@ public class OptionSetter {
 
         @Override
         public int hashCode() {
-            return Objects.hashCode(object, field, key);
+            return Objects.hash(object, field, key);
         }
     }
 
@@ -1247,7 +1247,7 @@ public class OptionSetter {
          */
         @Override
         public int hashCode() {
-            return Objects.hashCode(MapHandler.class, mKeyHandler, mValueHandler);
+            return Objects.hash(MapHandler.class, mKeyHandler, mValueHandler);
         }
 
         /**
@@ -1300,7 +1300,7 @@ public class OptionSetter {
          */
         @Override
         public int hashCode() {
-            return Objects.hashCode(EnumHandler.class, mEnumType);
+            return Objects.hash(EnumHandler.class, mEnumType);
         }
 
         /**

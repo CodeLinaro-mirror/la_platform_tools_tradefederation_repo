@@ -16,11 +16,13 @@
 
 package com.android.tradefed.util.avd;
 
+import static com.android.tradefed.util.avd.HostOrchestratorClient.CreateCvdRequest;
 import static com.android.tradefed.util.avd.HostOrchestratorClient.CreateSnapshotRequest;
 import static com.android.tradefed.util.avd.HostOrchestratorClient.ErrorResponseException;
 import static com.android.tradefed.util.avd.HostOrchestratorClient.Operation;
 import static com.android.tradefed.util.avd.HostOrchestratorClient.StartCVDRequest;
 import static com.android.tradefed.util.avd.HostOrchestratorClient.buildCreateBugreportRequest;
+import static com.android.tradefed.util.avd.HostOrchestratorClient.buildCreateCvdRequest;
 import static com.android.tradefed.util.avd.HostOrchestratorClient.buildCreateSnapshotRequest;
 import static com.android.tradefed.util.avd.HostOrchestratorClient.buildDeleteSnapshotRequest;
 import static com.android.tradefed.util.avd.HostOrchestratorClient.buildGetOperationRequest;
@@ -31,6 +33,8 @@ import static com.android.tradefed.util.avd.HostOrchestratorClient.buildStartCvd
 import static com.android.tradefed.util.avd.HostOrchestratorClient.buildStopInstanceRequest;
 import static com.android.tradefed.util.avd.HostOrchestratorClient.saveToFile;
 import static com.android.tradefed.util.avd.HostOrchestratorClient.sendRequest;
+
+import com.google.android_cuttlefish.base.cvd.cuttlefish.host.commands.cvd.cli.parser.CvdConfig.EnvironmentSpecification;
 
 import org.junit.After;
 import org.junit.Assert;
@@ -67,6 +71,27 @@ public class HostOrchestratorClientTest {
 
     @After
     public void tearDown() {}
+
+    @Test
+    public void testToJson() throws Exception {
+        EnvironmentSpecification specs = EnvironmentSpecification.newBuilder().build();
+        CreateCvdRequest req = new CreateCvdRequest(specs);
+        String json = req.toJson();
+        Assert.assertEquals("{\"env_config\":{}}", json);
+    }
+
+    @Test
+    public void testBuildCreateCvdRequest() throws Exception {
+        EnvironmentSpecification specs = EnvironmentSpecification.newBuilder().build();
+        CreateCvdRequest req = new CreateCvdRequest(specs);
+        HttpRequest r = buildCreateCvdRequest("https://ho.test", req, "fake-creds");
+
+        Assert.assertEquals("https://ho.test/cvds", r.uri().toString());
+        Assert.assertEquals(
+                "fake-creds",
+                r.headers().firstValue("X-Cutf-Host-Orchestrator-BuildAPI-Creds").orElse(null));
+        Assert.assertEquals("POST", r.method());
+    }
 
     @Test
     public void testBuildStopInstanceRequest() throws Exception {

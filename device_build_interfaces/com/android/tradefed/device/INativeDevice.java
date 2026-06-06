@@ -18,6 +18,7 @@ package com.android.tradefed.device;
 import com.android.ddmlib.IDevice;
 import com.android.ddmlib.IShellOutputReceiver;
 import com.android.ddmlib.Log.LogLevel;
+import com.android.ddmlib.TimeoutException;
 import com.android.ddmlib.testrunner.IRemoteAndroidTestRunner;
 import com.android.tradefed.build.IBuildInfo;
 import com.android.tradefed.command.remote.DeviceDescriptor;
@@ -33,15 +34,18 @@ import com.android.tradefed.util.MultiMap;
 import com.android.tradefed.util.ProcessInfo;
 import com.android.tradefed.util.TimeUtil;
 
+import com.google.common.util.concurrent.Futures;
 import com.google.errorprone.annotations.MustBeClosed;
 
 import java.io.File;
+import java.io.IOException;
 import java.io.OutputStream;
 import java.util.Collection;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import javax.annotation.Nullable;
@@ -314,6 +318,48 @@ public interface INativeDevice {
             throws DeviceNotAvailableException;
 
     /**
+     * Executes an adb shell command directly, without wrapping it in performDeviceAction. This is
+     * primarily used by the BackgroundDeviceAction to avoid triggering recursive recovery loops.
+     *
+     * @param command the adb shell command to run
+     * @param receiver the {@link IShellOutputReceiver} to direct shell output to.
+     * @param maxTimeToOutputResponse the maximum timeout for the command to complete; unit as
+     *     specified in <code>timeUnit</code>
+     * @param timeUnit unit for <code>maxTimeout</code>
+     * @throws TimeoutException if command fails to output anything
+     * @throws IOException if an I/O error occurs
+     * @throws DeviceNotAvailableException if connection with device is lost
+     */
+    public default void executeShellV2CommandNoRecovery(
+            String command,
+            IShellOutputReceiver receiver,
+            long maxTimeToOutputResponse,
+            TimeUnit timeUnit)
+            throws TimeoutException, IOException, DeviceNotAvailableException {
+        throw new UnsupportedOperationException("NOT IMPLEMENTED");
+    }
+
+    /**
+     * Executes an adb shell command directly, without wrapping it in performDeviceAction. This is
+     * primarily used by the StateMonitor and NativeDeviceStateMonitor to avoid triggering recursive
+     * recovery loops.
+     *
+     * @param command the adb shell command to run
+     * @param maxTimeToOutputResponse the maximum timeout for the command to complete; unit as
+     *     specified in <code>timeUnit</code>
+     * @param timeUnit unit for <code>maxTimeout</code>
+     * @return The result in {@link CommandResult}.
+     * @throws TimeoutException if command fails to output anything
+     * @throws IOException if an I/O error occurs
+     * @throws DeviceNotAvailableException if connection with device is lost
+     */
+    public default CommandResult executeShellV2CommandNoRecovery(
+            String command, long maxTimeToOutputResponse, TimeUnit timeUnit)
+            throws TimeoutException, IOException, DeviceNotAvailableException {
+        throw new UnsupportedOperationException("NOT IMPLEMENTED");
+    }
+
+    /**
      * Helper method which executes a adb shell command and returns output as a {@link String}.
      *
      * @param command the adb shell command to run
@@ -333,6 +379,19 @@ public interface INativeDevice {
      *     recovered.
      */
     public CommandResult executeShellV2Command(String command) throws DeviceNotAvailableException;
+
+    /**
+     * Helper method which executes a adb shell command and returns the results as a {@link
+     * CommandResult} properly populated with the command status output, stdout and stderr.
+     *
+     * @param command The command that should be run.
+     * @param receiver the {@link IShellOutputReceiver} to direct shell output to.
+     * @return The result in {@link CommandResult}.
+     * @throws DeviceNotAvailableException if connection with device is lost and cannot be
+     *     recovered.
+     */
+    public CommandResult executeShellV2Command(String command, IShellOutputReceiver receiver)
+            throws DeviceNotAvailableException;
 
     /**
      * Helper method which executes an adb shell command and returns the results as a {@link
@@ -449,6 +508,37 @@ public interface INativeDevice {
             OutputStream pipeToOutput,
             OutputStream pipeToError,
             final long maxTimeoutForCommand,
+            final TimeUnit timeUnit,
+            int retryAttempts)
+            throws DeviceNotAvailableException;
+
+    /**
+     * Executes a adb shell command, with more parameters to control command behavior.
+     *
+     * @see #executeShellV2Command(String)
+     * @param command the adb shell command to run
+     * @param pipeAsInput A {@link File} that will be piped as input to the command, or null.
+     * @param pipeToOutput {@link OutputStream} where the std output will be redirected, or null.
+     * @param pipeToError {@link OutputStream} where the std error will be redirected, or null.
+     * @param maxTimeoutForCommand the maximum timeout for the command to complete; unit as
+     *     specified in <code>timeUnit</code>
+     * @param maxTimeToOutputShellResponse the maximum amount of time during which the command is
+     *     allowed to not output any response; unit as specified in <code>timeUnit</code>
+     * @param timeUnit unit for <code>maxTimeToOutputShellResponse</code>
+     * @param retryAttempts the maximum number of times to retry command if it fails due to a
+     *     exception. DeviceNotResponsiveException will be thrown if <var>retryAttempts</var> are
+     *     performed without success.
+     * @throws DeviceNotAvailableException if connection with device is lost and cannot be
+     *     recovered.
+     * @see TimeUtil
+     */
+    public CommandResult executeShellV2Command(
+            String command,
+            File pipeAsInput,
+            OutputStream pipeToOutput,
+            OutputStream pipeToError,
+            final long maxTimeoutForCommand,
+            final long maxTimeToOutputShellResponse,
             final TimeUnit timeUnit,
             int retryAttempts)
             throws DeviceNotAvailableException;
@@ -660,6 +750,35 @@ public interface INativeDevice {
     public CommandResult fastbootWipePartition(String partition) throws DeviceNotAvailableException;
 
     /**
+     * Helper method which triggers ramdump from a fastboot mode.
+     * <p/>
+     * This method executes the "oem ramdump now" command. Unlike {@link #executeFastbootCommand()},
+     * it does not attempt retries or device recovery if the command fails or the status
+     * is invalid, as a device crash is the intended outcome.
+     *
+     * Expected to be used when device is already in fastboot mode.
+     *
+     * @return the CommandResult containing output of command
+     * @throws DeviceNotAvailableException if connection with device is lost and cannot be
+     * recovered.
+     */
+    public CommandResult fastbootOemRamdumpNow();
+
+    /**
+     * Helper method which triggers crash from a fastboot mode.
+     * <p/>
+     * This method executes the "oem crash" command. Unlike {@link #executeFastbootCommand()},
+     * it does not attempt retries or device recovery if the command fails or the status
+     * is invalid, as a device crash is the intended outcome.
+     *
+     * Expected to be used when device is already in fastboot mode.
+     *
+     * @return the CommandResult containing output of command
+     * @throws UnsupportedOperationException if fastboot is not supported on the device.
+     */
+    public CommandResult fastbootOemCrash();
+
+    /**
      * Runs instrumentation tests, and provides device recovery.
      *
      * <p>If connection with device is lost before test run completes, and recovery succeeds, all
@@ -763,6 +882,21 @@ public interface INativeDevice {
             throws DeviceNotAvailableException;
 
     /**
+     * Retrieves a file off device.
+     *
+     * @param remoteFilePath the absolute path to file on device.
+     * @param localFile the local file to store contents in. If non-empty, contents will be
+     *     replaced.
+     * @param userId The user id to pull from
+     * @param timeout pull file command timeout
+     * @return <code>true</code> if file was retrieved successfully. <code>false</code> otherwise.
+     * @throws DeviceNotAvailableException if connection with device is lost and cannot be
+     *     recovered.
+     */
+    public boolean pullFile(String remoteFilePath, File localFile, int userId, long timeout)
+            throws DeviceNotAvailableException;
+
+    /**
      * Retrieves a file off device, stores it in a local temporary {@link File}, and returns that
      * {@code File}.
      *
@@ -832,6 +966,20 @@ public interface INativeDevice {
      *     recovered.
      */
     public boolean pullDir(String deviceFilePath, File localDir, int userId)
+            throws DeviceNotAvailableException;
+
+    /**
+     * Recursively pull directory contents from device.
+     *
+     * @param deviceFilePath the absolute file path of the remote source
+     * @param localDir the local directory to pull files into
+     * @param userId the user id to pull from
+     * @param timeout the timeout for pulling command
+     * @return <code>true</code> if file was pulled successfully. <code>false</code> otherwise.
+     * @throws DeviceNotAvailableException if connection with device is lost and cannot be
+     *     recovered.
+     */
+    public boolean pullDir(String deviceFilePath, File localDir, int userId, long timeout)
             throws DeviceNotAvailableException;
 
     /**
@@ -1182,12 +1330,47 @@ public interface INativeDevice {
      *
      * <p>Blocks until device becomes available.
      *
-     * <p>Last reboot reason can be obtained by querying {@code sys.boot.reason} propety.
+     * <p>Last reboot reason can be obtained by querying {@code sys.boot.reason} property.
      *
      * @param reason a reason for this reboot, or {@code null} if no reason is specified.
      * @throws DeviceNotAvailableException if device is not available after reboot
      */
     public void reboot(@Nullable String reason) throws DeviceNotAvailableException;
+
+    /**
+     * Reboots the device using the given {@code command}.
+     *
+     * <p>Blocks until device becomes available.
+     *
+     * <p>Last reboot reason can be obtained by querying {@code sys.boot.reason} property.
+     *
+     * @param command command passed to `adb`. Notice that it's passed "as-is", so it's up to the
+     *     caller to provide the proper quotation if needed (especially if it contains multiple
+     *     parts separated by space).
+     * @param reason a reason for this reboot, or {@code null} if no reason is specified.
+     * @throws DeviceNotAvailableException if device is not available after reboot
+     */
+    public default String reboot(String command, @Nullable String reason)
+            throws DeviceNotAvailableException {
+        throw new UnsupportedOperationException("NOT IMPLEMENTED");
+    }
+
+    /**
+     * Issues a command to reboot the device and returns immediately upon sending the command.
+     *
+     * <p>This method will NOT wait for the device to be available and will NOT trigger recovery on
+     * failure.
+     *
+     * @param reason a reason for this reboot, or {@code null} if no reason is specified.
+     * @throws DeviceNotAvailableException if communication with device is lost before sending
+     *     command.
+     * @throws TimeoutException if command execution times out.
+     * @throws IOException if communication with device fails.
+     */
+    public default void rebootNoRecovery(@Nullable String reason)
+            throws DeviceNotAvailableException, TimeoutException, IOException {
+        throw new UnsupportedOperationException("NOT IMPLEMENTED");
+    }
 
     /**
      * Reboots the device into fastbootd mode.
@@ -1512,6 +1695,15 @@ public interface INativeDevice {
     public int getApiLevel() throws DeviceNotAvailableException;
 
     /**
+     * Similar to {@link #getApiLevel()}, but returns the full version.
+     *
+     * @see frameworks/base/core/java/android/os/Build.java#parseFullVersion(String, String)
+     * @return an integer indicating the full API Level of device
+     * @throws DeviceNotAvailableException
+     */
+    public int getApiLevelFull() throws DeviceNotAvailableException;
+
+    /**
      * Get the device's first launched API Level. Defaults to {@link #UNKNOWN_API_LEVEL}.
      *
      * @return an integer indicating the first launched API Level of device
@@ -1754,6 +1946,20 @@ public interface INativeDevice {
 
     /** Returns the current battery level of a device or Null if battery level unavailable. */
     public Integer getBattery();
+
+    /** Returns the hardware revision of the device or Null if hardware revision unavailable. */
+    public String getHardwareRevision();
+
+    /**
+     * Returns a {@link Future} to query the battery level of the device.
+     *
+     * @param freshnessTime the freshness time of the battery level
+     * @param timeUnit the {@link TimeUnit} of the freshness time
+     * @return a {@link Future} that resolves to the battery level, or {@code null} if unavailable.
+     */
+    public default Future<Integer> getBattery(long freshnessTime, TimeUnit timeUnit) {
+        return Futures.immediateFuture(null);
+    }
 
     /**
      * Returns the last time Tradefed APIs triggered a reboot in milliseconds since EPOCH as

@@ -55,7 +55,7 @@ public class SystemUpdaterDeviceFlasherTest {
 
     @Before
     public void setUp() throws Exception {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
         mInOrder = inOrder(mMockDevice, mMockDeviceBuild);
 
         ITestsZipInstaller mockZipInstaller = mock(ITestsZipInstaller.class);

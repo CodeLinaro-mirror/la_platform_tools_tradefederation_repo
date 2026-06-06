@@ -27,6 +27,7 @@ public class InvocationMetricLogger {
     /** Some special named key that we will always populate for the invocation. */
     public enum InvocationMetricKey {
         WIFI_AP_NAME("wifi_ap_name", false),
+        WIFI_BAND("wifi_band", false),
         WIFI_CONNECT_TIME("wifi_connect_time", true),
         WIFI_CONNECT_COUNT("wifi_connect_count", true),
         WIFI_CONNECT_RETRY_COUNT("wifi_connect_retry_count", true),
@@ -63,6 +64,7 @@ public class InvocationMetricLogger {
         XTS_PARTIAL_DOWNLOAD_FALLBACK_COUNT("xts_partial_download_fallback_count", true),
         XTS_PARTIAL_DOWNLOAD_UNFOUND_MODULES("xts_partial_download_unfound_modules", true),
         XTS_PARTIAL_DOWNLOAD_TOTAL_COUNT("xts_partial_download_total_count", true),
+        XTS_PARTIAL_DOWNLOAD_ROLLOUT_METRICS("xts_partial_download_rollout_metrics", true),
         SANDBOX_JAR_STAGING_PARTIAL_DOWNLOAD_FEATURE_COUNT(
                 "sandbox_jar_staging_partial_download_FEATURE_count", true),
         SANDBOX_JAR_STAGING_PARTIAL_DOWNLOAD_SUCCESS_COUNT(
@@ -173,7 +175,9 @@ public class InvocationMetricLogger {
         DEVICE_RECOVERY_FROM_RECOVERY("device_recovery_from_recovery", true),
         DEVICE_RECOVERED_FROM_SSH_TUNNEL("device_recovered_from_ssh_tunnel", true),
         DEVICE_RECOVERED_FROM_DEVICE_RESET("device_recovered_from_device_reset", true),
+        DEVICE_RECOVERED_FROM_SERVO("device_recovered_from_servo", true),
         DEVICE_RECOVERY_FAIL("device_recovery_fail", true),
+        DEVICE_RECOVERY_FAIL_FROM_SERVO("device_recovery_fail_from_servo", true),
         SANDBOX_EXIT_CODE("sandbox_exit_code", false),
         CF_FETCH_ARTIFACT_TIME("cf_fetch_artifact_time_ms", false),
         CF_GCE_CREATE_TIME("cf_gce_create_time_ms", false),
@@ -233,6 +237,8 @@ public class InvocationMetricLogger {
         FLASHSTATION_DOWNLOAD_SIZE("flashstation_download_size_bytes", true),
         FLASHSTATION_VERSION("flashstation_version", false),
         DOWNLOAD_PERMIT_LATENCY("download_permit_latency_ms", true),
+        // A pair of "wait_time:hold_time" for a download permit.
+        DOWNLOAD_PERMIT_LATENCY_PAIR("download_permit_latency_pair", true),
         // Unzipping metrics
         UNZIP_TESTS_DIR_TIME("unzip_tests_dir_time_ms", true),
         UNZIP_TESTS_DIR_COUNT("unzip_tests_dir_count", true),
@@ -267,6 +273,7 @@ public class InvocationMetricLogger {
         CAS_DOWNLOAD_FILES("cas_download_files", true),
         CAS_DOWNLOAD_FILE_SUCCESS_COUNT("cas_download_file_success_count", true),
         CAS_DOWNLOAD_FILE_FAIL_COUNT("cas_download_file_fail_count", true),
+        CAS_DOWNLOAD_FILE_NOT_FOUND_COUNT("cas_download_file_not_found_count", true),
         CAS_DOWNLOAD_TIME("cas_download_time_ms", true),
         CAS_DOWNLOAD_START_TIMESTAMP("cas_download_start_timestamp", true),
         // Records the wait time caused by CAS downloader concurrency limitation.
@@ -292,6 +299,7 @@ public class InvocationMetricLogger {
         CAS_DOWNLOAD_FILE_DOWNLOAD_TIME("cas_download_file_download_time_ms", true),
         CAS_DOWNLOAD_CHUNK_RESTORE_TIME("cas_download_chunk_restore_time_ms", true),
         CAS_DOWNLOAD_E2E_TIME("cas_download_e2e_time_ms", true),
+        CAS_DOWNLOAD_NOTES("cas_download_notes", true),
         // Records CAS viewer metrics
         CAS_MOUNT_UNAVAILABLE_COUNT("cas_mount_unavailable_count", true),
         CAS_MOUNT_POINTS_COUNT("cas_mount_points_count", false),
@@ -301,10 +309,13 @@ public class InvocationMetricLogger {
         CAS_MOUNT_SUCCESS_TIME_MS("cas_mount_success_time_ms", true),
         CAS_MOUNT_FAILURE_TIME_MS("cas_mount_failure_time_ms", true),
         CAS_UNMOUNT_GRACEFUL_FAILURE_COUNT("cas_unmount_graceful_failure_count", true),
+        CAS_UNMOUNT_COUNT("cas_unmount_count", true),
         CAS_UNMOUNT_SIGTERM_FAILURE_COUNT("cas_unmount_sigterm_failure_count", true),
         CAS_UNMOUNT_SIGKILL_FAILURE_COUNT("cas_unmount_sigkill_failure_count", true),
         CAS_UNMOUNT_LAZZY_UNMOUNT_FAILURE_COUNT("cas_unmount_lazy_unmount_failure_count", true),
         CAS_UNMOUNT_CLEANUP_FAILURE_COUNT("cas_unmount_cleanup_failure_count", true),
+        CAS_UNMOUNT_DEFENSIC_CLEANUP_STALE_COUNT(
+                "cas_unmount_defensive_cleanup_stale_count", true),
         CAS_UNMOUNT_DEFENSIC_CLEANUP_FAILURE_COUNT(
                 "cas_unmount_defensive_cleanup_failure_count", true),
         // Records CAS converter metrics
@@ -312,6 +323,8 @@ public class InvocationMetricLogger {
         CAS_CONVERTER_SUCCESS_COUNT("cas_converter_success_count", true),
         CAS_CONVERTER_FAILURE_COUNT("cas_converter_failure_count", true),
         CAS_CLIENT_NOT_EXECUTABLE_COUNT("cas_client_not_executable_count", true),
+        CAS_CACHE_DIR_NOT_IN_TEMP_DIR("cas_cache_dir_not_in_temp_dir", false),
+        CAS_PARTIAL_DOWNLOAD_FALLBACK_METRICS("cas_partial_download_fallback_metrics", true),
 
         // Download Cache
         CACHE_HIT_COUNT("cache_hit_count", true),
@@ -324,6 +337,7 @@ public class InvocationMetricLogger {
         // Ab downloader metrics
         AB_BUILD_GET_API_TIME("ab_build_get_api_time", true),
         AB_DOWNLOAD_SIZE_ELAPSED_TIME("ab_download_size_elapsed_time", true),
+        AB_DOWNLOAD_METRICS("ab_download_metrics", true),
         ZIP_PARTIAL_DOWNLOAD_CACHE_HIT("zip_partial_download_cache_hit", true),
         DOWNLOAD_BOTH_ZIPS_AND_TS("download_both_zips_and_ts", true),
         AB_LIST_API_TIME_PAIR("ab_list_api_time_pair", true),
@@ -350,7 +364,7 @@ public class InvocationMetricLogger {
         TOTAL_TEST_COUNT("total_test_count", true),
 
         // Metrics to store Device failure signatures
-        DEVICE_ERROR_SIGNATURES("device_failure_signatures", false),
+        DEVICE_ERROR_SIGNATURES("device_failure_signatures", true),
 
         DEVICE_IMAGE_NOT_CHANGED("device_image_not_changed", false),
         IMAGE_CHANGES_IN_KEY_FILE("image_changes_in_key_file", true),
@@ -359,6 +373,7 @@ public class InvocationMetricLogger {
         TEST_ARTIFACT_NOT_CHANGED("test_artifact_not_changed", true),
         PURE_DEVICE_IMAGE_UNCHANGED("pure_device_image_unchanged", true),
         TEST_ARTIFACT_CHANGE_ONLY("test_artifact_change_only", true),
+        TEST_ARTIFACT_USED_HEURISTIC("test_artifact_used_heuristic", true),
         PARTIAL_SKIP_MODULE_UNCHANGED_COUNT("partial_skip_module_unchanged_count", true),
         WORKDIR_DIFFS_IN_COMMON("workdir_diffs_in_common", true),
         WOKRDIR_MODULE_WITH_DIFFS("workdir_module_with_diffs", true),
@@ -458,6 +473,7 @@ public class InvocationMetricLogger {
         MODULE_RESULTS_CACHE_DEVICE_MISMATCH("module_results_cache_device_mismatch", true),
         // Invocation level caching
         INVOCATION_RESULTS_CHECKING_CACHE("invocation_results_checking_cache", true),
+        INVOCATION_RESULTS_CHECKING_CACHE_KEY("invocation_results_checking_cache_key", true),
         INVOCATION_CACHE_HIT("invocation_cache_hit", true),
         INVOCATION_CACHE_HIT_WITH_FAILURE("invocation_cache_hit_with_failure", true),
 
@@ -474,6 +490,13 @@ public class InvocationMetricLogger {
         // Host orchestrator metrics
         CVD_LONG_OPERATION_TIMEOUT_API("cvd_long_operation_timeout_api", true),
         UNSUPPORTED_HOST_ORCHESTRATOR_API("unsupported_host_orchestrator_api", true),
+        HO_CALL_RETRY_COUNT("host_orchestrator_call_retry_count", true),
+
+        // Permit metrics
+        PERMIT_METRICS("permit_metrics", true),
+
+        FUSE_ZIP_MOUNT_METRICS("fuse_zip_mount_metrics", true),
+        FUSE_ZIP_UNMOUNT_METRICS("fuse_zip_unmount_metrics", true)
         ;
 
         private final String mKeyName;

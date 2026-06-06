@@ -15,7 +15,7 @@
  */
 package com.android.tradefed.sandbox;
 
-import com.android.annotations.VisibleForTesting;
+import com.google.common.annotations.VisibleForTesting;
 import com.android.tradefed.command.CommandOptions;
 import com.android.tradefed.config.ArgsOptionParser;
 import com.android.tradefed.config.Configuration;
@@ -133,6 +133,9 @@ public class TradefedSandbox implements ISandbox {
             throws Throwable {
         List<String> mCmdArgs = new ArrayList<>();
         mCmdArgs.add(getJava());
+        // Disable JAXP total entity size limit to allow parsing large XML configs (like LTP) under
+        // newer JDKs.
+        mCmdArgs.add("-Djdk.xml.totalEntitySizeLimit=0");
         mCmdArgs.add(String.format("-Djava.io.tmpdir=%s", mSandboxTmpFolder.getAbsolutePath()));
         mCmdArgs.add(String.format("-DTF_JAR_DIR=%s", mRootFolder.getAbsolutePath()));
         // Setup heap dump collection
@@ -475,6 +478,7 @@ public class TradefedSandbox implements ISandbox {
             }
             String[] args =
                     QuotationAwareTokenizer.tokenizeLine(commandLine, /* No Logging */ false);
+            args = removeIncompatibleFlags(args);
 
             mGlobalConfig = dumpGlobalConfig(config, new HashSet<>());
             try (InputStreamSource source = new FileInputStreamSource(mGlobalConfig)) {
@@ -624,7 +628,6 @@ public class TradefedSandbox implements ISandbox {
         PrintWriter pw = null;
 
         try {
-            args = removeIncompatibleFlags(args);
             if (options.dumpTestTemplate()) {
                 args = extractTestTemplate(args);
             }
@@ -697,9 +700,9 @@ public class TradefedSandbox implements ISandbox {
                 return;
             }
             for (File f : heapDumpDir.listFiles()) {
-                FileInputStreamSource fileInput = new FileInputStreamSource(f);
-                logger.testLog(f.getName(), LogDataType.HPROF, fileInput);
-                StreamUtil.cancel(fileInput);
+                try (FileInputStreamSource fileInput = new FileInputStreamSource(f)) {
+                    logger.testLog(f.getName(), LogDataType.HPROF, fileInput);
+                }
             }
         } finally {
             FileUtil.recursiveDelete(heapDumpDir);
@@ -723,14 +726,22 @@ public class TradefedSandbox implements ISandbox {
         return extraBuildTarget;
     }
 
-    private String[] removeIncompatibleFlags(String[] args) {
+    public static String[] removeIncompatibleFlags(String[] args) {
         if (args == null) {
             return new String[0];
         }
         try {
-            String[] commandArray = TradefedDelegator.clearCommandlineFromOneArg(args, "rollout-flags");
-            commandArray = TradefedDelegator.clearCommandlineFromOneArg(
-                    commandArray, "report-cache-invocation-results-postsubmit", true);
+            String[] commandArray =
+                    TradefedDelegator.clearCommandlineFromOneArg(args, "rollout-flags");
+            commandArray =
+                    TradefedDelegator.clearCommandlineFromOneArg(
+                            commandArray, "rollout-flags-files");
+            commandArray =
+                    TradefedDelegator.clearCommandlineFromOneArg(
+                            commandArray, "report-cache-invocation-results-postsubmit", true);
+            commandArray =
+                    TradefedDelegator.clearCommandlineFromOneArg(
+                            commandArray, "report-cache-invocation-results-presubmit", true);
             return commandArray;
         } catch (ConfigurationException e) {
             throw new RuntimeException(e);

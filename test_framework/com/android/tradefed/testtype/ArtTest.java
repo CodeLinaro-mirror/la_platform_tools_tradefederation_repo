@@ -17,11 +17,13 @@
 package com.android.tradefed.testtype;
 
 import com.android.tradefed.config.ConfigurationException;
+import com.android.tradefed.config.Option;
 import com.android.tradefed.config.OptionCopier;
 import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.invoker.TestInformation;
 import com.android.tradefed.log.LogUtil.CLog;
+import com.android.tradefed.result.FailureDescription;
 import com.android.tradefed.result.ITestInvocationListener;
 import com.android.tradefed.result.TestDescription;
 import com.android.tradefed.util.CommandResult;
@@ -29,24 +31,38 @@ import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.SearchArtifactUtil;
 import com.android.tradefed.util.TarUtil;
+import com.android.tradefed.util.ZipUtil;
 
-import org.json.JSONArray;
-import org.json.JSONException;
-import org.json.JSONObject;
+import com.google.gson.Gson;
+import com.google.gson.annotations.SerializedName;
 
 import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.HashSet;
-import java.util.Iterator;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Queue;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+import java.util.function.ToIntFunction;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
+import java.util.zip.ZipFile;
 
 /* Generic test runner for ART.
  *  - It receives all needed data as one tarball(produced as build step of ART).
@@ -56,65 +72,199 @@ import java.util.TreeMap;
  *  - ART translates any test-specific python steps into a per-test BASH script.
  *
  *  The JSON file might look like the following (subject to change):
- *  {
- *    "001-HelloWorld#1f5cdb07": {
- *       "adb push": [
- *         [ "../target/001-HelloWorld", "/data/local/tmp/art/test/1f5cdb07" ],
- *         [ "001-HelloWorld/1f5cdb07.sh", "/data/local/tmp/art/test/1f5cdb07/run.sh" ]
- *       ],
- *       "adb shell": [
- *         [ "sh", "/data/local/tmp/art/test/1f5cdb07/run.sh" ]
- *       ],
- *       "dependencies": [
- *         "setup#compile-boot-image"
- *       ]
- *    },
- *    "setup#compile-boot-image": {
- *       "adb push": [
- *         [ "setup.sh", "/data/local/tmp/art/setup.sh" ]
- *       ],
- *       "adb shell": [
- *         [ "rm", "-rf", "/data/local/tmp/art/test" ],
- *         [ "sh", "/data/local/tmp/art/setup.sh" ]
- *       ]
- *    }
- *  }
+ *  [{
+ *    "name": "001-HelloWorld#1f5cdb07",
+ *    "tags": ["armeabi-v7a"],
+ *    "deps": ["setup#compile-boot-image"],
+ *    "cmds": [{
+ *      "kind": "push",
+ *      "args": ["../target/001-HelloWorld", "/data/local/tmp/art/test/1f5cdb07"]
+ *    }, {
+ *      "kind": "push",
+ *      "args": ["001-HelloWorld/1f5cdb07.sh", "/data/local/tmp/art/test/1f5cdb07/run.sh"]
+ *    }, {
+ *      "kind": "shell",
+ *      "args": ["sh", "/data/local/tmp/art/test/1f5cdb07/run.sh"]
+ *    }]
+ *  }, {
+ *    "name": "setup#compile-boot-image",
+ *    "cmds": [{
+ *      "kind": "push",
+ *      "args": ["setup.sh", "/data/local/tmp/art/setup.sh"]
+ *    }, {
+ *      "kind": "shell",
+ *      "args": ["rm", "-rf", "/data/local/tmp/art/test"]
+ *    }, {
+ *      "kind": "shell",
+ *      "args": ["sh", "/data/local/tmp/art/setup.sh"]
+ *    }]
+ *  }]
  */
-public class ArtTest implements IRemoteTest, IShardableTest {
+public class ArtTest implements IShardableTest, IAbiReceiver, ITestFilterReceiver {
+    private static final int ADB_TIMEOUT = 900;
+    private static final int ADB_RETRIES = 3;
+
     protected TestInformation mTestInfo;
+    protected ITestDevice mDevice;
     protected File mRunnerDir;
-    protected Map<String, JSONObject> mTests = new TreeMap<String, JSONObject>();
-    protected Set<String> mExecutedTestNames = new HashSet<String>();
+    protected List<Test> mTests = new ArrayList<>();
     protected int mShardIndex = 0;
     protected int mShardCount = 1;
+
+    private IAbi mAbi;
+    private boolean mIsRoot = false;
+    private Set<String> mIncludeFilters = new TreeSet<>();
+    private Set<String> mExcludeFilters = new TreeSet<>();
+
+    @Option(name = "include-tags", description = "Run tests with these JSON test tags only")
+    private Set<String> mIncludeTags = new TreeSet<>();
+
+    @Option(name = "testJobs", description = "The number of parallel adb shell commands")
+    private int mTestJobs = 0;
+
+    private transient Semaphore mTestSemaphore;
+
+    // Tradefed's push implementation has higher latency than native "adb push" command.
+    // Hide the latency by allowing more parallel pushes before each test starts.
+    @Option(name = "pushJobs", description = "The number of parallel adb push commands")
+    private int mPushJobs = 0;
+
+    private transient Semaphore mPushSemaphore;
+
+    @Option(name = "shuffle", description = "Shuffle test order before running")
+    private boolean mShuffle = true;
+
+    @Override
+    public void setAbi(IAbi abi) {
+        mAbi = abi;
+    }
+
+    @Override
+    public IAbi getAbi() {
+        return mAbi;
+    }
+
+    @Override
+    public void addIncludeFilter(String filter) {
+        mIncludeFilters.add(filter);
+    }
+
+    @Override
+    public void addAllIncludeFilters(Set<String> filters) {
+        mIncludeFilters.addAll(filters);
+    }
+
+    @Override
+    public void addExcludeFilter(String filter) {
+        mExcludeFilters.add(filter);
+    }
+
+    @Override
+    public void addAllExcludeFilters(Set<String> filters) {
+        mExcludeFilters.addAll(filters);
+    }
+
+    @Override
+    public Set<String> getIncludeFilters() {
+        return mIncludeFilters;
+    }
+
+    @Override
+    public Set<String> getExcludeFilters() {
+        return mExcludeFilters;
+    }
+
+    @Override
+    public void clearIncludeFilters() {
+        mIncludeFilters.clear();
+    }
+
+    @Override
+    public void clearExcludeFilters() {
+        mExcludeFilters.clear();
+    }
+
+    boolean shouldIncludeTest(String testName) {
+        for (String filter : mExcludeFilters) {
+            if (testName.matches(filter)) {
+                return false;
+            }
+        }
+        for (String filter : mIncludeFilters) {
+            if (testName.matches(filter)) {
+                return true;
+            }
+        }
+        return mIncludeFilters.isEmpty();
+    }
 
     @Override
     public void run(TestInformation testInfo, ITestInvocationListener listener)
             throws DeviceNotAvailableException {
         mTestInfo = testInfo;
+        mDevice = testInfo.getDevice();
         File tmp_dir = null;
+        ExecutorService executor = null;
         try {
+            init();
+
             try {
                 tmp_dir = FileUtil.createTempDir("art-tf-");
                 mRunnerDir = extractTarBall(tmp_dir);
+                extractZipApex(tmp_dir);
                 mTests = loadTests();
-            } catch (IOException | JSONException e) {
+            } catch (IOException e) {
                 throw new RuntimeException(e);
             }
 
             long startTime = System.currentTimeMillis();
+            List<Future<Boolean>> futures = null;
             try {
+                clean();
+                int jobs = mTestJobs + mPushJobs;
+                CLog.i("Using %s threads (testJobs:%s, pushJobs:%s)", jobs, mTestJobs, mPushJobs);
+                executor = Executors.newFixedThreadPool(jobs);
+                final ExecutorService executorRef = executor;
                 listener.testRunStarted("ArtTest", mTests.size());
-                for (Map.Entry<String, JSONObject> entry : mTests.entrySet()) {
-                    runTest(entry.getKey(), entry.getValue(), listener);
+
+                // Schedule all tests to run.
+                futures =
+                        mTests.stream()
+                                .map(test -> executorRef.submit(() -> run(test, listener)))
+                                .collect(Collectors.toList());
+
+                // Wait for all tests to complete.
+                for (Future<Boolean> future : futures) {
+                    try {
+                        future.get();
+                    } catch (InterruptedException e) {
+                        throw new RuntimeException(e);
+                    } catch (ExecutionException e) {
+                        if (e.getCause() instanceof DeviceNotAvailableException) {
+                            throw (DeviceNotAvailableException) e.getCause();
+                        }
+                        throw new RuntimeException(e);
+                    }
                 }
-            } catch (JSONException e) {
-                listener.testRunFailed(e.toString());
-                throw new RuntimeException(e);
-            } catch (DeviceNotAvailableException e) {
+
+                clean();
+            } catch (RuntimeException e) {
                 listener.testRunFailed(e.toString());
                 throw e;
             } finally {
+                if (futures != null) {
+                    for (Future<Boolean> future : futures) {
+                        future.cancel(/* mayInterruptIfRunning= */ false);
+                    }
+                }
+                if (executor != null) {
+                    executor.shutdown();
+                    try {
+                        executor.awaitTermination(Long.MAX_VALUE, TimeUnit.MILLISECONDS);
+                    } catch (InterruptedException e) {
+                        CLog.e(e);
+                    }
+                }
                 listener.testRunEnded(
                         System.currentTimeMillis() - startTime, Collections.emptyMap());
             }
@@ -123,138 +273,264 @@ public class ArtTest implements IRemoteTest, IShardableTest {
         }
     }
 
+    void init() throws DeviceNotAvailableException {
+        mIsRoot = mDevice.enableAdbRoot();
+        if (mTestJobs == 0) {
+            mTestJobs = (int) getDeviceCpuCount();
+        }
+        if (mPushJobs == 0) {
+            mPushJobs = mTestJobs * 8;
+        }
+        mTestSemaphore = new Semaphore(mTestJobs, true);
+        mPushSemaphore = new Semaphore(mPushJobs, true);
+    }
+
+    long getDeviceCpuCount() throws DeviceNotAvailableException {
+        String stdout = mTestInfo.getDevice().executeShellCommand("cat /proc/cpuinfo");
+        if (stdout != null) {
+            return Stream.of(stdout.split("\\n")).filter(l -> l.startsWith("processor")).count();
+        }
+        CLog.e("Failed to get device CPU count");
+        return 4;
+    }
+
     File extractTarBall(File dst_dir) throws IOException {
         File archive = SearchArtifactUtil.searchFile("art-test-target.tgz", false);
         TarUtil.unTar(TarUtil.unGzip(archive, dst_dir), dst_dir);
         return new File(dst_dir, "runner");
     }
 
-    TreeMap<String, JSONObject> loadTests() throws IOException, JSONException {
-        TreeMap<String, JSONObject> allTests = new TreeMap<String, JSONObject>();
+    void extractZipApex(File dst_dir) throws IOException {
+        File archive = SearchArtifactUtil.searchFile("art-test-target-apex.zip", false);
+        if (archive != null) {
+            ZipUtil.extractZip(new ZipFile(archive), dst_dir);
+        }
+    }
+
+    List<Test> loadTests() throws IOException {
+        // Load and parse JSON files.
+        Map<String, Test> allTests = new TreeMap<>();
         for (File jsonFile : mRunnerDir.listFiles((d, n) -> n.endsWith(".json"))) {
-            JSONObject jsonData = new JSONObject(FileUtil.readStringFromFile(jsonFile));
-            for (Iterator<String> it = jsonData.keys(); it.hasNext(); ) {
-                String name = it.next();
-                allTests.put(name, jsonData.getJSONObject(name));
+            Gson gson = new Gson();
+            Test[] tests = gson.fromJson(FileUtil.readStringFromFile(jsonFile), Test[].class);
+            for (Test test : tests) {
+                allTests.put(test.mName, test);
             }
+            CLog.i("Loaded %s tests from %s", tests.length, jsonFile);
         }
 
-        TreeMap<String, JSONObject> shardedTests = new TreeMap<String, JSONObject>();
-        Queue<String> dependencyQueue = new ArrayDeque<>();
-
-        // Select tests for this shard based on index modulo shardCount
-        ArrayList<String> sortedTestNames = new ArrayList<>(allTests.keySet());
-        for (int i = 0; i < sortedTestNames.size(); i++) {
-            if (i % mShardCount == mShardIndex) {
-                String testName = sortedTestNames.get(i);
-                shardedTests.put(testName, allTests.get(testName));
-                dependencyQueue.add(testName);
-            }
+        // Finish object initialization.
+        for (Test test : allTests.values()) {
+            Stream<String> deps = test.mDependencies.stream();
+            test.mResolvedDependencies =
+                    deps.map(depName -> allTests.get(depName)).toArray(Test[]::new);
+            test.mResult = Optional.empty();
         }
 
-        // Include dependencies recursively
-        while (!dependencyQueue.isEmpty()) {
-            String testName = dependencyQueue.remove();
-            JSONObject test = allTests.get(testName);
-            JSONArray dependencies = test.optJSONArray("dependencies");
-            for (int i = 0; dependencies != null && i < dependencies.length(); i++) {
-                String depName = dependencies.getString(i);
-                if (!shardedTests.containsKey(depName)) {
-                    shardedTests.put(depName, allTests.get(depName));
-                    dependencyQueue.add(depName);
+        // Filter tests by name and abi.
+        CLog.i("Shard %s of %s", mShardIndex + 1, mShardCount);
+        CLog.i("Include filter: %s", mIncludeFilters);
+        CLog.i("Exclude filter: %s", mExcludeFilters);
+        CLog.i("Include tags: %s", mIncludeTags);
+        CLog.i("Abi: %s", mAbi);
+        CLog.i("Is root: %s", mIsRoot);
+        List<Test> tests =
+                allTests.values().stream()
+                        .filter(t -> Math.floorMod(t.mName.hashCode(), mShardCount) == mShardIndex)
+                        .filter(test -> shouldIncludeTest(test.mName))
+                        .filter(test -> test.mTags.containsAll(mIncludeTags))
+                        .filter(test -> mAbi == null || test.mTags.contains(mAbi.getName()))
+                        .filter(test -> test.mTags.contains(mIsRoot ? "root" : "no-root"))
+                        .sorted(Comparator.comparing(a -> a.mName))
+                        .collect(Collectors.toList());
+        if (tests.isEmpty()) {
+            throw new RuntimeException("No tests found that match filters");
+        }
+        CLog.i("Collected %s tests", tests.size());
+
+        // Shuffle tests in a deterministic and well-distributed way.
+        // This will uniformly spread expensive tests over time and over shards.
+        if (mShuffle) {
+            ToIntFunction<Integer> hash = i -> (i * 0x9E3779B1); // Prime near golden ratio.
+            Stream<Integer> indices = IntStream.range(0, tests.size()).boxed();
+            Stream<Integer> permutation = indices.sorted(Comparator.comparingInt(hash));
+            final List<Test> testsCopy = tests; // Effectively final copy for lambda
+            tests = permutation.map(i -> testsCopy.get(i)).collect(Collectors.toList());
+        }
+
+        // Also include all dependencies recursively.
+        Queue<Test> todo = new ArrayDeque<>(tests);
+        Set<String> names = tests.stream().map(t -> t.mName).collect(Collectors.toSet());
+        while (!todo.isEmpty()) {
+            Test test = todo.remove();
+            for (Test dep : test.mResolvedDependencies) {
+                if (names.add(dep.mName)) {
+                    tests.add(dep);
+                    todo.add(dep);
                 }
             }
         }
 
-        return shardedTests;
+        return tests;
     }
 
-    void runTest(String name, JSONObject test, ITestInvocationListener listener)
-            throws JSONException, DeviceNotAvailableException {
-        if (mExecutedTestNames.contains(name)) {
-            return;
-        }
-        mExecutedTestNames.add(name);
+    static class Command {
+        @SerializedName("kind")
+        String mKind;
 
-        JSONArray dependencies = test.optJSONArray("dependencies");
-        for (int i = 0; dependencies != null && i < dependencies.length(); i++) {
-            String dep = dependencies.getString(i);
-            runTest(dep, mTests.get(dep), listener);
-        }
+        @SerializedName("args")
+        List<String> mArgs = new ArrayList<>();
 
-        TestDescription testId = TestDescription.fromString(name);
-        try {
-            listener.testStarted(testId);
-            clean(test);
-            adbPush(test);
-            String error = adbShell(test);
-            if (error != null) {
-                listener.testFailed(testId, error);
-            }
-            clean(test);
-        } catch (JSONException | DeviceNotAvailableException e) {
-            listener.testFailed(testId, e.toString());
-            throw e;
-        } finally {
-            listener.testEnded(testId, Collections.emptyMap());
+        Command() {}
+
+        Command(String kind, String... args) {
+            mKind = kind;
+            mArgs.addAll(Arrays.asList(args));
         }
     }
 
-    void clean(JSONObject test) throws JSONException, DeviceNotAvailableException {
-        JSONArray cmds = test.optJSONArray("adb push");
-        for (int i = 0; cmds != null && i < cmds.length(); i++) {
-            JSONArray cmd = cmds.getJSONArray(i);
-            if (cmd.length() != 2) {
-                throw new RuntimeException("Invalid adb push command: " + cmd.toString());
-            }
-            String dst = cmd.getString(1);
+    static class Test {
+        @SerializedName("name")
+        String mName;
 
-            ITestDevice device = mTestInfo.getDevice();
-            device.deleteFile(dst);
+        @SerializedName("tags")
+        Set<String> mTags = new TreeSet<>();
+
+        @SerializedName("deps")
+        List<String> mDependencies = new ArrayList<>();
+
+        @SerializedName("cmds")
+        List<Command> mCommands = new ArrayList<>();
+
+        transient Optional<Boolean> mResult = Optional.empty();
+        transient Test[] mResolvedDependencies = new Test[0];
+
+        Test() {}
+
+        Test(String name, List<String> tags, List<String> deps, Command... commands) {
+            mName = name;
+            mTags.addAll(tags);
+            mDependencies.addAll(deps);
+            mCommands.addAll(Arrays.asList(commands));
         }
     }
 
-    void adbPush(JSONObject test) throws JSONException, DeviceNotAvailableException {
-        JSONArray cmds = test.optJSONArray("adb push");
-        for (int i = 0; cmds != null && i < cmds.length(); i++) {
-            JSONArray cmd = cmds.getJSONArray(i);
-            if (cmd.length() != 2) {
-                throw new RuntimeException("Invalid adb push command: " + cmd.toString());
+    boolean run(Test test, ITestInvocationListener listener) throws DeviceNotAvailableException {
+        synchronized (test) {
+            // Check if the test has already completed (e.g., as a dependency of another test)
+            if (test.mResult.isPresent()) {
+                return test.mResult.get();
             }
-            File src = new File(mRunnerDir, cmd.getString(0));
-            String dst = cmd.getString(1);
 
-            ITestDevice device = mTestInfo.getDevice();
-            if (src.isDirectory()) {
-                device.pushDir(src, dst);
+            TestDescription testId = TestDescription.fromString(test.mName);
+            for (Test dep : test.mResolvedDependencies) {
+                if (!run(dep, listener)) {
+                    synchronized (listener) {
+                        listener.testIgnored(testId);
+                    }
+                    return false;
+                }
+            }
+
+            String error = null;
+            long startTime = System.currentTimeMillis();
+            try {
+                CLog.i("Running ART test %s", test.mName);
+                try {
+                    error = executeCommands(test.mCommands);
+                } catch (InterruptedException e) {
+                    throw new RuntimeException(e);
+                }
+            } catch (DeviceNotAvailableException e) {
+                error = e.toString();
+                throw e;
+            } finally {
+                long endTime = System.currentTimeMillis();
+                // Check if it might be an issue with the device.
+                if (error != null) {
+                    adbHealthCheck();
+                }
+                synchronized (listener) {
+                    listener.testStarted(testId, startTime);
+                    if (error != null) {
+                        listener.testFailed(testId, FailureDescription.create(error));
+                    }
+                    listener.testEnded(testId, endTime, Collections.emptyMap());
+                }
+                test.mResult = Optional.of(error == null);
+            }
+            return error == null;
+        }
+    }
+
+    String executeCommands(List<Command> commands)
+            throws DeviceNotAvailableException, InterruptedException {
+        for (Command cmd : commands) {
+            if (cmd.mKind.equals("push")) {
+                if (cmd.mArgs.size() != 2) {
+                    throw new RuntimeException("Invalid adb push command: " + cmd.mArgs);
+                }
+                File src = new File(mRunnerDir, cmd.mArgs.get(0));
+                String dst = cmd.mArgs.get(1);
+
+                mPushSemaphore.acquire();
+                try {
+                    if (!adbPush(src, dst)) {
+                        return "Failed to push '" + src + "'";
+                    }
+                } finally {
+                    mPushSemaphore.release();
+                }
+            } else if (cmd.mKind.equals("shell")) {
+                mTestSemaphore.acquire();
+                try {
+                    String shellCmd = String.join(" ", cmd.mArgs);
+                    CommandResult res =
+                            mDevice.executeShellV2Command(
+                                    shellCmd, ADB_TIMEOUT, TimeUnit.SECONDS, ADB_RETRIES);
+                    if (res.getStatus() != CommandStatus.SUCCESS) {
+                        return String.format(
+                                "stdout:\n%s\nstderr:\n%s", res.getStdout(), res.getStderr());
+                    }
+                } finally {
+                    mTestSemaphore.release();
+                }
             } else {
-                device.pushFile(src, dst);
-            }
-        }
-    }
-
-    String adbShell(JSONObject test) throws JSONException, DeviceNotAvailableException {
-        JSONArray cmds = test.optJSONArray("adb shell");
-        for (int i = 0; cmds != null && i < cmds.length(); i++) {
-            JSONArray args = cmds.getJSONArray(i);
-            StringBuilder cmdBuilder = new StringBuilder();
-            for (int j = 0; j < args.length(); j++) {
-                if (j > 0) {
-                    cmdBuilder.append(" ");
-                }
-                cmdBuilder.append(args.getString(j));
-            }
-            String cmd = cmdBuilder.toString();
-            CLog.i("Executing adb shell command: %s", cmd);
-            CommandResult res = mTestInfo.getDevice().executeShellV2Command(cmd);
-            if (res.getStatus() != CommandStatus.SUCCESS) {
-                CLog.i("Stdout from failed command '%s': %s", cmd, res.getStdout());
-                CLog.e("Stderr from failed command '%s': %s", cmd, res.getStderr());
-                CLog.e("Failed adb shell command: %s", cmd);
-                return res.getStderr();
+                throw new RuntimeException("Unknown command kind: " + cmd.mKind);
             }
         }
         return null;
+    }
+
+    void clean() throws DeviceNotAvailableException {
+        mDevice.deleteFile("/data/local/tmp/art");
+    }
+
+    boolean adbPush(File src, String dst) throws DeviceNotAvailableException {
+        for (int i = 1; i <= ADB_RETRIES; i++) {
+            if (src.isDirectory() ? mDevice.pushDir(src, dst) : mDevice.pushFile(src, dst)) {
+                return true;
+            }
+            adbHealthCheck();
+            CLog.e("Retry %s of push %s -> %s", i, src, dst);
+            try {
+                TimeUnit.SECONDS.sleep(1 << i); // Explonential increase.
+            } catch (InterruptedException e) {
+                throw new RuntimeException(e);
+            }
+        }
+        return false;
+    }
+
+    // Check device health by executing trivial shell command.
+    void adbHealthCheck() throws DeviceNotAvailableException {
+        CLog.e("Device health check using 'adb shell echo ping'");
+        String cmd = "echo ping";
+        CommandResult res = mDevice.executeShellV2Command(cmd);
+        String stdout = res.getStdout().strip();
+        if (res.getStatus() != CommandStatus.SUCCESS || !stdout.equals("ping")) {
+            throw new DeviceNotAvailableException("device unavailable", mDevice.getSerialNumber());
+        }
     }
 
     @Override
@@ -279,6 +555,9 @@ public class ArtTest implements IRemoteTest, IShardableTest {
             }
             shard.mShardIndex = i;
             shard.mShardCount = shardCount;
+            shard.mAbi = this.mAbi;
+            shard.mIncludeFilters = new TreeSet<>(this.mIncludeFilters);
+            shard.mExcludeFilters = new TreeSet<>(this.mExcludeFilters);
             shards.add(shard);
         }
         return shards;

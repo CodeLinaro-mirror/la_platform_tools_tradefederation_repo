@@ -15,7 +15,7 @@
  */
 package com.android.tradefed.device;
 
-import com.android.annotations.VisibleForTesting;
+import com.google.common.annotations.VisibleForTesting;
 import com.android.ddmlib.DdmPreferences;
 import com.android.ddmlib.IDevice;
 import com.android.tradefed.device.server.AndroidDebugBridge;
@@ -78,8 +78,8 @@ class AndroidDebugBridgeWrapper implements IAndroidDebugBridge {
      * {@inheritDoc}
      */
     @Override
-    public void init(boolean clientSupport, String adbOsLocation) {
-        AndroidDebugBridge.init(clientSupport);
+    public void init(String adbOsLocation) {
+        AndroidDebugBridge.init();
         mAdbBridge = AndroidDebugBridge.createBridge(adbOsLocation, false);
     }
 

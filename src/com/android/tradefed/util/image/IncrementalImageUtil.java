@@ -46,7 +46,6 @@ import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.ZipUtil;
-import com.android.tradefed.util.ZipUtil2;
 import com.android.tradefed.util.executor.ParallelDeviceExecutor;
 import com.android.tradefed.util.image.DeviceImageTracker.FileCacheTracker;
 
@@ -98,6 +97,7 @@ public class IncrementalImageUtil {
     private boolean mAllowSameBuildFlashing = false;
     private boolean mUpdateWasCompleted = false;
     private boolean mSkipBootloaderVersionCheck = false;
+    private boolean mSkipTrustyVersionCheck = false;
     private boolean mSkipBasebandVersionCheck = false;
     private File mSourceDirectory;
     private File mTargetDirectory; // Don't delete if same as mTargetImage.
@@ -225,7 +225,7 @@ public class IncrementalImageUtil {
             try {
                 if (createSnapshot.getName().endsWith(".zip")
                         && ZipUtil.isZipFileValid(createSnapshot, false)) {
-                    File destDir = ZipUtil2.extractZipToTemp(createSnapshot, "create_snapshot");
+                    File destDir = ZipUtil.extractZipToTemp(createSnapshot, "create_snapshot");
                     snapshot = FileUtil.findFile(destDir, "create_snapshot");
                 }
             } catch (IOException e) {
@@ -284,6 +284,10 @@ public class IncrementalImageUtil {
         mSkipBootloaderVersionCheck = skipBootloaderVersionCheck;
     }
 
+    public void setSkipTrustyVersionCheck(boolean skipTrustyVersionCheck) {
+        mSkipTrustyVersionCheck = skipTrustyVersionCheck;
+    }
+
     public void setSkipBasebandVersionCheck(boolean skipBasebandVersionCheck) {
         mSkipBasebandVersionCheck = skipBasebandVersionCheck;
     }
@@ -298,7 +302,7 @@ public class IncrementalImageUtil {
         return true;
     }
 
-    public void updateDeviceWithNewFlow(File currentBootloader, File currentRadio)
+    public void updateDeviceWithNewFlow(File currentBootloader, File currentRadio, File currentTrusty)
             throws DeviceNotAvailableException, TargetSetupError {
         if (!mNewFlow || !mApplySnapshot || !mWipeAfterApplySnapshot) {
             mNewFlow = false;
@@ -312,14 +316,14 @@ public class IncrementalImageUtil {
         InvocationMetricLogger.addInvocationMetrics(InvocationMetricKey.INCREMENTAL_NEW_FLOW, 1);
         // If enable, push the bootloader from userspace like OTA
         if (mUpdateBootloaderFromUserspace) {
-            updateBootloaderFromUserspace(currentBootloader);
+            updateBootloaderFromUserspace(currentBootloader, currentTrusty);
         }
         CLog.d("Updating with new incremental flow.");
-        updateDevice(currentBootloader, currentRadio);
+        updateDevice(currentBootloader, currentRadio, currentTrusty);
     }
 
     /** Updates the device using the snapshot logic. */
-    public void updateDevice(File currentBootloader, File currentRadio)
+    public void updateDevice(File currentBootloader, File currentRadio, File currentTrusty)
             throws DeviceNotAvailableException, TargetSetupError {
         if (mDevice.isStateBootloaderOrFastbootd()) {
             mDevice.rebootUntilOnline();
@@ -330,7 +334,7 @@ public class IncrementalImageUtil {
                     InfraErrorIdentifier.INCREMENTAL_FLASHING_ERROR);
         }
         try {
-            internalUpdateDevice(currentBootloader, currentRadio);
+            internalUpdateDevice(currentBootloader, currentRadio, currentTrusty);
         } catch (DeviceNotAvailableException | TargetSetupError | RuntimeException e) {
             InvocationMetricLogger.addInvocationMetrics(
                     InvocationMetricKey.INCREMENTAL_FLASHING_UPDATE_FAILURE, 1);
@@ -338,7 +342,7 @@ public class IncrementalImageUtil {
         }
     }
 
-    private void updateBootloaderFromUserspace(File currentBootloader)
+    private void updateBootloaderFromUserspace(File currentBootloader, File currentTrusty)
             throws DeviceNotAvailableException, TargetSetupError {
         File bootloaderDir = null;
         try (CloseableTraceScope ignored = new CloseableTraceScope("update_bootloader_userspace")) {
@@ -373,6 +377,20 @@ public class IncrementalImageUtil {
                 bootloaderDir =
                         FileUtil.createTempDir("bootloader", CurrentInvocation.getWorkFolder());
                 FastbootPack.unpack(currentBootloader, bootloaderDir, null, false);
+                if (currentTrusty != null) {
+                    if (partitions.contains("tzsw.img")) {
+                        CLog.d(
+                                "Moving Trusty image into unpacked bootloader %s",
+                                bootloaderDir.getAbsolutePath());
+                        FileUtil.copyFile(
+                                currentTrusty,
+                                new File(bootloaderDir.getAbsolutePath(), "tzsw.img"));
+                    } else {
+                        CLog.d(
+                                "Trusty is not on the OTA partitions list. Skip flashing from"
+                                    + " userspace.");
+                    }
+                }
             } catch (IOException e) {
                 throw new TargetSetupError(
                         e.getMessage(), e, InfraErrorIdentifier.INCREMENTAL_FLASHING_ERROR);
@@ -414,7 +432,7 @@ public class IncrementalImageUtil {
         }
     }
 
-    private void internalUpdateDevice(File currentBootloader, File currentRadio)
+    private void internalUpdateDevice(File currentBootloader, File currentRadio, File currentTrusty)
             throws DeviceNotAvailableException, TargetSetupError {
         InvocationMetricLogger.addInvocationMetrics(
                 InvocationMetricKey.INCREMENTAL_FLASHING_ATTEMPT_COUNT, 1);
@@ -566,7 +584,7 @@ public class IncrementalImageUtil {
                     CLog.d("wipe stderr: %s", wipeResults.getStderr());
                 }
                 updateBootloaderAndBasebandIfNeeded(
-                        targetDirectory, currentBootloader, currentRadio);
+                        targetDirectory, currentBootloader, currentRadio, currentTrusty);
             }
             flashStaticPartition(targetDirectory);
             mSourceDirectory = srcDirectory;
@@ -644,21 +662,37 @@ public class IncrementalImageUtil {
     }
 
     private void updateBootloaderAndBasebandIfNeeded(
-            File deviceImageUnzipped, File bootloader, File baseband)
+            File deviceImageUnzipped, File bootloader, File baseband, File trusty)
             throws DeviceNotAvailableException, TargetSetupError {
         FlashingResourcesParser parser = new FlashingResourcesParser(deviceImageUnzipped);
+        boolean flashedBootloaderOrTrusty = false;
         if (bootloader == null) {
             CLog.w("No bootloader file to flash.");
         } else {
             if (shouldFlashBootloader(mDevice, parser.getRequiredBootloaderVersion())) {
+                flashedBootloaderOrTrusty = true;
                 CommandResult bootloaderFlashTarget =
                         mDevice.executeFastbootCommand(
                                 "flash", "bootloader", bootloader.getAbsolutePath());
                 CLog.d("Status: %s", bootloaderFlashTarget.getStatus());
                 CLog.d("stdout: %s", bootloaderFlashTarget.getStdout());
                 CLog.d("stderr: %s", bootloaderFlashTarget.getStderr());
-                mDevice.rebootIntoBootloader();
             }
+        }
+        if (trusty == null) {
+            CLog.w("No trusty file to flash");
+        } else {
+            if (shouldFlashTrusty(mDevice, parser.getRequiredTrustyVersion())) {
+                flashedBootloaderOrTrusty = true;
+                CommandResult trustyFlashTarget =
+                        mDevice.executeFastbootCommand("flash", "tzsw", trusty.getAbsolutePath());
+                CLog.d("Status: %s", trustyFlashTarget.getStatus());
+                CLog.d("stdout: %s", trustyFlashTarget.getStdout());
+                CLog.d("stderr: %s", trustyFlashTarget.getStderr());
+            }
+        }
+        if (flashedBootloaderOrTrusty) {
+            mDevice.rebootIntoBootloader();
         }
         if (baseband == null) {
             CLog.w("No baseband file to flash");
@@ -724,7 +758,7 @@ public class IncrementalImageUtil {
         ImmutableList.Builder<String> cmdArgsBuilder = new ImmutableList.Builder<>();
         cmdArgsBuilder.add(
                 "flashall", "--exclude-dynamic-partitions", "--disable-super-optimization");
-        if (mSkipBootloaderVersionCheck || mSkipBasebandVersionCheck) {
+        if (mSkipBootloaderVersionCheck || mSkipBasebandVersionCheck || mSkipTrustyVersionCheck) {
             cmdArgsBuilder.add("--force");
         }
         List<String> cmdArgs = cmdArgsBuilder.build();
@@ -739,6 +773,7 @@ public class IncrementalImageUtil {
                 && FastbootDeviceFlasher.stderrContainsFailed(
                         fastbootResult.getStderr(),
                         mSkipBootloaderVersionCheck,
+                        mSkipTrustyVersionCheck,
                         mSkipBasebandVersionCheck))) {
             return false;
         }
@@ -812,6 +847,23 @@ public class IncrementalImageUtil {
         }
     }
 
+    private boolean shouldFlashTrusty(ITestDevice device, String trustyVersion)
+            throws DeviceNotAvailableException, TargetSetupError {
+        if (mSkipTrustyVersionCheck) {
+            CLog.i("Skip trusty version check");
+            return true;
+        }
+        String currentTrustyVersion =
+                FastbootDeviceFlasher.fetchImageVersion(mRunUtil, device, "trusty");
+        if (trustyVersion != null && !trustyVersion.equals(currentTrustyVersion)) {
+            CLog.i("Flashing trusty %s", trustyVersion);
+            return true;
+        } else {
+            CLog.i("Trusty is already version %s, skipping flashing", currentTrustyVersion);
+            return false;
+        }
+    }
+
     private boolean shouldFlashBaseband(ITestDevice device, String basebandVersion)
             throws DeviceNotAvailableException, TargetSetupError {
         if (mSkipBasebandVersionCheck) {
@@ -871,7 +923,7 @@ public class IncrementalImageUtil {
                                     if (mSetupTargetImage.isDirectory()) {
                                         CLog.d(
                                                 "Using setup target image (uncompressed) as target"
-                                                    + " image: %s",
+                                                        + " image: %s",
                                                 mSetupTargetImage);
                                         mTargetDirectory = mSetupTargetImage;
                                         return true;
@@ -880,7 +932,7 @@ public class IncrementalImageUtil {
                                             new CloseableTraceScope("unzip_target")) {
                                         mTargetDirectory =
                                                 FileUtil.createTempDir("incremental_target");
-                                        ZipUtil2.extractZip(mSetupTargetImage, mTargetDirectory);
+                                        ZipUtil.extractZip(mSetupTargetImage, mTargetDirectory);
                                         return true;
                                     } catch (IOException ioe) {
                                         throw new RuntimeException(ioe);

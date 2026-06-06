@@ -54,7 +54,7 @@ public class NativeStressTestTest {
 
     @Before
     public void setUp() throws Exception {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         mNativeTest = new NativeStressTest();
 

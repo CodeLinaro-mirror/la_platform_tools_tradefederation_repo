@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2025 Google LLC. All Rights Reserved. -->
+<configuration description="Common TF config for AL devices with Servo">
+    <target_preparer class="com.android.tradefed.targetprep.CrosLsNexusPreparer"/>
+    <target_preparer class="com.android.tradefed.targetprep.CrosDutTopologyPreparer"/>
+</configuration>

@@ -27,7 +27,7 @@ import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.RunUtil;
-import com.android.tradefed.util.ZipUtil2;
+import com.android.tradefed.util.ZipUtil;
 
 import org.apache.commons.compress.archivers.zip.ZipFile;
 
@@ -171,12 +171,12 @@ public class DeviceImageZipFlashingTargetPreparer extends DeviceUpdateTargetPrep
                             DeviceImageZipFlashingTargetPreparer.class.getSimpleName()
                                     + "-tmp-files",
                             fastbootTmpDir);
-            ZipUtil2.extractZip(zFile, outputDir);
+            ZipUtil.extractZip(zFile, outputDir);
         } catch (IOException | IllegalStateException exception) {
             throw new TargetSetupError(
                     exception.getMessage(), exception, device.getDeviceDescriptor());
         } finally {
-            ZipUtil2.closeZip(zFile);
+            ZipUtil.closeZip(zFile);
         }
         return outputDir;
     }

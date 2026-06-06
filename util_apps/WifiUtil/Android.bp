@@ -25,6 +25,7 @@ android_test_helper_app {
     // b/267831518: Pin tradefed and dependencies to Java 11.
     java_version: "11",
     manifest: "src/com/android/tradefed/utils/wifi/AndroidManifest.xml",
+    resource_dirs: ["src/com/android/tradefed/utils/wifi/res"],
     optimize: {
         enabled: false,
     },

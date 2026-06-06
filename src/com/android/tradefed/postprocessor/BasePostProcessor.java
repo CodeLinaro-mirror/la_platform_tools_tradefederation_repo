@@ -83,6 +83,8 @@ public abstract class BasePostProcessor implements IPostProcessor, IConfiguratio
 
     private boolean mIsRunInProgress = false;
 
+    private boolean mIsTestFailed = false;
+
     private String mRunName;
 
     /** {@inheritDoc} */
@@ -276,12 +278,14 @@ public abstract class BasePostProcessor implements IPostProcessor, IConfiguratio
     @Override
     public final void testStarted(TestDescription test) {
         testStarted(test, System.currentTimeMillis());
+        mIsTestFailed = false;
     }
 
     @Override
     public final void testStarted(TestDescription test, long startTime) {
         mIsRunInProgress = true;
         mCurrentTest = test;
+        mIsTestFailed = false;
         if (mTestLogs.containsKey(test)) {
             mTestLogs.get(test).clear();
         } else {
@@ -294,12 +298,14 @@ public abstract class BasePostProcessor implements IPostProcessor, IConfiguratio
     public final void testFailed(TestDescription test, String trace) {
         mForwarder.testFailed(test, trace);
         mStackTrace = trace;
+        mIsTestFailed = true;
     }
 
     @Override
     public final void testFailed(TestDescription test, FailureDescription failure) {
         mForwarder.testFailed(test, failure);
         mStackTrace = failure.getErrorMessage();
+        mIsTestFailed = true;
     }
 
     @Override
@@ -419,17 +425,25 @@ public abstract class BasePostProcessor implements IPostProcessor, IConfiguratio
      */
     @Override
     public final void logAssociation(String dataName, LogFile logFile) {
-        // Only associate files created outside of the current post processor.
-        if (!mIsPostProcessing) {
-            LogFile copyFile = mCopiedLogs.remove(dataName);
-            if (copyFile != null) {
-                mToDelete.add(copyFile);
-                // mCurrentTest is null only outside the scope of a test.
-                if (mCurrentTest != null) {
-                    mTestLogs.get(mCurrentTest).put(dataName, copyFile);
-                } else {
-                    mRunLogs.put(dataName, copyFile);
-                }
+        LogFile fileToAssociate = null;
+        if (mIsPostProcessing) {
+            // Associate files created during post-processing only if they are dimensional metrics
+            // report files.
+            if (LogDataType.CB_METRICS_REPORT_FILE.equals(logFile.getType())) {
+                fileToAssociate = copyLogFile(logFile);
+            }
+        } else {
+            // Only associate files created outside of the current post processor.
+            fileToAssociate = mCopiedLogs.remove(dataName);
+        }
+
+        if (fileToAssociate != null) {
+            mToDelete.add(fileToAssociate);
+            // mCurrentTest is null only outside the scope of a test.
+            if (mCurrentTest != null) {
+                mTestLogs.get(mCurrentTest).put(dataName, fileToAssociate);
+            } else {
+                mRunLogs.put(dataName, fileToAssociate);
             }
         }
 
@@ -492,6 +506,10 @@ public abstract class BasePostProcessor implements IPostProcessor, IConfiguratio
 
     protected final String getStackTrace() {
         return mStackTrace;
+    }
+
+    protected final boolean isTestFailed() {
+        return mIsTestFailed;
     }
 
     protected void cleanUp() {

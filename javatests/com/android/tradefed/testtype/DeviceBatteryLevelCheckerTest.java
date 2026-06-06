@@ -115,11 +115,16 @@ public class DeviceBatteryLevelCheckerTest {
         public Integer getBattery() {
             return mBatteryLevel.get() == -99 ? null : mBatteryLevel.get();
         }
+
+        @Override
+        public boolean isShellV2Support() throws DeviceNotAvailableException {
+            return true;
+        }
     }
 
     @Before
     public void setUp() throws Exception {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         mDevice = new TestableTestDevice();
         mChecker =
@@ -142,7 +147,6 @@ public class DeviceBatteryLevelCheckerTest {
         context.addAllocatedDevice("device", mDevice);
         mTestInfo = TestInformation.newBuilder().setInvocationContext(context).build();
         when(mFakeTestDevice.getSerialNumber()).thenReturn("SERIAL");
-        when(mMockIDevice.supportsFeature(IDevice.Feature.SHELL_V2)).thenReturn(true);
     }
 
     @Test

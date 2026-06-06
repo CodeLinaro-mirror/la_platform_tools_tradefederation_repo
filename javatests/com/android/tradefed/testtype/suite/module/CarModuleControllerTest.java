@@ -47,7 +47,7 @@ public class CarModuleControllerTest {
 
     @Before
     public void setUp() {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         mController = new CarModuleController();
 

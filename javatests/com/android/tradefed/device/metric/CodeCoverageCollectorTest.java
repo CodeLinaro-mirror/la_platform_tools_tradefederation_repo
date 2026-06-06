@@ -25,6 +25,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.inOrder;
@@ -468,10 +469,17 @@ public class CodeCoverageCollectorTest {
         mCodeCoverageCollector.testRunEnded(ELAPSED_TIME, TfMetricProtoUtil.upgradeConvert(metric));
 
         // Verify the correct files were deleted and some files were not deleted.
-        verify(mMockDevice).deleteFile(coverageFileList.get(0));
-        verify(mMockDevice).deleteFile(coverageFileList.get(1));
-        verify(mMockDevice, never()).deleteFile(coverageFileList.get(2));
-        verify(mMockDevice).deleteFile(coverageFileList.get(3));
+         ArgumentCaptor<String> shellCommandCaptor = ArgumentCaptor.forClass(String.class);
+        verify(mMockDevice, atLeastOnce()).executeShellCommand(shellCommandCaptor.capture());
+
+        String deleteCommand = shellCommandCaptor.getAllValues().stream()
+                .filter(cmd -> cmd.contains("rm -rf"))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("Delete command not found"));
+        assertThat(deleteCommand).contains(coverageFileList.get(0));
+        assertThat(deleteCommand).contains(coverageFileList.get(1));
+        assertThat(deleteCommand).doesNotContain(coverageFileList.get(2));
+        assertThat(deleteCommand).contains(coverageFileList.get(3));
     }
 
     @Test
@@ -550,6 +558,33 @@ public class CodeCoverageCollectorTest {
     }
 
     @Test
+    public void testMergeLoadFailure_fileLogged() throws Exception {
+        enableJavaCoverage();
+        mCoverageOptionsSetter.setOptionValue("merge-coverage", "true");
+
+        doReturn("").when(mMockDevice).executeShellCommand(anyString());
+
+        ByteString invalidMeasurement = ByteString.copyFromUtf8("invalid content");
+        File tarGz = createTarGz(ImmutableMap.of("path/to/invalid.ec", invalidMeasurement));
+        returnFileContentsOnShellCommand(mMockDevice, tarGz);
+
+        // Simulate a test run.
+        mCodeCoverageCollector.init(mMockContext, mFakeListener);
+        mCodeCoverageCollector.testRunStarted(RUN_NAME, TEST_COUNT);
+        mCodeCoverageCollector.testRunEnded(ELAPSED_TIME, new HashMap<String, Metric>());
+
+        // Validate that the invalid coverage data was logged anyway.
+        ArgumentCaptor<ByteString> stream = ArgumentCaptor.forClass(ByteString.class);
+        verify(mFakeListener)
+                .testLog(
+                        contains("invalid_incompatible_runtime_coverage"),
+                        eq(LogDataType.COVERAGE),
+                        stream.capture());
+
+        assertThat(stream.getValue()).isEqualTo(invalidMeasurement);
+    }
+
+    @Test
     public void testMergeMultipleMeasurements_logContainsAllData() throws Exception {
         enableJavaCoverage();
         mCoverageOptionsSetter.setOptionValue("merge-coverage", "true");
@@ -598,6 +633,86 @@ public class CodeCoverageCollectorTest {
 
         assertThat(execData.contains(vmName(CodeCoverageCollectorTest.class))).isTrue();
         assertThat(getProbes(CodeCoverageCollectorTest.class, execData))
+                .isEqualTo(partiallyCovered);
+    }
+
+    @Test
+    public void testMergeMultipleMeasurementsWithInvalidFiles_logContainsAllData()
+            throws Exception {
+        enableJavaCoverage();
+        mCoverageOptionsSetter.setOptionValue("merge-coverage", "true");
+
+        doReturn("").when(mMockDevice).executeShellCommand(anyString());
+
+        ByteString firstHalfCollector =
+                measurement(firstHalfCovered(JavaCodeCoverageCollector.class));
+        ByteString secondHalfCollector =
+                measurement(secondHalfCovered(JavaCodeCoverageCollector.class));
+        ByteString partialCollectorTest =
+                measurement(partiallyCovered(JavaCodeCoverageCollectorTest.class));
+        ByteString invalidMeasurement =
+                ByteString.copyFromUtf8("This is not a coverage measurement.");
+        File tarGz =
+                createTarGz(
+                        ImmutableMap.of(
+                                "JavaCodeCoverageColletor1.ec",
+                                firstHalfCollector,
+                                "JavaCodeCoverageCollector2.ec",
+                                secondHalfCollector,
+                                "JavaCodeCoverageCollectorTest.ec",
+                                partialCollectorTest,
+                                "InvalidMeasurement.ec",
+                                invalidMeasurement));
+        returnFileContentsOnShellCommand(mMockDevice, tarGz);
+
+        // Simulate a test run.
+        mCodeCoverageCollector.init(mMockContext, mFakeListener);
+        mCodeCoverageCollector.testRunStarted(RUN_NAME, TEST_COUNT);
+        mCodeCoverageCollector.testRunEnded(ELAPSED_TIME, new HashMap<String, Metric>());
+
+        // Validate the logged coverage data.
+        ArgumentCaptor<String> names = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<ByteString> streams = ArgumentCaptor.forClass(ByteString.class);
+        verify(mFakeListener, times(2))
+                .testLog(names.capture(), eq(LogDataType.COVERAGE), streams.capture());
+
+        List<String> allNames = names.getAllValues();
+        List<ByteString> allStreams = streams.getAllValues();
+        ByteString mergedStream = null;
+        boolean foundInvalid = false;
+
+        for (int i = 0; i < allNames.size(); i++) {
+            if (allNames.get(i).contains("merged_java_coverage")) {
+                mergedStream = allStreams.get(i);
+            } else if (allNames.get(i).contains("InvalidMeasurement")) {
+                foundInvalid = true;
+                assertThat(allStreams.get(i)).isEqualTo(invalidMeasurement);
+            }
+        }
+
+        assertThat(mergedStream).isNotNull();
+        assertThat(foundInvalid).isTrue();
+
+        ExecFileLoader execFileLoader = new ExecFileLoader();
+        execFileLoader.load(mergedStream.newInput());
+
+        ExecutionDataStore execData = execFileLoader.getExecutionDataStore();
+
+        // Check coverage data for JavaCodeCoverageCollector. All probes should be true if the data
+        // merged successfully.
+        boolean[] fullyCovered = new boolean[PROBE_COUNT];
+        Arrays.fill(fullyCovered, Boolean.TRUE);
+
+        assertThat(execData.contains(vmName(JavaCodeCoverageCollector.class))).isTrue();
+        assertThat(getProbes(JavaCodeCoverageCollector.class, execData)).isEqualTo(fullyCovered);
+
+        // Check coverage data for JavaCodeCoverageCollectorTest. Only the first probe should be
+        // true.
+        boolean[] partiallyCovered = new boolean[PROBE_COUNT];
+        partiallyCovered[0] = true;
+
+        assertThat(execData.contains(vmName(JavaCodeCoverageCollectorTest.class))).isTrue();
+        assertThat(getProbes(JavaCodeCoverageCollectorTest.class, execData))
                 .isEqualTo(partiallyCovered);
     }
 

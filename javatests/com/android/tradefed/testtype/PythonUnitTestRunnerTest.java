@@ -135,7 +135,7 @@ public class PythonUnitTestRunnerTest {
 
     @Before
     public void setUp() throws Exception {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         mRunner = new PythonUnitTestRunner();
     }

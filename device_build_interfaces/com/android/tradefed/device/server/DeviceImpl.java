@@ -17,7 +17,6 @@ package com.android.tradefed.device.server;
 
 import com.android.annotations.NonNull;
 import com.android.annotations.Nullable;
-import com.android.annotations.concurrency.GuardedBy;
 import com.android.ddmlib.AdbCommandRejectedException;
 import com.android.ddmlib.AvdData;
 import com.android.ddmlib.CollectingOutputReceiver;
@@ -36,12 +35,15 @@ import com.android.ddmlib.ScreenRecorderOptions;
 import com.android.ddmlib.ShellCommandUnresponsiveException;
 import com.android.ddmlib.SyncException;
 import com.android.ddmlib.TimeoutException;
+import com.android.tradefed.device.DeviceNotAvailableException;
+import com.android.tradefed.device.INativeDevice;
 import com.android.tradefed.log.Log;
 
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Joiner;
 import com.google.common.collect.Lists;
 import com.google.common.util.concurrent.Atomics;
+import com.google.common.util.concurrent.Futures;
 import com.google.common.util.concurrent.ListenableFuture;
 import com.google.common.util.concurrent.SettableFuture;
 
@@ -49,22 +51,21 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.channels.SocketChannel;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** A Device. It can be a physical device or an emulator. */
 public final class DeviceImpl implements IDevice {
@@ -89,17 +90,6 @@ public final class DeviceImpl implements IDevice {
     private final Map<String, String> mMountPoints = new HashMap<>();
 
     private final BatteryFetcher mBatteryFetcher = new BatteryFetcher(this);
-
-    @GuardedBy("mClients")
-    private final List<ClientImpl> mClients = new ArrayList<>();
-
-    /** Maps pid's of clients in {@link #mClients} to their package name. */
-    private final Map<Integer, String> mClientInfo = new ConcurrentHashMap<>();
-
-    @GuardedBy("mProfileableClients")
-    private final List<ProfileableClientImpl> mProfileableClients = new ArrayList<>();
-
-    private final ClientTracker mClientTracer;
 
     private static final String LOG_TAG = "DeviceImpl";
     private static final char SEPARATOR = '-';
@@ -140,6 +130,8 @@ public final class DeviceImpl implements IDevice {
     @Nullable private Set<String> mAdbFeatures;
 
     private String mName;
+
+    private INativeDevice mNativeDevice;
 
     @NonNull
     @Override
@@ -322,7 +314,9 @@ public final class DeviceImpl implements IDevice {
     @NonNull
     @Override
     public ListenableFuture<String> getSystemProperty(@NonNull String name) {
-        return mPropFetcher.getProperty(name);
+        SettableFuture<String> future = SettableFuture.create();
+        future.set(getProperty(name));
+        return future;
     }
 
     @Override
@@ -628,38 +622,6 @@ public final class DeviceImpl implements IDevice {
     }
 
     @Override
-    public void executeBinderCommand(
-            String[] parameters,
-            IShellOutputReceiver receiver,
-            long maxTimeToOutputResponse,
-            TimeUnit maxTimeUnits,
-            @Nullable InputStream is)
-            throws TimeoutException,
-                    AdbCommandRejectedException,
-                    ShellCommandUnresponsiveException,
-                    IOException {
-        if (supportsFeature(Feature.ABB_EXEC)) {
-            AdbHelper.executeRemoteCommand(
-                    AndroidDebugBridge.getSocketAddress(),
-                    AdbHelper.AdbService.ABB_EXEC,
-                    String.join("\u0000", parameters),
-                    this,
-                    receiver,
-                    0L,
-                    maxTimeToOutputResponse,
-                    maxTimeUnits,
-                    is);
-        } else {
-            executeShellCommand(
-                    "cmd " + String.join(" ", parameters),
-                    receiver,
-                    maxTimeToOutputResponse,
-                    maxTimeUnits,
-                    is);
-        }
-    }
-
-    @Override
     public void executeShellCommand(
             String command, IShellOutputReceiver receiver, int maxTimeToOutputResponse)
             throws TimeoutException,
@@ -791,56 +753,13 @@ public final class DeviceImpl implements IDevice {
     }
 
     // @VisibleForTesting
-    public DeviceImpl(ClientTracker clientTracer, String serialNumber, DeviceState deviceState) {
-        mClientTracer = clientTracer;
+    public DeviceImpl(String serialNumber, DeviceState deviceState) {
         mSerialNumber = serialNumber;
         mState = deviceState;
     }
 
-    public ClientTracker getClientTracker() {
-        return mClientTracer;
-    }
-
-    @Override
-    public boolean hasClients() {
-        synchronized (mClients) {
-            return !mClients.isEmpty();
-        }
-    }
-
-    @Override
-    public ClientImpl[] getClients() {
-        throw new UnsupportedOperationException("You should use #getNativeClients instead");
-    }
-
-    @Override
-    public ClientImpl getClient(String applicationName) {
-        throw new UnsupportedOperationException("You should use #getNativeClients instead");
-    }
-
-    public ClientImpl[] getNativeClients() {
-        synchronized (mClients) {
-            return mClients.toArray(new ClientImpl[0]);
-        }
-    }
-
-    public ClientImpl getNativeClients(String applicationName) {
-        synchronized (mClients) {
-            for (ClientImpl c : mClients) {
-                if (applicationName.equals(c.getClientData().getClientDescription())) {
-                    return c;
-                }
-            }
-        }
-
-        return null;
-    }
-
-    @Override
-    public ProfileableClientImpl[] getProfileableClients() {
-        synchronized (mProfileableClients) {
-            return mProfileableClients.toArray(new ProfileableClientImpl[0]);
-        }
+    public void setNativeDevice(INativeDevice nativeDevice) {
+        mNativeDevice = nativeDevice;
     }
 
     @Override
@@ -867,141 +786,21 @@ public final class DeviceImpl implements IDevice {
         }
     }
 
-    void addClient(ClientImpl client) {
-        synchronized (mClients) {
-            mClients.add(client);
-        }
-
-        addClientInfo(client);
-    }
-
-    List<ClientImpl> getClientList() {
-        synchronized (mClients) {
-            return mClients;
-        }
-    }
-
-    void clearClientList() {
-        synchronized (mClients) {
-            mClients.clear();
-        }
-
-        clearClientInfo();
-    }
-
-    /**
-     * Removes a {@link ClientImpl} from the list.
-     *
-     * @param client the client to remove.
-     * @param notify Whether or not to notify the listeners of a change.
-     */
-    void removeClient(ClientImpl client, boolean notify) {
-        mClientTracer.trackDisconnectedClient(client);
-        synchronized (mClients) {
-            mClients.remove(client);
-        }
-        if (notify) {
-            AndroidDebugBridge.deviceChanged(this, CHANGE_CLIENT_LIST);
-        }
-
-        removeClientInfo(client);
-    }
-
-    void updateProfileableClientList(@NonNull List<ProfileableClientImpl> newClientList) {
-        synchronized (mProfileableClients) {
-            mProfileableClients.clear();
-            mProfileableClients.addAll(newClientList);
-            Collections.sort(
-                    mProfileableClients,
-                    Comparator.comparingInt(c -> c.getProfileableClientData().getPid()));
-        }
-    }
-
-    void updateProfileableClientName(int pid, @NonNull String name) {
-        synchronized (mProfileableClients) {
-            for (ProfileableClientImpl client : mProfileableClients) {
-                if (client.getProfileableClientData().getPid() == pid) {
-                    client.getProfileableClientData().setProcessName(name);
-                    break;
-                }
-            }
-        }
-    }
-
-    void clearProfileableClientList() {
-        synchronized (mProfileableClients) {
-            mProfileableClients.clear();
-        }
-    }
-
-    /** Sets the socket channel on which a track-jdwp command for this device has been sent. */
-    void setClientMonitoringSocket(@NonNull SocketChannel socketChannel) {
-        mSocketChannel = socketChannel;
-    }
-
-    /**
-     * Returns the channel on which responses to the track-jdwp command will be available if it has
-     * been set, null otherwise. The channel is set via {@link
-     * #setClientMonitoringSocket(SocketChannel)}, which is usually invoked when the device goes
-     * online.
-     */
-    @Nullable
-    SocketChannel getClientMonitoringSocket() {
-        return mSocketChannel;
-    }
-
     void update(int changeMask) {
         AndroidDebugBridge.deviceChanged(this, changeMask);
-    }
-
-    void update(@NonNull ClientImpl client, int changeMask) {
-        AndroidDebugBridge.clientChanged(client, changeMask);
-        updateClientInfo(client, changeMask);
     }
 
     void setMountingPoint(String name, String value) {
         mMountPoints.put(name, value);
     }
 
-    private void addClientInfo(ClientImpl client) {
-        ClientData cd = client.getClientData();
-        setClientInfo(cd.getPid(), cd.getPackageName());
-    }
-
-    private void updateClientInfo(ClientImpl client, int changeMask) {
-        if ((changeMask & ClientImpl.CHANGE_NAME) == ClientImpl.CHANGE_NAME) {
-            addClientInfo(client);
-        }
-    }
-
-    private void removeClientInfo(ClientImpl client) {
-        int pid = client.getClientData().getPid();
-        mClientInfo.remove(pid);
-    }
-
-    private void clearClientInfo() {
-        mClientInfo.clear();
-    }
-
-    private void setClientInfo(int pid, String pkgName) {
-        if (pkgName == null) {
-            pkgName = UNKNOWN_PACKAGE;
-        }
-
-        mClientInfo.put(pid, pkgName);
-    }
-
-    @Override
-    public String getClientName(int pid) {
-        return mClientInfo.getOrDefault(pid, UNKNOWN_PACKAGE);
-    }
-
     @Override
     public void push(@NonNull String[] local, @NonNull String remote)
             throws IOException, AdbCommandRejectedException, TimeoutException, SyncException {
         Log.d(
-                String.join(", ", local),
-                String.format("Uploading %1$s onto device '%2$s'", remote, getSerialNumber()));
+                LOG_TAG,
+                String.format("Uploading %1$s -> %2$s onto device '%3$s'",
+                        String.join(", ", local), remote, getSerialNumber()));
         try (SyncService sync = getSyncService()) {
             if (sync == null) {
                 throw new IOException("Unable to open sync connection");
@@ -1023,7 +822,7 @@ public final class DeviceImpl implements IDevice {
             throws IOException, AdbCommandRejectedException, TimeoutException, SyncException {
         String targetFileName = getFileName(local);
         Log.d(
-                targetFileName,
+                LOG_TAG,
                 String.format(
                         "Uploading %1$s onto device '%2$s'", targetFileName, getSerialNumber()));
 
@@ -1051,7 +850,7 @@ public final class DeviceImpl implements IDevice {
             String targetFileName = getFileName(remote);
 
             Log.d(
-                    targetFileName,
+                    LOG_TAG,
                     String.format(
                             "Downloading %1$s from device '%2$s'",
                             targetFileName, getSerialNumber()));
@@ -1347,14 +1146,15 @@ public final class DeviceImpl implements IDevice {
         }
     }
 
-    /*
-     * (non-Javadoc)
-     * @see com.android.ddmlib.IDevice#reboot()
-     */
     @Override
     public void reboot(String into)
-            throws TimeoutException, AdbCommandRejectedException, IOException {
-        AdbHelper.reboot(into, AndroidDebugBridge.getSocketAddress(), this);
+            throws TimeoutException, DeviceNotAvailableException, IOException {
+        if (mNativeDevice != null) {
+            mNativeDevice.rebootNoRecovery(into);
+        } else {
+            throw new DeviceNotAvailableException(
+                    "Native device is not available", getSerialNumber());
+        }
     }
 
     @Override
@@ -1411,7 +1211,68 @@ public final class DeviceImpl implements IDevice {
     @NonNull
     @Override
     public Future<Integer> getBattery(long freshnessTime, @NonNull TimeUnit timeUnit) {
-        return mBatteryFetcher.getBattery(freshnessTime, timeUnit);
+        if (mNativeDevice != null) {
+            return mNativeDevice.getBattery(freshnessTime, timeUnit);
+        }
+        return Futures.immediateFuture(null);
+    }
+
+    /**
+     * Return the device's battery temperature, in degrees celsius.
+     *
+     * @return the battery temperature or 0 if it could not be retrieved
+     */
+    @Override
+    public Integer getBatteryTemperature() {
+        if (mNativeDevice != null) {
+            DumpsysBatteryTemperatureReceiver receiver = new DumpsysBatteryTemperatureReceiver();
+            try {
+                mNativeDevice.executeShellV2Command("dumpsys battery", receiver);
+            } catch (DeviceNotAvailableException e) {
+                return 0;
+            }
+            return receiver.getDeviceBatteryTemp();
+        } else {
+            return 0;
+        }
+    }
+
+    private class DumpsysBatteryTemperatureReceiver extends MultiLineReceiver {
+        /*
+         * The temperature is printed as numeric value in tenths of a degree, i.e.
+         * 512 indicates 51.2°C.
+         */
+        private static final int DUMPSYS_BATTERY_TEMP_SCALE = 10;
+
+        /* The temperature is listed on a single line, like "temperature: 512" */
+        private final Pattern mBatteryPattern = Pattern.compile("temperature: ([0-9]+)");
+
+        private int mDeviceBatteryTemp = 0;
+
+        public int getDeviceBatteryTemp() {
+            return mDeviceBatteryTemp;
+        }
+
+        @Override
+        public boolean isCancelled() {
+            return false;
+        }
+
+        @Override
+        public void processNewLines(String[] lines) {
+            for (String line : lines) {
+                Matcher m = mBatteryPattern.matcher(line);
+                if (m.find()) {
+                    String tempString = m.group(1);
+                    try {
+                        mDeviceBatteryTemp = Integer.parseInt(tempString);
+                        mDeviceBatteryTemp /= DUMPSYS_BATTERY_TEMP_SCALE;
+                    } catch (NumberFormatException e) {
+                        // Failed to get the number
+                    }
+                }
+            }
+        }
     }
 
     @NonNull

@@ -68,7 +68,7 @@ public class ClusterDeviceMonitorTest {
 
     @Before
     public void setUp() throws Exception {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         mClusterOptions = new ClusterOptions();
 

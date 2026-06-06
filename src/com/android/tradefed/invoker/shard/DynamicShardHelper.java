@@ -15,7 +15,7 @@
  */
 package com.android.tradefed.invoker.shard;
 
-import com.android.annotations.VisibleForTesting;
+import com.google.common.annotations.VisibleForTesting;
 import com.android.tradefed.config.IConfiguration;
 import com.android.tradefed.error.HarnessRuntimeException;
 import com.android.tradefed.invoker.IRescheduler;

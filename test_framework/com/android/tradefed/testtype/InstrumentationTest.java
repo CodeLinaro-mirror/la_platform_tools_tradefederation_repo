@@ -16,6 +16,8 @@
 
 package com.android.tradefed.testtype;
 
+import static com.android.tradefed.device.UserInfo.USER_NULL;
+
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkState;
 
@@ -84,6 +86,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
+import javax.annotation.Nullable;
+
 /** A Test that runs an instrumentation test package on given device. */
 @OptionClass(alias = "instrumentation")
 public class InstrumentationTest
@@ -108,6 +112,10 @@ public class InstrumentationTest
 
     public static final String RUN_TESTS_AS_USER_KEY = "RUN_TESTS_AS_USER";
     public static final String RUN_TESTS_ON_SDK_SANDBOX = "RUN_TESTS_ON_SDK_SANDBOX";
+
+    /** Property used to mark that the tests should run in the pcc sandbox. */
+    public static final String RUN_TESTS_ON_PCC_SANDBOX = "RUN_TESTS_ON_PCC_SANDBOX";
+
     private static final String SKIP_TESTS_REASON_KEY = "skip-tests-reason";
     private static final String SAFE_PUNCTUATION = "@%-_+:,./";
     private static final String[] SAFE_PUNCTUATION_STRING = {" --"};
@@ -151,6 +159,13 @@ public class InstrumentationTest
                     "Each test will be executed in its own individual process through"
                             + " androidx-orchestrator.")
     private boolean mOrchestrator = false;
+
+  @Option(
+      name = "local-socket-orchestrator",
+      description =
+          "Uses local socket architecture to improve orchestrator resiliency against the Low Memory"
+              + " Killer (LMK). Note: Requires disabling SELinux.")
+  private boolean mUseLocalSocketOrchestrator = false;
 
     /**
      * @deprecated use shell-timeout or test-timeout option instead.
@@ -355,6 +370,20 @@ public class InstrumentationTest
                     "If set to true, will exclusively run the test as an SDK in an SDK sandbox with"
                             + "an SDK context instead of the sandbox context.")
     protected boolean mInstrumentSdkInSandbox = false;
+
+    @Option(
+            name = "instrument-in-pcc",
+            description = "If set to true, will exclusively run the test in PCC sandbox")
+    protected boolean mInstrumentInPcc = false;
+
+    @Option(
+            name = "user-id",
+            description =
+                    "If set, '--user' flag will be passed to the am instrument command with the"
+                            + " given user. NOTE: it's ignored if the test also sets the "
+                            + RUN_TESTS_AS_USER_KEY
+                            + " property")
+    private int mUserId = USER_NULL;
 
     private IAbi mAbi = null;
 
@@ -648,6 +677,11 @@ public class InstrumentationTest
         mOrchestrator = useOrchestrator;
     }
 
+    /** Sets the --orchestrator option */
+    public void useLocalSocketOrchestrator(boolean useLocalSocketOrchestrator) {
+        mUseLocalSocketOrchestrator = useLocalSocketOrchestrator;
+    }
+
     /** Sets the --rerun-from-file option. */
     public void setReRunUsingTestFile(boolean reRunUsingTestFile) {
         mReRunUsingTestFile = reRunUsingTestFile;
@@ -694,6 +728,25 @@ public class InstrumentationTest
             runOptions.add("--instrument-sdk-sandbox");
         }
 
+        if (isTestRunningOnPccSandbox(testInformation)) {
+            String targetPackage = getTargetPackage();
+            boolean isPccSeparateApk = targetPackage != null && !mPackageName.equals(targetPackage);
+            if (!isPccSeparateApk) {
+                runOptions.add("--instrument-in-pcc");
+            }
+        }
+
+        if (mUserId != USER_NULL) {
+            Integer runAsUserId = getRunTestsAsUserValue(testInformation);
+            if (runAsUserId != null) {
+                CLog.w(
+                        "Ignoring user-id option (%d) because test is setting property %s (%d)",
+                        mUserId, RUN_TESTS_AS_USER_KEY, runAsUserId);
+            } else {
+                runOptions.add("--user " + mUserId);
+            }
+        }
+
         if (abiName != null && getDevice().getApiLevel() > 20) {
             mInstallArgs.add(String.format("--abi %s", abiName));
             runOptions.add(String.format("--abi %s", abiName));
@@ -717,6 +770,79 @@ public class InstrumentationTest
                 || testHasRunOnSdkSandboxProperty(testInfo);
     }
 
+    private boolean testHasRunOnPccSandboxProperty(TestInformation testInformation)
+            throws DeviceNotAvailableException {
+        return getDevice().checkApiLevelAgainstNextRelease(37)
+                && Optional.ofNullable(testInformation)
+                        .map(TestInformation::properties)
+                        .map(properties -> properties.get(RUN_TESTS_ON_PCC_SANDBOX))
+                        .map(value -> Boolean.TRUE.toString().equals(value))
+                        .orElse(false);
+    }
+
+    boolean isTestRunningOnPccSandbox(TestInformation testInfo) throws DeviceNotAvailableException {
+        return mInstrumentInPcc || testHasRunOnPccSandboxProperty(testInfo);
+    }
+
+    private String getTargetPackage() throws DeviceNotAvailableException {
+        ListInstrumentationParser parser = getListInstrumentationParser();
+        if (parser.getInstrumentationTargets().isEmpty()) {
+            getDevice().executeShellCommand("pm list instrumentation", parser);
+        }
+
+        for (InstrumentationTarget target : parser.getInstrumentationTargets()) {
+            if (mPackageName.equals(target.packageName)
+                    && (mRunnerName == null || mRunnerName.equals(target.runnerName))) {
+                return target.targetName;
+            }
+        }
+        return null;
+    }
+
+    private void setupPccSandboxIfNeeded(TestInformation testInfo, String targetPackage)
+            throws DeviceNotAvailableException {
+        if (!isTestRunningOnPccSandbox(testInfo)) {
+            return;
+        }
+
+        if (targetPackage == null) {
+            CLog.w(
+                    "Could not find target package for %s. Skipping detailed PCC configuration.",
+                    mPackageName);
+            return;
+        }
+
+        if (!mPackageName.equals(targetPackage)) {
+            CLog.i("PCC Separate APK detected: %s instruments %s", mPackageName, targetPackage);
+            getDevice().executeShellCommand("cmd pcc_sandbox add-allowed-package " + targetPackage);
+            getDevice()
+                    .executeShellCommand(
+                            "cmd pcc_sandbox enable-trust-instrumented-clients " + targetPackage);
+        } else {
+            CLog.i("PCC Self-Instrumenting detected: %s", mPackageName);
+            getDevice().executeShellCommand("cmd pcc_sandbox add-allowed-package " + targetPackage);
+        }
+    }
+
+    private void cleanupPccSandboxIfNeeded(TestInformation testInfo, String targetPackage)
+            throws DeviceNotAvailableException {
+        if (!isTestRunningOnPccSandbox(testInfo)) {
+            return;
+        }
+
+        if (targetPackage == null) {
+            return;
+        }
+        CLog.i("Cleaning up PCC Separate APK configuration for %s", targetPackage);
+        getDevice().executeShellCommand("cmd pcc_sandbox remove-allowed-package " + targetPackage);
+        boolean isPccSeparateApk = !mPackageName.equals(targetPackage);
+        if (isPccSeparateApk) {
+            getDevice()
+                    .executeShellCommand(
+                            "cmd pcc_sandbox disable-trust-instrumented-clients " + targetPackage);
+        }
+    }
+
     /**
      * Configures the passed {@link RemoteAndroidTestRunner runner} with the run options that are
      * fetched from {@link InstrumentationTest#getRunOptions(TestInformation)}
@@ -734,7 +860,10 @@ public class InstrumentationTest
             } else {
                 runner =
                         new AndroidTestOrchestratorRemoteTestRunner(
-                                packageName, runnerName, device);
+                                packageName,
+                                runnerName,
+                                device,
+                                mUseLocalSocketOrchestrator ? "LocalSocketShellMain" : "ShellMain");
             }
             if (!runOptions.isEmpty()) {
                 runner.setRunOptions(runOptions);
@@ -828,12 +957,22 @@ public class InstrumentationTest
     }
 
     @VisibleForTesting
-    void installOrchestratorHelperApks(TestInformation testInfo) {
+    void SetupDeviceForOrchestrator(TestInformation testInfo) {
         try {
+            if (mUseLocalSocketOrchestrator) {
+                // Ensure SELinux is disabled to prevent permission errors.
+                String result = getDevice().executeShellCommand("getenforce");
+                if (result != null && result.trim().equalsIgnoreCase("Enforcing")) {
+                    throw new TargetSetupError(
+                            "Local-socket orchestrator requires SELinux to be permissive.",
+                            getDevice().getDeviceDescriptor(),
+                            InfraErrorIdentifier.OPTION_CONFIGURATION_ERROR);
+                }
+            }
             mOrchestratorSetup = installApk("test-orchestrator-normalized.apk", testInfo);
             mTestServicesSetup = installApk("test-services-normalized.apk", testInfo);
         } catch (IOException | BuildError | TargetSetupError | DeviceNotAvailableException e) {
-            throw new IllegalStateException("Could not install test orchestrator", e);
+            throw new IllegalStateException("Could not setup the device for orchestrator", e);
         }
     }
 
@@ -874,29 +1013,42 @@ public class InstrumentationTest
             // support the dry-mode, which means we need to switch over to the default mode.
             mOrchestrator = false;
         }
+        if (!mOrchestrator && mUseLocalSocketOrchestrator) {
+            // LocalSocketOrchestrator is a variation of the orchestrator. Having it enabled while
+            // not enabling the orchestrator is a no-op so throw an error to save the user time.
+            throw new HarnessRuntimeException(
+                    "Local-socket orchestrator can't be used without enabling the orchestrator.",
+                    InfraErrorIdentifier.OPTION_CONFIGURATION_ERROR);
+        }
         if (mOrchestrator) {
-            installOrchestratorHelperApks(testInfo);
+            SetupDeviceForOrchestrator(testInfo);
         }
-        mRunner =
-                createRemoteAndroidTestRunner(
-                        mPackageName, mRunnerName, mDevice.getIDevice(), testInfo);
-        setRunnerArgs(mRunner);
-        if (testInfo != null && testInfo.properties().containsKey(SKIP_TESTS_REASON_KEY)) {
-            mRunner.addInstrumentationArg(
-                    SKIP_TESTS_REASON_KEY, testInfo.properties().get(SKIP_TESTS_REASON_KEY));
-        }
+        String targetPackage = getTargetPackage();
+        setupPccSandboxIfNeeded(testInfo, targetPackage);
+        try {
+            mRunner =
+                    createRemoteAndroidTestRunner(
+                            mPackageName, mRunnerName, mDevice.getIDevice(), testInfo);
+            setRunnerArgs(mRunner);
+            if (testInfo != null && testInfo.properties().containsKey(SKIP_TESTS_REASON_KEY)) {
+                mRunner.addInstrumentationArg(
+                        SKIP_TESTS_REASON_KEY, testInfo.properties().get(SKIP_TESTS_REASON_KEY));
+            }
 
-        doTestRun(testInfo, listener);
-        if (mInstallFile != null) {
-            mDevice.uninstallPackage(mPackageName);
+            doTestRun(testInfo, listener);
+            if (mInstallFile != null) {
+                mDevice.uninstallPackage(mPackageName);
+            }
+        } finally {
+            cleanupPccSandboxIfNeeded(testInfo, targetPackage);
         }
         if (mOrchestrator) {
-            cleanUpOrchestratorHelperApks(testInfo);
+            CleanupOrchestratorFromDevice(testInfo);
         }
     }
 
     @VisibleForTesting
-    void cleanUpOrchestratorHelperApks(TestInformation testInfo)
+    void CleanupOrchestratorFromDevice(TestInformation testInfo)
             throws DeviceNotAvailableException {
         mOrchestratorSetup.tearDown(testInfo, null);
         mTestServicesSetup.tearDown(testInfo, null);
@@ -1103,13 +1255,21 @@ public class InstrumentationTest
             IRemoteAndroidTestRunner runner,
             ITestInvocationListener... receivers)
             throws DeviceNotAvailableException {
-        if (testInfo != null && testInfo.properties().containsKey(RUN_TESTS_AS_USER_KEY)) {
-            return mDevice.runInstrumentationTestsAsUser(
-                    runner,
-                    Integer.parseInt(testInfo.properties().get(RUN_TESTS_AS_USER_KEY)),
-                    receivers);
+        Integer userId = getRunTestsAsUserValue(testInfo);
+        if (userId != null) {
+            return mDevice.runInstrumentationTestsAsUser(runner, userId, receivers);
         }
         return mDevice.runInstrumentationTests(runner, receivers);
+    }
+
+    private @Nullable Integer getRunTestsAsUserValue(@Nullable TestInformation testInfo) {
+        if (testInfo == null) {
+            return null;
+        }
+        var properties = testInfo.properties();
+        return properties.containsKey(RUN_TESTS_AS_USER_KEY)
+                ? Integer.parseInt(properties.get(RUN_TESTS_AS_USER_KEY))
+                : null;
     }
 
     /**
@@ -1331,6 +1491,13 @@ public class InstrumentationTest
         mCollectTestsOnly = shouldCollectTest;
     }
 
+    /**
+     * @return whether this test is in collect-tests-only mode.
+     */
+    public boolean isCollectTestsOnly() {
+        return mCollectTestsOnly;
+    }
+
     @Override
     public void setAbi(IAbi abi) {
         mAbi = abi;
@@ -1339,6 +1506,17 @@ public class InstrumentationTest
     @Override
     public IAbi getAbi() {
         return mAbi;
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>Sets the retry attempt number by pushing it as a "retry_attempt" instrumentation argument
+     * to the device-side runner.
+     */
+    @Override
+    public void setRetryAttemptNumber(int attemptNumber) {
+        addInstrumentationArg("retry_attempt", String.valueOf(attemptNumber));
     }
 
     @Override

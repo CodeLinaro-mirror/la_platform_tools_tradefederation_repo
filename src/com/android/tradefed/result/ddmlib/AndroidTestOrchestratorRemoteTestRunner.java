@@ -28,17 +28,18 @@ import java.util.List;
  */
 public class AndroidTestOrchestratorRemoteTestRunner extends RemoteAndroidTestRunner {
     private static final String SERVICES_APK_PACKAGE = "androidx.test.services";
-    private static final String SHELL_MAIN_CLASS = "androidx.test.services.shellexecutor.ShellMain";
+    private static final String SHELL_MAIN_CLASS = "androidx.test.services.shellexecutor.%s";
     private static final String ORCHESTRATOR_PACKAGE = "androidx.test.orchestrator";
     private static final String ORCHESTRATOR_CLASS =
             "androidx.test.orchestrator.AndroidTestOrchestrator";
     public static final String ORCHESTRATOR_INSTRUMENTATION_PROXY_KEY =
             "orchestratorInstrumentationArgs";
     public static final String ORCHESTRATOR_TARGET_INSTRUMENTATION_KEY = "targetInstrumentation";
-
+    private final String mShellMainClass;
     public AndroidTestOrchestratorRemoteTestRunner(
-            String packageName, String runName, IDevice device) {
+            String packageName, String runName, IDevice device, String shellMainClass) {
         super(packageName, runName, device);
+        mShellMainClass = shellMainClass;
     }
 
     @Override
@@ -46,7 +47,7 @@ public class AndroidTestOrchestratorRemoteTestRunner extends RemoteAndroidTestRu
         List<String> adbArgs = new ArrayList<>();
 
         adbArgs.add(String.format("CLASSPATH=$(pm path %s)", SERVICES_APK_PACKAGE));
-        adbArgs.add(String.format("app_process / %s", SHELL_MAIN_CLASS));
+        adbArgs.add(String.format("app_process / %s", String.format(SHELL_MAIN_CLASS, mShellMainClass)));
 
         adbArgs.add("am");
         adbArgs.add("instrument");

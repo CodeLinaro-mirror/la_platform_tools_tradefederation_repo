@@ -32,6 +32,7 @@ import com.android.tradefed.result.TestResult;
 import com.android.tradefed.result.TestRunResult;
 import com.android.tradefed.result.TestStatus;
 import com.android.tradefed.result.error.TestErrorIdentifier;
+import com.android.tradefed.result.skipped.SkipReason;
 import com.android.tradefed.testtype.Abi;
 import com.android.tradefed.testtype.IAbi;
 import com.android.tradefed.util.FileUtil;
@@ -370,6 +371,9 @@ public class XmlSuiteResultFormatterTest {
                 content,
                 "Result/Module/TestCase/Test/Failure/StackTrace",
                 "module1 failed.\nstack\nstack");
+        assertXmlContainsAttribute(
+                content, "Result/Module/TestCase/Test", "name", "module1.ignored0");
+        assertXmlContainsAttribute(content, "Result/Module/TestCase/Test", "skipped", "true");
         // Test that we can read back the informations
         SuiteResultHolder holder = mFormatter.parseResults(mResultDir, false);
         assertEquals(holder.completeModules, mResultHolder.completeModules);
@@ -942,5 +946,121 @@ public class XmlSuiteResultFormatterTest {
                         "xPath '%s' should contain attribute '%s' but does not. XML: '%s'",
                         xPathExpression, attributeName, xml),
                 found);
+    }
+
+    /** Test that skipped tests are correctly reported in the xml. */
+    @Test
+    public void testSkippedReporting() throws Exception {
+        mResultHolder.context = mContext;
+
+        TestRunResult fakeRes = new TestRunResult();
+        fakeRes.testRunStarted("module1", 1);
+        TestDescription description = new TestDescription("com.class.module1", "module1.skipped0");
+        fakeRes.testStarted(description);
+        fakeRes.testSkipped(
+                description, new SkipReason("skipped", SkipReason.DemotionTrigger.MANUAL.name()));
+        fakeRes.testEnded(description, new HashMap<String, Metric>());
+        fakeRes.testRunEnded(10L, new HashMap<String, Metric>());
+
+        Collection<TestRunResult> runResults = new ArrayList<>();
+        runResults.add(fakeRes);
+        mResultHolder.runResults = runResults;
+
+        Map<String, IAbi> modulesAbi = new HashMap<>();
+        modulesAbi.put("module1", new Abi("armeabi-v7a", "32"));
+        mResultHolder.modulesAbi = modulesAbi;
+
+        mResultHolder.completeModules = 1;
+        mResultHolder.totalModules = 1;
+        mResultHolder.passedTests = 0;
+        mResultHolder.failedTests = 0L;
+        mResultHolder.startTime = 0L;
+        mResultHolder.endTime = 10L;
+        File res = mFormatter.writeResults(mResultHolder, mResultDir);
+        String content = FileUtil.readStringFromFile(res);
+
+        assertXmlContainsNode(content, "Result/Module");
+        assertXmlContainsAttribute(content, "Result/Module/TestCase", "name", "com.class.module1");
+        assertXmlContainsAttribute(
+                content, "Result/Module/TestCase/Test", "name", "module1.skipped0");
+        assertXmlContainsAttribute(content, "Result/Module/TestCase/Test", "result", "SKIPPED");
+        assertXmlContainsAttribute(content, "Result/Module/TestCase/Test", "skipped", "true");
+        assertXmlContainsAttribute(
+                content,
+                "Result/Module/TestCase/Test",
+                "skip_reason",
+                "SkipReason[reason=skipped, trigger=MANUAL, bugId=]");
+
+        // Test that we can read back the informations
+        SuiteResultHolder holder = mFormatter.parseResults(mResultDir, false);
+        assertEquals(1, holder.runResults.size());
+        TestRunResult result = holder.runResults.iterator().next();
+        assertEquals(1, result.getNumTestsInState(TestStatus.SKIPPED));
+        TestResult testResult = result.getTestResults().get(description);
+        assertNotNull(testResult.getSkipReason());
+        assertEquals("skipped", testResult.getSkipReason().getReason());
+    }
+
+    /** Test that multiple skipped tests are correctly reported in the xml. */
+    @Test
+    public void testMultipleSkippedReporting() throws Exception {
+        mResultHolder.context = mContext;
+
+        TestRunResult fakeRes = new TestRunResult();
+        fakeRes.testRunStarted("module1", 2);
+        TestDescription description1 = new TestDescription("com.class.module1", "module1.skipped0");
+        fakeRes.testStarted(description1);
+        fakeRes.testSkipped(
+                description1,
+                new SkipReason("skipped 0", SkipReason.DemotionTrigger.MANUAL.name()));
+        fakeRes.testEnded(description1, new HashMap<String, Metric>());
+
+        TestDescription description2 = new TestDescription("com.class.module1", "module1.skipped1");
+        fakeRes.testStarted(description2);
+        fakeRes.testSkipped(
+                description2,
+                new SkipReason("skipped 1", SkipReason.DemotionTrigger.FLAKINESS.name()));
+        fakeRes.testEnded(description2, new HashMap<String, Metric>());
+
+        fakeRes.testRunEnded(10L, new HashMap<String, Metric>());
+
+        Collection<TestRunResult> runResults = new ArrayList<>();
+        runResults.add(fakeRes);
+        mResultHolder.runResults = runResults;
+
+        Map<String, IAbi> modulesAbi = new HashMap<>();
+        modulesAbi.put("module1", new Abi("armeabi-v7a", "32"));
+        mResultHolder.modulesAbi = modulesAbi;
+
+        mResultHolder.completeModules = 1;
+        mResultHolder.totalModules = 1;
+        mResultHolder.passedTests = 0;
+        mResultHolder.failedTests = 0L;
+        mResultHolder.startTime = 0L;
+        mResultHolder.endTime = 10L;
+        File res = mFormatter.writeResults(mResultHolder, mResultDir);
+        String content = FileUtil.readStringFromFile(res);
+
+        assertXmlContainsAttribute(
+                content,
+                "Result/Module/TestCase/Test[@name='module1.skipped0']",
+                "skip_reason",
+                "SkipReason[reason=skipped 0, trigger=MANUAL, bugId=]");
+        assertXmlContainsAttribute(
+                content,
+                "Result/Module/TestCase/Test[@name='module1.skipped1']",
+                "skip_reason",
+                "SkipReason[reason=skipped 1, trigger=FLAKINESS, bugId=]");
+
+        // Test that we can read back the informations
+        SuiteResultHolder holder = mFormatter.parseResults(mResultDir, false);
+        assertEquals(1, holder.runResults.size());
+        TestRunResult result = holder.runResults.iterator().next();
+        assertEquals(2, result.getNumTestsInState(TestStatus.SKIPPED));
+
+        TestResult testResult1 = result.getTestResults().get(description1);
+        assertEquals("skipped 0", testResult1.getSkipReason().getReason());
+        TestResult testResult2 = result.getTestResults().get(description2);
+        assertEquals("skipped 1", testResult2.getSkipReason().getReason());
     }
 }

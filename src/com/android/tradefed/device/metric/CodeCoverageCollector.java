@@ -166,81 +166,7 @@ public final class CodeCoverageCollector extends BaseDeviceMetricCollector
         }
 
         for (ITestDevice device : getRealDevices()) {
-            File testCoverage = null;
-            File coverageTarGz = null;
-            File untarDir = null;
-
-            try (AdbRootElevator adbRoot = new AdbRootElevator(device)) {
-                try {
-                    if (mConfiguration.getCoverageOptions().isCoverageFlushEnabled()) {
-                        if (isJavaCoverageEnabled()) {
-                            getJavaCoverageFlusher(device).forceCoverageFlush();
-                        }
-                        if (isClangCoverageEnabled()) {
-                            getNativeCoverageFlusher(device).forceCoverageFlush();
-                        }
-                    }
-
-                    if (isJavaCoverageEnabled()) {
-                        // Pull and log the test coverage file.
-                        if (testCoveragePath != null) {
-                            if (!new File(testCoveragePath).isAbsolute()) {
-                                testCoveragePath =
-                                        "/sdcard/googletest/internal_use/" + testCoveragePath;
-                            }
-                            testCoverage = device.pullFile(testCoveragePath);
-                            if (testCoverage == null) {
-                                // Log a warning only, since multi-device tests will not have this
-                                // file on all devices.
-                                CLog.w(
-                                        "Failed to pull test coverage file %s from the device.",
-                                        testCoveragePath);
-                            } else {
-                                saveJavaCoverageMeasurement(testCoverage);
-                            }
-                        }
-
-                        // Stream compressed coverage measurements from /data/misc/trace to the
-                        // host.
-                        coverageTarGz = FileUtil.createTempFile("java_coverage", ".tar.gz");
-                        try (OutputStream out =
-                                new BufferedOutputStream(new FileOutputStream(coverageTarGz))) {
-                            CommandResult result =
-                                    device.executeShellV2Command(
-                                            COMPRESS_COVERAGE_FILES,
-                                            null,
-                                            out,
-                                            mTimeoutMilli,
-                                            TimeUnit.MILLISECONDS,
-                                            1);
-                            if (!CommandStatus.SUCCESS.equals(result.getStatus())) {
-                                CLog.e(
-                                        "Failed to stream coverage data from the device: %s",
-                                        result.toString());
-                            }
-                        }
-
-                        // Decompress the files and log the measurements.
-                        untarDir = TarUtil.extractTarGzipToTemp(coverageTarGz, "java_coverage");
-                        for (String coveragePath : FileUtil.findFiles(untarDir, ".*\\.ec")) {
-                            saveJavaCoverageMeasurement(new File(coveragePath));
-                        }
-                    }
-                    if (isClangCoverageEnabled()) {
-                        logNativeCoverageMeasurement(device, generateNativeMeasurementFileName());
-                    }
-                } catch (IOException e) {
-                    throw new RuntimeException(e);
-                } finally {
-                    // Clean up local coverage files.
-                    FileUtil.deleteFile(testCoverage);
-                    FileUtil.deleteFile(coverageTarGz);
-                    FileUtil.recursiveDelete(untarDir);
-
-                    // Clean up device coverage files.
-                    cleanUpDeviceCoverageFiles(device);
-                }
-            }
+            collectCoverageFromDevice(device, testCoveragePath);
         }
 
         // Log the merged coverage data file if the flag is set.
@@ -251,11 +177,116 @@ public final class CodeCoverageCollector extends BaseDeviceMetricCollector
                 mExecFileLoader.save(mergedCoverage, false);
                 logJavaCoverageMeasurement(mergedCoverage);
             } catch (IOException e) {
-                throw new RuntimeException(e);
+                CLog.e("Failed to save merged coverage data.");
+                CLog.e(e);
             } finally {
                 mExecFileLoader = null;
                 FileUtil.deleteFile(mergedCoverage);
             }
+        }
+    }
+
+    private void collectCoverageFromDevice(ITestDevice device, String testCoveragePath)
+            throws DeviceNotAvailableException {
+        try (AdbRootElevator adbRoot = new AdbRootElevator(device)) {
+            flushCoverage(device);
+
+            if (isJavaCoverageEnabled()) {
+                collectJavaCoverage(device, testCoveragePath);
+            }
+            if (isClangCoverageEnabled()) {
+                collectClangCoverage(device);
+            }
+        }
+    }
+
+    private void flushCoverage(ITestDevice device) throws DeviceNotAvailableException {
+        if (isJavaCoverageEnabled()) {
+            getJavaCoverageFlusher(device).forceCoverageFlushSystemServer();
+        }
+
+        if (mConfiguration.getCoverageOptions().isCoverageFlushEnabled()) {
+            if (isJavaCoverageEnabled()) {
+                getJavaCoverageFlusher(device).forceCoverageFlush();
+            }
+            if (isClangCoverageEnabled()) {
+                getNativeCoverageFlusher(device).forceCoverageFlush();
+            }
+        }
+    }
+
+    private void collectJavaCoverage(ITestDevice device, String testCoveragePath)
+            throws DeviceNotAvailableException {
+        // Pull and log the test coverage file.
+        if (testCoveragePath != null) {
+            if (!new File(testCoveragePath).isAbsolute()) {
+                testCoveragePath = "/sdcard/googletest/internal_use/" + testCoveragePath;
+            }
+            File testCoverage = null;
+            try {
+                testCoverage = device.pullFile(testCoveragePath);
+            } catch (DeviceNotAvailableException e) {
+                CLog.e(
+                        String.format(
+                                "Failed to pull %s because device was not available.",
+                                testCoveragePath),
+                        e);
+            }
+            if (testCoverage == null) {
+                // Log a warning only, since multi-device tests will not have this
+                // file on all devices.
+                CLog.w("Failed to pull test coverage file %s from the device.", testCoveragePath);
+            } else {
+                try {
+                    saveJavaCoverageMeasurement(testCoverage);
+                } finally {
+                    FileUtil.deleteFile(testCoverage);
+                }
+            }
+        }
+
+        File coverageTarGz = null;
+        File untarDir = null;
+        try {
+            // Stream compressed coverage measurements from /data/misc/trace to the
+            // host.
+            coverageTarGz = FileUtil.createTempFile("java_coverage", ".tar.gz");
+            try (OutputStream out = new BufferedOutputStream(new FileOutputStream(coverageTarGz))) {
+                CommandResult result =
+                        device.executeShellV2Command(
+                                COMPRESS_COVERAGE_FILES,
+                                null,
+                                out,
+                                mTimeoutMilli,
+                                TimeUnit.MILLISECONDS,
+                                1);
+                if (!CommandStatus.SUCCESS.equals(result.getStatus())) {
+                    throw new IOException(result.toString());
+                }
+            }
+
+            // Decompress the files and log the measurements.
+            untarDir = TarUtil.extractTarGzipToTemp(coverageTarGz, "java_coverage");
+            for (String coveragePath : FileUtil.findFiles(untarDir, ".*\\.ec")) {
+                saveJavaCoverageMeasurement(new File(coveragePath));
+            }
+        } catch (IOException e) {
+            CLog.e("Failed to stream coverage data from the device");
+            CLog.e(e);
+        } finally {
+            FileUtil.deleteFile(coverageTarGz);
+            FileUtil.recursiveDelete(untarDir);
+
+            // Clean up device coverage files.
+            cleanUpDeviceCoverageFiles(device);
+        }
+    }
+
+    private void collectClangCoverage(ITestDevice device) throws DeviceNotAvailableException {
+        try {
+            logNativeCoverageMeasurement(device, generateNativeMeasurementFileName());
+        } catch (IOException e) {
+            throw new RuntimeException(e);
         }
     }
 
@@ -282,12 +313,22 @@ public final class CodeCoverageCollector extends BaseDeviceMetricCollector
     }
 
     /** Saves Java coverage file data. */
-    private void saveJavaCoverageMeasurement(File coverageFile) throws IOException {
+    private void saveJavaCoverageMeasurement(File coverageFile) {
         if (shouldMergeCoverage()) {
             if (mExecFileLoader == null) {
                 mExecFileLoader = new ExecFileLoader();
             }
-            mExecFileLoader.load(coverageFile);
+            try {
+                mExecFileLoader.load(coverageFile);
+            } catch (Exception e) {
+                CLog.w(
+                        "Failed to load coverage measurement %s. Uploading to AnTS anyway to"
+                                + " guarantee data completeness.",
+                        coverageFile);
+                CLog.w(e);
+                // Log with a unique suffix to ease filtering during analysis and debugging.
+                logJavaCoverageMeasurement(coverageFile, "_incompatible_runtime_coverage");
+            }
         } else {
             logJavaCoverageMeasurement(coverageFile);
         }
@@ -295,13 +336,28 @@ public final class CodeCoverageCollector extends BaseDeviceMetricCollector
 
     /** Logs files as Java coverage measurements. */
     private void logJavaCoverageMeasurement(File coverageFile) {
+        logJavaCoverageMeasurement(coverageFile, "_runtime_coverage");
+    }
+
+    /** Logs files as Java coverage measurements with a custom suffix. */
+    private void logJavaCoverageMeasurement(File coverageFile, String suffix) {
         try (FileInputStreamSource source = new FileInputStreamSource(coverageFile, true)) {
-            testLog(generateJavaMeasurementFileName(coverageFile), LogDataType.COVERAGE, source);
+            testLog(
+                    generateJavaMeasurementFileName(coverageFile, suffix),
+                    LogDataType.COVERAGE,
+                    source);
         }
     }
 
     /** Generate the .ec file prefix in format "$moduleName_MODULE_$runName". */
     private String generateJavaMeasurementFileName(File coverageFile) {
+        return generateJavaMeasurementFileName(coverageFile, "_runtime_coverage");
+    }
+
+    /**
+     * Generate the .ec file prefix in format "$moduleName_MODULE_$runName" with a custom suffix.
+     */
+    private String generateJavaMeasurementFileName(File coverageFile, String suffix) {
         String moduleName = Strings.nullToEmpty(getModuleName());
         if (moduleName.length() > 0) {
             moduleName += "_MODULE_";
@@ -310,7 +366,7 @@ public final class CodeCoverageCollector extends BaseDeviceMetricCollector
                 + getRunName()
                 + "_"
                 + getNameWithoutExtension(coverageFile.getName())
-                + "_runtime_coverage";
+                + suffix;
     }
 
     /** Cleans up .ec files in /data/misc/trace. */
@@ -318,19 +374,76 @@ public final class CodeCoverageCollector extends BaseDeviceMetricCollector
         List<Integer> activePids = getRunningProcessIds(device);
 
         String fileList = device.executeShellCommand(FIND_COVERAGE_FILES);
-        for (String devicePath : Splitter.on('\n').omitEmptyStrings().split(fileList)) {
+        List<String> filesToDelete = new ArrayList<>();
+        List<String> allFiles = Splitter.on('\n').omitEmptyStrings().splitToList(fileList);
+        for (String devicePath : allFiles) {
             if (devicePath.endsWith(".mm.ec")) {
                 // Check if the process was still running. The file will have the format
                 // /data/misc/trace/jacoco-XXXXX.mm.ec where XXXXX is the process id.
                 int start = devicePath.indexOf('-') + 1;
                 int end = devicePath.indexOf('.');
-                int pid = Integer.parseInt(devicePath.substring(start, end));
-                if (!activePids.contains(pid)) {
-                    device.deleteFile(devicePath);
+                try {
+                    int pid = Integer.parseInt(devicePath.substring(start, end));
+                    if (!activePids.contains(pid)) {
+                        filesToDelete.add(devicePath);
+                    }
+                } catch (NumberFormatException e) {
+                    CLog.w("Failed to parse PID from filename %s. Skipping deletion.", devicePath);
                 }
             } else {
-                device.deleteFile(devicePath);
+                filesToDelete.add(devicePath);
             }
+        }
+        deleteCoverageFiles(device, filesToDelete);
+        CLog.d(
+                "Deleted %d coverage files from the device. %d files were not deleted.",
+                filesToDelete.size(),
+                allFiles.size() - filesToDelete.size());
+    }
+
+    /**
+     * Deletes files on the device using 'rm -rf'.
+     *
+     * <p>If the number of files is large, it will split the deletion into multiple commands to
+     * avoid exceeding the maximum argument length (ARG_MAX).
+     */
+    private void deleteCoverageFiles(ITestDevice device, List<String> filesToDelete)
+            throws DeviceNotAvailableException {
+        if (filesToDelete.isEmpty()) {
+            return;
+        }
+
+        long argMax = getArgMaxBytes(device);
+        List<String> currentBatch = new ArrayList<>();
+        long currentBatchLength = 4; // Length of "-rf "
+
+        for (String file : filesToDelete) {
+            // Check if adding this file (plus a space) would exceed argMax.
+            if (currentBatchLength + file.length() + 1 > argMax && !currentBatch.isEmpty()) {
+                device.executeShellCommand("rm -rf " + String.join(" ", currentBatch));
+                currentBatch.clear();
+                currentBatchLength = 4;
+            }
+            currentBatch.add(file);
+            currentBatchLength += file.length() + 1;
+        }
+
+        if (!currentBatch.isEmpty()) {
+            device.executeShellCommand("rm -rf " + String.join(" ", currentBatch));
+        }
+    }
+
+    private long getArgMaxBytes(ITestDevice device) {
+        try {
+            // Remaining bytes for arguments:
+            // ARG_MAX - env_bytes - (num_env_vars * pointer_size) - safety_margin
+            // safety_margin is 4KB, which is the typical memory page size on Android.
+            String cmd =
+                    "echo $(( $(getconf ARG_MAX) - $(env | wc -c) - $(env | wc -l) * 8 - 4096 ))";
+            String result = device.executeShellCommand(cmd);
+            return Long.parseLong(result);
+        } catch (Exception e) {
+            return 120000; // Safe 120KB fallback if command fails
         }
     }
 

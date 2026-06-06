@@ -16,7 +16,7 @@
 
 package com.android.tradefed.targetprep;
 
-import com.android.annotations.VisibleForTesting;
+import com.google.common.annotations.VisibleForTesting;
 import com.android.tradefed.build.IBuildInfo;
 import com.android.tradefed.build.IDeviceBuildInfo;
 import com.android.tradefed.config.GlobalConfiguration;
@@ -121,6 +121,11 @@ public abstract class DeviceFlashPreparer extends BaseTargetPreparer
             name = "skip-bootloader-version-check",
             description = "Allows to ignore bootloader version and force it installed.")
     private boolean mSkipBootloaderVersionCheck = false;
+
+    @Option(
+            name = "skip-trusty-version-check",
+            description = "Allows to ignore Trusty version and force it installed.")
+    private boolean mSkipTrustyVersionCheck = false;
 
     @Option(
             name = "skip-baseband-version-check",
@@ -417,6 +422,7 @@ public abstract class DeviceFlashPreparer extends BaseTargetPreparer
                     mIncrementalImageUtil.setSkipBootloaderVersionCheck(
                             mSkipBootloaderVersionCheck);
                     mIncrementalImageUtil.setSkipBasebandVersionCheck(mSkipBasebandVersionCheck);
+                    mIncrementalImageUtil.setSkipTrustyVersionCheck(mSkipTrustyVersionCheck);
                     if (mAllowIncrementalOnSameBuild) {
                         mIncrementalImageUtil.allowSameBuildFlashing();
                     }
@@ -435,7 +441,7 @@ public abstract class DeviceFlashPreparer extends BaseTargetPreparer
                 flasher.setExtraMetadata(mFlasherMetadata);
                 mFlasher = flasher;
                 if (mIncrementalImageUtil != null
-                        && checkAntiRollback(flasher, device, deviceBuild)) {
+                        && flasher.checkAntiRollback(device, deviceBuild)) {
                     CLog.d("Avoid incremental flashing due to Anti-rollback situation");
                     useIncrementalFlashing = false;
                     mIncrementalImageUtil = null;
@@ -468,6 +474,8 @@ public abstract class DeviceFlashPreparer extends BaseTargetPreparer
                     ((FastbootDeviceFlasher) flasher)
                             .setSkipFastbootFailedMessage(mIgnoreFastbootFailedMessage);
                     ((FastbootDeviceFlasher) flasher).setFlashOptions(mFastbootFlashOptions);
+                    ((FastbootDeviceFlasher) flasher)
+                            .setSkipTrustyVersionCheck(mSkipTrustyVersionCheck);
                     if (reEntry) {
                        // Avoid using incremental during re-entry since it will just wipe
                        ((FastbootDeviceFlasher) flasher)
@@ -641,12 +649,6 @@ public abstract class DeviceFlashPreparer extends BaseTargetPreparer
                             deviceBuild.getBuildBranch(),
                             deviceBuild.getBuildFlavor());
         }
-    }
-
-    protected boolean checkAntiRollback(
-            IDeviceFlasher flasher, ITestDevice device, IDeviceBuildInfo deviceBuild)
-            throws DeviceNotAvailableException {
-        return false;
     }
 
     /**

@@ -22,6 +22,8 @@ import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.invoker.IInvocationContext;
 import com.android.tradefed.invoker.InvocationContext;
 import com.android.tradefed.invoker.TestInformation;
+import com.android.tradefed.util.CommandResult;
+import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.FileUtil;
 
 import org.junit.After;
@@ -48,6 +50,14 @@ public class PtsBotTestTest {
     public void setup() throws Exception {
         mSpyTest = Mockito.spy(new PtsBotTest());
         mMockDevice = Mockito.mock(ITestDevice.class);
+
+        // Default stub for shell commands to avoid NPE in logging
+        CommandResult defaultResult = new CommandResult(CommandStatus.SUCCESS);
+        defaultResult.setStdout("");
+        defaultResult.setExitCode(0);
+        Mockito.when(mMockDevice.executeShellV2Command(Mockito.anyString()))
+                .thenReturn(defaultResult);
+
         IInvocationContext context = new InvocationContext();
         context.addAllocatedDevice("device", mMockDevice);
         mPandoraTestDir = FileUtil.createTempDir("pandora_tests");
@@ -117,5 +127,74 @@ public class PtsBotTestTest {
         mSpyTest.initSystemPropertiesConfig(mConfigFile);
 
         assertThat(mSpyTest.getSyspropConfiguration().system_properties).isEmpty();
+    }
+
+    @Test
+    public void testGetInstanceOffset_fromSerialNo_default() throws Exception {
+        CommandResult serialResult = new CommandResult(CommandStatus.SUCCESS);
+        serialResult.setStdout("CUTTLEFISHCVD01\n");
+        serialResult.setExitCode(0);
+        Mockito.when(mMockDevice.executeShellV2Command("getprop ro.serialno"))
+                .thenReturn(serialResult);
+
+        int offset = mSpyTest.getInstanceOffset(mMockDevice);
+        assertThat(offset).isEqualTo(0);
+    }
+
+    @Test
+    public void testGetInstanceOffset_fromSerialNo_secondInstance() throws Exception {
+        CommandResult serialResult = new CommandResult(CommandStatus.SUCCESS);
+        serialResult.setStdout("CUTTLEFISHCVD02\n");
+        serialResult.setExitCode(0);
+        Mockito.when(mMockDevice.executeShellV2Command("getprop ro.serialno"))
+                .thenReturn(serialResult);
+
+        int offset = mSpyTest.getInstanceOffset(mMockDevice);
+        assertThat(offset).isEqualTo(1);
+    }
+
+    @Test
+    public void testGetInstanceOffset_fromBootSerialNo() throws Exception {
+        CommandResult serialResult = new CommandResult(CommandStatus.SUCCESS);
+        serialResult.setStdout("");
+        serialResult.setExitCode(0);
+        Mockito.when(mMockDevice.executeShellV2Command("getprop ro.serialno"))
+                .thenReturn(serialResult);
+
+        CommandResult bootSerialResult = new CommandResult(CommandStatus.SUCCESS);
+        bootSerialResult.setStdout("CUTTLEFISHCVD03\n");
+        bootSerialResult.setExitCode(0);
+        Mockito.when(mMockDevice.executeShellV2Command("getprop ro.boot.serialno"))
+                .thenReturn(bootSerialResult);
+
+        int offset = mSpyTest.getInstanceOffset(mMockDevice);
+        assertThat(offset).isEqualTo(2);
+    }
+
+    @Test
+    public void testGetInstanceOffset_invalidSerial_defaultTo0() throws Exception {
+        // Serial is invalid
+        CommandResult serialResult = new CommandResult(CommandStatus.SUCCESS);
+        serialResult.setStdout("invalid_serial\n");
+        serialResult.setExitCode(0);
+        Mockito.when(mMockDevice.executeShellV2Command("getprop ro.serialno"))
+                .thenReturn(serialResult);
+        Mockito.when(mMockDevice.executeShellV2Command("getprop ro.boot.serialno"))
+                .thenReturn(serialResult);
+
+        int offset = mSpyTest.getInstanceOffset(mMockDevice);
+        assertThat(offset).isEqualTo(0);
+    }
+
+    @Test
+    public void testGetInstanceOffset_allEmpty_defaultTo0() throws Exception {
+        CommandResult emptyResult = new CommandResult(CommandStatus.SUCCESS);
+        emptyResult.setStdout("");
+        emptyResult.setExitCode(0);
+        Mockito.when(mMockDevice.executeShellV2Command(Mockito.anyString()))
+                .thenReturn(emptyResult);
+
+        int offset = mSpyTest.getInstanceOffset(mMockDevice);
+        assertThat(offset).isEqualTo(0);
     }
 }

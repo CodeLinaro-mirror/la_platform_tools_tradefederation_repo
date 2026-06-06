@@ -18,7 +18,7 @@ package com.android.ddmlib;
 
 import com.android.annotations.NonNull;
 
-import com.google.common.base.Charsets;
+import java.nio.charset.StandardCharsets;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -57,7 +57,7 @@ public abstract class MultiLineReceiver implements IShellOutputReceiver {
     @Override
     public final void addOutput(byte[] data, int offset, int length) {
         if (!isCancelled()) {
-            String s = new String(data, offset, length, Charsets.UTF_8);
+            String s = new String(data, offset, length, StandardCharsets.UTF_8);
 
             // ok we've got a string
             // if we had an unfinished line we add it.

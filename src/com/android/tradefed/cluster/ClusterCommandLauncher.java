@@ -16,7 +16,7 @@
 
 package com.android.tradefed.cluster;
 
-import com.android.annotations.VisibleForTesting;
+import com.google.common.annotations.VisibleForTesting;
 import com.android.helper.aoa.UsbDevice;
 import com.android.helper.aoa.UsbHelper;
 import com.android.tradefed.config.GlobalConfiguration;

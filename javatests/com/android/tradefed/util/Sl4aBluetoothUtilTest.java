@@ -31,7 +31,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.mockito.MockitoAnnotations.initMocks;
+import org.mockito.MockitoAnnotations;
 
 import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.ITestDevice;
@@ -87,7 +87,7 @@ public class Sl4aBluetoothUtilTest {
 
     @Before
     public void setup() {
-        initMocks(this);
+        MockitoAnnotations.openMocks(this);
         when(mPrimary.getSerialNumber()).thenReturn("serial1");
         when(mSecondary.getSerialNumber()).thenReturn("serial2");
         when(mPrimaryClient.getEventDispatcher()).thenReturn(mEventDispatcher);

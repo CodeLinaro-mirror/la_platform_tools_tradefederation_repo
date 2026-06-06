@@ -442,6 +442,12 @@ public class TestDeviceOptions {
                             + " tests against an oxygenation device.")
     private boolean mUseOxygenationDevice = false;
 
+    @Option(
+            name = "create-with-ho",
+            description =
+                    "Indicates whether create the instance via the Host Orchestrator REST API")
+    private boolean mCreateWithHO = false;
+
     @Option(name = "force-evaluate-connection")
     private boolean mForceEvaluateDeviceConnection = false;
 
@@ -1082,9 +1088,21 @@ public class TestDeviceOptions {
         return mUseOxygenationDevice;
     }
 
+    public boolean getCreateWithHO() {
+        return mCreateWithHO;
+    }
+
     /** Helper to return true if the device is launched by cvd, false otherwise. */
     public boolean useCvdCF() {
         if (mUseOxygenationDevice || getExtraOxygenArgs().containsKey("use_cvd")) {
+            return true;
+        }
+        return false;
+    }
+
+    /** Helper to return true if the device is managed by HO API, false otherwise. */
+    public boolean useHO() {
+        if (useCvdCF() || getCreateWithHO()) {
             return true;
         }
         return false;

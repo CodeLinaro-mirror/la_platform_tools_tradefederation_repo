@@ -90,6 +90,10 @@ public class FilePullerLogCollector extends FilePullerDeviceMetricCollector {
             return LogDataType.JSON;
         } else if (".bmp".equals(ext)) {
             return LogDataType.BMP;
+        } else if (".data".equals(ext)) {
+            return LogDataType.DATA;
+        } else if (".wav".equals(ext)) {
+            return LogDataType.WAV;
         }
         return LogDataType.TEXT;
     }

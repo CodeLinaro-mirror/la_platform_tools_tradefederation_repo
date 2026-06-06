@@ -361,6 +361,15 @@ public class ITestSuiteTest {
         }
     }
 
+    public static class FailureDetectorCollector extends BaseDeviceMetricCollector {
+        public static boolean detectedFailure = false;
+
+        @Override
+        public void setModuleContainsFailure() {
+            detectedFailure = true;
+        }
+    }
+
     /** Helper to get test modules to be ran. */
     private List<ModuleDefinition> getRunModules(
             LinkedHashMap<String, IConfiguration> testConfigs) {
@@ -619,6 +628,88 @@ public class ITestSuiteTest {
         FailureDescription failure = capture.getValue();
         assertEquals(
                 TestErrorIdentifier.MODULE_CHANGED_SYSTEM_STATUS, failure.getErrorIdentifier());
+    }
+
+    @Test
+    public void testRun_failedSystemChecker_skipLogcat_true() throws Exception {
+        FailureDetectorCollector.detectedFailure = false;
+        FailureDetectorCollector testCollector = new FailureDetectorCollector();
+
+        mTestSuite =
+                new TestSuiteImpl(1, mMockPreparer) {
+                    @Override
+                    protected List<IMetricCollector> populateDefaultLogCollectors() {
+                        List<IMetricCollector> collectors = new ArrayList<>();
+                        collectors.add(testCollector);
+                        return collectors;
+                    }
+                };
+        mTestSuite.setDevice(mMockDevice);
+        mTestSuite.setBuild(mMockBuildInfo);
+        mTestSuite.setConfiguration(mStubMainConfiguration);
+        mTestSuite.setInvocationContext(mContext);
+
+        OptionSetter setter = new OptionSetter(mTestSuite);
+        setter.setOptionValue("report-system-checkers", "true");
+        setter.setOptionValue("skip-logcat-on-checker-failure", "true");
+        setter.setOptionValue("enable-default-logs", "true");
+
+        List<ISystemStatusChecker> sysChecker = new ArrayList<ISystemStatusChecker>();
+        sysChecker.add(mMockSysChecker);
+        mTestSuite.setSystemStatusChecker(sysChecker);
+        when(mMockSysChecker.preExecutionCheck(Mockito.eq(mMockDevice)))
+                .thenReturn(new StatusCheckerResult(CheckStatus.SUCCESS));
+
+        StatusCheckerResult result = new StatusCheckerResult(CheckStatus.FAILED);
+        result.setErrorMessage("some failures.");
+        when(mMockSysChecker.postExecutionCheck(Mockito.eq(mMockDevice))).thenReturn(result);
+
+        expectTestRun(mMockListener);
+
+        mTestSuite.run(mTestInfo, mMockListener);
+
+        assertFalse(FailureDetectorCollector.detectedFailure);
+    }
+
+    @Test
+    public void testRun_failedSystemChecker_skipLogcat_false() throws Exception {
+        FailureDetectorCollector.detectedFailure = false;
+        FailureDetectorCollector testCollector = new FailureDetectorCollector();
+
+        mTestSuite =
+                new TestSuiteImpl(1, mMockPreparer) {
+                    @Override
+                    protected List<IMetricCollector> populateDefaultLogCollectors() {
+                        List<IMetricCollector> collectors = new ArrayList<>();
+                        collectors.add(testCollector);
+                        return collectors;
+                    }
+                };
+        mTestSuite.setDevice(mMockDevice);
+        mTestSuite.setBuild(mMockBuildInfo);
+        mTestSuite.setConfiguration(mStubMainConfiguration);
+        mTestSuite.setInvocationContext(mContext);
+
+        OptionSetter setter = new OptionSetter(mTestSuite);
+        setter.setOptionValue("report-system-checkers", "true");
+        setter.setOptionValue("skip-logcat-on-checker-failure", "false");
+        setter.setOptionValue("enable-default-logs", "true");
+
+        List<ISystemStatusChecker> sysChecker = new ArrayList<ISystemStatusChecker>();
+        sysChecker.add(mMockSysChecker);
+        mTestSuite.setSystemStatusChecker(sysChecker);
+        when(mMockSysChecker.preExecutionCheck(Mockito.eq(mMockDevice)))
+                .thenReturn(new StatusCheckerResult(CheckStatus.SUCCESS));
+
+        StatusCheckerResult result = new StatusCheckerResult(CheckStatus.FAILED);
+        result.setErrorMessage("some failures.");
+        when(mMockSysChecker.postExecutionCheck(Mockito.eq(mMockDevice))).thenReturn(result);
+
+        expectTestRun(mMockListener);
+
+        mTestSuite.run(mTestInfo, mMockListener);
+
+        assertTrue(FailureDetectorCollector.detectedFailure);
     }
 
     /**

@@ -24,6 +24,8 @@ import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.avd.OxygenClient.LHPTunnelMode;
 
+import com.google.android_cuttlefish.base.cvd.cuttlefish.host.commands.cvd.cli.parser.CvdConfig.EnvironmentSpecification;
+
 import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
@@ -237,14 +239,7 @@ public class HostOrchestratorUtilTest {
                         Mockito.anyLong(),
                         Mockito.eq((OutputStream) null),
                         Mockito.eq((OutputStream) null),
-                        Mockito.eq("curl"),
-                        Mockito.eq("-0"),
-                        Mockito.eq("-v"),
-                        Mockito.eq("-X"),
-                        Mockito.eq("GET"),
-                        Mockito.eq("http://127.0.0.1:1111/cvdbugreports/fakeuuid-215c1602-db24"),
-                        Mockito.eq("--output"),
-                        Mockito.any());
+                        (String[]) Mockito.any());
         mHOUtil.pullCvdHostLogs();
         Mockito.verify(mMockRunUtil, times(1))
                 .runTimedCmd(
@@ -252,6 +247,7 @@ public class HostOrchestratorUtilTest {
                         Mockito.eq((OutputStream) null),
                         Mockito.eq((OutputStream) null),
                         Mockito.eq("curl"),
+                        Mockito.eq("-k"),
                         Mockito.eq("-0"),
                         Mockito.eq("-v"),
                         Mockito.eq("-X"),
@@ -417,17 +413,49 @@ public class HostOrchestratorUtilTest {
                         Mockito.anyLong(),
                         Mockito.eq((OutputStream) null),
                         Mockito.eq((OutputStream) null),
-                        Mockito.eq("curl"),
-                        Mockito.eq("-0"),
-                        Mockito.eq("-v"),
-                        Mockito.eq("-X"),
-                        Mockito.eq("GET"),
-                        Mockito.eq("http://127.0.0.1:1111/cvdbugreports/fakeuuid-215c1602-db24"),
-                        Mockito.eq("--output"),
-                        Mockito.any());
+                        (String[]) Mockito.any());
         Assert.assertNull(mHOUtil.pullCvdHostLogs());
     }
 
+    @Test
+    public void testCreateCvd() throws Exception {
+        Mockito.doReturn(1111).when(mMockClient).createServerSocket();
+        Mockito.doReturn(true).when(mMockProcess).isAlive();
+        Mockito.doReturn(mMockProcess)
+                .when(mMockClient)
+                .createTunnelViaLHP(
+                        Mockito.eq(LHPTunnelMode.CURL),
+                        Mockito.eq("1111"),
+                        Mockito.eq(INSTANCE_NAME),
+                        Mockito.eq(HOST),
+                        Mockito.eq(TARGET_REGION),
+                        Mockito.eq(ACCOUNTING_USER),
+                        Mockito.eq(OXYGENATION_DEVICE_ID),
+                        Mockito.eq(mExtraOxygenArgs),
+                        Mockito.any());
+        mHOUtil =
+                new HostOrchestratorUtil(
+                        true,
+                        mExtraOxygenArgs,
+                        INSTANCE_NAME,
+                        HOST,
+                        OXYGENATION_DEVICE_ID,
+                        TARGET_REGION,
+                        ACCOUNTING_USER,
+                        mMockClient,
+                        mMockHttpClient) {
+                    @Override
+                    protected IRunUtil getRunUtil() {
+                        return mMockRunUtil;
+                    }
+                };
+        Mockito.when(mMockHttpClient.send(Mockito.any()))
+                .thenReturn(
+                        mockHttpResponse(200, OPERATION_RES),
+                        mockHttpResponse(200, OPERATION_DONE_RES));
+        EnvironmentSpecification specs = EnvironmentSpecification.newBuilder().build();
+        Assert.assertEquals(CommandStatus.SUCCESS, mHOUtil.createCvd(specs, null).getStatus());
+    }
 
     @Test
     public void testPowerwashGce() throws Exception {
@@ -825,6 +853,7 @@ public class HostOrchestratorUtilTest {
                         return mMockRunUtil;
                     }
                 };
+        mHOUtil.setWaitForOperationMs(1);
         Mockito.when(mMockHttpClient.send(Mockito.any()))
                 .thenReturn(mockHttpResponse(500, "server error"));
         Assert.assertFalse(mHOUtil.deviceBootCompleted(10));

@@ -50,7 +50,7 @@ public class PerfettoFilePullerCollectorTest {
 
     @Before
     public void setUp() throws Exception {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         IInvocationContext context = new InvocationContext();
         doReturn(TestDeviceState.ONLINE).when(mMockDevice).getDeviceState();

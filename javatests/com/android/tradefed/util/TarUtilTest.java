@@ -24,20 +24,25 @@ import static org.mockito.Mockito.verify;
 import com.android.tradefed.log.ITestLogger;
 import com.android.tradefed.result.LogDataType;
 
-import org.junit.runner.RunWith;
-import org.junit.runners.JUnit4;
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
+import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
 import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.junit.runners.JUnit4;
 
 import java.io.File;
 import java.io.FileNotFoundException;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
+import java.nio.file.attribute.PosixFilePermission;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 
 /** Test class for {@link TarUtil}. */
 @RunWith(JUnit4.class)
@@ -264,6 +269,44 @@ public class TarUtilTest {
             fail("Should have thrown an exception.");
         } catch (FileNotFoundException expected) {
             // expected
+        }
+    }
+
+    /** Test that {@link TarUtil#unTar(File, File)} preserves file permissions. */
+    @Test
+    public void testUnTar_preservePermissions() throws Exception {
+        File srcFile = FileUtil.createTempFile("src_file", ".txt", mWorkDir);
+        File tarFile = FileUtil.createTempFile("test_perms", ".tar", mWorkDir);
+        File extractDir = FileUtil.createTempDir("extract_dir", mWorkDir);
+
+        try {
+            FileUtil.writeToFile("test content", srcFile);
+
+            // Create tar with specific permissions
+            try (TarArchiveOutputStream tos =
+                    new TarArchiveOutputStream(new FileOutputStream(tarFile))) {
+                TarArchiveEntry entry = new TarArchiveEntry(srcFile, "extracted_file.txt");
+                // Set mode to 0755 (rwxr-xr-x)
+                entry.setMode(0755);
+                tos.putArchiveEntry(entry);
+                Files.copy(srcFile.toPath(), tos);
+                tos.closeArchiveEntry();
+            }
+
+            // Untar
+            List<File> extractedFiles = TarUtil.unTar(tarFile, extractDir);
+            assertEquals(1, extractedFiles.size());
+            File extractedFile = extractedFiles.get(0);
+
+            // Verify permissions
+            Set<PosixFilePermission> perms = Files.getPosixFilePermissions(extractedFile.toPath());
+            assertTrue(perms.contains(PosixFilePermission.OWNER_EXECUTE));
+            assertTrue(perms.contains(PosixFilePermission.GROUP_EXECUTE));
+            assertTrue(perms.contains(PosixFilePermission.OTHERS_EXECUTE));
+        } finally {
+            FileUtil.deleteFile(srcFile);
+            FileUtil.deleteFile(tarFile);
+            FileUtil.recursiveDelete(extractDir);
         }
     }
 }

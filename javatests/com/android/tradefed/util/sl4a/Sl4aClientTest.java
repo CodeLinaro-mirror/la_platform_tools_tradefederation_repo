@@ -50,7 +50,7 @@ public class Sl4aClientTest {
 
     @Before
     public void setUp() throws IOException {
-        MockitoAnnotations.initMocks(this);
+        MockitoAnnotations.openMocks(this);
 
         mDeviceServer = new FakeSocketServerHelper();
         mClient =
