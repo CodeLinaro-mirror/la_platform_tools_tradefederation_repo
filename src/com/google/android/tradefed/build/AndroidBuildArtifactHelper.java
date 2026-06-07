@@ -24,6 +24,7 @@ import com.android.tradefed.invoker.logger.InvocationMetricLogger;
 import com.android.tradefed.invoker.logger.InvocationMetricLogger.InvocationMetricKey;
 import com.android.tradefed.invoker.tracing.CloseableTraceScope;
 import com.android.tradefed.log.LogUtil.CLog;
+import com.android.tradefed.result.error.ErrorIdentifier;
 import com.android.tradefed.result.error.InfraErrorIdentifier;
 import com.android.tradefed.util.ArrayUtil;
 import com.android.tradefed.util.IRunUtil;
@@ -85,7 +86,7 @@ public class AndroidBuildArtifactHelper implements AutoCloseable {
 
     // A set of platforms that do not need the OS appended to their build flavor.
     private static final ImmutableSet<String> STANDARD_PLATFORMS =
-        ImmutableSet.of(PLATFORM_LINUX, PLATFORM_MAC, PLATFORM_MAC_ARM64);
+            ImmutableSet.of(PLATFORM_LINUX, PLATFORM_MAC, PLATFORM_MAC_ARM64);
 
     private static final long PAGE_SIZE = 100;
     private Androidbuildinternal mClient;
@@ -136,9 +137,7 @@ public class AndroidBuildArtifactHelper implements AutoCloseable {
             }
         } catch (GeneralSecurityException | IOException e) {
             throw new BuildRetrievalError(
-                    "Unable to initialize build API client",
-                    e,
-                    InfraErrorIdentifier.ARTIFACT_DOWNLOAD_ERROR);
+                    "Unable to initialize build API client", e, mapException(e));
         }
         mStrictMode = strictMode;
         mThrowOnQueryFailure = throwOnQueryFailure;
@@ -205,7 +204,8 @@ public class AndroidBuildArtifactHelper implements AutoCloseable {
      * <p>Note that branch parameter here is optional: it's for the purpose of backwards
      * compatibility against old launch control query format. The actual querying is done by build
      * id and flavor, and if a branch param is provided but conflicts with the actual branch of
-     * build, a <code>null</code> response will be returned instead even if a build can be found.
+     * build, a <code>null
+     * </code> response will be returned instead even if a build can be found.
      *
      * @param branch
      * @param buildId
@@ -488,14 +488,10 @@ public class AndroidBuildArtifactHelper implements AutoCloseable {
                         continue;
                     }
                     throw new BuildRetrievalError(
-                            "Failed to list V4 artifacts",
-                            e,
-                            InfraErrorIdentifier.ARTIFACT_DOWNLOAD_ERROR);
+                            "Failed to list V4 artifacts", e, mapApiException(e));
                 } catch (Exception e) {
                     throw new BuildRetrievalError(
-                            "Failed to list V4 artifacts",
-                            e,
-                            InfraErrorIdentifier.ARTIFACT_DOWNLOAD_ERROR);
+                            "Failed to list V4 artifacts", e, mapException(e));
                 } finally {
                     InvocationMetricLogger.addInvocationPairMetrics(
                             InvocationMetricKey.AB_LIST_API_TIME_PAIR,
@@ -549,7 +545,7 @@ public class AndroidBuildArtifactHelper implements AutoCloseable {
                                             + "and build-id '%s'",
                                     target, buildId),
                             ioe,
-                            InfraErrorIdentifier.ARTIFACT_DOWNLOAD_ERROR);
+                            mapException(ioe));
                 }
             } finally {
                 InvocationMetricLogger.addInvocationPairMetrics(
@@ -603,14 +599,10 @@ public class AndroidBuildArtifactHelper implements AutoCloseable {
                         continue;
                     }
                     throw new BuildRetrievalError(
-                            "Failed to query V4 build service",
-                            e,
-                            InfraErrorIdentifier.ARTIFACT_DOWNLOAD_ERROR);
+                            "Failed to query V4 build service", e, mapApiException(e));
                 } catch (Exception e) {
                     throw new BuildRetrievalError(
-                            "Failed to query V4 build service",
-                            e,
-                            InfraErrorIdentifier.ARTIFACT_DOWNLOAD_ERROR);
+                            "Failed to query V4 build service", e, mapException(e));
                 }
             }
         }
@@ -669,9 +661,7 @@ public class AndroidBuildArtifactHelper implements AutoCloseable {
                     escalatingSleep(attempts);
                 } else {
                     throw new BuildRetrievalError(
-                            "Failed to query buildartifact.list",
-                            ioe,
-                            InfraErrorIdentifier.ARTIFACT_DOWNLOAD_ERROR);
+                            "Failed to query buildartifact.list", ioe, mapException(ioe));
                 }
             }
         }
@@ -704,13 +694,13 @@ public class AndroidBuildArtifactHelper implements AutoCloseable {
                         throw new BuildRetrievalError(
                                 "Failed to get V4 build",
                                 e,
-                                InfraErrorIdentifier.ARTIFACT_DOWNLOAD_ERROR,
+                                mapApiException(e),
                                 createErrorBuild(branch, buildId, buildFlavor));
                     } catch (Exception e) {
                         throw new BuildRetrievalError(
                                 "Failed to get V4 build",
                                 e,
-                                InfraErrorIdentifier.ARTIFACT_DOWNLOAD_ERROR,
+                                mapException(e),
                                 createErrorBuild(branch, buildId, buildFlavor));
                     }
                 }
@@ -736,7 +726,7 @@ public class AndroidBuildArtifactHelper implements AutoCloseable {
                                             "%s. request headers: %s",
                                             ioe.getMessage(), requestHeaders),
                                     ioe,
-                                    InfraErrorIdentifier.ARTIFACT_DOWNLOAD_ERROR,
+                                    mapException(ioe),
                                     createErrorBuild(branch, buildId, buildFlavor));
                 }
                 InvocationMetricLogger.addInvocationMetrics(
@@ -769,6 +759,37 @@ public class AndroidBuildArtifactHelper implements AutoCloseable {
                 || StatusCode.Code.DEADLINE_EXCEEDED.equals(code)
                 || StatusCode.Code.INTERNAL.equals(code)
                 || StatusCode.Code.RESOURCE_EXHAUSTED.equals(code);
+    }
+
+    static InfraErrorIdentifier mapApiException(ApiException e) {
+        if (StatusCode.Code.RESOURCE_EXHAUSTED.equals(e.getStatusCode().getCode())) {
+            return InfraErrorIdentifier.BUILD_API_RESOURCE_EXHAUSTED;
+        }
+        return InfraErrorIdentifier.ARTIFACT_DOWNLOAD_ERROR;
+    }
+
+    /** Map a {@link Throwable} to a granular {@link ErrorIdentifier}. */
+    public static ErrorIdentifier mapException(Throwable e) {
+        if (e instanceof BuildRetrievalError) {
+            return ((BuildRetrievalError) e).getErrorId();
+        }
+        if (e instanceof ApiException) {
+            return mapApiException((ApiException) e);
+        }
+        if (e.getMessage() != null && e.getMessage().contains("No space left on device")) {
+            return InfraErrorIdentifier.NO_DISK_SPACE;
+        }
+        // Check for common HTTP errors
+        if (e instanceof HttpResponseException) {
+            HttpResponseException httpException = (HttpResponseException) e;
+            if (httpException.getStatusCode() == 429) {
+                return InfraErrorIdentifier.BUILD_API_RESOURCE_EXHAUSTED;
+            }
+        }
+        if (e.getCause() != null && e.getCause() != e) {
+            return mapException(e.getCause());
+        }
+        return InfraErrorIdentifier.ARTIFACT_DOWNLOAD_ERROR;
     }
 
     /**
@@ -814,10 +835,11 @@ public class AndroidBuildArtifactHelper implements AutoCloseable {
     }
 
     /**
-    * The original purpose of this was to support targets with a "fastboot" suffix. This logic is no
-    * longer considered relevant and may be removed in the future to avoid confusion. We keep this
-    * method for now to avoid adding an unexpected suffix to the build flavor. See (b/448820244)
-    */
+     * The original purpose of this was to support targets with a "fastboot" suffix. This logic is
+     * no longer considered relevant and may be removed in the future to avoid confusion. We keep
+     * this method for now to avoid adding an unexpected suffix to the build flavor. See
+     * (b/448820244)
+     */
     protected static String getBuildFlavor(String buildFlavor, String os) {
         if (os == null || STANDARD_PLATFORMS.contains(os)) {
             return buildFlavor;

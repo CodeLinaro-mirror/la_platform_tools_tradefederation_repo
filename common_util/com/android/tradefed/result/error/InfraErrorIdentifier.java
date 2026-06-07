@@ -63,6 +63,7 @@ public enum InfraErrorIdentifier implements ErrorIdentifier {
     ANDROID_PARTNER_SERVER_ERROR(500_505, FailureStatus.DEPENDENCY_ISSUE),
     ARTIFACT_INVALID(500_506, FailureStatus.DEPENDENCY_ISSUE),
     SANDBOX_SETUP_ERROR(500_507, FailureStatus.INFRA_FAILURE),
+    BUILD_API_RESOURCE_EXHAUSTED(500_508, FailureStatus.INFRA_FAILURE),
 
     // 501_001 - 501_500: environment issues: For example: lab wifi
     WIFI_FAILED_CONNECT(501_001, FailureStatus.DEPENDENCY_ISSUE),

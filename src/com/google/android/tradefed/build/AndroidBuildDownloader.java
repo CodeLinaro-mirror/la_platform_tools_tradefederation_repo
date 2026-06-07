@@ -154,7 +154,7 @@ public class AndroidBuildDownloader implements IFileDownloader, AutoCloseable {
         final String remoteFile = attribs.get(LCUtil.FILENAME);
         // Retry getting metadata in of flaky network
         int retry = 3;
-        IOException exception = null;
+        Exception exception = null;
         do {
             try {
                 return getBuildFetcher()
@@ -167,8 +167,8 @@ public class AndroidBuildDownloader implements IFileDownloader, AutoCloseable {
                 throw new BuildRetrievalError(
                         String.format("Failed to get metadata of '%s'", remoteFilePath),
                         e,
-                        InfraErrorIdentifier.ARTIFACT_DOWNLOAD_ERROR);
-            } catch (IOException e) {
+                        AndroidBuildArtifactHelper.mapException(e));
+            } catch (Exception e) {
                 exception = e;
             }
             retry--;
@@ -179,7 +179,7 @@ public class AndroidBuildDownloader implements IFileDownloader, AutoCloseable {
         throw new BuildRetrievalError(
                 String.format("Failed to get metadata of '%s'", remoteFilePath),
                 exception,
-                InfraErrorIdentifier.ARTIFACT_DOWNLOAD_ERROR);
+                AndroidBuildArtifactHelper.mapException(exception));
     }
 
     @Override
@@ -411,12 +411,15 @@ public class AndroidBuildDownloader implements IFileDownloader, AutoCloseable {
             }
         } catch (BuildRetrievalError e) {
             throw e;
-        } catch (GeneralSecurityException | IOException e) {
-            String msg = String.format("Failed to download %s%s", resourceId, partialInfo);
+        } catch (Exception e) {
+            String msg =
+                    String.format(
+                            "Failed to download %s %s %s to %s",
+                            target, buildId, resourceId, destFile.getAbsolutePath());
             CLog.e(msg);
             CLog.e(e);
             destFile.delete();
-            throw new BuildRetrievalError(msg, e, InfraErrorIdentifier.ARTIFACT_DOWNLOAD_ERROR);
+            throw new BuildRetrievalError(msg, e, AndroidBuildArtifactHelper.mapException(e));
         }
     }
 

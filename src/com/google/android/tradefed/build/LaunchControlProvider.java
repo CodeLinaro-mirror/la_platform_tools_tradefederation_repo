@@ -775,7 +775,7 @@ public class LaunchControlProvider
                                 throw new BuildRetrievalError(
                                         "Failed to get android-info.txt",
                                         e,
-                                        InfraErrorIdentifier.ARTIFACT_DOWNLOAD_ERROR);
+                                        AndroidBuildArtifactHelper.mapException(e));
                             } finally {
                                 FileUtil.deleteFile(androidInfo);
                             }
@@ -787,7 +787,7 @@ public class LaunchControlProvider
                             throw new BuildRetrievalError(
                                     "Failed to get image info from android-info.txt",
                                     e,
-                                    InfraErrorIdentifier.ARTIFACT_DOWNLOAD_ERROR);
+                                    AndroidBuildArtifactHelper.mapException(e));
                         }
                     }
                     deviceImageFlavor = extFile.getBuildTarget();
@@ -1292,18 +1292,18 @@ public class LaunchControlProvider
         } catch (IOException e) {
             CLog.i("IOException %s when contacting launch control", e.getMessage());
             throw new BuildRetrievalError(
-                    "Failed to query build", e, InfraErrorIdentifier.ARTIFACT_DOWNLOAD_ERROR);
+                    "Failed to query build", e, AndroidBuildArtifactHelper.mapException(e));
         } catch (DataSizeException e) {
             CLog.i("Unexpected oversized response when contacting launch control");
             throw new BuildRetrievalError(
-                    "Failed to query build", e, InfraErrorIdentifier.ARTIFACT_DOWNLOAD_ERROR);
+                    "Failed to query build", e, AndroidBuildArtifactHelper.mapException(e));
         } catch (InvalidResponseException e) {
             CLog.i("Invalid response when contacting launch control");
             throw new BuildRetrievalError(
-                    "Failed to query build", e, InfraErrorIdentifier.ARTIFACT_DOWNLOAD_ERROR);
+                    "Failed to query build", e, AndroidBuildArtifactHelper.mapException(e));
         } catch (RuntimeException e) {
             throw new BuildRetrievalError(
-                    "Failed to query build", e, InfraErrorIdentifier.ARTIFACT_DOWNLOAD_ERROR);
+                    "Failed to query build", e, AndroidBuildArtifactHelper.mapException(e));
         }
     }
 
