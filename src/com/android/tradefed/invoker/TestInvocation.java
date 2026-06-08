@@ -125,6 +125,8 @@ import com.android.tradefed.util.RunInterruptedException;
 import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.SystemUtil;
 import com.android.tradefed.util.TimeUtil;
+import com.android.tradefed.util.UniqueMultiMap;
+import com.android.tradefed.util.VersionParser;
 import com.android.tradefed.util.executor.ParallelDeviceExecutor;
 
 import com.google.common.annotations.VisibleForTesting;
@@ -1346,6 +1348,7 @@ public class TestInvocation implements ITestInvocation {
             }
         }
         IInvocationExecution invocationPath = createInvocationExec(mode);
+        checkTfVersion(config, context, listener);
 
         boolean sharding = false;
         try {
@@ -2375,5 +2378,58 @@ public class TestInvocation implements ITestInvocation {
         }
 
         return false;
+    }
+
+    /**
+     * Check if the current TF version matches the required one.
+     *
+     * @param config The {@link IConfiguration} of the invocation.
+     * @param context The {@link IInvocationContext} of the invocation.
+     * @param listener The {@link ITestInvocationListener} of the invocation.
+     */
+    private void checkTfVersion(
+            IConfiguration config, IInvocationContext context, ITestInvocationListener listener) {
+        List<String> requiredVersions =
+                config.getCommandOptions().getInvocationData().get("required-tf-version");
+        if (requiredVersions != null && !requiredVersions.isEmpty()) {
+            String requiredVersion = requiredVersions.get(0);
+            String currentVersion = getCurrentTfVersion();
+            if (!requiredVersion.equals(currentVersion)) {
+                HarnessRuntimeException e =
+                        new HarnessRuntimeException(
+                                String.format(
+                                        "Tradefed version mismatch. Required: %s, current: %s",
+                                        requiredVersion, currentVersion),
+                                InfraErrorIdentifier.TRADEFED_VERSION_MISMATCH);
+                setExitCode(ExitCode.CONFIG_EXCEPTION, e);
+                if (context.getBuildInfos().isEmpty()) {
+                    IBuildInfo info = backFillBuildInfoForReporting(config.getCommandLine());
+                    context.addDeviceBuildInfo(context.getDeviceConfigNames().get(0), info);
+                }
+                // Copy invocation data (like work_unit_id) to the context if missing.
+                // For sandboxed runs, this copy is normally skipped in the parent process,
+                // but we need it here for early reporting.
+                UniqueMultiMap<String, String> invocationData =
+                        config.getCommandOptions().getInvocationData();
+                for (String key : invocationData.keySet()) {
+                    if (!context.getAttributes().containsKey(key)) {
+                        for (String value : invocationData.get(key)) {
+                            context.addInvocationAttribute(key, value);
+                        }
+                    }
+                }
+                startInvocation(config, context, listener);
+                reportFailure(createFailureFromException(e, FailureStatus.INFRA_FAILURE), listener);
+                reportHostLog(listener, config);
+                reportInvocationEnded(config, context, listener, 0L);
+                throw e;
+            }
+        }
+    }
+
+    /** Returns the current Tradefed version. */
+    @VisibleForTesting
+    protected String getCurrentTfVersion() {
+        return VersionParser.fetchVersion();
     }
 }
