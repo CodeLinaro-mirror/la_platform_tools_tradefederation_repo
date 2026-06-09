@@ -249,7 +249,10 @@ public final class HostUtils {
                 return Arrays.asList(classObj.getDeclaredMethods()).stream()
                         .anyMatch(
                                 m -> {
-                                    return m.getName().startsWith("test")
+                                    int modifiers = m.getModifiers();
+                                    return Modifier.isPublic(modifiers)
+                                            && !Modifier.isStatic(modifiers)
+                                            && m.getName().startsWith("test")
                                             && Arrays.asList(m.getAnnotations()).stream()
                                                     .map(anno -> anno.toString())
                                                     .noneMatch(s -> s.contains("Suppress"));
