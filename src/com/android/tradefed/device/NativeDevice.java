@@ -103,6 +103,7 @@ import java.io.FilenameFilter;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.Inet6Address;
+import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
@@ -3053,9 +3054,8 @@ public class NativeDevice
             envVarMap.put("TMPDIR", fastbootTmpDir.getAbsolutePath());
         }
 
-        final String[] fullCmd = buildFastbootCommand(cmdArgs);
-
         for (int i = 0; i < MAX_RETRY_ATTEMPTS; i++) {
+            final String[] fullCmd = buildFastbootCommand(cmdArgs);
             try (CloseableTraceScope ignored = new CloseableTraceScope("fastboot " + cmdArgs[0])) {
                 CommandResult result = simpleFastbootCommand(timeout, envVarMap, fullCmd);
                 if (!isRecoveryNeeded(result)) {
@@ -3069,6 +3069,10 @@ public class NativeDevice
                 }
                 recoverDeviceFromBootloader();
             }
+            // Clear cached serial on failure so next attempt rebuilds it (potentially re-resolving
+            // IP)
+            mFastbootSerialNumber = null;
+            mStateMonitor.setFastbootSerialNumber(null);
         }
         throw new DeviceUnresponsiveException(
                 String.format(
@@ -5342,6 +5346,11 @@ public class NativeDevice
         return null;
     }
 
+    /** Resolves a hostname to an IP address. Exposed for testing. */
+    String resolveHostToIp(String hostname) throws UnknownHostException {
+        return InetAddress.getByName(hostname).getHostAddress();
+    }
+
     /** {@inheritDoc} */
     @Override
     public String getFastbootSerialNumber() {
@@ -5377,7 +5386,19 @@ public class NativeDevice
         } else {
             // 5554 is the default fastboot port
             String hostname = getSerialNumber().split(":")[0];
-            mFastbootSerialNumber = "tcp:" + hostname + ":5554";
+            try {
+                // Try to resolve the hostname to an IP address to avoid DNS lookup latencies
+                // during the fastboot transition when the device might be temporarily unresolvable.
+                String ipAddress = resolveHostToIp(hostname);
+                mFastbootSerialNumber = "tcp:" + ipAddress + ":5554";
+                CLog.d("Resolved fastboot hostname %s to IP %s", hostname, ipAddress);
+            } catch (UnknownHostException e) {
+                CLog.w(
+                        "Failed to resolve fastboot hostname %s, falling back to hostname. Error:"
+                                + " %s",
+                        hostname, e.toString());
+                mFastbootSerialNumber = "tcp:" + hostname + ":5554";
+            }
         }
 
         CLog.i(
