@@ -210,7 +210,7 @@ public class CommandRunner {
 
     public static void main(final String[] mainArgs) {
         long pid = ProcessHandle.current().pid();
-        long tid = Thread.currentThread().threadId();
+        long tid = Thread.currentThread().getId();
         ActiveTrace trace = null;
         // Enable Full Tradefed tracing in local mode only for now
         if (SystemUtil.isLocalMode()) {
