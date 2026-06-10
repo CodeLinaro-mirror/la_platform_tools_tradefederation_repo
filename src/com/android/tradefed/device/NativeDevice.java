@@ -893,8 +893,20 @@ public class NativeDevice
         return getPropertyWithRecovery(name, false);
     }
 
+    @Override
+    public String getProperty(final String name, final long timeoutMs, final boolean waitForOnline)
+            throws DeviceNotAvailableException {
+        return getPropertyWithRecovery(name, false, timeoutMs, waitForOnline);
+    }
+
     /** Version of getProperty that allows to check device status and trigger recovery if needed. */
     private String getPropertyWithRecovery(final String name, boolean recovery)
+            throws DeviceNotAvailableException {
+        return getPropertyWithRecovery(name, recovery, PROPERTY_GET_TIMEOUT, true);
+    }
+
+    private String getPropertyWithRecovery(
+            final String name, boolean recovery, long timeoutMs, boolean waitForOnline)
             throws DeviceNotAvailableException {
         if (getIDevice() instanceof StubDevice) {
             return null;
@@ -912,20 +924,23 @@ public class NativeDevice
                     // property.
                     recoverDevice();
                 } else {
-                    if (mStateMonitor.waitForDeviceOnline() == null) {
-                        String message =
-                                String.format(
-                                        "Waited for device %s to be online but it is in state '%s',"
-                                                + " cannot get property %s.",
-                                        getSerialNumber(), getDeviceState(), name);
-                        CLog.w(message);
-                        throw new DeviceNotAvailableException(message, getSerialNumber());
+                    if (waitForOnline) {
+                        if (mStateMonitor.waitForDeviceOnline() == null) {
+                            String message =
+                                    String.format(
+                                            "Waited for device %s to be online but it is in state"
+                                                    + " '%s', cannot get property %s.",
+                                            getSerialNumber(), getDeviceState(), name);
+                            CLog.w(message);
+                            throw new DeviceNotAvailableException(message, getSerialNumber());
+                        }
+                    } else {
+                        return null;
                     }
                 }
             }
             String cmd = String.format("getprop %s", name);
-            CommandResult result =
-                    executeShellV2Command(cmd, PROPERTY_GET_TIMEOUT, TimeUnit.MILLISECONDS, 0);
+            CommandResult result = executeShellV2Command(cmd, timeoutMs, TimeUnit.MILLISECONDS, 0);
             if (!CommandStatus.SUCCESS.equals(result.getStatus())) {
                 CLog.e(
                         "Failed to run '%s' returning null. stdout: %s\nstderr: %s\nexit code: %s",
@@ -933,7 +948,7 @@ public class NativeDevice
                 if (result.getStderr().contains("device offline")) {
                     if (recovery) {
                         recoverDevice();
-                        return getPropertyWithRecovery(name, false);
+                        return getPropertyWithRecovery(name, false, timeoutMs, waitForOnline);
                     }
                     throw new DeviceNotAvailableException(
                             String.format("Device went offline when querying property: %s", name),
