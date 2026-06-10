@@ -1378,7 +1378,14 @@ public class NativeDevice
     @Override
     public String executeShellCommand(String command) throws DeviceNotAvailableException {
         CollectingOutputReceiver receiver = new CollectingOutputReceiver();
-        executeShellCommand(command, receiver);
+        executeShellCommand(
+                command,
+                receiver,
+                0,
+                getCommandTimeout(),
+                TimeUnit.MILLISECONDS,
+                MAX_RETRY_ATTEMPTS,
+                true);
         String output = receiver.getOutput();
         if (mExecuteShellCommandLogs != null) {
             // Log all output to a dedicated file as it can be very verbose.

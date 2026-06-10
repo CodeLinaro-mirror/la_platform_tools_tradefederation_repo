@@ -175,6 +175,23 @@ public class NativeDeviceTest {
         mTestDevice.setRecovery(mMockRecovery);
         mTestDevice.setCommandTimeout(100);
         mTestDevice.setLogStartDelay(-1);
+
+        // Configure default stubbing for mMockRunUtil to return a successful CommandResult
+        // to avoid NullPointerException in tests that execute shell commands.
+        CommandResult successResult = new CommandResult(CommandStatus.SUCCESS);
+        successResult.setStdout("");
+        successResult.setStderr("");
+        successResult.setExitCode(0);
+        when(mMockRunUtil.runTimedCmd(
+                        Mockito.anyLong(), Mockito.any(), Mockito.any(), Mockito.<String[]>any()))
+                .thenReturn(successResult);
+        when(mMockRunUtil.runTimedCmdWithOutputMonitor(
+                        Mockito.anyLong(),
+                        Mockito.anyLong(),
+                        Mockito.any(),
+                        Mockito.any(),
+                        Mockito.<String[]>any()))
+                .thenReturn(successResult);
     }
 
     @Test
@@ -4323,8 +4340,17 @@ public class NativeDeviceTest {
         // Test with a file containing a $ sign
         mTestDevice.deleteFile("file$name");
 
-        verify(mMockIDevice).executeShellCommand(Mockito.eq("rm -rf file\\$name"),
-                Mockito.any(), Mockito.anyLong(), Mockito.any());
+        verify(mMockRunUtil)
+                .runTimedCmdWithOutputMonitor(
+                        Mockito.anyLong(),
+                        Mockito.anyLong(),
+                        Mockito.any(OutputStream.class),
+                        Mockito.any(OutputStream.class),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq("serial"),
+                        Mockito.eq("shell"),
+                        Mockito.eq("rm -rf file\\$name"));
     }
 
     @Test

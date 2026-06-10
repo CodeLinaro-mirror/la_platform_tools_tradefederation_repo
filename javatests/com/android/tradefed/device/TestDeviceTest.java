@@ -312,6 +312,11 @@ public class TestDeviceTest {
         }
 
         @Override
+        protected IRunUtil getRunUtil() {
+            return mMockRunUtil;
+        }
+
+        @Override
         public boolean isShellV2Support() throws DeviceNotAvailableException {
             return true;
         }
@@ -361,6 +366,23 @@ public class TestDeviceTest {
         mNoFastbootTestDevice.setRecovery(mMockRecovery);
         mNoFastbootTestDevice.setCommandTimeout(100);
         mNoFastbootTestDevice.setLogStartDelay(-1);
+
+        // Configure default stubbing for mMockRunUtil to return a successful CommandResult
+        // to avoid NullPointerException in tests that execute shell commands.
+        CommandResult successResult = new CommandResult(CommandStatus.SUCCESS);
+        successResult.setStdout("");
+        successResult.setStderr("");
+        successResult.setExitCode(0);
+        when(mMockRunUtil.runTimedCmd(
+                        Mockito.anyLong(), Mockito.any(), Mockito.any(), Mockito.<String[]>any()))
+                .thenReturn(successResult);
+        when(mMockRunUtil.runTimedCmdWithOutputMonitor(
+                        Mockito.anyLong(),
+                        Mockito.anyLong(),
+                        Mockito.any(),
+                        Mockito.any(),
+                        Mockito.<String[]>any()))
+                .thenReturn(successResult);
     }
 
     /** Test {@link TestDevice#enableAdbRoot()} when adb is already root */
@@ -712,12 +734,17 @@ public class TestDeviceTest {
         // expect 1 dismisses
         // expect 4 key events to be sent - one for each dialog
         // and expect another dialog query - but return nothing
-        verify(mMockIDevice, times(1 + 1 + 4 + 1))
-                .executeShellCommand(
-                        (String) Mockito.any(),
-                        (IShellOutputReceiver) Mockito.any(),
+        verify(mMockRunUtil, times(1 + 1 + 4 + 1))
+                .runTimedCmdWithOutputMonitor(
                         Mockito.anyLong(),
-                        (TimeUnit) Mockito.any());
+                        Mockito.anyLong(),
+                        (OutputStream) Mockito.any(),
+                        (OutputStream) Mockito.any(),
+                        Mockito.anyString(),
+                        Mockito.eq("-s"),
+                        Mockito.anyString(),
+                        Mockito.eq("shell"),
+                        Mockito.anyString());
     }
 
     /**
@@ -2259,6 +2286,74 @@ public class TestDeviceTest {
                             Mockito.anyLong(),
                             Mockito.<TimeUnit>any());
         }
+
+        Answer<CommandResult> runUtilAnswer =
+                invocation -> {
+                    Object[] args = invocation.getArguments();
+                    OutputStream stdout = null;
+                    if (args[1] instanceof OutputStream) {
+                        stdout = (OutputStream) args[1];
+                    } else if (args[2] instanceof OutputStream) {
+                        stdout = (OutputStream) args[2];
+                    }
+                    if (stdout != null) {
+                        stdout.write(response.getBytes());
+                    }
+                    CommandResult result = new CommandResult(CommandStatus.SUCCESS);
+                    result.setStdout(response);
+                    result.setExitCode(0);
+                    return result;
+                };
+
+        if (expectedCommand != null) {
+            doAnswer(runUtilAnswer)
+                    .when(mMockRunUtil)
+                    .runTimedCmd(
+                            Mockito.anyLong(),
+                            (OutputStream) Mockito.any(),
+                            (OutputStream) Mockito.any(),
+                            Mockito.anyString(),
+                            Mockito.eq("-s"),
+                            Mockito.anyString(),
+                            Mockito.eq("shell"),
+                            Mockito.eq(expectedCommand));
+            doAnswer(runUtilAnswer)
+                    .when(mMockRunUtil)
+                    .runTimedCmdWithOutputMonitor(
+                            Mockito.anyLong(),
+                            Mockito.anyLong(),
+                            (OutputStream) Mockito.any(),
+                            (OutputStream) Mockito.any(),
+                            Mockito.anyString(),
+                            Mockito.eq("-s"),
+                            Mockito.anyString(),
+                            Mockito.eq("shell"),
+                            Mockito.eq(expectedCommand));
+        } else {
+            doAnswer(runUtilAnswer)
+                    .when(mMockRunUtil)
+                    .runTimedCmd(
+                            Mockito.anyLong(),
+                            (OutputStream) Mockito.any(),
+                            (OutputStream) Mockito.any(),
+                            Mockito.anyString(),
+                            Mockito.eq("-s"),
+                            Mockito.anyString(),
+                            Mockito.eq("shell"),
+                            Mockito.anyString());
+            doAnswer(runUtilAnswer)
+                    .when(mMockRunUtil)
+                    .runTimedCmdWithOutputMonitor(
+                            Mockito.anyLong(),
+                            Mockito.anyLong(),
+                            (OutputStream) Mockito.any(),
+                            (OutputStream) Mockito.any(),
+                            Mockito.anyString(),
+                            Mockito.eq("-s"),
+                            Mockito.anyString(),
+                            Mockito.eq("shell"),
+                            Mockito.anyString());
+        }
     }
 
     private void injectShellResponse(final String expectedCommand, IShellResponse shellResponse)
@@ -2289,42 +2384,107 @@ public class TestDeviceTest {
                             Mockito.anyLong(),
                             Mockito.<TimeUnit>any());
         }
+
+        Answer<CommandResult> runUtilAnswer =
+                invocation -> {
+                    Object[] args = invocation.getArguments();
+                    OutputStream stdout = null;
+                    if (args[1] instanceof OutputStream) {
+                        stdout = (OutputStream) args[1];
+                    } else if (args[2] instanceof OutputStream) {
+                        stdout = (OutputStream) args[2];
+                    }
+                    String response = shellResponse.getResponse();
+                    if (stdout != null && response != null) {
+                        stdout.write(response.getBytes());
+                    }
+                    CommandResult result = new CommandResult(CommandStatus.SUCCESS);
+                    result.setStdout(response);
+                    result.setExitCode(0);
+                    return result;
+                };
+
+        if (expectedCommand != null) {
+            doAnswer(runUtilAnswer)
+                    .when(mMockRunUtil)
+                    .runTimedCmd(
+                            Mockito.anyLong(),
+                            (OutputStream) Mockito.any(),
+                            (OutputStream) Mockito.any(),
+                            Mockito.anyString(),
+                            Mockito.eq("-s"),
+                            Mockito.anyString(),
+                            Mockito.eq("shell"),
+                            Mockito.eq(expectedCommand));
+            doAnswer(runUtilAnswer)
+                    .when(mMockRunUtil)
+                    .runTimedCmdWithOutputMonitor(
+                            Mockito.anyLong(),
+                            Mockito.anyLong(),
+                            (OutputStream) Mockito.any(),
+                            (OutputStream) Mockito.any(),
+                            Mockito.anyString(),
+                            Mockito.eq("-s"),
+                            Mockito.anyString(),
+                            Mockito.eq("shell"),
+                            Mockito.eq(expectedCommand));
+        } else {
+            doAnswer(runUtilAnswer)
+                    .when(mMockRunUtil)
+                    .runTimedCmd(
+                            Mockito.anyLong(),
+                            (OutputStream) Mockito.any(),
+                            (OutputStream) Mockito.any(),
+                            Mockito.anyString(),
+                            Mockito.eq("-s"),
+                            Mockito.anyString(),
+                            Mockito.eq("shell"),
+                            Mockito.anyString());
+            doAnswer(runUtilAnswer)
+                    .when(mMockRunUtil)
+                    .runTimedCmdWithOutputMonitor(
+                            Mockito.anyLong(),
+                            Mockito.anyLong(),
+                            (OutputStream) Mockito.any(),
+                            (OutputStream) Mockito.any(),
+                            Mockito.anyString(),
+                            Mockito.eq("-s"),
+                            Mockito.anyString(),
+                            Mockito.eq("shell"),
+                            Mockito.anyString());
+        }
     }
 
     private void verifyShellResponse(final String expectedCommand) throws Exception {
-        if (expectedCommand != null) {
-            verify(mMockIDevice)
-                    .executeShellCommand(
-                            Mockito.eq(expectedCommand),
-                            Mockito.<IShellOutputReceiver>any(),
-                            Mockito.anyLong(),
-                            Mockito.<TimeUnit>any());
-        } else {
-            verify(mMockIDevice)
-                    .executeShellCommand(
-                            Mockito.<String>any(),
-                            Mockito.<IShellOutputReceiver>any(),
-                            Mockito.anyLong(),
-                            Mockito.<TimeUnit>any());
-        }
+        verify(mMockRunUtil)
+                .runTimedCmdWithOutputMonitor(
+                        Mockito.anyLong(),
+                        Mockito.anyLong(),
+                        (OutputStream) Mockito.any(),
+                        (OutputStream) Mockito.any(),
+                        Mockito.anyString(),
+                        Mockito.eq("-s"),
+                        Mockito.anyString(),
+                        Mockito.eq("shell"),
+                        expectedCommand == null
+                                ? Mockito.anyString()
+                                : Mockito.eq(expectedCommand));
     }
 
     private void verifyShellResponse(final String expectedCommand, int times) throws Exception {
-        if (expectedCommand != null) {
-            verify(mMockIDevice, times(times))
-                    .executeShellCommand(
-                            Mockito.eq(expectedCommand),
-                            Mockito.<IShellOutputReceiver>any(),
-                            Mockito.anyLong(),
-                            Mockito.<TimeUnit>any());
-        } else {
-            verify(mMockIDevice, times(times))
-                    .executeShellCommand(
-                            Mockito.<String>any(),
-                            Mockito.<IShellOutputReceiver>any(),
-                            Mockito.anyLong(),
-                            Mockito.<TimeUnit>any());
-        }
+        verify(mMockRunUtil, times(times))
+                .runTimedCmdWithOutputMonitor(
+                        Mockito.anyLong(),
+                        Mockito.anyLong(),
+                        (OutputStream) Mockito.any(),
+                        (OutputStream) Mockito.any(),
+                        Mockito.anyString(),
+                        Mockito.eq("-s"),
+                        Mockito.anyString(),
+                        Mockito.eq("shell"),
+                        expectedCommand == null
+                                ? Mockito.anyString()
+                                : Mockito.eq(expectedCommand));
     }
     /**
      * Helper method to inject a response to {@link TestDevice#getProperty(String)} calls
@@ -6003,12 +6163,17 @@ public class TestDeviceTest {
         mTestDevice.getIpAddress();
         mTestDevice.postInvocationTearDown(null);
 
-        verify(mMockIDevice)
-                .executeShellCommand(
-                        Mockito.eq("dumpsys package com.android.tradefed.utils.wifi"),
-                        Mockito.any(),
+        verify(mMockRunUtil)
+                .runTimedCmdWithOutputMonitor(
                         Mockito.anyLong(),
-                        Mockito.any());
+                        Mockito.anyLong(),
+                        (OutputStream) Mockito.any(),
+                        (OutputStream) Mockito.any(),
+                        Mockito.anyString(),
+                        Mockito.eq("-s"),
+                        Mockito.anyString(),
+                        Mockito.eq("shell"),
+                        Mockito.eq("dumpsys package com.android.tradefed.utils.wifi"));
         verify(mMockWifi).cleanUp();
     }
 
@@ -6195,12 +6360,17 @@ public class TestDeviceTest {
             assertNotNull(source);
         }
 
-        verify(mMockIDevice)
-                .executeShellCommand(
-                        Mockito.eq("rm -rf /data/local/tmp/display_0.png"),
-                        Mockito.any(),
+        verify(mMockRunUtil)
+                .runTimedCmdWithOutputMonitor(
                         Mockito.anyLong(),
-                        Mockito.any());
+                        Mockito.anyLong(),
+                        (OutputStream) Mockito.any(),
+                        (OutputStream) Mockito.any(),
+                        Mockito.anyString(),
+                        Mockito.eq("-s"),
+                        Mockito.anyString(),
+                        Mockito.eq("shell"),
+                        Mockito.eq("rm -rf /data/local/tmp/display_0.png"));
     }
 
     /** Test {@link TestDevice#doesFileExist(String)}. */
