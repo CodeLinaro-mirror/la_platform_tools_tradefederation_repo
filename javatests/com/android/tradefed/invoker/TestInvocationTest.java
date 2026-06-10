@@ -245,6 +245,7 @@ public class TestInvocationTest {
 
         mStubConfiguration.setLogOutput(mMockLogger);
         mStubMultiConfiguration.setLogOutput(mMockLogger);
+
         lenient().when(mMockDevice.getSerialNumber()).thenReturn(SERIAL);
         lenient().when(mMockDevice.getIDevice()).thenReturn(null);
         lenient().when(mMockDevice.getBattery()).thenReturn(null);
@@ -2776,6 +2777,55 @@ public class TestInvocationTest {
         verify(mMockTestListener).invocationStarted(Mockito.eq(mStubInvocationMetadata));
         verify(mMockTestListener).invocationFailed((FailureDescription) Mockito.any());
         verify(mMockTestListener).invocationEnded(Mockito.anyLong());
+    }
+
+    /**
+     * Test that an invocation does NOT fail if the required TF version does not match the current
+     * one, but we are in sandbox mode.
+     */
+    @Test
+    public void testInvoke_versionMismatch_sandbox() throws Throwable {
+        mTestInvocation =
+                new TestInvocation() {
+
+                    @Override
+                    public IInvocationExecution createInvocationExec(RunMode mode) {
+                        return new InvocationExecution() {
+                            @Override
+                            public boolean fetchBuild(
+                                    TestInformation testInfo,
+                                    IConfiguration config,
+                                    IRescheduler rescheduler,
+                                    ITestInvocationListener listener)
+                                    throws DeviceNotAvailableException, BuildRetrievalError {
+                                return true;
+                            }
+
+                            @Override
+                            public void runTests(
+                                    TestInformation info,
+                                    IConfiguration config,
+                                    ITestInvocationListener listener)
+                                    throws Throwable {}
+
+                            @Override
+                            protected String getAdbVersion() {
+                                return null;
+                            }
+                        };
+                    }
+                };
+        TestInvocation spyInvoc = Mockito.spy(mTestInvocation);
+        doReturn("1234").when(spyInvoc).getCurrentTfVersion();
+
+        OptionSetter setter = new OptionSetter(mStubConfiguration.getCommandOptions());
+        setter.setOptionValue("invocation-data", "required-tf-version", "12345");
+        setter.setOptionValue("invocation-data", "subprocess", "true");
+
+        when(mMockLogger.getLog()).thenReturn(mHostLogSource);
+
+        // Should not throw exception
+        spyInvoc.invoke(mStubInvocationMetadata, mStubConfiguration, mockRescheduler);
     }
 
     /**
