@@ -821,12 +821,17 @@ public class TestDeviceTest {
         mTestDevice.executeShellCommand(testCommand, mMockReceiver);
 
         // expect shell command to be called
-        verify(mMockIDevice)
-                .executeShellCommand(
-                        Mockito.eq(testCommand),
-                        Mockito.eq(mMockReceiver),
+        verify(mMockRunUtil)
+                .runTimedCmdWithOutputMonitor(
                         Mockito.anyLong(),
-                        (TimeUnit) Mockito.any());
+                        Mockito.anyLong(),
+                        (OutputStream) Mockito.any(),
+                        (OutputStream) Mockito.any(),
+                        Mockito.anyString(),
+                        Mockito.eq("-s"),
+                        Mockito.anyString(),
+                        Mockito.eq("shell"),
+                        Mockito.eq(testCommand));
     }
 
     /**
@@ -853,13 +858,19 @@ public class TestDeviceTest {
     public void testExecuteShellCommand_recoveryFail() throws Exception {
         final String testCommand = "simple command";
         // expect shell command to be called
-        doThrow(new IOException())
-                .when(mMockIDevice)
-                .executeShellCommand(
-                        Mockito.eq(testCommand),
-                        Mockito.eq(mMockReceiver),
+        CommandResult exceptionResult = new CommandResult(CommandStatus.EXCEPTION);
+        doReturn(exceptionResult)
+                .when(mMockRunUtil)
+                .runTimedCmdWithOutputMonitor(
                         Mockito.anyLong(),
-                        (TimeUnit) Mockito.any());
+                        Mockito.anyLong(),
+                        (OutputStream) Mockito.any(),
+                        (OutputStream) Mockito.any(),
+                        Mockito.anyString(),
+                        Mockito.eq("-s"),
+                        Mockito.anyString(),
+                        Mockito.eq("shell"),
+                        Mockito.eq(testCommand));
         doThrow(new DeviceNotAvailableException("test", "serial"))
                 .when(mMockRecovery)
                 .recoverDevice(Mockito.eq(mMockStateMonitor), Mockito.eq(false));
@@ -882,32 +893,47 @@ public class TestDeviceTest {
     public void testExecuteShellCommand_recoveryUntilOnline() throws Exception {
         final String testCommand = "simple command";
         mRecoveryTestDevice.setRecoveryMode(RecoveryMode.ONLINE);
+        CommandResult successResult = new CommandResult(CommandStatus.SUCCESS);
+        successResult.setStdout("");
+        successResult.setStderr("");
+        successResult.setExitCode(0);
+        CommandResult exceptionResult = new CommandResult(CommandStatus.EXCEPTION);
         doAnswer(
                         invocation -> {
                             if (mAnswerIndex == 0) {
                                 mAnswerIndex++;
-                                throw new IOException();
+                                return exceptionResult;
                             }
-                            return null;
+                            return successResult;
                         })
-                .when(mMockIDevice)
-                .executeShellCommand(
-                        Mockito.eq(testCommand),
-                        Mockito.eq(mMockReceiver),
+                .when(mMockRunUtil)
+                .runTimedCmdWithOutputMonitor(
                         Mockito.anyLong(),
-                        (TimeUnit) Mockito.any());
+                        Mockito.anyLong(),
+                        (OutputStream) Mockito.any(),
+                        (OutputStream) Mockito.any(),
+                        Mockito.anyString(),
+                        Mockito.eq("-s"),
+                        Mockito.anyString(),
+                        Mockito.eq("shell"),
+                        Mockito.eq(testCommand));
 
         setEnableAdbRootExpectations();
 
         mRecoveryTestDevice.executeShellCommand(testCommand, mMockReceiver);
 
         // expect shell command to be called
-        verify(mMockIDevice, times(2))
-                .executeShellCommand(
-                        Mockito.eq(testCommand),
-                        Mockito.eq(mMockReceiver),
+        verify(mMockRunUtil, times(2))
+                .runTimedCmdWithOutputMonitor(
                         Mockito.anyLong(),
-                        (TimeUnit) Mockito.any());
+                        Mockito.anyLong(),
+                        (OutputStream) Mockito.any(),
+                        (OutputStream) Mockito.any(),
+                        Mockito.anyString(),
+                        Mockito.eq("-s"),
+                        Mockito.anyString(),
+                        Mockito.eq("shell"),
+                        Mockito.eq(testCommand));
     }
 
     /**
@@ -946,35 +972,55 @@ public class TestDeviceTest {
                     @Override
                     void doReboot(RebootMode rebootMode, @Nullable final String reason)
                             throws DeviceNotAvailableException, UnsupportedOperationException {}
+
+                    @Override
+                    public boolean isShellV2Support() throws DeviceNotAvailableException {
+                        return true;
+                    }
                 };
         mTestDevice.setRecovery(mMockRecovery);
         mTestDevice.setDeviceState(TestDeviceState.NOT_AVAILABLE);
         final String testCommand = "simple command";
+        CommandResult successResult = new CommandResult(CommandStatus.SUCCESS);
+        successResult.setStdout("");
+        successResult.setStderr("");
+        successResult.setExitCode(0);
+        CommandResult exceptionResult = new CommandResult(CommandStatus.EXCEPTION);
         doAnswer(
                         invocation -> {
                             if (mAnswerIndex == 0) {
                                 mAnswerIndex++;
-                                throw new IOException();
+                                return exceptionResult;
                             }
-                            return null;
+                            return successResult;
                         })
-                .when(mMockIDevice)
-                .executeShellCommand(
-                        Mockito.eq(testCommand),
-                        Mockito.eq(mMockReceiver),
+                .when(mMockRunUtil)
+                .runTimedCmdWithOutputMonitor(
                         Mockito.anyLong(),
-                        (TimeUnit) Mockito.any());
+                        Mockito.anyLong(),
+                        (OutputStream) Mockito.any(),
+                        (OutputStream) Mockito.any(),
+                        Mockito.anyString(),
+                        Mockito.eq("-s"),
+                        Mockito.anyString(),
+                        Mockito.eq("shell"),
+                        Mockito.eq(testCommand));
         when(mMockStateMonitor.waitForDeviceOnline()).thenReturn(mMockIDevice);
 
         mTestDevice.executeShellCommand(testCommand, mMockReceiver);
 
         // expect shell command to be called
-        verify(mMockIDevice, times(2))
-                .executeShellCommand(
-                        Mockito.eq(testCommand),
-                        Mockito.eq(mMockReceiver),
+        verify(mMockRunUtil, times(2))
+                .runTimedCmdWithOutputMonitor(
                         Mockito.anyLong(),
-                        (TimeUnit) Mockito.any());
+                        Mockito.anyLong(),
+                        (OutputStream) Mockito.any(),
+                        (OutputStream) Mockito.any(),
+                        Mockito.anyString(),
+                        Mockito.eq("-s"),
+                        Mockito.anyString(),
+                        Mockito.eq("shell"),
+                        Mockito.eq(testCommand));
         assertRecoverySuccess();
     }
 
@@ -1029,37 +1075,57 @@ public class TestDeviceTest {
                     @Override
                     void doReboot(RebootMode rebootMode, @Nullable final String reason)
                             throws DeviceNotAvailableException, UnsupportedOperationException {}
+
+                    @Override
+                    public boolean isShellV2Support() throws DeviceNotAvailableException {
+                        return true;
+                    }
                 };
         mTestDevice.setRecovery(mMockRecovery);
         mTestDevice.setDeviceState(TestDeviceState.NOT_AVAILABLE);
         final String testCommand = "simple command";
         // expect shell command to be called - and never return from that call
         // then expect shellCommand to be executed again, and succeed
+        CommandResult successResult = new CommandResult(CommandStatus.SUCCESS);
+        successResult.setStdout("");
+        successResult.setStderr("");
+        successResult.setExitCode(0);
+        CommandResult exceptionResult = new CommandResult(CommandStatus.EXCEPTION);
         doAnswer(
                         invocation -> {
                             if (mAnswerIndex == 0) {
                                 mAnswerIndex++;
-                                throw new IOException();
+                                return exceptionResult;
                             }
-                            return null;
+                            return successResult;
                         })
-                .when(mMockIDevice)
-                .executeShellCommand(
-                        Mockito.eq(testCommand),
-                        Mockito.eq(mMockReceiver),
+                .when(mMockRunUtil)
+                .runTimedCmdWithOutputMonitor(
                         Mockito.anyLong(),
-                        (TimeUnit) Mockito.any());
+                        Mockito.anyLong(),
+                        (OutputStream) Mockito.any(),
+                        (OutputStream) Mockito.any(),
+                        Mockito.anyString(),
+                        Mockito.eq("-s"),
+                        Mockito.anyString(),
+                        Mockito.eq("shell"),
+                        Mockito.eq(testCommand));
         when(mMockStateMonitor.waitForDeviceOnline()).thenReturn(mMockIDevice);
         injectSystemProperty(SDK_VERSION, "23");
 
         mTestDevice.executeShellCommand(testCommand, mMockReceiver);
 
-        verify(mMockIDevice, times(2))
-                .executeShellCommand(
-                        Mockito.eq(testCommand),
-                        Mockito.eq(mMockReceiver),
+        verify(mMockRunUtil, times(2))
+                .runTimedCmdWithOutputMonitor(
                         Mockito.anyLong(),
-                        (TimeUnit) Mockito.any());
+                        Mockito.anyLong(),
+                        (OutputStream) Mockito.any(),
+                        (OutputStream) Mockito.any(),
+                        Mockito.anyString(),
+                        Mockito.eq("-s"),
+                        Mockito.anyString(),
+                        Mockito.eq("shell"),
+                        Mockito.eq(testCommand));
         assertRecoverySuccess();
     }
 
@@ -1099,17 +1165,28 @@ public class TestDeviceTest {
                     @Override
                     void doReboot(RebootMode rebootMode, @Nullable final String reason)
                             throws DeviceNotAvailableException, UnsupportedOperationException {}
+
+                    @Override
+                    public boolean isShellV2Support() throws DeviceNotAvailableException {
+                        return true;
+                    }
                 };
         mTestDevice.setRecovery(mMockRecovery);
         mTestDevice.setDeviceState(TestDeviceState.NOT_AVAILABLE);
         final String testCommand = "simple command";
-        doThrow(new IOException())
-                .when(mMockIDevice)
-                .executeShellCommand(
-                        Mockito.eq(testCommand),
-                        Mockito.eq(mMockReceiver),
+        CommandResult exceptionResult = new CommandResult(CommandStatus.EXCEPTION);
+        doReturn(exceptionResult)
+                .when(mMockRunUtil)
+                .runTimedCmdWithOutputMonitor(
                         Mockito.anyLong(),
-                        (TimeUnit) Mockito.any());
+                        Mockito.anyLong(),
+                        (OutputStream) Mockito.any(),
+                        (OutputStream) Mockito.any(),
+                        Mockito.anyString(),
+                        Mockito.eq("-s"),
+                        Mockito.anyString(),
+                        Mockito.eq("shell"),
+                        Mockito.eq(testCommand));
         when(mMockStateMonitor.waitForDeviceOnline()).thenReturn(mMockIDevice);
         injectSystemProperty(SDK_VERSION, "23");
 
@@ -1122,12 +1199,17 @@ public class TestDeviceTest {
 
         assertRecoverySuccess(TestDevice.MAX_RETRY_ATTEMPTS + 1);
         verify(mMockStateMonitor, times(3)).waitForDeviceOnline();
-        verify(mMockIDevice, times(TestDevice.MAX_RETRY_ATTEMPTS + 1))
-                .executeShellCommand(
-                        Mockito.eq(testCommand),
-                        Mockito.eq(mMockReceiver),
+        verify(mMockRunUtil, times(TestDevice.MAX_RETRY_ATTEMPTS + 1))
+                .runTimedCmdWithOutputMonitor(
                         Mockito.anyLong(),
-                        (TimeUnit) Mockito.any());
+                        Mockito.anyLong(),
+                        (OutputStream) Mockito.any(),
+                        (OutputStream) Mockito.any(),
+                        Mockito.anyString(),
+                        Mockito.eq("-s"),
+                        Mockito.anyString(),
+                        Mockito.eq("shell"),
+                        Mockito.eq(testCommand));
     }
 
     /**
