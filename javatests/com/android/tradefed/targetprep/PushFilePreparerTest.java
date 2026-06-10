@@ -19,6 +19,8 @@ package com.android.tradefed.targetprep;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -35,6 +37,8 @@ import com.android.tradefed.invoker.InvocationContext;
 import com.android.tradefed.invoker.TestInformation;
 import com.android.tradefed.testtype.Abi;
 import com.android.tradefed.testtype.suite.ModuleDefinition;
+import com.android.tradefed.util.CommandResult;
+import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.FileUtil;
 
 import org.junit.Before;
@@ -905,6 +909,102 @@ public class PushFilePreparerTest {
             // The x86 folder was not filtered
             Set<String> capValue = capture.getValue();
             assertFalse(capValue.contains("arm64"));
+        } finally {
+            FileUtil.recursiveDelete(tmpFolder);
+        }
+    }
+
+    @Test
+    public void testPushDir_remoteZip() throws Exception {
+        mOptionSetter.setOptionValue("push-file", "debugger", "/data/local/tmp/debugger");
+        mOptionSetter.setOptionValue("remote-zip", "true");
+        mPreparer.setAbi(new Abi("x86", "32"));
+        IDeviceBuildInfo info = new DeviceBuildInfo();
+        File tmpFolder = FileUtil.createTempDir("push-file-tests-dir");
+        try {
+            File debuggerDir = new File(tmpFolder, "target/testcases/debugger");
+            FileUtil.mkdirsRWX(debuggerDir);
+            File testFile = new File(debuggerDir, "test.txt");
+            testFile.createNewFile();
+
+            info.setFile(BuildInfoFileKey.TESTDIR_IMAGE, tmpFolder, "v1");
+            when(mMockDevice.doesFileExist("/data/local/tmp/debugger")).thenReturn(false);
+            when(mMockDevice.executeShellCommand("mkdir -p \"/data/local/tmp/debugger\""))
+                    .thenReturn("");
+
+            // pushFile is called with the zip file
+            when(mMockDevice.pushFile(
+                            Mockito.any(File.class), Mockito.startsWith("/data/local/tmp/debugger/")))
+                    .thenReturn(true);
+
+            CommandResult result = new CommandResult(CommandStatus.SUCCESS);
+            result.setExitCode(0);
+            when(mMockDevice.executeShellV2Command(Mockito.startsWith("unzip -o ")))
+                    .thenReturn(result);
+
+            mTestInfo.getContext().addDeviceBuildInfo("device", info);
+
+            mPreparer.setUp(mTestInfo);
+
+            Mockito.verify(mMockDevice)
+                    .pushFile(
+                            Mockito.any(File.class), Mockito.startsWith("/data/local/tmp/debugger/"));
+            Mockito.verify(mMockDevice)
+                    .executeShellV2Command(Mockito.startsWith("unzip -o \"/data/local/tmp/debugger/"));
+            Mockito.verify(mMockDevice).deleteFile(Mockito.startsWith("/data/local/tmp/debugger/"));
+        } finally {
+            FileUtil.recursiveDelete(tmpFolder);
+        }
+    }
+
+    @Test
+    public void testPushDir_remoteZip_unzipFailed() throws Exception {
+        mOptionSetter.setOptionValue("push-file", "debugger", "/data/local/tmp/debugger");
+        mOptionSetter.setOptionValue("remote-zip", "true");
+        mPreparer.setAbi(new Abi("x86", "32"));
+        IDeviceBuildInfo info = new DeviceBuildInfo();
+        File tmpFolder = FileUtil.createTempDir("push-file-tests-dir");
+        try {
+            File debuggerDir = new File(tmpFolder, "target/testcases/debugger");
+            FileUtil.mkdirsRWX(debuggerDir);
+            File testFile = new File(debuggerDir, "test.txt");
+            testFile.createNewFile();
+
+            info.setFile(BuildInfoFileKey.TESTDIR_IMAGE, tmpFolder, "v1");
+            when(mMockDevice.doesFileExist("/data/local/tmp/debugger")).thenReturn(false);
+            when(mMockDevice.executeShellCommand("mkdir -p \"/data/local/tmp/debugger\""))
+                    .thenReturn("");
+
+            ArgumentCaptor<File> zipFileCaptor = ArgumentCaptor.forClass(File.class);
+            when(mMockDevice.pushFile(
+                            zipFileCaptor.capture(), Mockito.startsWith("/data/local/tmp/debugger/")))
+                    .thenReturn(true);
+
+            CommandResult result = new CommandResult(CommandStatus.FAILED);
+            result.setExitCode(1);
+            result.setStderr("unzip failed");
+            when(mMockDevice.executeShellV2Command(Mockito.startsWith("unzip -o ")))
+                    .thenReturn(result);
+
+            mTestInfo.getContext().addDeviceBuildInfo("device", info);
+
+            TargetSetupError e =
+                    assertThrows(
+                            TargetSetupError.class, () -> mPreparer.setUp(mTestInfo));
+            assertTrue(
+                    e.getMessage()
+                            .contains("Failed to unzip on device. Command status: FAILED"));
+
+            Mockito.verify(mMockDevice)
+                    .pushFile(
+                            Mockito.any(File.class), Mockito.startsWith("/data/local/tmp/debugger/"));
+            Mockito.verify(mMockDevice)
+                    .executeShellV2Command(Mockito.startsWith("unzip -o \"/data/local/tmp/debugger/"));
+            // remote zip file is cleaned up on device in the finally blockHer
+            Mockito.verify(mMockDevice).deleteFile(Mockito.startsWith("/data/local/tmp/debugger/"));
+
+            // local zip file is cleaned up on host
+            assertFalse(zipFileCaptor.getValue().exists());
         } finally {
             FileUtil.recursiveDelete(tmpFolder);
         }

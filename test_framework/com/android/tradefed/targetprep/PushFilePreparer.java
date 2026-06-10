@@ -39,12 +39,21 @@ import com.android.tradefed.testtype.IAbiReceiver;
 import com.android.tradefed.testtype.IInvocationContextReceiver;
 import com.android.tradefed.testtype.suite.ModuleDefinition;
 import com.android.tradefed.util.AbiUtils;
+import com.android.tradefed.util.CommandResult;
+import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.MultiMap;
 import com.android.tradefed.util.SearchArtifactUtil;
+import com.android.tradefed.util.ZipUtil;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.FileVisitResult;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -150,6 +159,14 @@ public class PushFilePreparer extends BaseTargetPreparer
             description = "time to wait for an adb command.",
             isTimeVal = true)
     private long mAdbCommandTimeout = -1;
+
+    @Option(
+            name = "remote-zip",
+            description =
+                    "If true, directories will be zipped locally, pushed to the device, "
+                            + "and then unzipped on the device. This can be faster than pushing "
+                            + "individual files.")
+    private boolean mRemoteZip = false;
 
     private Set<String> mFilesPushed = null;
     /** If the preparer is part of a module, we can use the test module name as a search criteria */
@@ -488,19 +505,26 @@ public class PushFilePreparer extends BaseTargetPreparer
                 filter.addAll(AbiUtils.getArchSupported());
                 filter.remove(currentArch);
             }
-            // TODO: Look into using syncFiles but that requires improving sync to work for unroot
-            if (!device.pushDir(src, remotePath, filter)) {
-                fail(
-                        String.format(
-                                "Failed to push local '%s' to remote '%s'", localPath, remotePath),
-                        device.getDeviceDescriptor(),
-                        DeviceErrorIdentifier.FAIL_PUSH_FILE);
-                return;
+            if (mRemoteZip) {
+                pushDirRemoteZip(device, src, remotePath, filter, deleteContentOnly);
             } else {
-                if (deleteContentOnly) {
-                    remotePath += "/*";
+                // TODO: Look into using syncFiles but that requires improving sync to work for
+                // unroot
+                if (!device.pushDir(src, remotePath, filter)) {
+                    fail(
+                            String.format(
+                                    "Failed to push local '%s' to remote '%s'",
+                                    localPath, remotePath),
+                            device.getDeviceDescriptor(),
+                            DeviceErrorIdentifier.FAIL_PUSH_FILE);
+                    return;
+                } else {
+                    if (deleteContentOnly) {
+                        remotePath =
+                                remotePath.endsWith("/") ? remotePath + "*" : remotePath + "/*";
+                    }
+                    mFilesPushed.add(remotePath);
                 }
-                mFilesPushed.add(remotePath);
             }
         } else {
             if (!device.pushFile(src, remotePath)) {
@@ -514,6 +538,144 @@ public class PushFilePreparer extends BaseTargetPreparer
                 mFilesPushed.add(remotePath);
             }
         }
+    }
+
+    private void pushDirRemoteZip(
+            ITestDevice device,
+            File src,
+            String remotePath,
+            Set<String> filter,
+            boolean deleteContentOnly)
+            throws DeviceNotAvailableException, TargetSetupError {
+        File localZipFile = null;
+        File tempDir = null;
+        try {
+            tempDir = FileUtil.createTempDir("remote-zip-temp");
+            copyDirectoryWithFilter(src, tempDir, filter);
+            File[] copiedFiles = tempDir.listFiles();
+            if (copiedFiles != null && copiedFiles.length > 0) {
+                localZipFile = ZipUtil.createZip(Arrays.asList(copiedFiles));
+                String remoteZipPath =
+                        Path.of(remotePath).resolve(localZipFile.getName()).toString();
+                if (!device.pushFile(localZipFile, remoteZipPath)) {
+                    fail(
+                            String.format(
+                                    "Failed to push local zip '%s' to remote '%s'",
+                                    localZipFile.getPath(), remoteZipPath),
+                            device.getDeviceDescriptor(),
+                            DeviceErrorIdentifier.FAIL_PUSH_FILE);
+                    return;
+                }
+                try {
+                    String unzipCommand =
+                            String.format("unzip -o \"%s\" -d \"%s\"", remoteZipPath, remotePath);
+                    CLog.d("Unzipping on device: %s", unzipCommand);
+                    CommandResult result = device.executeShellV2Command(unzipCommand);
+                    if (!CommandStatus.SUCCESS.equals(result.getStatus())) {
+                        fail(
+                                String.format(
+                                        "Failed to unzip on device. Command status: %s, Exit code:"
+                                                + " %s, Stdout: %s, Stderr: %s",
+                                        result.getStatus(),
+                                        result.getExitCode(),
+                                        result.getStdout(),
+                                        result.getStderr()),
+                                device.getDeviceDescriptor(),
+                                DeviceErrorIdentifier.FAIL_PUSH_FILE);
+                    }
+                } finally {
+                    device.deleteFile(remoteZipPath);
+                }
+            } else {
+                CLog.w(
+                        "No files to push in directory '%s' (either directory is empty or all"
+                                + " contents were filtered out).",
+                        src.getPath());
+            }
+        } catch (IOException e) {
+            fail(
+                    String.format(
+                            "Failed to zip local directory '%s': %s",
+                            src.getPath(), e.getMessage()),
+                    device.getDeviceDescriptor(),
+                    DeviceErrorIdentifier.FAIL_PUSH_FILE);
+            return;
+        } finally {
+            FileUtil.recursiveDelete(tempDir);
+            FileUtil.deleteFile(localZipFile);
+        }
+        if (deleteContentOnly) {
+            remotePath = remotePath.endsWith("/") ? remotePath + "*" : remotePath + "/*";
+        }
+        mFilesPushed.add(remotePath);
+    }
+
+    /**
+     * Recursively copies a directory from a source to a target destination, while completely
+     * skipping any directories or subdirectories that match the exclusion list in {@code filter}.
+     *
+     * <p>It uses Java NIO {@code Files.walkFileTree} to prune the traversal path. When encountering
+     * an excluded directory, it skips descending into it.
+     *
+     * <p>Example:
+     * <pre>{@code
+     * Source directory:
+     * source/
+     * ├── lib/
+     * │   ├── arm64/
+     * │   │   └── libfoo.so
+     * │   └── x86/
+     * │       └── libbar.so
+     * └── data/
+     *     └── config.json
+     *
+     * Filter: {"arm64"}
+     *
+     * Target directory after copying:
+     * target/
+     * ├── lib/
+     * │   └── x86/
+     * │       └── libbar.so
+     * └── data/
+     *     └── config.json
+     * }</pre>
+     *
+     * @param source the source directory to copy.
+     * @param target the target destination directory.
+     * @param filter set of subdirectory names to exclude.
+     * @throws IOException if any filesystem error occurs during traversal or copying.
+     */
+    private void copyDirectoryWithFilter(File source, File target, Set<String> filter)
+            throws IOException {
+        Path sourcePath = source.toPath();
+        Path targetPath = target.toPath();
+        Files.walkFileTree(
+                sourcePath,
+                new SimpleFileVisitor<Path>() {
+                    @Override
+                    public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs)
+                            throws IOException {
+                        Path relative = sourcePath.relativize(dir);
+                        if (relative.getFileName() != null
+                                && filter.contains(relative.getFileName().toString())) {
+                            return FileVisitResult.SKIP_SUBTREE;
+                        }
+                        Path dest = targetPath.resolve(relative);
+                        if (!Files.exists(dest)) {
+                            Files.createDirectories(dest);
+                        }
+                        return FileVisitResult.CONTINUE;
+                    }
+
+                    @Override
+                    public FileVisitResult visitFile(Path file, BasicFileAttributes attrs)
+                            throws IOException {
+                        Path relative = sourcePath.relativize(file);
+                        Path dest = targetPath.resolve(relative);
+                        Files.copy(file, dest, StandardCopyOption.REPLACE_EXISTING);
+                        return FileVisitResult.CONTINUE;
+                    }
+                });
     }
 
     @Override
