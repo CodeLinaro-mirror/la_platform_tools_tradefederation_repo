@@ -15,6 +15,8 @@
  */
 package com.google.android.tradefed.result.teststorage;
 
+import com.android.tradefed.util.net.HttpHelper;
+import com.android.tradefed.util.net.IHttpHelper;
 import com.google.android.tradefed.util.androidbuildapi.AndroidBuildAPIHelper;
 import com.google.api.client.http.AbstractInputStreamContent;
 import com.google.api.services.androidbuildinternal.v3.model.Build;
@@ -24,10 +26,18 @@ import com.google.api.services.androidbuildinternal.v3.model.TestArtifactListRes
 import com.google.api.services.androidbuildinternal.v3.model.TestResult;
 import com.google.api.services.androidbuildinternal.v3.model.WorkUnit;
 import com.google.common.collect.ImmutableList;
+import com.google.internal.android.testresults.ants.v4.InvocationGetRequest;
+import com.google.internal.android.testresults.ants.v4.InvocationInsertRequest;
 import com.google.internal.android.testresults.ants.v4.InvocationServiceClient;
+import com.google.internal.android.testresults.ants.v4.InvocationUpdateRequest;
+import com.google.internal.android.testresults.ants.v4.TestArtifactListRequest;
 import com.google.internal.android.testresults.ants.v4.TestArtifactServiceClient;
 import com.google.internal.android.testresults.ants.v4.TestResultServiceClient;
+import com.google.internal.android.testresults.ants.v4.WorkUnitGetRequest;
+import com.google.internal.android.testresults.ants.v4.WorkUnitInsertRequest;
 import com.google.internal.android.testresults.ants.v4.WorkUnitServiceClient;
+import com.google.internal.android.testresults.ants.v4.WorkUnitUpdateRequest;
+import com.android.tradefed.util.FileUtil;
 
 import java.io.File;
 import java.io.IOException;
@@ -46,16 +56,19 @@ public final class ClientV4 implements ITestStorageClient, AutoCloseable {
     private final WorkUnitServiceClient mWorkUnitServiceClient;
     private final TestResultServiceClient mTestResultServiceClient;
     private final TestArtifactServiceClient mTestArtifactServiceClient;
+    private final IHttpHelper mHttpHelper;
 
-    private ClientV4(
+    ClientV4(
             InvocationServiceClient invocationService,
             WorkUnitServiceClient workUnitService,
             TestResultServiceClient testResultService,
-            TestArtifactServiceClient testArtifactService) {
+            TestArtifactServiceClient testArtifactService,
+            IHttpHelper httpHelper) {
         mInvocationServiceClient = invocationService;
         mWorkUnitServiceClient = workUnitService;
         mTestResultServiceClient = testResultService;
         mTestArtifactServiceClient = testArtifactService;
+        mHttpHelper = httpHelper;
     }
 
     public static ITestStorageClient create(String buildEnvironment)
@@ -64,7 +77,8 @@ public final class ClientV4 implements ITestStorageClient, AutoCloseable {
                 AndroidBuildAPIHelper.getV4InvocationClient(buildEnvironment),
                 AndroidBuildAPIHelper.getV4WorkUnitClient(buildEnvironment),
                 AndroidBuildAPIHelper.getV4TestResultClient(buildEnvironment),
-                AndroidBuildAPIHelper.getV4TestArtifactClient(buildEnvironment));
+                AndroidBuildAPIHelper.getV4TestArtifactClient(buildEnvironment),
+                new HttpHelper());
     }
 
     @Override
@@ -85,68 +99,137 @@ public final class ClientV4 implements ITestStorageClient, AutoCloseable {
 
     @Override
     public Invocation createInvocation(Invocation invocation) throws IOException {
-        throw new UnsupportedOperationException("Not implemented yet.");
+        var toInsert = ConverterV3V4.toInvocationV4(invocation);
+        var resp = mInvocationServiceClient.insert(InvocationInsertRequest.newBuilder().setBody(toInsert).build());
+        return ConverterV3V4.toInvocationV3(resp);
     }
 
     @Override
     public Invocation updateInvocation(Invocation invocation) throws IOException {
-        throw new UnsupportedOperationException("Not implemented yet.");
+        var toUpdate = ConverterV3V4.toInvocationV4(invocation);
+        var resp = mInvocationServiceClient.update(
+                InvocationUpdateRequest.newBuilder().setResourceId(toUpdate.getInvocationId()).setBody(toUpdate)
+                        .build());
+        return ConverterV3V4.toInvocationV3(resp);
     }
 
     @Override
     public Invocation getInvocation(String invocationId) throws IOException {
-        throw new UnsupportedOperationException("Not implemented yet.");
+        var resp = mInvocationServiceClient.get(InvocationGetRequest.newBuilder().setResourceId(invocationId).build());
+        return ConverterV3V4.toInvocationV3(resp);
     }
 
     @Override
     public void uploadResult(TestResult result) {
+        // TODO(b/489257195): Test results need to get put into a queue and
+        // uploaded in batches in the background. Benchmarks indicate we will
+        // need at least two parallel BatchInsert calls to achieve an upload
+        // rate equivalent to one thread calling AnTS v3 Oneplatform HTTP
+        // Batch sequentially.
         throw new UnsupportedOperationException("Not implemented yet.");
     }
 
-    @Override
-    public void uploadAssociations(List<LogAssociation> associations, int poolSize)
-            throws IOException {
-        throw new UnsupportedOperationException("Not implemented yet.");
-    }
-
-    @Override
-    public WorkUnit createWorkUnit(WorkUnit workUnit) throws IOException {
-        throw new UnsupportedOperationException("Not implemented yet.");
-    }
-
-    @Override
-    public WorkUnit updateWorkUnit(WorkUnit workUnit) throws IOException {
-        throw new UnsupportedOperationException("Not implemented yet.");
-    }
-
-    @Override
-    public WorkUnit getWorkUnit(String workUnitId) throws IOException {
-        throw new UnsupportedOperationException("Not implemented yet.");
-    }
-
-    @Override
-    public ImmutableList<WorkUnit> createWorkUnits(List<WorkUnit> workUnits) throws IOException {
-        throw new UnsupportedOperationException("Not implemented yet.");
-    }
-
+    /**
+     * Called when the client has finished calling uploadResult(...) for all test
+     * results and wants to ensure all not-yet-uploaded test results are flushed
+     * to the server at the end of an invocation.
+     */
     @Override
     public void finalizeTestResults() {
         throw new UnsupportedOperationException("Not implemented yet.");
     }
 
     @Override
-    public Build createLocalBuild(Build localBuild) throws IOException {
+    public WorkUnit createWorkUnit(WorkUnit workUnit) throws IOException {
+        var toInsert = ConverterV3V4.toWorkUnitV4(workUnit);
+        var resp = mWorkUnitServiceClient.insert(WorkUnitInsertRequest.newBuilder().setBody(toInsert).build());
+        return ConverterV3V4.toWorkUnitV3(resp);
+    }
+
+    @Override
+    public WorkUnit updateWorkUnit(WorkUnit workUnit) throws IOException {
+        var toUpdate = ConverterV3V4.toWorkUnitV4(workUnit);
+        var resp = mWorkUnitServiceClient.update(WorkUnitUpdateRequest.newBuilder().setBody(toUpdate).build());
+        return ConverterV3V4.toWorkUnitV3(resp);
+    }
+
+    @Override
+    public WorkUnit getWorkUnit(String workUnitId) throws IOException {
+        var resp = mWorkUnitServiceClient.get(WorkUnitGetRequest.newBuilder().setResourceId(workUnitId).build());
+        return ConverterV3V4.toWorkUnitV3(resp);
+    }
+
+    @Override
+    public ImmutableList<WorkUnit> createWorkUnits(List<WorkUnit> workUnits) throws IOException {
+        // TODO(b/489257195): As AnTS v4 GAPIC client does not support OnePlatform
+        // HTTP Batch, we will perform multiple calls asynchronously instead.
+        // Under the hood, AnTS v4 client should use gRPC over HTTP/2 which
+        // multiplexes multiple requests over the same connection.
         throw new UnsupportedOperationException("Not implemented yet.");
+    }
+
+    @Override
+    public Build createLocalBuild(Build localBuild) throws IOException {
+        throw new UnsupportedOperationException(
+                "createLocalBuild not supported with AnTS API v4; to resolve, enable Build API v4.");
     }
 
     @Override
     public TestArtifactListResponse listTestArtifact(String invocationId, String artifactType)
             throws IOException {
-        throw new UnsupportedOperationException("Not implemented yet.");
+        var resp = mTestArtifactServiceClient.list(
+                TestArtifactListRequest.newBuilder().setInvocationId(invocationId).setArtifactType(artifactType)
+                        .build());
+        var result = new TestArtifactListResponse();
+        if (resp.hasNextPageToken()) {
+            result.setNextPageToken(resp.getNextPageToken());
+        }
+        if (resp.hasPreviousPageToken()) {
+            result.setPreviousPageToken(resp.getPreviousPageToken());
+        }
+        if (resp.getTestArtifactsCount() > 0) {
+            java.util.List<com.google.api.services.androidbuildinternal.v3.model.BuildArtifactMetadata> list = new java.util.ArrayList<>();
+            for (com.google.internal.android.testresults.ants.v4.BuildArtifactMetadata m : resp
+                    .getTestArtifactsList()) {
+                var converted = ConverterV3V4.toBuildArtifactMetadataV3(m);
+                list.add(converted);
+            }
+            result.setTestArtifacts(list);
+        }
+        return result;
     }
 
     @Override
     public BuildArtifactMetadata getTestArtifact(String invocationId, String resourceId)
+            throws IOException {
+        var req = com.google.internal.android.testresults.ants.v4.TestArtifactGetRequest.newBuilder()
+                .setInvocationId(invocationId)
+                .setResourceId(resourceId)
+                .build();
+        var resp = mTestArtifactServiceClient.get(req);
+        return ConverterV3V4.toBuildArtifactMetadataV3(resp);
+    }
+
+    @Override
+    public File fetchTestArtifact(String invocationId, String resourceId) throws IOException {
+        var req = com.google.internal.android.testresults.ants.v4.TestArtifactGetDownloadUrlRequest.newBuilder()
+                .setInvocationId(invocationId)
+                .setResourceId(resourceId)
+                .build();
+        var resp = mTestArtifactServiceClient.getDownloadUrl(req);
+        String signedUrl = resp.getSignedUrl();
+        File f = FileUtil.createTempFile("tmp-fetch-artifact", "");
+        try (java.io.FileOutputStream fos = new java.io.FileOutputStream(f)) {
+            mHttpHelper.doGet(signedUrl, fos);
+        } catch (IOException e) {
+            FileUtil.deleteFile(f);
+            throw e;
+        }
+        return f;
+    }
+
+    @Override
+    public void uploadAssociations(List<LogAssociation> associations, int poolSize)
             throws IOException {
         throw new UnsupportedOperationException("Not implemented yet.");
     }
@@ -159,18 +242,28 @@ public final class ClientV4 implements ITestStorageClient, AutoCloseable {
             BuildArtifactMetadata artifact,
             long legacyId)
             throws IOException {
-        throw new UnsupportedOperationException("Not implemented yet.");
+        // TODO(b/489257195): Rather than implement this method, define specialised
+        // methods for (1) uploading artifact contents and (2) associating an artifact
+        // with a test result, and update the callers (i.e. AndroidBuildApiLogSaver).
+        // This will be easier to follow and reflects the actual capabilities of the
+        // AnTS v4 API.
+        throw new UnsupportedOperationException("Not implemented.");
     }
 
-    @Override
-    public File fetchTestArtifact(String invocationId, String resourceId) throws IOException {
-        throw new UnsupportedOperationException("Not implemented yet.");
-    }
-
+    /**
+     * Uploads the content of a test artifact to AnTS. The artifact will be
+     * associated with
+     * a test result separately.
+     */
     @Override
     public BuildArtifactMetadata updateTestArtifact(
             BuildArtifactMetadata artifact, long legacyId, AbstractInputStreamContent content)
             throws IOException {
-        throw new UnsupportedOperationException("Not implemented yet.");
+        // TODO(b/489257195): Rather than implement this method, define specialised
+        // methods for (1) uploading artifact contents and (2) associating an artifact
+        // with a test result, and update the callers (i.e. AndroidBuildApiLogSaver).
+        // This will be easier to follow and reflects the actual capabilities of the
+        // AnTS v4 API.
+        throw new UnsupportedOperationException("Not implemented.");
     }
 }
