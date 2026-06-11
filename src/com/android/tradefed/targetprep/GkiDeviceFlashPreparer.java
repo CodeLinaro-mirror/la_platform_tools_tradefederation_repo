@@ -744,9 +744,9 @@ public class GkiDeviceFlashPreparer extends BaseTargetPreparer implements ILabPr
         // files. For example: 6.12.63-android16-6-gf2758f0da7bc-ab14892992-4k
         String cmd =
                 String.format(
-                        "strings %s | grep -E -o '[0-9].[0-9]+.[0-9]+-(android|mainline).*-ab.*' |"
-                                + " awk 'length($0) > max {max = length($0); line = $0} END {print"
-                                + " line}'",
+                        "strings %s | grep -E -o"
+                            + " '[0-9].[0-9]+.[0-9]+(-rc[0-9]+)?-(android|mainline).*-ab.*' | awk"
+                            + " 'length($0) > max {max = length($0); line = $0} END {print line}'",
                         image.getAbsolutePath());
         CommandResult result = getRunUtil().runTimedCmd(300000L, "/bin/bash", "-c", cmd);
         if (!CommandStatus.SUCCESS.equals(result.getStatus())
@@ -778,7 +778,8 @@ public class GkiDeviceFlashPreparer extends BaseTargetPreparer implements ILabPr
     protected String[] parseKernelVersion(String source, String kernelVersionString) {
         CLog.i("%s has kernel version string: %s", source, kernelVersionString);
         Pattern pattern =
-                Pattern.compile("(\\d+\\.\\d+)\\.(\\d+)-(android\\d+|mainline)-.*-ab(\\w+)");
+                Pattern.compile(
+                        "(\\d+\\.\\d+)\\.(\\d+)(?:-rc\\d+)?-(android\\d+|mainline)-.*-ab(\\w+)");
         Matcher matcher = pattern.matcher(kernelVersionString);
         if (matcher.find()) {
             String kernelVersion = matcher.group(3);
