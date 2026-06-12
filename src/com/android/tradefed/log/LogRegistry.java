@@ -184,7 +184,7 @@ public class LogRegistry implements ILogRegistry {
     public void printLog(LogLevel logLevel, String tag, String message) {
         ILeveledLogOutput log = getLogger();
         LogLevel currentLogLevel = log.getLogLevel();
-        if (logLevel.getPriority() >= currentLogLevel.getPriority()) {
+        if (currentLogLevel == null || logLevel.getPriority() >= currentLogLevel.getPriority()) {
             log.printLog(logLevel, tag, message);
         }
     }

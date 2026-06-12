@@ -1348,8 +1348,6 @@ public class TestInvocation implements ITestInvocation {
             }
         }
         IInvocationExecution invocationPath = createInvocationExec(mode);
-        // TODO(b/515770563): Re-enable the check after b/523147578 is fixed.
-        // checkTfVersion(config, context, listener);
 
         boolean sharding = false;
         try {
@@ -1359,6 +1357,7 @@ public class TestInvocation implements ITestInvocation {
                 ((BaseLeveledLogOutput) leveledLogOutput).initFilters(config);
             }
             getLogRegistry().registerLogger(leveledLogOutput);
+            checkTfVersion(config, context, listener);
 
             // Only in parent fetch demotion information
             config.getSkipManager().setup(config, context);
@@ -2391,41 +2390,50 @@ public class TestInvocation implements ITestInvocation {
      */
     private void checkTfVersion(
             IConfiguration config, IInvocationContext context, ITestInvocationListener listener) {
-        List<String> requiredVersions =
-                config.getCommandOptions().getInvocationData().get("required-tf-version");
-        if (requiredVersions != null && !requiredVersions.isEmpty()) {
-            String requiredVersion = requiredVersions.get(0);
-            String currentVersion = getCurrentTfVersion();
-            if (!requiredVersion.equals(currentVersion)) {
-                HarnessRuntimeException e =
-                        new HarnessRuntimeException(
-                                String.format(
-                                        "Tradefed version mismatch. Required: %s, current: %s",
-                                        requiredVersion, currentVersion),
-                                InfraErrorIdentifier.TRADEFED_VERSION_MISMATCH);
-                setExitCode(ExitCode.CONFIG_EXCEPTION, e);
-                if (context.getBuildInfos().isEmpty()) {
-                    IBuildInfo info = backFillBuildInfoForReporting(config.getCommandLine());
-                    context.addDeviceBuildInfo(context.getDeviceConfigNames().get(0), info);
-                }
-                // Copy invocation data (like work_unit_id) to the context if missing.
-                // For sandboxed runs, this copy is normally skipped in the parent process,
-                // but we need it here for early reporting.
-                UniqueMultiMap<String, String> invocationData =
-                        config.getCommandOptions().getInvocationData();
-                for (String key : invocationData.keySet()) {
-                    if (!context.getAttributes().containsKey(key)) {
-                        for (String value : invocationData.get(key)) {
-                            context.addInvocationAttribute(key, value);
-                        }
+        if (isSubprocess(config)) {
+            return;
+        }
+        String requiredVersion =
+                config.getCommandOptions()
+                        .getInvocationData()
+                        .getUniqueMap()
+                        .get("required-tf-version");
+        if (Strings.isNullOrEmpty(requiredVersion)) {
+            return;
+        }
+        String currentVersion = getCurrentTfVersion();
+        if (Strings.isNullOrEmpty(currentVersion)) {
+            return;
+        }
+        if (!requiredVersion.equals(currentVersion)) {
+            HarnessRuntimeException e =
+                    new HarnessRuntimeException(
+                            String.format(
+                                    "Tradefed version mismatch. Required: %s, current: %s",
+                                    requiredVersion, currentVersion),
+                            InfraErrorIdentifier.TRADEFED_VERSION_MISMATCH);
+            setExitCode(ExitCode.CONFIG_EXCEPTION, e);
+            if (context.getBuildInfos().isEmpty()) {
+                IBuildInfo info = backFillBuildInfoForReporting(config.getCommandLine());
+                context.addDeviceBuildInfo(context.getDeviceConfigNames().get(0), info);
+            }
+            // Copy invocation data (like work_unit_id) to the context if missing.
+            // For sandboxed runs, this copy is normally skipped in the parent process,
+            // but we need it here for early reporting.
+            UniqueMultiMap<String, String> invocationData =
+                    config.getCommandOptions().getInvocationData();
+            for (String key : invocationData.keySet()) {
+                if (!context.getAttributes().containsKey(key)) {
+                    for (String value : invocationData.get(key)) {
+                        context.addInvocationAttribute(key, value);
                     }
                 }
-                startInvocation(config, context, listener);
-                reportFailure(createFailureFromException(e, FailureStatus.INFRA_FAILURE), listener);
-                reportHostLog(listener, config);
-                reportInvocationEnded(config, context, listener, 0L);
-                throw e;
             }
+            startInvocation(config, context, listener);
+            reportFailure(createFailureFromException(e, FailureStatus.INFRA_FAILURE), listener);
+            reportHostLog(listener, config);
+            reportInvocationEnded(config, context, listener, 0L);
+            throw e;
         }
     }
 
