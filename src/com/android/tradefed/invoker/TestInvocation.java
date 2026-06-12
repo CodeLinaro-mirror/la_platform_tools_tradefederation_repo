@@ -1348,7 +1348,8 @@ public class TestInvocation implements ITestInvocation {
             }
         }
         IInvocationExecution invocationPath = createInvocationExec(mode);
-        checkTfVersion(config, context, listener);
+        // TODO(b/515770563): Re-enable the check after b/523147578 is fixed.
+        // checkTfVersion(config, context, listener);
 
         boolean sharding = false;
         try {
