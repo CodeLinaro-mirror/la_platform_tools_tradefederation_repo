@@ -2389,9 +2389,6 @@ public class TestInvocation implements ITestInvocation {
      */
     private void checkTfVersion(
             IConfiguration config, IInvocationContext context, ITestInvocationListener listener) {
-        if (isSubprocess(config)) {
-            return;
-        }
         List<String> requiredVersions =
                 config.getCommandOptions().getInvocationData().get("required-tf-version");
         if (requiredVersions != null && !requiredVersions.isEmpty()) {
