@@ -15,7 +15,6 @@
  */
 package com.google.android.tradefed.config.remote;
 
-import com.google.common.annotations.VisibleForTesting;
 import com.android.tradefed.build.BuildRetrievalError;
 import com.android.tradefed.build.FileDownloadCache;
 import com.android.tradefed.build.FileDownloadCacheFactory;
@@ -43,6 +42,7 @@ import com.google.android.tradefed.build.RemoteBuildInfo;
 import com.google.android.tradefed.build.RemoteBuildInfo.BuildAttributeKey;
 import com.google.android.tradefed.util.CasFileDownloader;
 import com.google.android.tradefed.util.androidbuildapi.AndroidBuildAPIHelper;
+import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Strings;
 import com.google.common.cache.CacheBuilder;
 import com.google.common.cache.CacheLoader;
@@ -377,13 +377,13 @@ public class AndroidBuildRemoteFileResolver implements IRemoteFileResolver {
                         new ExtendedFile(
                                 unzippedIfNeeded, buildId, buildFlavor, branch, remoteFilePath));
             }
-        } catch (BuildRetrievalError | IOException e) {
+        } catch (Exception e) {
             mQueryCache.invalidate(key);
             deleteCacheEntry(remoteFilePath);
             throw new BuildRetrievalError(
                     String.format("Failed to download %s due to: %s", path, e.getMessage()),
                     e,
-                    InfraErrorIdentifier.ARTIFACT_DOWNLOAD_ERROR);
+                    AndroidBuildArtifactHelper.mapException(e));
         }
     }
 
@@ -421,7 +421,7 @@ public class AndroidBuildRemoteFileResolver implements IRemoteFileResolver {
                             "Failed to download partial files from: %s. Error message: %s",
                             remoteFilePath, e.getMessage()),
                     e,
-                    InfraErrorIdentifier.ARTIFACT_DOWNLOAD_ERROR);
+                    AndroidBuildArtifactHelper.mapException(e));
         }
 
         return destDir;
@@ -442,7 +442,7 @@ public class AndroidBuildRemoteFileResolver implements IRemoteFileResolver {
                 throw new BuildRetrievalError(
                         "Could not create a directory to store the partially downloaded files",
                         e,
-                        InfraErrorIdentifier.FAIL_TO_CREATE_FILE);
+                        AndroidBuildArtifactHelper.mapException(e));
             }
         }
 
@@ -560,8 +560,14 @@ public class AndroidBuildRemoteFileResolver implements IRemoteFileResolver {
                             try {
                                 downloader.downloadFile(remoteFilePath, destFile);
                                 return null;
-                            } catch (BuildRetrievalError e) {
-                                return e;
+                            } catch (Exception e) {
+                                if (e instanceof BuildRetrievalError) {
+                                    return (BuildRetrievalError) e;
+                                }
+                                return new BuildRetrievalError(
+                                        "Error during parallel download",
+                                        e,
+                                        AndroidBuildArtifactHelper.mapException(e));
                             } finally {
                                 if (downloader instanceof AutoCloseable) {
                                     try {
@@ -589,8 +595,14 @@ public class AndroidBuildRemoteFileResolver implements IRemoteFileResolver {
                             try {
                                 downloadZippedFiles(downloader, destDir, args, remoteFilePath);
                                 return null;
-                            } catch (BuildRetrievalError e) {
-                                return e;
+                            } catch (Exception e) {
+                                if (e instanceof BuildRetrievalError) {
+                                    return (BuildRetrievalError) e;
+                                }
+                                return new BuildRetrievalError(
+                                        "Error during parallel download",
+                                        e,
+                                        AndroidBuildArtifactHelper.mapException(e));
                             } finally {
                                 if (downloader instanceof AutoCloseable) {
                                     try {
@@ -686,7 +698,7 @@ public class AndroidBuildRemoteFileResolver implements IRemoteFileResolver {
             throw new BuildRetrievalError(
                     String.format("Failed to download %s due to: %s", path, e.getMessage()),
                     e,
-                    InfraErrorIdentifier.ARTIFACT_DOWNLOAD_ERROR);
+                    AndroidBuildArtifactHelper.mapException(e));
         }
     }
 }

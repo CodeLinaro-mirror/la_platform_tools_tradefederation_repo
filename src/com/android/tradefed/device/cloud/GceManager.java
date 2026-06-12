@@ -96,6 +96,8 @@ public class GceManager {
     private static final JsonFactory JSON_FACTORY = GsonFactory.getDefaultInstance();
     private static final List<String> SCOPES = Arrays.asList(ComputeScopes.COMPUTE_READONLY);
 
+    private static final int DEFAULT_ADB_OFFSET = 10;
+
     // Create list of error codes that warrant a lease retry
     private static final List<InfraErrorIdentifier> RETRIABLE_LEASE_ERRORS =
             new ArrayList<>(
@@ -795,6 +797,10 @@ public class GceManager {
             }
         }
         CLog.i("The connect device and port is: %s:%s", ipDevice, hostOrchestratorPort);
+        if (hostOrchestratorPort != null) {
+            // Default adb port for dockernized Cuttlefish instance is 10 + hostOrchestratorPort.
+            mDeviceOptions.setRemoteAdbPort(hostOrchestratorPort + DEFAULT_ADB_OFFSET);
+        }
         mGceAvdInfo =
                 new GceAvdInfo(
                         mGceInstanceName,

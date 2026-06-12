@@ -97,7 +97,7 @@ public class TestMappingDiscoveryAgent {
      */
     public static void main(String[] args) {
         long pid = ProcessHandle.current().pid();
-        long tid = Thread.currentThread().threadId();
+        long tid = Thread.currentThread().getId();
         ActiveTrace trace = TracingLogger.createActiveTrace(pid, tid);
         trace.startTracing(false);
         DiscoveryExitCode exitCode = DiscoveryExitCode.SUCCESS;

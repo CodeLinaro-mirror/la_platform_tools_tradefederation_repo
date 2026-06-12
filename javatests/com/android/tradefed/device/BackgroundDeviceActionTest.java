@@ -174,4 +174,19 @@ public class BackgroundDeviceActionTest {
         mBackgroundAction.cancel();
         test.interrupt();
     }
+
+    /**
+     * Test that if the background action is cancelled before its thread runs allowInterrupt(true),
+     * it exits gracefully without propagating an uncaught RunInterruptedException.
+     */
+    @Test
+    public void testBackgroundActionCancelledBeforeStart() throws Exception {
+        String action = "";
+        mBackgroundAction =
+                new BackgroundDeviceAction(action, "desc", mMockTestDevice, mMockReceiver, 0);
+        mBackgroundAction.cancel();
+        mBackgroundAction.start();
+        mBackgroundAction.join(JOIN_WAIT_TIME_MS);
+        assertFalse(mBackgroundAction.isAlive());
+    }
 }

@@ -252,11 +252,7 @@ public class AndroidBuildFetcher implements AutoCloseable {
                     e,
                     InfraErrorIdentifier.ARTIFACT_DOWNLOAD_ERROR);
         } catch (IOException | ApiException e) {
-            ErrorIdentifier errorIdentifier = InfraErrorIdentifier.ARTIFACT_DOWNLOAD_ERROR;
-
-            if (e.getMessage().contains("No space left on device")) {
-                errorIdentifier = InfraErrorIdentifier.NO_DISK_SPACE;
-            }
+            ErrorIdentifier errorIdentifier = AndroidBuildArtifactHelper.mapException(e);
             throw new BuildRetrievalError(
                     String.format(
                             "Failed to download %s %s %s %s %d %d to %s",

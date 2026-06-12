@@ -110,9 +110,20 @@ public class ExtendedFile extends File {
                 return;
             }
             throw error;
-        } catch (ExecutionException | InterruptedException e) {
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof BuildRetrievalError) {
+                throw (BuildRetrievalError) cause;
+            }
             throw new BuildRetrievalError(
-                    String.format("Error during parallel download: %s", e.getMessage()), e);
+                    String.format("Error during parallel download: %s", e.getMessage()),
+                    e,
+                    com.android.tradefed.result.error.InfraErrorIdentifier.ARTIFACT_DOWNLOAD_ERROR);
+        } catch (InterruptedException e) {
+            throw new BuildRetrievalError(
+                    String.format("Parallel download interrupted: %s", e.getMessage()),
+                    e,
+                    com.android.tradefed.result.error.InfraErrorIdentifier.ARTIFACT_DOWNLOAD_ERROR);
         } finally {
             if (mExecutorService != null) {
                 mExecutorService.shutdown();

@@ -16,10 +16,19 @@
 package com.google.android.tradefed.build;
 
 import static org.junit.Assert.assertEquals;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import com.android.tradefed.result.error.InfraErrorIdentifier;
+
+import com.google.android.ci.build.shadow.api.gax.rpc.ApiException;
+import com.google.android.ci.build.shadow.api.gax.rpc.StatusCode;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
+
+import java.io.IOException;
 
 /** Unit tests for {@link AndroidBuildArtifactHelper} */
 @RunWith(JUnit4.class)
@@ -34,4 +43,38 @@ public class AndroidBuildArtifactHelperTest {
         "flavor_something", AndroidBuildArtifactHelper.getBuildFlavor("flavor", "something"));
     assertEquals("flavor", AndroidBuildArtifactHelper.getBuildFlavor("flavor", null));
   }
+
+    @Test
+    public void testMapApiException_resourceExhausted() {
+        StatusCode mockStatusCode = mock(StatusCode.class);
+        when(mockStatusCode.getCode()).thenReturn(StatusCode.Code.RESOURCE_EXHAUSTED);
+        ApiException apiException = new ApiException("quota exceeded", null, mockStatusCode, false);
+
+        assertEquals(
+                InfraErrorIdentifier.BUILD_API_RESOURCE_EXHAUSTED,
+                AndroidBuildArtifactHelper.mapApiException(apiException));
+    }
+
+    @Test
+    public void testMapApiException_otherError() {
+        StatusCode mockStatusCode = mock(StatusCode.class);
+        when(mockStatusCode.getCode()).thenReturn(StatusCode.Code.INTERNAL);
+        ApiException apiException = new ApiException("internal error", null, mockStatusCode, false);
+
+        assertEquals(
+                InfraErrorIdentifier.ARTIFACT_DOWNLOAD_ERROR,
+                AndroidBuildArtifactHelper.mapApiException(apiException));
+    }
+
+    @Test
+    public void testMapException_wrappedResourceExhausted() {
+        StatusCode mockStatusCode = mock(StatusCode.class);
+        when(mockStatusCode.getCode()).thenReturn(StatusCode.Code.RESOURCE_EXHAUSTED);
+        ApiException apiException = new ApiException("quota exceeded", null, mockStatusCode, false);
+        IOException wrapped = new IOException("wrapped", apiException);
+
+        assertEquals(
+                InfraErrorIdentifier.BUILD_API_RESOURCE_EXHAUSTED,
+                AndroidBuildArtifactHelper.mapException(wrapped));
+    }
 }

@@ -23,6 +23,7 @@ import com.android.tradefed.invoker.tracing.CloseableTraceScope;
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.IRunUtil;
+import com.android.tradefed.util.RunInterruptedException;
 import com.android.tradefed.util.RunUtil;
 
 import java.io.IOException;
@@ -87,38 +88,47 @@ public class BackgroundDeviceAction extends Thread {
      */
     @Override
     public void run() {
-        boolean loggedStarting = false;
-        String separator = String.format(
-                "\n========== beginning of new [%s] output ==========\n", mDescriptor);
-        while (!isCancelled()) {
-            try (CloseableTraceScope ignore = new CloseableTraceScope()) {
-                if (mLogStartDelay > 0) {
-                    CLog.d(
-                            "Sleep for %d before starting %s for %s.",
-                            mLogStartDelay, mDescriptor, mTestDevice.getSerialNumber());
-                    getRunUtil().sleep(mLogStartDelay);
-                }
-                blockUntilOnlineNoThrow(!loggedStarting);
-                // check again if the operation has been cancelled after the wait for online
-                if (isCancelled()) {
-                    break;
-                }
-                if (!mNoRepetitiveLogging || !loggedStarting) {
-                    CLog.d("Starting %s for %s.", mDescriptor, mTestDevice.getSerialNumber());
-                    mReceiver.addOutput(separator.getBytes(), 0, separator.length());
-                    loggedStarting = true;
-                }
-                try {
-                    mTestDevice.executeShellV2CommandNoRecovery(
-                            mCommand, mReceiver, 0, TimeUnit.MILLISECONDS);
-                } catch (IOException | TimeoutException e) {
-                    waitForDeviceRecovery(e.getClass().getName());
-                } catch (DeviceNotAvailableException e) {
-                    // For command rejected wait a bit to let the device reach a stable state again.
-                    getRunUtil().sleep(ONLINE_POLL_INTERVAL_MS);
-                    waitForDeviceRecovery(e.getClass().getName());
+        try {
+            getRunUtil().allowInterrupt(true);
+            boolean loggedStarting = false;
+            String separator =
+                    String.format(
+                            "\n========== beginning of new [%s] output ==========\n", mDescriptor);
+            while (!isCancelled()) {
+                try (CloseableTraceScope ignore = new CloseableTraceScope()) {
+                    if (mLogStartDelay > 0) {
+                        CLog.d(
+                                "Sleep for %d before starting %s for %s.",
+                                mLogStartDelay, mDescriptor, mTestDevice.getSerialNumber());
+                        getRunUtil().sleep(mLogStartDelay);
+                    }
+                    blockUntilOnlineNoThrow(!loggedStarting);
+                    // check again if the operation has been cancelled after the wait for online
+                    if (isCancelled()) {
+                        break;
+                    }
+                    if (!mNoRepetitiveLogging || !loggedStarting) {
+                        CLog.d("Starting %s for %s.", mDescriptor, mTestDevice.getSerialNumber());
+                        mReceiver.addOutput(separator.getBytes(), 0, separator.length());
+                        loggedStarting = true;
+                    }
+                    try {
+                        mTestDevice.executeShellV2CommandNoRecovery(
+                                mCommand, mReceiver, 0, TimeUnit.MILLISECONDS);
+                    } catch (IOException | TimeoutException e) {
+                        waitForDeviceRecovery(e.getClass().getName());
+                    } catch (DeviceNotAvailableException e) {
+                        // For command rejected wait a bit to let the device reach a stable state
+                        // again.
+                        getRunUtil().sleep(ONLINE_POLL_INTERVAL_MS);
+                        waitForDeviceRecovery(e.getClass().getName());
+                    }
+                } catch (RunInterruptedException e) {
+                    CLog.d("BackgroundDeviceAction was interrupted: %s", e.getMessage());
                 }
             }
+        } catch (RunInterruptedException e) {
+            CLog.d("BackgroundDeviceAction was interrupted: %s", e.getMessage());
         }
     }
 
@@ -138,6 +148,7 @@ public class BackgroundDeviceAction extends Thread {
      */
     public synchronized void cancel() {
         mIsCancelled = true;
+        getRunUtil().interrupt(this, "cancel BackgroundDeviceAction", null);
         interrupt();
     }
 
@@ -161,6 +172,7 @@ public class BackgroundDeviceAction extends Thread {
             mIsCancelled = true;
             return mTestDevice.executeShellV2Command(cmd);
         } finally {
+            getRunUtil().interrupt(this, "cancel BackgroundDeviceAction", null);
             interrupt();
         }
     }

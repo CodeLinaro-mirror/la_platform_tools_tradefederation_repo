@@ -67,7 +67,7 @@ public class CloseableTraceScope implements AutoCloseable {
         if (this.trace == null) {
             return;
         }
-        int threadId = (int) Thread.currentThread().threadId();
+        int threadId = (int) Thread.currentThread().getId();
         String threadName = Thread.currentThread().getName();
         this.trace.reportTraceEvent(
                 category, name, threadId, threadName, TrackEvent.Type.TYPE_SLICE_BEGIN);
@@ -78,14 +78,14 @@ public class CloseableTraceScope implements AutoCloseable {
         if (this.trace == null) {
             return;
         }
-        int threadId = (int) Thread.currentThread().threadId();
+        int threadId = (int) Thread.currentThread().getId();
         String threadName = Thread.currentThread().getName();
         this.trace.reportTraceEvent(
                 category, name, threadId, threadName, TrackEvent.Type.TYPE_SLICE_END);
         Optional<InvocationMetricKey> optionalKey =
                 Enums.getIfPresent(InvocationMetricKey.class, name);
         if (optionalKey.isPresent()
-                && Thread.currentThread().threadId() == this.trace.reportingThreadId()) {
+                && Thread.currentThread().getId() == this.trace.reportingThreadId()) {
             InvocationMetricLogger.addInvocationPairMetrics(
                     optionalKey.get(), startTime, System.currentTimeMillis());
         }

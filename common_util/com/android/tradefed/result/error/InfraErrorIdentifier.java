@@ -50,6 +50,7 @@ public enum InfraErrorIdentifier implements ErrorIdentifier {
     BLOCK_COMPARE_ERROR(500_021, FailureStatus.INFRA_FAILURE),
     FLASHSTATION_CACHE_PREPARATION_ERROR(500_022, FailureStatus.INFRA_FAILURE),
     FLASHSTATION_SETUP_ERROR(500_023, FailureStatus.INFRA_FAILURE),
+    TRADEFED_VERSION_MISMATCH(500_024, FailureStatus.INFRA_FAILURE),
 
     // 500_400 - 500_500: General errors - subprocess related
     INTERRUPTED_DURING_SUBPROCESS_SHUTDOWN(500_401, FailureStatus.INFRA_FAILURE),
@@ -62,6 +63,7 @@ public enum InfraErrorIdentifier implements ErrorIdentifier {
     ANDROID_PARTNER_SERVER_ERROR(500_505, FailureStatus.DEPENDENCY_ISSUE),
     ARTIFACT_INVALID(500_506, FailureStatus.DEPENDENCY_ISSUE),
     SANDBOX_SETUP_ERROR(500_507, FailureStatus.INFRA_FAILURE),
+    BUILD_API_RESOURCE_EXHAUSTED(500_508, FailureStatus.INFRA_FAILURE),
 
     // 501_001 - 501_500: environment issues: For example: lab wifi
     WIFI_FAILED_CONNECT(501_001, FailureStatus.DEPENDENCY_ISSUE),
