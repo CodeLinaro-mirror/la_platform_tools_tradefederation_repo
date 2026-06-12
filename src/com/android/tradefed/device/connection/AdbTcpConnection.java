@@ -49,6 +49,7 @@ public class AdbTcpConnection extends DefaultConnection {
     protected static final long RETRY_INTERVAL_MS = 5000;
     protected static final int MAX_RETRIES = 5;
     protected static final long DEFAULT_SHORT_CMD_TIMEOUT = 20 * 1000;
+    private static final long VERIFY_SHELL_TIMEOUT_MS = 5 * 1000; // 5s timeout for quick check
 
     private static final String ADB_SUCCESS_CONNECT_TAG = "connected to";
     private static final String ADB_ALREADY_CONNECTED_TAG = "already";
@@ -235,7 +236,14 @@ public class AdbTcpConnection extends DefaultConnection {
         if (CommandStatus.SUCCESS.equals(resultConfirmation.getStatus())
                 && resultConfirmation.getStdout().contains(ADB_ALREADY_CONNECTED_TAG)) {
             CLog.d("adb connect confirmed:\nstdout: %s\n", resultConfirmation.getStdout());
-            return true;
+            if (verifyShell(host, port)) {
+                return true;
+            } else {
+                CLog.w(
+                        "adb connect said 'already connected', but shell verification failed. "
+                                + "Disconnecting to retry.");
+                adbTcpDisconnect(host, port);
+            }
         } else {
             CLog.d(
                     "adb connect confirmation failed:\nstatus:%s\nstdout: %s\nsterr: %s",
@@ -244,6 +252,17 @@ public class AdbTcpConnection extends DefaultConnection {
                     resultConfirmation.getStderr());
         }
         return false;
+    }
+
+    private boolean verifyShell(String host, String port) {
+        String serial = String.format("%s:%s", host, port);
+        CommandResult result =
+                getRunUtil()
+                        .runTimedCmd(VERIFY_SHELL_TIMEOUT_MS, "adb", "-s", serial, "shell", "true");
+        CLog.d(
+                "verifyShell result: status=%s stdout=%s stderr=%s",
+                result.getStatus(), result.getStdout(), result.getStderr());
+        return CommandStatus.SUCCESS.equals(result.getStatus());
     }
 
     /** Run adb connect. */
