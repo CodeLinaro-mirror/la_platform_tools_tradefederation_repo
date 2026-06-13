@@ -1750,6 +1750,13 @@ public interface INativeDevice {
     public long getDeviceDate() throws DeviceNotAvailableException;
 
     /**
+     * Log synchronization information between the host and the device.
+     *
+     * @throws DeviceNotAvailableException
+     */
+    public void logSyncInfo() throws DeviceNotAvailableException;
+
+    /**
      * Make the system partition on the device writable. May reboot the device.
      * @throws DeviceNotAvailableException
      */

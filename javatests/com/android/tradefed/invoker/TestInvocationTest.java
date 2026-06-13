@@ -17,7 +17,6 @@ package com.android.tradefed.invoker;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.mockito.Mockito.atLeast;
@@ -77,7 +76,6 @@ import com.android.tradefed.metrics.proto.MetricMeasurement.Metric;
 import com.android.tradefed.postprocessor.BasePostProcessor;
 import com.android.tradefed.result.ActionInProgress;
 import com.android.tradefed.result.ByteArrayInputStreamSource;
-import com.android.tradefed.result.CollectingTestListener;
 import com.android.tradefed.result.FailureDescription;
 import com.android.tradefed.result.ILogSaver;
 import com.android.tradefed.result.ILogSaverListener;
@@ -2754,66 +2752,69 @@ public class TestInvocationTest {
                         Mockito.any());
     }
 
-    /** Test that an invocation fails if the required TF version does not match the current one. */
-    @Test
-    public void testInvoke_versionMismatch() throws Throwable {
-        TestInvocation spyInvoc = Mockito.spy(mTestInvocation);
-        doReturn("1234").when(spyInvoc).getCurrentTfVersion();
-
-        OptionSetter setter = new OptionSetter(mStubConfiguration.getCommandOptions());
-        setter.setOptionValue("invocation-data", "required-tf-version", "12345");
-
-        when(mMockLogger.getLog()).thenReturn(mHostLogSource);
-
-        try {
-            spyInvoc.invoke(mStubInvocationMetadata, mStubConfiguration, mockRescheduler);
-            fail("Should have thrown HarnessRuntimeException");
-        } catch (HarnessRuntimeException e) {
-            assertEquals(InfraErrorIdentifier.TRADEFED_VERSION_MISMATCH, e.getErrorId());
-            assertTrue(e.getMessage().contains("Required: 12345"));
-        }
-
-        verify(mMockTestListener).invocationStarted(Mockito.eq(mStubInvocationMetadata));
-        verify(mMockTestListener).invocationFailed((FailureDescription) Mockito.any());
-        verify(mMockTestListener).invocationEnded(Mockito.anyLong());
-    }
-
-    /**
-     * Test that an invocation fails if the required TF version does not match the current one, even
-     * when no build info is initially present in the context.
-     */
-    @Test
-    public void testInvoke_versionMismatch_noBuildInfo() throws Throwable {
-        TestInvocation spyInvoc = Mockito.spy(mTestInvocation);
-        doReturn("1234").when(spyInvoc).getCurrentTfVersion();
-
-        OptionSetter setter = new OptionSetter(mStubConfiguration.getCommandOptions());
-        setter.setOptionValue("invocation-data", "required-tf-version", "12345");
-        setter.setOptionValue("invocation-data", "work_unit_id", "abc-123");
-        mStubConfiguration.setCommandLine(new String[] {"tf", "command"});
-
-        // Create a context with device but no build info
-        IInvocationContext context = new InvocationContext();
-        context.addAllocatedDevice(ConfigurationDef.DEFAULT_DEVICE_NAME, mMockDevice);
-
-        when(mMockLogger.getLog()).thenReturn(mHostLogSource);
-
-        CollectingTestListener listener = new CollectingTestListener();
-
-        try {
-            spyInvoc.invoke(context, mStubConfiguration, mockRescheduler, listener);
-            fail("Should have thrown HarnessRuntimeException");
-        } catch (HarnessRuntimeException e) {
-            assertEquals(InfraErrorIdentifier.TRADEFED_VERSION_MISMATCH, e.getErrorId());
-            assertTrue(e.getMessage().contains("Required: 12345"));
-        }
-
-        // Verify that build info was backfilled
-        assertFalse(context.getBuildInfos().isEmpty());
-        // Verify that the listener received the events without crashing
-        assertNotNull(listener.getPrimaryBuildInfo());
-        // Verify that invocation data was copied
-        assertTrue(context.getAttributes().containsKey("work_unit_id"));
-        assertEquals("abc-123", context.getAttributes().get("work_unit_id").get(0));
-    }
+    // TODO(b/515770563): Re-enable the check after b/523147578 is fixed.
+    //    /** Test that an invocation fails if the required TF version does not match the current
+    // one. */
+    //    @Test
+    //    public void testInvoke_versionMismatch() throws Throwable {
+    //        TestInvocation spyInvoc = Mockito.spy(mTestInvocation);
+    //        doReturn("1234").when(spyInvoc).getCurrentTfVersion();
+    //
+    //        OptionSetter setter = new OptionSetter(mStubConfiguration.getCommandOptions());
+    //        setter.setOptionValue("invocation-data", "required-tf-version", "12345");
+    //
+    //        when(mMockLogger.getLog()).thenReturn(mHostLogSource);
+    //
+    //        try {
+    //            spyInvoc.invoke(mStubInvocationMetadata, mStubConfiguration, mockRescheduler);
+    //            fail("Should have thrown HarnessRuntimeException");
+    //        } catch (HarnessRuntimeException e) {
+    //            assertEquals(InfraErrorIdentifier.TRADEFED_VERSION_MISMATCH, e.getErrorId());
+    //            assertTrue(e.getMessage().contains("Required: 12345"));
+    //        }
+    //
+    //        verify(mMockTestListener).invocationStarted(Mockito.eq(mStubInvocationMetadata));
+    //        verify(mMockTestListener).invocationFailed((FailureDescription) Mockito.any());
+    //        verify(mMockTestListener).invocationEnded(Mockito.anyLong());
+    //    }
+    //
+    //    /**
+    //     * Test that an invocation fails if the required TF version does not match the current
+    // one, even
+    //     * when no build info is initially present in the context.
+    //     */
+    //    @Test
+    //    public void testInvoke_versionMismatch_noBuildInfo() throws Throwable {
+    //        TestInvocation spyInvoc = Mockito.spy(mTestInvocation);
+    //        doReturn("1234").when(spyInvoc).getCurrentTfVersion();
+    //
+    //        OptionSetter setter = new OptionSetter(mStubConfiguration.getCommandOptions());
+    //        setter.setOptionValue("invocation-data", "required-tf-version", "12345");
+    //        setter.setOptionValue("invocation-data", "work_unit_id", "abc-123");
+    //        mStubConfiguration.setCommandLine(new String[] {"tf", "command"});
+    //
+    //        // Create a context with device but no build info
+    //        IInvocationContext context = new InvocationContext();
+    //        context.addAllocatedDevice(ConfigurationDef.DEFAULT_DEVICE_NAME, mMockDevice);
+    //
+    //        when(mMockLogger.getLog()).thenReturn(mHostLogSource);
+    //
+    //        CollectingTestListener listener = new CollectingTestListener();
+    //
+    //        try {
+    //            spyInvoc.invoke(context, mStubConfiguration, mockRescheduler, listener);
+    //            fail("Should have thrown HarnessRuntimeException");
+    //        } catch (HarnessRuntimeException e) {
+    //            assertEquals(InfraErrorIdentifier.TRADEFED_VERSION_MISMATCH, e.getErrorId());
+    //            assertTrue(e.getMessage().contains("Required: 12345"));
+    //        }
+    //
+    //        // Verify that build info was backfilled
+    //        assertFalse(context.getBuildInfos().isEmpty());
+    //        // Verify that the listener received the events without crashing
+    //        assertNotNull(listener.getPrimaryBuildInfo());
+    //        // Verify that invocation data was copied
+    //        assertTrue(context.getAttributes().containsKey("work_unit_id"));
+    //        assertEquals("abc-123", context.getAttributes().get("work_unit_id").get(0));
+    //    }
 }

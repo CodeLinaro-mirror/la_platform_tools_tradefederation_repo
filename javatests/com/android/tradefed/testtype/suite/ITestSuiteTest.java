@@ -455,7 +455,7 @@ public class ITestSuiteTest {
         expectTestRun(mMockListener);
 
         mTestSuite.run(mTestInfo, mMockListener);
-
+        verify(mMockDevice).logSyncInfo();
         // Setup should have been called.
         Mockito.verify(mMockPreparer).setUp(Mockito.any());
     }

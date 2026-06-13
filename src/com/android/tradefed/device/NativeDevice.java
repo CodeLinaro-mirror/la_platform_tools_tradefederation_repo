@@ -5795,6 +5795,21 @@ public class NativeDevice
         return deviceTime * 1000L;
     }
 
+    /** {@inheritDoc} */
+    @Override
+    public void logSyncInfo() throws DeviceNotAvailableException {
+        long date = getDeviceDate();
+        if (date <= 0) {
+            return;
+        }
+        long offset = System.currentTimeMillis() - date;
+        String timezone = getDeviceTimezone();
+        String hostTimezone = TimeZone.getDefault().getID();
+        CLog.i(
+                "Device %s Sync: Offset(Host-Device)=%dms, DeviceTimezone=%s, HostTimezone=%s",
+                getSerialNumber(), offset, timezone, hostTimezone);
+    }
+
     /**
      * {@inheritDoc}
      */

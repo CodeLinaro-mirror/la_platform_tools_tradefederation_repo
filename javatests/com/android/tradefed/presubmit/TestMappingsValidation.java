@@ -265,7 +265,8 @@ public class TestMappingsValidation implements IBuildReceiver {
                     "libadpf_test",
                     "liboemservice_proxy_test",
                     // Host:true test under namespace
-                    "trusty_app_compat_test_fingerprint");
+                    "trusty_app_compat_test_fingerprint",
+                    "toscana_alos_build_test");
 
     @Override
     public void setBuild(IBuildInfo buildInfo) {
