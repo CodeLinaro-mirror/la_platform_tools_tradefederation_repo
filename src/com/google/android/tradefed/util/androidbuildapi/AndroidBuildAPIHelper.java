@@ -325,7 +325,7 @@ public class AndroidBuildAPIHelper {
         if (environment.equals("atp")) {
             return "atp-qa-androidbuild-pa.sandbox.googleapis.com";
         } else if (environment.equals("build")) {
-            return "staging-androidbuild-pa.sandbox.googleapis.com";
+            return "qa-staging-androidbuild-pa.sandbox.googleapis.com";
         } else if (environment.equals("treehugger")) {
             return "treehugger-qa-androidbuild-pa.sandbox.googleapis.com";
         } else {
