@@ -28,6 +28,7 @@ import com.android.tradefed.result.FileInputStreamSource;
 import com.android.tradefed.result.LogDataType;
 import com.android.tradefed.result.LogFile;
 import com.android.tradefed.result.TestDescription;
+import com.android.tradefed.result.FailureDescription;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.ZipUtil;
 import com.android.tradefed.util.proto.TfMetricProtoUtil;
@@ -201,6 +202,20 @@ public class PerfettoGenericPostProcessor extends BasePostProcessor {
                     "List of proto field names (e.g. 'package') to completely skip during parsing.")
     private Set<String> mPerfettoSkipMessageFields = new HashSet<>();
 
+    @Option(
+            name = "strict-mode",
+            description =
+                    "If true, fails the test run if expected Perfetto traces or metrics are"
+                            + " missing.")
+    private boolean mStrictMode = false;
+
+    @Option(
+            name = "strict-mode-expected-metrics",
+            description =
+                    "A list of metric keys that MUST be present in the final parsed metrics when"
+                            + " strict-mode is enabled.")
+    private Set<String> mStrictModeExpectedMetrics = new HashSet<>();
+
     // Matches 1.73, 1.73E+2
     private Pattern mNumberWithExponentPattern =
             Pattern.compile("[-+]?[0-9]*[\\.]?[0-9]+([eE][-+]?[0-9]+)?");
@@ -218,7 +233,65 @@ public class PerfettoGenericPostProcessor extends BasePostProcessor {
             HashMap<String, Metric> testMetrics,
             Map<String, LogFile> testLogs) {
         buildMetricFilterPatterns();
-        return processPerfettoMetrics(filterPerfeticMetricFiles(testLogs), testDescription);
+
+        List<File> perfettoMetricFiles = filterPerfeticMetricFiles(testLogs);
+
+        // Check if the puller failed to provide any trace files
+        if (mStrictMode && perfettoMetricFiles.isEmpty()) {
+            testFailed(
+                    testDescription,
+                    FailureDescription.create(
+                            "Test level Perfetto strict-mode failed: No perfetto metric proto files"
+                                    + " were found."));
+            // Add an early return so we don't proceed to the second check!
+            return new HashMap<>();
+        }
+
+        Map<String, Metric.Builder> parsedMetrics =
+                processPerfettoMetrics(perfettoMetricFiles, testDescription);
+
+        if (mStrictMode) {
+            if (mStrictModeExpectedMetrics.isEmpty()) {
+                // Fallback: if no specific metrics were requested, just ensure it's not empty
+                if (parsedMetrics.isEmpty()) {
+                    testFailed(
+                            testDescription,
+                            FailureDescription.create(
+                                    "Test level Perfetto strict-mode failed: No metrics were"
+                                            + " parsed."));
+                }
+            } else {
+                // Strict check: Accumulate all missing expected metric substrings
+                List<String> missingMetrics = new ArrayList<>();
+                for (String expectedSubstring : mStrictModeExpectedMetrics) {
+                    boolean found = false;
+                    for (String key : parsedMetrics.keySet()) {
+                        if (key.contains(expectedSubstring)) {
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (!found) {
+                        missingMetrics.add(expectedSubstring);
+                    }
+                }
+
+                // If any metrics were missing, fail the test with the complete list
+                if (!missingMetrics.isEmpty()) {
+                    testFailed(
+                            testDescription,
+                            FailureDescription.create(
+                                    "Test level Perfetto strict-mode failed: The following metrics"
+                                            + " were not found in the results: ["
+                                            + String.join(", ", missingMetrics)
+                                            + "]. All expected metrics: ["
+                                            + String.join(", ", mStrictModeExpectedMetrics)
+                                            + "]"));
+                }
+            }
+        }
+
+        return parsedMetrics;
     }
 
     @Override

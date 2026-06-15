@@ -16,6 +16,8 @@
 
 package com.android.tradefed.postprocessor;
 
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mockito;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -47,6 +49,7 @@ import com.android.tradefed.result.InputStreamSource;
 import com.android.tradefed.result.LogDataType;
 import com.android.tradefed.result.LogFile;
 import com.android.tradefed.result.TestDescription;
+import com.android.tradefed.result.FailureDescription;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.ZipUtil;
 
@@ -954,6 +957,105 @@ public class PerfettoGenericPostProcessorTest {
         MetricReport expectedReport = buildExpectedDimensionalReport();
 
         assertEquals(expectedReport, capturedReport[0]);
+    }
+
+    /** Test that strict-mode does not report a failure when all expected metrics are found. */
+    @Test
+    public void testStrictMode_allExpectedMetricsFound_noFailure() throws Exception {
+        setupPerfettoMetricFile(METRIC_FILE_FORMAT.text, true, true);
+        mOptionSetter.setOptionValue("strict-mode", "true");
+        mOptionSetter.setOptionValue("strict-mode-expected-metrics", "android_startup");
+        mOptionSetter.setOptionValue(PREFIX_OPTION, PREFIX_OPTION_VALUE);
+        mOptionSetter.setOptionValue(ALL_METRICS_OPTION, "true");
+
+        Map<String, LogFile> testLogs = new HashMap<>();
+        testLogs.put(
+                PREFIX_OPTION_VALUE,
+                new LogFile(
+                        perfettoMetricProtoFile.getAbsolutePath(), "some.url", LogDataType.TEXTPB));
+
+        TestDescription testDesc = new TestDescription("class", "test");
+        mProcessor.processTestMetricsAndLogs(testDesc, new HashMap<>(), testLogs);
+
+        // Verify that testFailed was NEVER called because the metric was successfully parsed
+        Mockito.verify(mListener, Mockito.never())
+                .testFailed(Mockito.eq(testDesc), Mockito.any(FailureDescription.class));
+    }
+
+    /**
+     * Test that strict-mode iterates and reports a failure listing ALL missing metrics when
+     * multiple expected metrics are not found in the parsed results.
+     */
+    @Test
+    public void testStrictMode_multipleMissingMetrics_reportsFailureWithList() throws Exception {
+        setupPerfettoMetricFile(METRIC_FILE_FORMAT.text, true, true);
+        mOptionSetter.setOptionValue("strict-mode", "true");
+        // Ask for two metrics that do not exist in the sample file
+        mOptionSetter.setOptionValue("strict-mode-expected-metrics", "missing_metric_1");
+        mOptionSetter.setOptionValue("strict-mode-expected-metrics", "missing_metric_2");
+        mOptionSetter.setOptionValue(PREFIX_OPTION, PREFIX_OPTION_VALUE);
+        mOptionSetter.setOptionValue(ALL_METRICS_OPTION, "true");
+
+        Map<String, LogFile> testLogs = new HashMap<>();
+        testLogs.put(
+                PREFIX_OPTION_VALUE,
+                new LogFile(
+                        perfettoMetricProtoFile.getAbsolutePath(), "some.url", LogDataType.TEXTPB));
+
+        TestDescription testDesc = new TestDescription("class", "test");
+        mProcessor.processTestMetricsAndLogs(testDesc, new HashMap<>(), testLogs);
+
+        // Use ArgumentCaptor to catch the FailureDescription sent to the listener
+        ArgumentCaptor<FailureDescription> failureCaptor =
+                ArgumentCaptor.forClass(FailureDescription.class);
+        Mockito.verify(mListener, Mockito.times(1))
+                .testFailed(Mockito.eq(testDesc), failureCaptor.capture());
+
+        FailureDescription failure = failureCaptor.getValue();
+        String errorMessage = failure.getErrorMessage();
+
+        // Assert that BOTH missing metrics are tracked and concatenated in the final error message
+        assertTrue(
+                "Error message should contain missing_metric_1",
+                errorMessage.contains("missing_metric_1"));
+        assertTrue(
+                "Error message should contain missing_metric_2",
+                errorMessage.contains("missing_metric_2"));
+    }
+
+    /**
+     * Test that strict-mode reports a failure when no metrics are parsed, even if no specific
+     * expected metrics are configured (the fallback safety check).
+     */
+    @Test
+    public void testStrictMode_noExpectedMetricsButEmptyParsed_reportsFailure() throws Exception {
+        // We use an empty temp file so parsedMetrics will definitely be empty
+        File emptyFile = FileUtil.createTempFile("empty_perfetto", ".textproto");
+
+        try {
+            mOptionSetter.setOptionValue("strict-mode", "true");
+            mOptionSetter.setOptionValue(PREFIX_OPTION, PREFIX_OPTION_VALUE);
+
+            Map<String, LogFile> testLogs = new HashMap<>();
+            testLogs.put(
+                    PREFIX_OPTION_VALUE,
+                    new LogFile(emptyFile.getAbsolutePath(), "some.url", LogDataType.TEXTPB));
+
+            TestDescription testDesc = new TestDescription("class", "test");
+            mProcessor.processTestMetricsAndLogs(testDesc, new HashMap<>(), testLogs);
+
+            ArgumentCaptor<FailureDescription> failureCaptor =
+                    ArgumentCaptor.forClass(FailureDescription.class);
+            Mockito.verify(mListener, Mockito.times(1))
+                    .testFailed(Mockito.eq(testDesc), failureCaptor.capture());
+
+            FailureDescription failure = failureCaptor.getValue();
+            assertTrue(
+                    "Error message should indicate no results were yielded",
+                    failure.getErrorMessage().contains("No metrics were parsed."));
+        } finally {
+            FileUtil.deleteFile(emptyFile);
+        }
     }
 
     /**
