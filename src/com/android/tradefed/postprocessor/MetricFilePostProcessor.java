@@ -114,6 +114,11 @@ public class MetricFilePostProcessor extends BasePostProcessor {
                             + " metrics.")
     private boolean mAggregateDimensionalMetrics = false;
 
+    @Option(
+            name = "prepend-module-name",
+            description = "Prepend module name to the testId when execute writeMetricFile.")
+    private boolean mPrependModuleName = false;
+
     private MetricUtility mMetricUtil = new MetricUtility();
     private List<MetricUtility.DimensionalIterationData> mStoredDimensionalMetrics =
             new ArrayList<>();
@@ -155,7 +160,11 @@ public class MetricFilePostProcessor extends BasePostProcessor {
                     mStrictIncludeRegEx.size() > 0
                             ? mMetricUtil.filterMetrics(testMetrics)
                             : testMetrics;
-            writeMetricFile(filteredTestMetrics, testDescription.toString());
+            String finalTestId = testDescription.toString();
+            if (mPrependModuleName) {
+                finalTestId = getRunName() + "_" + testDescription.toString();
+            }
+            writeMetricFile(filteredTestMetrics, finalTestId);
         }
 
         return new HashMap<String, Builder>();
