@@ -347,11 +347,14 @@ public class HostOrchestratorUtil {
                 CLog.e("No cvd found.");
                 return null;
             }
-            Cvd cvd = listCvdsRes.cvds.get(0);
             String baseUrl = getHOBaseUrl(mHOPortNumber);
-            HttpRequest httpRequest = buildPowerwashRequest(baseUrl, cvd.group, cvd.name);
-            Operation operation = sendRequest(mHttpClient, httpRequest, Operation.class);
-            waitForOperation(mHttpClient, baseUrl, operation.name, WAIT_FOR_OPERATION_TIMEOUT_MS);
+            for (Cvd cvd : listCvdsRes.cvds) {
+                CLog.i("Powerwashing CVD instance %s in group %s", cvd.name, cvd.group);
+                HttpRequest httpRequest = buildPowerwashRequest(baseUrl, cvd.group, cvd.name);
+                Operation operation = sendRequest(mHttpClient, httpRequest, Operation.class);
+                waitForOperation(
+                        mHttpClient, baseUrl, operation.name, WAIT_FOR_OPERATION_TIMEOUT_MS);
+            }
         } catch (IOException | InterruptedException | ErrorResponseException | TimeoutException e) {
             CLog.e("Failed to powerwash the cuttlefish instance via Host Orchestrator: %s", e);
             return new CommandResult(CommandStatus.EXCEPTION);
