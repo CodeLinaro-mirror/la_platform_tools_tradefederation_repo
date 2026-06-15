@@ -408,6 +408,13 @@ public class LaunchControlProvider
     @Option(name = "cas-get-tree-timeout", description = "RPC timeout for GetTree")
     private long mCasGetTreeTimeout = -1L; // not set, 0 for default.
 
+    @Option(
+            name = "enable-streamz",
+            description =
+                    "Enable streamz in casdownloader. Overrides the option in CasOptions if"
+                            + " specified.")
+    private Boolean mEnableStreamz = null;
+
     // Remote zip files to be downloaded partially based on test config.
     private Set<String> mRemoteZipFilters = new HashSet<>();
     private Set<String> mOptionalAdditionalFilesFilters = new HashSet<>();
@@ -1480,6 +1487,9 @@ public class LaunchControlProvider
                         !mForceDisableChunkingUncompressed);
         cas.setCasMemoryLimit(mCasMemoryLimit);
         cas.setCasConcurrency(mCasConcurrency);
+        if (mEnableStreamz != null) {
+            cas.setCasEnableStreamz(mEnableStreamz);
+        }
         cas.setCasRpcTimeout(
                 mCasRpcTimeout,
                 mCasGetCapabilitiesTimeout,

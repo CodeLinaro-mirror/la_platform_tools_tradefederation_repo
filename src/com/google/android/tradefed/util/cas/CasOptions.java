@@ -95,6 +95,9 @@ public class CasOptions {
             description = "The maximum number of concurrent download operations")
     private long mCasConcurrency = 0; // 0 for default.
 
+    @Option(name = "enable-streamz", description = "Enable streamz in casdownloader")
+    private boolean mEnableStreamz = false;
+
     public boolean isForceDisabled() {
         return mForceDisable;
     }
@@ -141,5 +144,9 @@ public class CasOptions {
 
     public long getTreeTimeoutInSeconds() {
         return mRPCGetTreeTimeout;
+    }
+
+    public boolean isStreamzEnabled() {
+        return mEnableStreamz;
     }
 }

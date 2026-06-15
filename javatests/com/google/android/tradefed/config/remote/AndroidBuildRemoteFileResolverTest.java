@@ -27,6 +27,7 @@ import com.android.tradefed.build.BuildRetrievalError;
 import com.android.tradefed.build.IFileDownloader;
 import com.android.tradefed.config.ConfigurationException;
 import com.android.tradefed.config.GlobalConfiguration;
+import com.android.tradefed.config.OptionSetter;
 import com.android.tradefed.config.remote.ExtendedFile;
 import com.android.tradefed.config.remote.IRemoteFileResolver.RemoteFileResolverArgs;
 import com.android.tradefed.config.remote.IRemoteFileResolver.ResolvedFile;
@@ -36,6 +37,7 @@ import com.android.tradefed.util.FileUtil;
 import com.google.android.tradefed.build.AndroidBuildDownloader;
 import com.google.android.tradefed.build.RemoteBuildInfo;
 import com.google.android.tradefed.build.RemoteBuildInfo.BuildAttributeKey;
+import com.google.android.tradefed.util.CasFileDownloader;
 import com.google.common.base.Strings;
 import com.google.common.truth.Truth;
 
@@ -313,6 +315,28 @@ public class AndroidBuildRemoteFileResolverTest {
             assertTrue(dir.isDirectory());
         } finally {
             FileUtil.recursiveDelete(dir);
+        }
+    }
+
+    @Test
+    public void testGetAndroidBuildDownloader_enableStreamz() throws Exception {
+        AndroidBuildRemoteFileResolver resolver = new AndroidBuildRemoteFileResolver();
+        OptionSetter setter = new OptionSetter(resolver);
+        setter.setOptionValue("enable-streamz", "true");
+
+        RemoteBuildInfo info = Mockito.mock(RemoteBuildInfo.class);
+        doReturn("cas_digests.json").when(info).getAttribute(BuildAttributeKey.FILES);
+
+        AndroidBuildDownloader abDownloader = Mockito.mock(AndroidBuildDownloader.class);
+
+        IFileDownloader downloader = resolver.getAndroidBuildDownloader(abDownloader, info, true);
+        try {
+            Truth.assertThat(downloader).isInstanceOf(CasFileDownloader.class);
+            Truth.assertThat(((CasFileDownloader) downloader).getCasEnableStreamz()).isTrue();
+        } finally {
+            if (downloader instanceof AutoCloseable) {
+                ((AutoCloseable) downloader).close();
+            }
         }
     }
 }
