@@ -279,8 +279,6 @@ public class RuntimeRestartCollector extends BaseDeviceMetricCollector {
 
     /**
      * Forwarding logic to {@link ConfigUtil} for testing as it is a static utility class.
-     *
-     * @hide
      */
     @VisibleForTesting
     protected long pushStatsConfig(ITestDevice device, List<Integer> eventAtomIds)
@@ -290,8 +288,6 @@ public class RuntimeRestartCollector extends BaseDeviceMetricCollector {
 
     /**
      * Forwarding logic to {@link ConfigUtil} for testing as it is a static utility class.
-     *
-     * @hide
      */
     @VisibleForTesting
     protected void removeConfig(ITestDevice device, long configId)
@@ -301,8 +297,6 @@ public class RuntimeRestartCollector extends BaseDeviceMetricCollector {
 
     /**
      * Forwarding logic to {@link MetricUtil} for testing as it is a static utility class.
-     *
-     * @hide
      */
     @VisibleForTesting
     protected StatsdStatsReport getStatsdMetadata(ITestDevice device)
@@ -312,8 +306,6 @@ public class RuntimeRestartCollector extends BaseDeviceMetricCollector {
 
     /**
      * Forwarding logic to {@link MetricUtil} for testing as it is a static utility class.
-     *
-     * @hide
      */
     @VisibleForTesting
     protected List<EventMetricData> getEventMetricData(ITestDevice device, long configId)
