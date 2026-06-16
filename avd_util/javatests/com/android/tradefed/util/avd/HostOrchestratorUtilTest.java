@@ -78,6 +78,11 @@ public class HostOrchestratorUtilTest {
                     + "\"webrtc_device_id\":\"cvd-1\"}]}";
     private static final String OPERATION_RES = "{\"name\":\"some_id\"}";
     private static final String OPERATION_TIMEOUT_RES = "{\"name\":\"some_id\", \"done\":false}";
+    private static final String LIST_CVD_RES_MULTIPLE =
+            "{\"cvds\":["
+                    + "{\"group\":\"cvd_1\",\"name\":\"ins-1\",\"status\":\"Running\"},"
+                    + "{\"group\":\"cvd_1\",\"name\":\"ins-2\",\"status\":\"Running\"}"
+                    + "]}";
     private static final String OPERATION_DONE_RES = "{\"name\":\"some_id\", \"done\":true}";
     private static final String LIST_CVD_EMPTY = "{ \"cvds\": [] }";
     private HashMap<String, String> mExtraOxygenArgs;
@@ -604,6 +609,50 @@ public class HostOrchestratorUtilTest {
         Mockito.when(mMockHttpClient.send(Mockito.any()))
                 .thenReturn(mockHttpResponse(200, LIST_CVD_EMPTY));
         Assert.assertNull(mHOUtil.powerwashGce());
+    }
+
+    @Test
+    public void testPowerwashGce_MultipleCvds() throws Exception {
+        Mockito.doReturn(1111).when(mMockClient).createServerSocket();
+        Mockito.doReturn(true).when(mMockProcess).isAlive();
+        Mockito.doReturn(mMockProcess)
+                .when(mMockClient)
+                .createTunnelViaLHP(
+                        Mockito.eq(LHPTunnelMode.CURL),
+                        Mockito.eq("1111"),
+                        Mockito.eq(INSTANCE_NAME),
+                        Mockito.eq(HOST),
+                        Mockito.eq(TARGET_REGION),
+                        Mockito.eq(ACCOUNTING_USER),
+                        Mockito.eq(OXYGENATION_DEVICE_ID),
+                        Mockito.eq(mExtraOxygenArgs),
+                        Mockito.any());
+        mHOUtil =
+                new HostOrchestratorUtil(
+                        true,
+                        mExtraOxygenArgs,
+                        INSTANCE_NAME,
+                        HOST,
+                        OXYGENATION_DEVICE_ID,
+                        TARGET_REGION,
+                        ACCOUNTING_USER,
+                        mMockClient,
+                        mMockHttpClient) {
+                    @Override
+                    protected IRunUtil getRunUtil() {
+                        return mMockRunUtil;
+                    }
+                };
+        Mockito.when(mMockHttpClient.send(Mockito.any()))
+                .thenReturn(
+                        mockHttpResponse(200, LIST_CVD_RES_MULTIPLE),
+                        mockHttpResponse(200, OPERATION_RES),
+                        mockHttpResponse(200, OPERATION_DONE_RES),
+                        mockHttpResponse(200, OPERATION_RES),
+                        mockHttpResponse(200, OPERATION_DONE_RES));
+        Assert.assertEquals(CommandStatus.SUCCESS, mHOUtil.powerwashGce().getStatus());
+        // Verify that send was called 5 times: 1 for list, 2 for powerwash calls (req + wait) * 2
+        Mockito.verify(mMockHttpClient, times(5)).send(Mockito.any());
     }
 
     @Test

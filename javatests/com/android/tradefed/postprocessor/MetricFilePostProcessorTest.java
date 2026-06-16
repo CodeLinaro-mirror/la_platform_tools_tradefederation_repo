@@ -15,6 +15,7 @@
  */
 package com.android.tradefed.postprocessor;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.never;
@@ -62,6 +63,7 @@ public class MetricFilePostProcessorTest {
         boolean isDimensionalMetricAggregated = false;
         int dimensionalFilesAggregatedCount = 0;
         Map<String, String> mMetricsInFile;
+        String mTestFileSuffix;
 
         @Override
         public void storeTestMetrics(
@@ -80,6 +82,7 @@ public class MetricFilePostProcessorTest {
                 File resultsFile) {
             isMetricWrittenToFile = true;
             mMetricsInFile = metrics;
+            mTestFileSuffix = testFileSuffix;
             return null;
         }
 
@@ -392,5 +395,25 @@ public class MetricFilePostProcessorTest {
         } finally {
             FileUtil.deleteFile(otherFile);
         }
+    }
+
+    @Test
+    public void processTestMetricWithPrependModuleName() throws ConfigurationException {
+        ITestInvocationListener mockListener = Mockito.mock(ITestInvocationListener.class);
+        mMetricFilePostProcessor.init(mockListener);
+        mMetricFilePostProcessor.testRunStarted("runName", 1);
+
+        OptionSetter setter = new OptionSetter(mMetricFilePostProcessor);
+        setter.setOptionValue("prepend-module-name", "true");
+
+        HashMap<String, Metric> firstTestMetric = new HashMap<String, Metric>();
+        Metric.Builder metricBuilder1 = Metric.newBuilder();
+        metricBuilder1.getMeasurementsBuilder().setSingleString("2.9");
+        Metric currentTestMetric = metricBuilder1.build();
+        firstTestMetric.put("first_test_metric", currentTestMetric);
+        mMetricFilePostProcessor.processTestMetricsAndLogs(TEST_1, firstTestMetric, null);
+
+        assertTrue(mTestableMetricUtil.isMetricWrittenToFile);
+        assertEquals("runName_pkg#test1", mTestableMetricUtil.mTestFileSuffix);
     }
 }
