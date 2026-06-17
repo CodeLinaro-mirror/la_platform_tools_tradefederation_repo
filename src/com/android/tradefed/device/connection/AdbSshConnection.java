@@ -367,6 +367,14 @@ public class AdbSshConnection extends AdbTcpConnection {
                 } else if (mIsRemote) {
                     ((IManagedTestDevice) getDevice())
                             .setIDevice(new VmRemoteDevice(getInitialSerial(), mKnownIp));
+                } else if (getInitialHostOrchestratorPort() != null) {
+                    ((IManagedTestDevice) getDevice())
+                            .setIDevice(
+                                    new RemoteAvdIDevice(
+                                            getInitialSerial(),
+                                            getInitialIp(),
+                                            getInitialHostOrchestratorPort(),
+                                            getInitialDeviceNumOffset()));
                 } else {
                     ((IManagedTestDevice) getDevice())
                             .setIDevice(
