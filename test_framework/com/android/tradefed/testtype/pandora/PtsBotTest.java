@@ -736,6 +736,48 @@ public class PtsBotTest implements IRemoteTest, ITestFilterReceiver, IShardableT
                 int hciRootcanalPortCf = HCI_ROOTCANAL_PORT_CF + instanceOffset;
                 int controlRootcanalPortCf = CONTROL_ROOTCANAL_PORT_CF + instanceOffset;
                 int modemSimulatorVsockPort = MODEM_SIMULATOR_VSOCK_PORT + 2 * instanceOffset;
+
+                // Ensure Pandora Server is running (it can be stopped if the device was rebooted to
+                // recover from a test failure).
+                if (testDevice.getProcessPid("com.android.pandora") == null) {
+                    CLog.i("Pandora server is not running. Starting it...");
+                    // This call is blocking because of `-w` and needs to be run in its own
+                    // dedicated daemon thread.
+                    Thread restartThread =
+                            new Thread(
+                                    () -> {
+                                        try {
+                                            testDevice.executeShellV2Command(
+                                                    "am instrument --no-hidden-api-checks -w"
+                                                            + " com.android.pandora/.Main");
+                                        } catch (DeviceNotAvailableException e) {
+                                            CLog.e("Failed to restart Pandora server: " + e);
+                                        }
+                                    },
+                                    "restart-pandora-server");
+                    restartThread.setDaemon(true);
+                    restartThread.start();
+                    // Poll until the server is listening on the expected port.
+                    long startTime = System.currentTimeMillis();
+                    boolean isReady = false;
+                    while (System.currentTimeMillis() - startTime < 10000) {
+                        CommandResult netstatResult =
+                                testDevice.executeShellV2Command(
+                                        String.format(
+                                                "netstat -an | grep :%d", PANDORA_SERVER_PORT));
+                        if (netstatResult.getExitCode() == 0
+                                && netstatResult.getStdout().contains("LISTEN")) {
+                            isReady = true;
+                            break;
+                        }
+                        mRunUtil.sleep(200);
+                    }
+                    if (!isReady) {
+                        CLog.w(
+                                "Pandora server started but port %d is not in LISTEN state yet.",
+                                PANDORA_SERVER_PORT);
+                    }
+                }
                 // Forward allocated host Pandora Server port to actual DUT Pandora
                 // Server ports.
                 hostPandoraServerPort = adbForwardPort(testDevice, 0, PANDORA_SERVER_PORT);
