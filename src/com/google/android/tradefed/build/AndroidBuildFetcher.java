@@ -36,6 +36,7 @@ import com.google.android.ci.build.v4.GetBuildArtifactResponse;
 import com.google.android.ci.build.v4.GetDownloadUrlRequest;
 import com.google.android.ci.build.v4.GetDownloadUrlResponse;
 import com.google.android.tradefed.util.androidbuildapi.AndroidBuildAPIHelper;
+import com.google.api.client.googleapis.json.GoogleJsonResponseException;
 import com.google.api.client.googleapis.media.MediaHttpDownloader;
 import com.google.api.client.googleapis.media.MediaHttpDownloaderProgressListener;
 import com.google.api.services.androidbuildinternal.v3.Androidbuildinternal;
@@ -44,6 +45,7 @@ import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Strings;
 
 import java.io.File;
+import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.net.URI;
@@ -234,7 +236,17 @@ public class AndroidBuildFetcher implements AutoCloseable {
                             outputFile.length(),
                             elapsedTime);
                     break;
-                } catch (NotFoundException | IOException e) {
+                } catch (NotFoundException e) {
+                    throw e;
+                } catch (IOException e) {
+                    if (e instanceof GoogleJsonResponseException) {
+                        if (((GoogleJsonResponseException) e).getStatusCode() == 404) {
+                            throw e;
+                        }
+                    }
+                    if (e instanceof FileNotFoundException) {
+                        throw e;
+                    }
                     retry =
                             System.currentTimeMillis() - startTime
                                     < MAX_RETRY_CONSIDERED_MILLISECONDS;
@@ -250,7 +262,32 @@ public class AndroidBuildFetcher implements AutoCloseable {
             throw new BuildRetrievalError(
                     String.format("Artifact not found: %s", resourceId),
                     e,
-                    InfraErrorIdentifier.ARTIFACT_DOWNLOAD_ERROR);
+                    InfraErrorIdentifier.ARTIFACT_NOT_FOUND);
+        } catch (GoogleJsonResponseException e) {
+            if (e.getStatusCode() == 404) {
+                throw new BuildRetrievalError(
+                        String.format("Artifact not found: %s", resourceId),
+                        e,
+                        InfraErrorIdentifier.ARTIFACT_NOT_FOUND);
+            }
+            ErrorIdentifier errorIdentifier = AndroidBuildArtifactHelper.mapException(e);
+            throw new BuildRetrievalError(
+                    String.format(
+                            "Failed to download %s %s %s %s %d %d to %s",
+                            target,
+                            buildId,
+                            resourceId,
+                            attemptId,
+                            startOffset,
+                            size,
+                            outputFile.getAbsolutePath()),
+                    e,
+                    errorIdentifier);
+        } catch (FileNotFoundException e) {
+            throw new BuildRetrievalError(
+                    String.format("Artifact not found: %s", resourceId),
+                    e,
+                    InfraErrorIdentifier.ARTIFACT_NOT_FOUND);
         } catch (IOException | ApiException e) {
             ErrorIdentifier errorIdentifier = AndroidBuildArtifactHelper.mapException(e);
             throw new BuildRetrievalError(
