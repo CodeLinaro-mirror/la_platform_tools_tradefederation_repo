@@ -19,13 +19,13 @@ import com.android.tradefed.config.Option;
 import com.android.tradefed.config.OptionClass;
 import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.ITestDevice;
+import com.android.tradefed.invoker.ExecutionFiles;
 import com.android.tradefed.invoker.TestInformation;
 import com.android.tradefed.log.LogUtil.CLog;
+import com.android.tradefed.util.CipdUtil;
 import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.IRunUtil;
-import com.android.tradefed.util.RunUtil;
-import com.android.tradefed.invoker.ExecutionFiles;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -39,7 +39,7 @@ import java.util.List;
 public class CrosDutTopologyPreparer extends BaseTargetPreparer {
 
     @Option(name = "dt-converter-path", description = "The path to the dt-converter executable.")
-    private File mDtConverterPath = new File("/tradefed/cipd_packages/dt-converter");
+    private File mDtConverterPath = new File("dt-converter");
 
     @Option(
             name = "inventory-service",
@@ -47,7 +47,7 @@ public class CrosDutTopologyPreparer extends BaseTargetPreparer {
     private String mInventoryService = "localhost:1485";
 
     protected IRunUtil getRunUtil() {
-        return RunUtil.getDefault();
+        return CipdUtil.defaultRunUtil();
     }
 
     String getDutName(ITestDevice device) {
@@ -83,7 +83,7 @@ public class CrosDutTopologyPreparer extends BaseTargetPreparer {
         List<String> command =
                 new ArrayList<>(
                         Arrays.asList(
-                                mDtConverterPath.getAbsolutePath(),
+                                mDtConverterPath.getPath(),
                                 "convert",
                                 "-unit",
                                 dutName,
@@ -115,6 +115,7 @@ public class CrosDutTopologyPreparer extends BaseTargetPreparer {
         String dutName = getDutName(device);
         File logDir = getLogRoot(testInfo, device);
 
+        CipdUtil.printVersion(getRunUtil(), mDtConverterPath);
         List<String> command = buildCommand(testInfo, device, dutName, logDir);
         CLog.i("Executing command: %s", String.join(" ", command));
         CommandResult result = runCommand(command);
@@ -194,4 +195,5 @@ public class CrosDutTopologyPreparer extends BaseTargetPreparer {
             CLog.d("Set property: '%s' = '%s'", key, value);
         }
     }
+
 }

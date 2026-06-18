@@ -21,6 +21,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.spy;
@@ -35,6 +36,8 @@ import com.android.tradefed.invoker.InvocationContext;
 import com.android.tradefed.invoker.TestInformation;
 import com.android.tradefed.log.ITestLogger;
 import com.android.tradefed.result.LogDataType;
+import com.android.tradefed.util.CommandResult;
+import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.IRunUtil;
 
@@ -60,6 +63,7 @@ public class CrosLsNexusPreparerTest {
     @Mock IRunUtil mMockRunUtil;
     @Mock Process mMockProcess;
     @Mock ITestLogger mMockLogger;
+    @Mock CommandResult mMockVersionResult;
     private TestInformation mTestInfo;
     private IBuildInfo mBuildInfo;
     private File mTempDir;
@@ -74,6 +78,11 @@ public class CrosLsNexusPreparerTest {
         mPreparer = spy(new CrosLsNexusPreparer());
         doReturn(mMockRunUtil).when(mPreparer).getRunUtil();
         mPreparer.setTestLogger(mMockLogger);
+
+        when(mMockRunUtil.runTimedCmd(anyLong(), any())).thenReturn(mMockVersionResult);
+        when(mMockVersionResult.getStatus()).thenReturn(CommandStatus.SUCCESS);
+        when(mMockVersionResult.getStdout()).thenReturn("lsnexus version: 1.0");
+        when(mMockVersionResult.getStderr()).thenReturn("");
 
         when(mMockDevice.getSerialNumber()).thenReturn("chromeos8-row1-rack1-host1:5555");
         when(mMockDevice.getDeviceDescriptor()).thenReturn(null);
