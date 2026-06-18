@@ -371,4 +371,9 @@ public interface ICommandOptions {
      * does not waste resources to retry the whole test run.
      */
     public boolean shouldForcePreparerFailureAsTestFailure();
+
+    /** Returns true if we should log the full action during cache lookup/upload. */
+    public default boolean shouldLogFullCacheAction() {
+        return false;
+    }
 }

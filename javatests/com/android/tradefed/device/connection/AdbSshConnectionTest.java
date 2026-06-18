@@ -35,6 +35,7 @@ import com.android.tradefed.device.IConfigurableVirtualDevice;
 import com.android.tradefed.device.IDeviceStateMonitor;
 import com.android.tradefed.device.IManagedTestDevice;
 import com.android.tradefed.device.ITestDevice;
+import com.android.tradefed.device.RemoteAvdIDevice;
 import com.android.tradefed.device.TestDeviceOptions;
 import com.android.tradefed.device.cloud.AbstractTunnelMonitor;
 import com.android.tradefed.device.cloud.GceAvdInfo;
@@ -61,6 +62,7 @@ import org.junit.BeforeClass;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.MockitoAnnotations;
@@ -1136,5 +1138,31 @@ public class AdbSshConnectionTest {
         } catch (TargetSetupError expected) {
             // expected
         }
+    }
+
+    @Test
+    public void testTearDownConnection_preservesHostOrchestratorPort() throws Exception {
+        when(mMockIDevice.getHostOrchestratorPort()).thenReturn(17000);
+        when(mMockIDevice.getKnownDeviceIp()).thenReturn("127.0.0.1");
+        when(mMockIDevice.getDeviceNumOffset()).thenReturn(50);
+
+        AdbSshConnection connection =
+                new AdbSshConnection(
+                        new ConnectionBuilder(
+                                mMockRunUtil, mMockDevice, mMockBuildInfo, mMockLogger)) {
+                    @Override
+                    GceManager getGceHandler() {
+                        return mGceHandler;
+                    }
+                };
+
+        connection.tearDownConnection();
+
+        ArgumentCaptor<IDevice> captor = ArgumentCaptor.forClass(IDevice.class);
+        verify(mMockDevice).setIDevice(captor.capture());
+
+        assertTrue(captor.getValue() instanceof RemoteAvdIDevice);
+        RemoteAvdIDevice restoredDevice = (RemoteAvdIDevice) captor.getValue();
+        assertEquals(Integer.valueOf(17000), restoredDevice.getHostOrchestratorPort());
     }
 }

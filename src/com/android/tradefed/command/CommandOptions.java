@@ -432,6 +432,11 @@ public class CommandOptions implements ICommandOptions {
     private boolean mEnableCachingInvocationResultsInPostsubmit = false;
 
     @Option(
+            name = "log-full-cache-action",
+            description = "Whether or not to log the full action during cache lookup/upload.")
+    private boolean mLogFullCacheAction = false;
+
+    @Option(
             name = "delegation-environment",
             description =
                     "Option for compatibility with TradefedDelegator to receive environment"
@@ -845,6 +850,12 @@ public class CommandOptions implements ICommandOptions {
     public void setHostLogSuffix(String suffix) {
         mHostLogSuffix = suffix;
     }
+    /** {@inheritDoc} */
+    @Override
+    public boolean shouldLogFullCacheAction() {
+        return mLogFullCacheAction;
+    }
+
     /** {@inheritDoc} */
     @Override
     public boolean shouldUseParallelRemoteSetup() {

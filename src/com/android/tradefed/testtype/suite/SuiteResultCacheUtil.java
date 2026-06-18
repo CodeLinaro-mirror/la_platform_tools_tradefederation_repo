@@ -151,7 +151,11 @@ public class SuiteResultCacheUtil {
                     ExecutableAction.create(
                             moduleDir, Arrays.asList(moduleId), environment, 60000L);
             ExecutableActionResult result = ExecutableActionResult.create(0, protoResults, null);
-            CLog.d("Uploading cache for %s and %s", action, protoResults);
+            if (mainConfig.getCommandOptions().shouldLogFullCacheAction()) {
+                CLog.d("Uploading cache for %s and %s", action, protoResults);
+            } else {
+                CLog.d("Uploading cache for %s and %s", moduleId, protoResults);
+            }
             cacheClient.uploadCache(action, result);
         } catch (IOException | RuntimeException | InterruptedException e) {
             CLog.e(e);
@@ -223,7 +227,11 @@ public class SuiteResultCacheUtil {
             ExecutableAction action =
                     ExecutableAction.create(
                             moduleDir, Arrays.asList(moduleId), environment, 60000L);
-            CLog.d("Looking up cache for %s", action);
+            if (mainConfig.getCommandOptions().shouldLogFullCacheAction()) {
+                CLog.d("Looking up cache for %s", action);
+            } else {
+                CLog.d("Looking up cache for %s", moduleId);
+            }
             ExecutableActionResult cachedResults = cacheClient.lookupCache(action);
             if (cachedResults == null) {
                 CLog.d("No cached results for %s", moduleId);
