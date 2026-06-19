@@ -107,6 +107,20 @@ public interface INativeDevice {
     public String getProperty(String name) throws DeviceNotAvailableException;
 
     /**
+     * Retrieve the given property value from the device, timing out after the specified time.
+     *
+     * @param name the property name
+     * @param timeoutMs the maximum time to wait in milliseconds
+     * @param waitForOnline whether to wait for the device to be online before querying
+     * @return the property value or <code>null</code> if it does not exist or times out
+     * @throws DeviceNotAvailableException
+     */
+    public default String getProperty(String name, long timeoutMs, boolean waitForOnline)
+            throws DeviceNotAvailableException {
+        return getProperty(name);
+    }
+
+    /**
      * Returns integer value of the given property from the device.
      *
      * @param name the property name

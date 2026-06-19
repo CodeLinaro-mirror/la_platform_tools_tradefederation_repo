@@ -390,11 +390,18 @@ public class TestMappingsValidation implements IBuildReceiver {
                     errors.addAll(validateMainlineTest(testInfo));
                 } else {
                     if (!mergedModuleInfo.has(moduleName)) {
-                        errors.add(
-                                format(
-                                        "Test Module: %s doesn't exist in any build targets,"
-                                                + " TEST_MAPPING file path: %s",
-                                        testInfo.getName(), testInfo.getSources()));
+                        if (!KNOWN_NAMESPACE_MODULE.contains(moduleName)) {
+                            errors.add(
+                                    format(
+                                            "Test Module: %s doesn't exist in any build targets,"
+                                                    + " TEST_MAPPING file path: %s",
+                                            testInfo.getName(), testInfo.getSources()));
+                        } else {
+                            CLog.w(
+                                    "Test Module: %s is in known namespace module list. Ignore"
+                                        + " checking...",
+                                    moduleName);
+                        }
                     }
                 }
                 checkedModule.add(moduleName);
