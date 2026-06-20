@@ -1042,7 +1042,8 @@ public class HostTest
                     JarEntry je = e.nextElement();
                     if (je.isDirectory()
                             || !je.getName().endsWith(".class")
-                            || je.getName().contains("$")) {
+                            || je.getName().contains("$")
+                            || je.getName().startsWith("META-INF/")) {
                         continue;
                     }
                     String className = getClassName(je.getName());
