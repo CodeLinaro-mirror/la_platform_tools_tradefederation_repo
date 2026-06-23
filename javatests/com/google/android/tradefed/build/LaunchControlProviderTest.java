@@ -508,6 +508,23 @@ public class LaunchControlProviderTest {
     }
 
     @Test
+    public void testCreateLaunchControlDownloader_enableStreamz() throws Exception {
+        LaunchControlProvider lcp = new LaunchControlProvider();
+        OptionSetter setter = new OptionSetter(lcp);
+        setter.setOptionValue("enable-streamz", "true");
+
+        IFileDownloader downloader = lcp.createLaunchControlDownloader(null);
+        try {
+            assertThat(downloader).isInstanceOf(CasFileDownloader.class);
+            assertThat(((CasFileDownloader) downloader).getCasEnableStreamz()).isTrue();
+        } finally {
+            if (downloader instanceof AutoCloseable) {
+                ((AutoCloseable) downloader).close();
+            }
+        }
+    }
+
+    @Test
     public void testCreateLaunchControlDownloader_forceDisableCas_createCacheWrapper() throws Exception {
         OptionSetter optionSetter =
                 new OptionSetter(GlobalConfiguration.getInstance().getHostOptions());

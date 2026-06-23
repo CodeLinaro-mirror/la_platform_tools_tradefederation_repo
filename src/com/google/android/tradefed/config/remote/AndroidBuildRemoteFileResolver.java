@@ -151,6 +151,13 @@ public class AndroidBuildRemoteFileResolver implements IRemoteFileResolver {
     private long mCasGetTreeTimeout = -1L; // not set, 0 for default.
 
     @Option(
+            name = "enable-streamz",
+            description =
+                    "Enable streamz in casdownloader. Overrides the option in CasOptions if"
+                            + " specified.")
+    private Boolean mEnableStreamz = null;
+
+    @Option(
             name = ENABLE_RESOLVE_SYM_LINKS,
             description = "Enable relative symlinks inside zip files on partial download")
     private boolean mEnableResolveSymlinks = true;
@@ -507,6 +514,9 @@ public class AndroidBuildRemoteFileResolver implements IRemoteFileResolver {
                     new CasFileDownloader(downloader, null, true, true, !mDisableCasChunkDir);
             cas.setCasMemoryLimit(mCasMemoryLimit);
             cas.setCasConcurrency(mCasConcurrency);
+            if (mEnableStreamz != null) {
+                cas.setCasEnableStreamz(mEnableStreamz);
+            }
             cas.setCasRpcTimeout(
                     mCasRpcTimeout,
                     mCasGetCapabilitiesTimeout,

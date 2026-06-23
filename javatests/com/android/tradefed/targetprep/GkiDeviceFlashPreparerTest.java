@@ -238,6 +238,14 @@ public class GkiDeviceFlashPreparerTest {
         assertArrayEquals(new String[] {"android-mainline", "0", "16k"}, version);
     }
 
+    @Test
+    public void testParseKernelVersion_rcX() {
+        String kernelString = "7.1.0-rc6-mainline-g8a1ef95dff70-ab15558717-4k";
+        String[] version = mPreparer.parseKernelVersion("source", kernelString);
+        assertNotNull(version);
+        assertArrayEquals(new String[] {"android-mainline", "0", "4k"}, version);
+    }
+
     /* Test parseKernelVersion with an old android image */
     @Test
     public void testParseKernelVersion_old_Version() {
@@ -308,9 +316,9 @@ public class GkiDeviceFlashPreparerTest {
                         eq(
                                 String.format(
                                         "strings %s | grep -E -o"
-                                            + " '[0-9].[0-9]+.[0-9]+-(android|mainline).*-ab.*' |"
-                                            + " awk 'length($0) > max {max = length($0); line = $0}"
-                                            + " END {print line}'",
+                                            + " '[0-9].[0-9]+.[0-9]+(-rc[0-9]+)?-(android|mainline).*-ab.*'"
+                                            + " | awk 'length($0) > max {max = length($0); line ="
+                                            + " $0} END {print line}'",
                                         image.getAbsolutePath()))))
                 .thenReturn(result);
 

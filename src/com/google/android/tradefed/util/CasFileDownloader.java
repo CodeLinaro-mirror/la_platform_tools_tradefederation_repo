@@ -140,6 +140,7 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
     private long mCasBatchReadBlobsTimeout = getCasOptions().getBatchReadBlobsTimeoutInSeconds();
     private long mCasGetTreeTimeout = getCasOptions().getTreeTimeoutInSeconds();
     private long mCasConcurrency = getCasOptions().getCasConcurrency();
+    private boolean mCasEnableStreamz = getCasOptions().isStreamzEnabled();
 
     // Cas download chunks processing options
     private boolean mCanFuseMountArtifact = false; // Overrules mCasKeepChunks and mCasChunksOnly.
@@ -149,6 +150,15 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
     private static final String ADC_CREDENTIALS_RES = "/util/adc_credentials.sh";
     private boolean mAdcCredentialsLogged = false;
     boolean mUseCasDownloaderTimeout = false;
+
+    public void setCasEnableStreamz(boolean enableStreamz) {
+        mCasEnableStreamz = enableStreamz;
+    }
+
+    @VisibleForTesting
+    public boolean getCasEnableStreamz() {
+        return mCasEnableStreamz;
+    }
 
     public void setCasRpcTimeout(
             long casRpcTimeout,
@@ -918,6 +928,9 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
             } else if (mCasKeepChunks) {
                 commandArgs.add("-keep-chunks");
             }
+        }
+        if (mCasEnableStreamz) {
+            commandArgs.add("-enable-streamz");
         }
     }
 

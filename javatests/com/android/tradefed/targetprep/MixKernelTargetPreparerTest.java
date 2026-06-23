@@ -470,7 +470,7 @@ public class MixKernelTargetPreparerTest {
                                 eq(
                                         String.format(
                                                 "strings %s | grep -E -o"
-                                                    + " '[0-9].[0-9]+.[0-9]+-(android|mainline).*-ab.*'"
+                                                    + " '[0-9].[0-9]+.[0-9]+(-rc[0-9]+)?-(android|mainline).*-ab.*'"
                                                     + " | awk 'length($0) > max {max = length($0);"
                                                     + " line = $0} END {print line}'",
                                                 image.getAbsolutePath()))))
@@ -512,6 +512,16 @@ public class MixKernelTargetPreparerTest {
         Assert.assertEquals("android-mainline", version[0]);
         Assert.assertEquals("0", version[1]);
         Assert.assertEquals("16k", version[2]);
+    }
+
+    @Test
+    public void testParseKernelVersion_rcX() throws Exception {
+        MixKernelTargetPreparer mk = new MixKernelTargetPreparer();
+        String versionString = " 7.1.0-rc6-mainline-g8a1ef95dff70-ab15558717-4k";
+        String[] version = mk.parseKernelVersion("source", versionString);
+        Assert.assertEquals("android-mainline", version[0]);
+        Assert.assertEquals("0", version[1]);
+        Assert.assertEquals("4k", version[2]);
     }
 
     @Test

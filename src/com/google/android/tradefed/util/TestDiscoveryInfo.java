@@ -113,6 +113,15 @@ public class TestDiscoveryInfo {
                 "MicrodroidBenchmarkApp", "MicrodroidTestPreparer.jar");
         MAPPED_NON_MAIN_MODULE_DEPENDENCIES.put("AVFHostTestCases", "MicrodroidTestPreparer.jar");
         MAPPED_NON_MAIN_MODULE_DEPENDENCIES.put("ComposBenchmarkApp", "MicrodroidTestPreparer.jar");
+        // b/524373505
+        MAPPED_NON_MAIN_MODULE_DEPENDENCIES.put(
+                "MicrodroidTestApp", "MicrodroidTestPreparer.jar");
+        MAPPED_NON_MAIN_MODULE_DEPENDENCIES.put(
+                "MicrodroidTestApp.CTS", "MicrodroidTestPreparer.jar");
+        MAPPED_NON_MAIN_MODULE_DEPENDENCIES.put(
+                "MicrodroidTestApp.VTS", "MicrodroidTestPreparer.jar");
+        MAPPED_NON_MAIN_MODULE_DEPENDENCIES.put(
+                "MicrodroidTestApp.GTS", "MicrodroidTestPreparer.jar");
 
         // b/380422821
         MAPPED_NON_MAIN_MODULE_DEPENDENCIES.put(
