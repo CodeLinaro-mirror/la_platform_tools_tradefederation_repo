@@ -209,7 +209,14 @@ public class NativeDeviceTest {
         mTestDevice =
                 new TestableAndroidNativeDevice() {
                     @Override
-                    public CommandResult executeShellV2Command(String cmd)
+                    public CommandResult executeShellV2Command(
+                            String cmd,
+                            File pipeAsInput,
+                            OutputStream pipeToOutput,
+                            OutputStream pipeToError,
+                            final long maxTimeoutForCommand,
+                            final TimeUnit timeUnit,
+                            int retryAttempts)
                             throws DeviceNotAvailableException {
                         callCount[0]++;
                         CommandResult res = new CommandResult();

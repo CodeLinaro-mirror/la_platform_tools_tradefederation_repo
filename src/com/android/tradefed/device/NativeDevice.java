@@ -223,6 +223,7 @@ public class NativeDevice
     private static final int CUR_DEVELOPMENT_VERSION = 10000;
 
     private static final long BATTERY_CACHE_DURATION_MS = TimeUnit.MINUTES.toMillis(5);
+    private static final long BATTERY_FETCH_TIMEOUT_MS = 9100;
 
     /** The time in ms to wait for a 'long' command to complete. */
     private long mLongCmdTimeout = 25 * 60 * 1000L;
@@ -7003,7 +7004,15 @@ public class NativeDevice
             }
             mBatteryLevel = null;
             String cmd = "dumpsys battery";
-            CommandResult result = executeShellV2Command(cmd);
+            CommandResult result =
+                    executeShellV2Command(
+                            cmd,
+                            null,
+                            null,
+                            null,
+                            BATTERY_FETCH_TIMEOUT_MS,
+                            TimeUnit.MILLISECONDS,
+                            0);
             if (CommandStatus.SUCCESS.equals(result.getStatus())) {
                 final Pattern batteryLevelPattern =
                         Pattern.compile("^\\s*level:\\s*(\\d+)", Pattern.MULTILINE);
