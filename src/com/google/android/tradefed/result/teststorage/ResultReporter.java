@@ -587,7 +587,13 @@ public class ResultReporter
                 if (mClient != null) {
                     // Make sure we cancel the client, otherwise it will leak a thread since
                     // invocationEnded will be skipped.
-                    mClient.finalizeTestResults();
+                    try {
+                        mClient.finalizeTestResults();
+                    } catch (IOException ex) {
+                        // Log the exception but don't throw it, as we're already handling
+                        // an exception.
+                        CLog.e(ex);
+                    }
                 }
                 throw new RuntimeException(e);
             }
@@ -750,7 +756,12 @@ public class ResultReporter
             if (mEnableEmptyModuleReporting) {
                 finalizeEmptyModuleWorkUnit();
             }
-            mClient.finalizeTestResults();
+            try {
+                mClient.finalizeTestResults();
+            } catch (IOException ex) {
+                // TODO: Bubble up test result upload errors to parent work unit.
+                CLog.e(ex);
+            }
             try (CloseableTraceScope update =
                     new CloseableTraceScope(
                             InvocationMetricKey.wait_for_results_update.toString())) {

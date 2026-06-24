@@ -57,6 +57,7 @@ public final class ClientV4 implements ITestStorageClient, AutoCloseable {
     private final TestResultServiceClient mTestResultServiceClient;
     private final TestArtifactServiceClient mTestArtifactServiceClient;
     private final IHttpHelper mHttpHelper;
+    private final TestResultUploader mResultUploader;
 
     ClientV4(
             InvocationServiceClient invocationService,
@@ -69,6 +70,7 @@ public final class ClientV4 implements ITestStorageClient, AutoCloseable {
         mTestResultServiceClient = testResultService;
         mTestArtifactServiceClient = testArtifactService;
         mHttpHelper = httpHelper;
+        mResultUploader = new TestResultUploader(testResultService);
     }
 
     public static ITestStorageClient create(String buildEnvironment)
@@ -83,6 +85,9 @@ public final class ClientV4 implements ITestStorageClient, AutoCloseable {
 
     @Override
     public void close() {
+        if (mResultUploader != null) {
+            mResultUploader.close();
+        }
         if (mInvocationServiceClient != null) {
             mInvocationServiceClient.close();
         }
@@ -119,14 +124,18 @@ public final class ClientV4 implements ITestStorageClient, AutoCloseable {
         return ConverterV3V4.toInvocationV3(resp);
     }
 
+    /**
+     * Uploads the given test result to AnTS, asynchronously. A side-effect of this
+     * method is that TestResult.setTestResultId will be called on the test result
+     * if it is successfully uploaded.
+     *
+     * To avoid race conditions and ensure all results which can be successfully
+     * uploaded are successfully uploaded, the caller should call
+     * finalizeTestResults() before checking TestResult.getTestResultId().
+     */
     @Override
     public void uploadResult(TestResult result) {
-        // TODO(b/489257195): Test results need to get put into a queue and
-        // uploaded in batches in the background. Benchmarks indicate we will
-        // need at least two parallel BatchInsert calls to achieve an upload
-        // rate equivalent to one thread calling AnTS v3 Oneplatform HTTP
-        // Batch sequentially.
-        throw new UnsupportedOperationException("Not implemented yet.");
+        mResultUploader.enqueue(result);
     }
 
     /**
@@ -135,8 +144,8 @@ public final class ClientV4 implements ITestStorageClient, AutoCloseable {
      * to the server at the end of an invocation.
      */
     @Override
-    public void finalizeTestResults() {
-        throw new UnsupportedOperationException("Not implemented yet.");
+    public void finalizeTestResults() throws IOException {
+        mResultUploader.waitForUploadsSucceeded();
     }
 
     @Override

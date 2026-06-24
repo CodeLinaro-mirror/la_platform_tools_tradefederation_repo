@@ -121,8 +121,12 @@ public interface ITestStorageClient {
      */
     public ImmutableList<WorkUnit> createWorkUnits(List<WorkUnit> workUnits) throws IOException;
 
-    /** Waits until all test results are uploaded. */
-    public void finalizeTestResults();
+    /**
+     * Waits until all test results are uploaded.
+     *
+     * @throws IOException if there were any issues uploading test results.
+     */
+    public void finalizeTestResults() throws IOException;
 
     /**
      * Insert a local build in the backend.
