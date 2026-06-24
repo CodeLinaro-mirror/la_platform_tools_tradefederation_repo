@@ -564,6 +564,8 @@ import com.google.android.tradefed.result.teststorage.LogAssociationTest;
 import com.google.android.tradefed.result.teststorage.MetricFileUtilTest;
 import com.google.android.tradefed.result.teststorage.MetricUtilsTest;
 import com.google.android.tradefed.result.teststorage.ResultReporterTest;
+import com.google.android.tradefed.result.teststorage.TestResultUploaderTest;
+import com.google.android.tradefed.result.teststorage.WorkUnitsCreatorTest;
 
 import org.junit.runner.RunWith;
 import org.junit.runners.Suite;
@@ -921,6 +923,8 @@ import org.junit.runners.Suite.SuiteClasses;
     MetricFileUtilTest.class,
     MetricUtilsTest.class,
     ResultReporterTest.class,
+    TestResultUploaderTest.class,
+    WorkUnitsCreatorTest.class,
 
     // retry
     BaseRetryDecisionTest.class,

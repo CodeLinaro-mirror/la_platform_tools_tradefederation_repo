@@ -1,0 +1,521 @@
+/*
+ * Copyright (C) 2026 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.google.android.tradefed.result.teststorage;
+
+import com.android.tradefed.log.LogUtil.CLog;
+import com.google.api.services.androidbuildinternal.v3.model.TestResult;
+import com.google.internal.android.testresults.ants.shadow.rpc.Code;
+import com.google.internal.android.testresults.ants.shadow.api.core.ApiFuture;
+import com.google.internal.android.testresults.ants.shadow.api.gax.rpc.ApiException;
+import com.google.internal.android.testresults.ants.v4.BatchInsertEntry;
+import com.google.internal.android.testresults.ants.v4.BatchInsertError;
+import com.google.internal.android.testresults.ants.v4.TestResultBatchInsertRequest;
+import com.google.internal.android.testresults.ants.v4.TestResultBatchInsertRequestBody;
+import com.google.internal.android.testresults.ants.v4.TestResultBatchInsertResponse;
+import com.google.internal.android.testresults.ants.v4.TestResultServiceClient;
+
+import java.io.IOException;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Queue;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.Semaphore;
+
+/**
+ * Encapsulates a background thread that uploads test results.
+ * <p>
+ * This class uploads test results in batches to the AnTS v4 API. For performance, the uploader
+ * uploads multiple batches of results in parallel.
+ */
+public final class TestResultUploader implements Runnable {
+    /* Max number of test results in a batch. */
+    private static final int MAX_BATCH_ITEMS = 1024;
+
+    /*
+     * Max size in bytes in a single upload request, as measured by the serialised size of all
+     * protos included in the request, in binary form. 4096 bytes is reserved for overheads.
+     */
+    private static final int MAX_BATCH_BYTES = 8 * 1024 * 1024 - 4096;
+
+    /* Max number of concurrent outbound requests to AnTS. */
+    private static final int MAX_CONCURRENT_REQUESTS = 10;
+
+    /* The AnTS test result service client. */
+    private final TestResultServiceClient mTestResultServiceClient;
+
+    /* The background thread that uploads test results. */
+    private final Thread mUploadThread;
+
+    /* The thread pool used to run the upload futures. */
+    private final ExecutorService mExecutorService;
+
+    /* Used to limit the number of concurrent outbound requests to AnTS. */
+    private final Semaphore mConcurrentRequestsSemaphore;
+
+    /* Synchronizes access to the mutable state fields below. */
+    private final Object mLock = new Object();
+
+    /* The queue of test results to upload. */
+    private final TestResultQueue mResultQueue = new TestResultQueue();
+
+    /* The list of futures for the in-flight requests. */
+    private final List<Future<Void>> mFutures = new ArrayList<>();
+
+    /* Whether the background thread is should be cancelled. */
+    private volatile boolean mCanceled = false;
+
+    /* Stores any uncaught exception from the background thread. */
+    private volatile IOException mUncaughtException = null;
+
+    public TestResultUploader(TestResultServiceClient testResultServiceClient) {
+        this(testResultServiceClient, MAX_CONCURRENT_REQUESTS);
+    }
+
+    public TestResultUploader(TestResultServiceClient testResultServiceClient,
+            int maxConcurrentRequests) {
+        mTestResultServiceClient = testResultServiceClient;
+        mConcurrentRequestsSemaphore = new Semaphore(maxConcurrentRequests);
+        mExecutorService = Executors.newFixedThreadPool(maxConcurrentRequests, r -> {
+            Thread t = new Thread(r, "AnTS V4 Test Result upload worker thread");
+            t.setDaemon(true);
+            return t;
+        });
+        mUploadThread = new Thread(this, "AnTS V4 test result upload thread");
+        mUploadThread.setDaemon(true);
+        mUploadThread.setUncaughtExceptionHandler((t, e) -> {
+            synchronized (mLock) {
+                if (mUncaughtException != null) {
+                    // A previous unhandled exception was already captured.
+                    return;
+                }
+                // Catch any unhandled exception and rethrow it in finalizeUploads().
+                mUncaughtException = new IOException(
+                        "Uncaught exception in test result uploader thread.", e);
+            }
+        });
+        mUploadThread.start();
+    }
+
+    /**
+     * Enqueues a test result for upload.
+     *
+     * @param result The test result to upload.
+     */
+    public void enqueue(TestResult result) {
+        synchronized (mLock) {
+            if (mCanceled) {
+                throw new IllegalStateException(
+                        "Attempted to upload results after upload thread was cancelled (via finalizeUploads())");
+            }
+            mResultQueue.enqueue(result);
+            if (mResultQueue.hasCompleteBatch()) {
+                mLock.notifyAll();
+            }
+        }
+    }
+
+    /**
+     * Ensures all uploads are completed and releases all resources associated with the background
+     * thread. To verify all uploads succeeded, call {@link #waitForUploadsSucceeded()}. This method
+     * is idempotent.
+     */
+    public void close() {
+        mCanceled = true;
+        synchronized (mLock) {
+            mLock.notifyAll();
+        }
+        try {
+            mUploadThread.join();
+        } catch (InterruptedException e) {
+            throw new RuntimeException(
+                    "Interrupted while waiting for test results to finish uploading.", e);
+        } finally {
+            mExecutorService.shutdown();
+        }
+    }
+
+    /**
+     * Waits for all test results to have been uploaded and verifies that no exceptions were thrown
+     * by the background thread. This method also stops further test results from being uploaded.
+     * This method is idempotent.
+     */
+    public void waitForUploadsSucceeded() throws IOException {
+        // Wait for the uploads to finish.
+        close();
+
+        if (mUncaughtException != null) {
+            // We couldn't upload all test results the client wanted us to.
+            // Bubble up the exception.
+            throw mUncaughtException;
+        }
+    }
+
+    /** Implements Runnable.run(). */
+    @Override
+    public void run() {
+        try {
+            while (!mCanceled) {
+                synchronized (mLock) {
+                    try {
+                        // Wait for 10 seconds or there is another batch
+                        // of results to upload.
+                        mLock.wait(10000L);
+                    } catch (InterruptedException e) {
+                        throw e;
+                    }
+                }
+                uploadBatches(/* drain= */ false);
+            }
+            // Upload all remaining results in the queue.
+            uploadBatches(/* drain= */ true);
+            waitForFutures();
+        } catch (InterruptedException e) {
+            // A thread interruption represents a non-graceful exit for us.
+            // Don't try to upload all remaining results, just exit.
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /**
+     * Uploads batches of test results from the queue.
+     *
+     * @param drain If true, upload all remaining results in the queue. If false, only uploads
+     *            complete batches.
+     */
+    private void uploadBatches(boolean drain) throws InterruptedException {
+        while (true) {
+            Batch batch = null;
+            synchronized (mLock) {
+                if (mResultQueue.hasCompleteBatch() || (drain && !mResultQueue.isEmpty())) {
+                    batch = mResultQueue.takeBatch();
+                }
+            }
+            if (batch == null) {
+                break;
+            }
+            var future = uploadBatch(batch);
+
+            synchronized (mLock) {
+                // Add the future to the list of futures to wait for.
+                mFutures.add(future);
+
+                // Clean-up completed futures.
+                mFutures.removeIf(Future::isDone);
+            }
+        }
+    }
+
+    private static class QueuedResult {
+        // v3Result. Required so that once the result is uploaded, we can propagate the
+        // assigned test result ID back to this object (and thereby the caller).
+        final TestResult v3Result;
+        final com.google.internal.android.testresults.ants.v4.TestResult v4Result;
+        final int size;
+
+        QueuedResult(TestResult v3Result) {
+            com.google.internal.android.testresults.ants.v4.TestResult v4Result = ConverterV3V4
+                    .toTestResultV4(v3Result);
+            this.v3Result = v3Result;
+            this.v4Result = v4Result;
+            this.size = v4Result.getSerializedSize();
+            if (this.size > MAX_BATCH_BYTES) {
+                throw new IllegalArgumentException(
+                        "Size of test result (" + this.size + " bytes) exceeds " + MAX_BATCH_BYTES
+                                + " bytes");
+            }
+        }
+    }
+
+    private class TestResultQueue {
+        private final Queue<QueuedResult> mQueue = new ArrayDeque<>();
+        // Total bytes of results currently in the queue.
+        private long mTotalBytes = 0;
+
+        private void enqueue(TestResult result) {
+            QueuedResult queued = new QueuedResult(result);
+            mQueue.add(queued);
+            mTotalBytes += queued.size;
+        }
+
+        /**
+         * Returns true if there is complete batch ready for upload. This is when there are at least
+         * MAX_BATCH_ITEMS items in the queue, or if the sum of the size of the items in the queue
+         * exceeds MAX_BATCH_BYTES.
+         */
+        private boolean hasCompleteBatch() {
+            return mQueue.size() >= MAX_BATCH_ITEMS || mTotalBytes > MAX_BATCH_BYTES;
+        }
+
+        /**
+         * Takes the next batch. The next batch is the largest number of items, subject to the dual
+         * limits of: - not more than MAX_BATCH_ITEMS items - not more than MAX_BATCH_BYTES bytes If
+         * no batch is available, returns null.
+         */
+        private Batch takeBatch() {
+            if (mQueue.isEmpty()) {
+                return null;
+            }
+            List<TestResult> v3TestResults = new ArrayList<>();
+            List<com.google.internal.android.testresults.ants.v4.TestResult> testResults = new ArrayList<>();
+            long batchBytes = 0;
+            while (!mQueue.isEmpty() && v3TestResults.size() < MAX_BATCH_ITEMS) {
+                QueuedResult peeked = mQueue.peek();
+                if (batchBytes + peeked.size > MAX_BATCH_BYTES && !v3TestResults.isEmpty()) {
+                    break;
+                }
+                QueuedResult polled = mQueue.poll();
+                v3TestResults.add(polled.v3Result);
+                testResults.add(polled.v4Result);
+                batchBytes += polled.size;
+                mTotalBytes -= polled.size;
+            }
+            Batch batch = new Batch();
+            batch.v3TestResults = v3TestResults;
+            batch.testResults = testResults;
+            return batch;
+        }
+
+        /** Returns true if the queue is empty. */
+        private boolean isEmpty() {
+            return mQueue.isEmpty();
+        }
+    }
+
+    /**
+     * Represents a batch of test results to be uploaded. A batch is constrained in two ways: - The
+     * number of test results is between 1 and MAX_BATCH_ITEMS. - The serialized size of all v4 test
+     * results is no more than MAX_BATCH_BYTES.
+     */
+    private class Batch {
+        // The v3 test results to upload. These must have the Test Result ID set on them
+        // when upload is complete, so that these IDs propagate back to the caller.
+        List<TestResult> v3TestResults;
+        // The converted v4 test results to upload.
+        List<com.google.internal.android.testresults.ants.v4.TestResult> testResults;
+    }
+
+    /**
+     * Uploads a single batch of test results to the Test Results API.
+     *
+     * @param batch The batch of test results to upload.
+     */
+    private Future<Void> uploadBatch(Batch batch)
+            throws InterruptedException {
+        List<BatchInsertEntry> entries = new ArrayList<>();
+        String invocationId = batch.v3TestResults.get(0).getInvocationId();
+        for (int i = 0; i < batch.v3TestResults.size(); i++) {
+            TestResult v3Result = batch.v3TestResults.get(i);
+            com.google.internal.android.testresults.ants.v4.TestResult v4Result = batch.testResults
+                    .get(i);
+            if (!invocationId.equals(v3Result.getInvocationId())) {
+                throw new IllegalArgumentException(
+                        "All test results in a batch must have the same invocation ID: got "
+                                + v3Result.getInvocationId() + ", expected " + invocationId);
+            }
+            BatchInsertEntry entry = BatchInsertEntry.newBuilder()
+                    .setTestResult(v4Result)
+                    .setToken(i)
+                    .build();
+            entries.add(entry);
+        }
+
+        TestResultBatchInsertRequestBody body = TestResultBatchInsertRequestBody.newBuilder()
+                .addAllTestResults(entries)
+                .build();
+        TestResultBatchInsertRequest request = TestResultBatchInsertRequest.newBuilder()
+                .setInvocationId(invocationId)
+                .setBody(body)
+                .build();
+
+        try {
+            mConcurrentRequestsSemaphore.acquire();
+        } catch (InterruptedException e) {
+            throw e;
+        }
+        try {
+            // Define a future for the upload.
+            //
+            // If the upload is successful, the future should complete normally.
+            // If the upload is a partial success (handleResponse indicates some items to be
+            // retried),
+            // then items which are eligible to be retried are retried.
+            // If the RPC encounters a permanent failure, then the exception is logged and
+            // captured in mUncaughtException.
+            CompletableFuture<Void> future = CompletableFuture.supplyAsync(
+                    () -> mTestResultServiceClient.batchInsertCallable().futureCall(request),
+                    mExecutorService)
+                    .thenApplyAsync((ApiFuture<TestResultBatchInsertResponse> responseFuture) -> {
+                        try {
+                            TestResultBatchInsertResponse response = responseFuture.get();
+                            List<BatchInsertEntry> toRetry = handleResponse(response, batch);
+                            if (toRetry.size() > 0) {
+                                // The RPC produced granular failure information and some test
+                                // results in the request are eligible to be retried. Retry these
+                                // results once.
+                                // Note that the RPC as a whole can be retried too, this is
+                                // configured when the TestResultServiceClient is created. We let
+                                // that retry logic handle the case where the entire batch insert
+                                // fails.
+
+                                TestResultBatchInsertRequestBody retryBody = TestResultBatchInsertRequestBody
+                                        .newBuilder()
+                                        .addAllTestResults(toRetry)
+                                        .build();
+                                TestResultBatchInsertRequest retryRequest = TestResultBatchInsertRequest
+                                        .newBuilder()
+                                        .setInvocationId(invocationId)
+                                        .setBody(retryBody)
+                                        .build();
+                                // Make the retry call synchronously on the thread pool, to keep
+                                // the semaphore permit alive for the duration of the retry.
+                                TestResultBatchInsertResponse retryResponse = mTestResultServiceClient
+                                        .batchInsert(retryRequest);
+
+                                // Handle the retry response, but do not further retry errors.
+                                handleResponse(retryResponse, batch);
+                            }
+                        } catch (Exception e) {
+                            // The first responseFuture.get() will throw an ExecutionException
+                            // wrapping the APIException if the RPC fails, whereas if the retry
+                            // fails, it may throw an ApiException directly.
+                            // Unwrap if necessary.
+                            Throwable cause = e instanceof java.util.concurrent.ExecutionException
+                                    ? e.getCause()
+                                    : e;
+                            IOException wrappedException;
+                            if (cause instanceof ApiException) {
+                                ApiException apiException = (ApiException) cause;
+                                wrappedException = new IOException(
+                                        String.format(
+                                                "TestResultsService.BatchInsert request for invocation %s failed, status code: %s, reason: %s",
+                                                request.getInvocationId(),
+                                                        apiException.getStatusCode(),
+                                                apiException.getReason()),
+                                        apiException);
+                            } else {
+                                wrappedException = new IOException(
+                                        String.format(
+                                                "Batch insert of test results for invocation %s failed",
+                                                request.getInvocationId()),
+                                        e);
+                            }
+                            CLog.e(wrappedException);
+                            // We did not insert all test results the user enqueued. This is a
+                            // completeness issue and deserves to be bubbled up as an error to an
+                            // enclosing work unit.
+                            // However, we don't need to abort the rest of the test uploads for
+                            // this. Keep the exception for later and carry on.
+                            if (mUncaughtException == null) {
+                                // Keep only the first exception.
+                                mUncaughtException = wrappedException;
+                            }
+                        } finally {
+                            mConcurrentRequestsSemaphore.release();
+                        }
+                        return null;
+                    }, mExecutorService);
+            return future;
+        } catch (Exception e) {
+            // Release permit if we failed to register the future listener.
+            mConcurrentRequestsSemaphore.release();
+            throw e;
+        }
+    }
+
+    /**
+     * Handles a response from a batch insert test results request.
+     *
+     * @param response The response from the batch insert test results request.
+     * @param batch The batch of test results that was uploaded.
+     * @return A list of batch insert entries that failed and can be retried.
+     */
+    private List<BatchInsertEntry> handleResponse(
+            TestResultBatchInsertResponse response, Batch batch) {
+        if (response.getTestResultsCount() > 0) {
+            for (BatchInsertEntry entry : response.getTestResultsList()) {
+                TestResult result = batch.v3TestResults.get(entry.getToken());
+                if (result != null) {
+                    result.setTestResultId(entry.getTestResult().getTestResultId());
+                }
+            }
+        }
+        List<BatchInsertEntry> entriesToRetry = new ArrayList<>();
+        if (response.getInsertErrorsCount() == 0) {
+            return entriesToRetry;
+        }
+
+        Set<Integer> seenErrorCodes = new HashSet<Integer>();
+        CLog.w("Failed to upload %d results from a V4 batch.", response.getInsertErrorsCount());
+        for (BatchInsertError error : response.getInsertErrorsList()) {
+            int index = error.getToken();
+            if (index < 0 || index >= batch.v3TestResults.size()) {
+                CLog.w("Received error token %d with no matching result.", error.getToken());
+                continue;
+            }
+            TestResult result = batch.v3TestResults.get(index);
+
+            int errorCode = error.getErrorCode();
+            if (!seenErrorCodes.contains(errorCode)) {
+                // Only print one message per error code, so that we don't spam the log too
+                // much.
+                CLog.w("Upload error %d for test %s: %s", errorCode, result,
+                        error.getErrorMessage());
+            }
+            seenErrorCodes.add(errorCode);
+            if (errorCode == Code.DEADLINE_EXCEEDED_VALUE) {
+                // Only retry encapsulated DEADLINE_EXCEEDED errors.
+                // Other errors are unlikely to succeed on retry. Note that the RPC
+                // as a whole may be retried if the RPC fails as a whole; this is
+                // configured elsewhere.
+                BatchInsertEntry entry = BatchInsertEntry.newBuilder()
+                        .setTestResult(batch.testResults.get(index))
+                        .setToken(index)
+                        .build();
+                entriesToRetry.add(entry);
+            }
+        }
+
+        return entriesToRetry;
+    }
+
+    /**
+     * Wait for all pending futures to complete. This method assumes mFutures is no longer being
+     * modified.
+     */
+    private void waitForFutures() throws InterruptedException {
+        List<Future<Void>> futuresToWait;
+        synchronized (mLock) {
+            futuresToWait = new ArrayList<>(mFutures);
+        }
+        for (Future<Void> future : futuresToWait) {
+            try {
+                future.get();
+            } catch (Exception e) {
+                // Already logged in future listener
+            }
+        }
+        synchronized (mLock) {
+            mFutures.clear();
+        }
+    }
+}

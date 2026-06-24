@@ -26,9 +26,9 @@ import com.android.tradefed.result.FileInputStreamSource;
 import com.android.tradefed.result.ITestLoggerReceiver;
 import com.android.tradefed.result.InputStreamSource;
 import com.android.tradefed.result.LogDataType;
+import com.android.tradefed.util.CipdUtil;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.IRunUtil;
-import com.android.tradefed.util.RunUtil;
 
 import java.io.File;
 import java.io.IOException;
@@ -47,7 +47,7 @@ public class CrosLsNexusPreparer extends BaseTargetPreparer
         implements ITestLoggerReceiver {
 
     @Option(name = "lsnexus-path", description = "The path to the lsnexus executable.")
-    private File mLsNexusPath = new File("/tradefed/cipd_packages/lsnexus");
+    private File mLsNexusPath = new File("lsnexus");
 
     @Option(
             name = "inventory-service",
@@ -69,7 +69,7 @@ public class CrosLsNexusPreparer extends BaseTargetPreparer
     }
 
     protected IRunUtil getRunUtil() {
-        return RunUtil.getDefault();
+        return CipdUtil.defaultRunUtil();
     }
 
     int findUsedPort(ITestDevice device, String dutName, File logDir, long timeout)
@@ -146,12 +146,13 @@ public class CrosLsNexusPreparer extends BaseTargetPreparer
             throws TargetSetupError, BuildError, DeviceNotAvailableException {
         ITestDevice device = testInfo.getDevice();
         final String dutName = getDutName(device);
+        CipdUtil.printVersion(getRunUtil(), mLsNexusPath);
         CLog.d("Prepare to start LSNexus for %s", dutName);
         final var logDir = getServiceLogDir(testInfo, dutName, device);
         mDeviceLogDirs.put(dutName, logDir);
         List<String> command =
                 Arrays.asList(
-                        mLsNexusPath.getAbsolutePath(),
+                        mLsNexusPath.getPath(),
                         "server",
                         "-port",
                         "0",
@@ -247,4 +248,5 @@ public class CrosLsNexusPreparer extends BaseTargetPreparer
         }
         FileUtil.recursiveDelete(logDir);
     }
+
 }

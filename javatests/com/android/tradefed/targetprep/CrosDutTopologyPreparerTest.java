@@ -19,6 +19,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
@@ -27,12 +28,13 @@ import static org.mockito.Mockito.when;
 import com.android.tradefed.build.BuildInfo;
 import com.android.tradefed.build.IBuildInfo;
 import com.android.tradefed.device.ITestDevice;
+import com.android.tradefed.invoker.ExecutionFiles;
 import com.android.tradefed.invoker.IInvocationContext;
 import com.android.tradefed.invoker.InvocationContext;
-import com.android.tradefed.invoker.ExecutionFiles;
 import com.android.tradefed.invoker.TestInformation;
 import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
+import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.IRunUtil;
 
 import org.junit.After;
@@ -43,7 +45,6 @@ import org.junit.runners.JUnit4;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
 import org.mockito.Mock;
-import com.android.tradefed.util.FileUtil;
 import org.mockito.MockitoAnnotations;
 
 import java.io.File;
@@ -57,6 +58,7 @@ public class CrosDutTopologyPreparerTest {
     @Mock ITestDevice mMockDevice;
     @Mock IRunUtil mMockRunUtil;
     @Mock CommandResult mMockResult;
+    @Mock CommandResult mMockVersionResult;
     private TestInformation mTestInfo;
     private IBuildInfo mBuildInfo;
     private File mMoblyConfigFile;
@@ -72,6 +74,11 @@ public class CrosDutTopologyPreparerTest {
 
         mPreparer = spy(new CrosDutTopologyPreparer());
         doReturn(mMockRunUtil).when(mPreparer).getRunUtil();
+
+        when(mMockRunUtil.runTimedCmd(anyLong(), any())).thenReturn(mMockVersionResult);
+        when(mMockVersionResult.getStatus()).thenReturn(CommandStatus.SUCCESS);
+        when(mMockVersionResult.getStdout()).thenReturn("dt-converter version: 1.0");
+        when(mMockVersionResult.getStderr()).thenReturn("");
 
         when(mMockDevice.getSerialNumber()).thenReturn("dut1:5555");
         when(mMockDevice.getDeviceDescriptor()).thenReturn(null);
@@ -294,5 +301,17 @@ public class CrosDutTopologyPreparerTest {
                 TestInformation.newBuilder().setInvocationContext(mockContext).build();
 
         assertThrows(TargetSetupError.class, () -> mPreparer.getLogRoot(testInfo, mMockDevice));
+    }
+
+    @Test
+    public void testSetUp_VersionFailure() throws Exception {
+        setupSuccessfulDtConverterOutput();
+        when(mMockVersionResult.getStatus()).thenReturn(CommandStatus.FAILED);
+        when(mMockVersionResult.getStderr()).thenReturn("Permission denied");
+
+        mPreparer.setUp(mTestInfo);
+
+        verify(mPreparer).runCommand(mListCommandCaptor.capture());
+        assertTrue(mListCommandCaptor.getValue().get(0).endsWith("dt-converter"));
     }
 }
