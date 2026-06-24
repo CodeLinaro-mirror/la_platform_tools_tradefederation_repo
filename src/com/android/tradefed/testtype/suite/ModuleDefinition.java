@@ -810,9 +810,7 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
                     // report the error as a new run failure
                     mInvocationListener.testRunStarted(
                             getId(), 0, mTargetPreparerRetryCount, System.currentTimeMillis());
-                    FailureDescription failure =
-                            CurrentInvocation.createFailure(StreamUtil.getStackTrace(e), null)
-                                    .setCause(e);
+                    FailureDescription failure = createTeardownFailure(e);
                     mInvocationListener.testRunFailed(failure);
                     mInvocationListener.testRunEnded(0, new HashMap<String, Metric>());
                 }
@@ -1026,10 +1024,7 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
         }
 
         if (tearDownException != null) {
-            FailureDescription failure =
-                    CurrentInvocation.createFailure(
-                                    StreamUtil.getStackTrace(tearDownException), null)
-                            .setCause(tearDownException);
+            FailureDescription failure = createTeardownFailure(tearDownException);
             runFailureMessages.add(failure);
         }
         // If there is any errors report them all at once
@@ -1757,5 +1752,22 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
 
     public void setCollectKernelLog(boolean collectKernelLog) {
         mCollectKernelLog = collectKernelLog;
+    }
+
+    private FailureDescription createTeardownFailure(Throwable t) {
+        ErrorIdentifier id = null;
+        if (t instanceof IHarnessException) {
+            id = ((IHarnessException) t).getErrorId();
+        }
+        FailureDescription failure =
+                CurrentInvocation.createFailure(StreamUtil.getStackTrace(t), id)
+                        .setCause(t);
+        if (id != null) {
+            failure.setFailureStatus(id.status());
+            if (((IHarnessException) t).getOrigin() != null) {
+                failure.setOrigin(((IHarnessException) t).getOrigin());
+            }
+        }
+        return failure;
     }
 }
