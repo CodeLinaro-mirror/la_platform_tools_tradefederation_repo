@@ -1764,6 +1764,7 @@ public class TestInvocation implements ITestInvocation {
                     IDeviceConfiguration deviceConfig = config.getDeviceConfigByName(deviceName);
                     SwitchUserTargetPreparer switchPrep = new SwitchUserTargetPreparer();
                     switchPrep.setUserType(UserType.FULL);
+                    switchPrep.setIsUserAdmin(true);
                     deviceConfig.addSpecificConfig(
                             switchPrep, Configuration.TARGET_PREPARER_TYPE_NAME);
                     HsumBootStrategyPreparer strategyPrep = new HsumBootStrategyPreparer();

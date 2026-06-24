@@ -93,7 +93,7 @@ public final class UserSwitcherTest {
     public void testSwitchUser_typeSystem_ifHsuSwitchIsNotAllowed_nonHsum_modeIsRequiredOnly()
             throws Exception {
         var userSwitcher =
-                new UserSwitcher(mMockDevice, UserType.SYSTEM, UserTypeMode.REQUIRED_ONLY);
+                new UserSwitcher(mMockDevice, UserType.SYSTEM, UserTypeMode.REQUIRED_ONLY, false);
 
         mockUsers(SYSTEM_USER, FULL_USER, GUEST_USER);
         mockCurrentUser(GUEST_USER);
@@ -111,7 +111,7 @@ public final class UserSwitcherTest {
     public void testSwitchUser_typeSystem_ifHsuSwitchIsNotAllowed_hsum_modeIsRequiredOnly()
             throws Exception {
         var userSwitcher =
-                new UserSwitcher(mMockDevice, UserType.SYSTEM, UserTypeMode.REQUIRED_ONLY);
+                new UserSwitcher(mMockDevice, UserType.SYSTEM, UserTypeMode.REQUIRED_ONLY, false);
 
         mockUsers(SYSTEM_USER, FULL_USER, GUEST_USER);
         mockCurrentUser(GUEST_USER);
@@ -134,7 +134,7 @@ public final class UserSwitcherTest {
 
     private void testSwitchUserTypeSystemWhenSwitchingToHsuIsNotAllowed(UserTypeMode mode)
             throws Exception {
-        var userSwitcher = new UserSwitcher(mMockDevice, UserType.SYSTEM, mode);
+        var userSwitcher = new UserSwitcher(mMockDevice, UserType.SYSTEM, mode, false);
 
         mockUsers(SYSTEM_USER, FULL_USER);
         mockHeadlessSystemUserMode(true);
@@ -164,7 +164,7 @@ public final class UserSwitcherTest {
 
     private void testSwitchUserTypeNonSystemFailsBecauseUserTypeNotFound(UserTypeMode mode)
             throws Exception {
-        var userSwitcher = new UserSwitcher(mMockDevice, UserType.FULL, mode);
+        var userSwitcher = new UserSwitcher(mMockDevice, UserType.FULL, mode, false);
 
         mockUsers(SYSTEM_USER);
         mockCurrentUser(SYSTEM_USER);
@@ -376,6 +376,43 @@ public final class UserSwitcherTest {
         expect.withMessage("canSwitchToHeadlessSystemUser()")
                 .that(userSwitcher.canSwitchToHeadlessSystemUser())
                 .isTrue();
+    }
+
+    @Test
+    public void testSwitchUser_typeFull_requireAdmin_switchesToAdmin() throws Exception {
+        var userSwitcher =
+                new UserSwitcher(mMockDevice, UserType.FULL, UserTypeMode.REQUIRED_ONLY, true);
+
+        UserInfo nonAdminFull = newUser(42, UserInfo.FLAG_FULL);
+        UserInfo adminFull = newUser(99, UserInfo.FLAG_FULL | UserInfo.FLAG_ADMIN);
+
+        mockUsers(SYSTEM_USER, nonAdminFull, adminFull);
+        mockCurrentUser(SYSTEM_USER);
+        mockSuccessfulUserSwitch(adminFull);
+
+        int switchedUserId = userSwitcher.switchUser();
+
+        expect.withMessage("result").that(switchedUserId).isEqualTo(adminFull.userId());
+        verifySwitchUser(adminFull);
+        verifySwitchUserNotCalled(nonAdminFull);
+    }
+
+    @Test
+    public void testSwitchUser_typeFull_requireAdmin_noAdminFound_throws() throws Exception {
+        var userSwitcher =
+                new UserSwitcher(mMockDevice, UserType.FULL, UserTypeMode.REQUIRED_ONLY, true);
+
+        UserInfo nonAdminFull = newUser(42, UserInfo.FLAG_FULL);
+
+        mockUsers(SYSTEM_USER, nonAdminFull);
+        mockCurrentUser(SYSTEM_USER);
+
+        assertSwitchUserThrows(
+                userSwitcher,
+                "Failed to switch to user of type FULL: no user of this type was found in the"
+                        + " device.");
+
+        verifySwitchUserNeverCalled();
     }
 
     private void mockUsers(UserInfo... users) throws DeviceNotAvailableException {
