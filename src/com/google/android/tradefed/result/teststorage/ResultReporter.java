@@ -339,6 +339,9 @@ public class ResultReporter
             description = "Enable the creation of a module workunit test run without a module.")
     private boolean mEnableEmptyModuleReporting = true;
 
+    @Option(name = "use-ants-v4", description = "Report results using the AnTS v4 API, instead of AnTS v3.")
+    private boolean mUseAnTSV4 = false;
+
     private TestResult mCurrentTestResult;
     private String mSummaryUrl;
     private DebugInfo mFailureInfo; // Contains invocation failure message.

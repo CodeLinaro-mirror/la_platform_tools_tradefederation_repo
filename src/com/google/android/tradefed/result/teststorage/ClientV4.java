@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+
 package com.google.android.tradefed.result.teststorage;
 
 import com.android.tradefed.util.net.HttpHelper;
@@ -25,7 +26,9 @@ import com.google.api.services.androidbuildinternal.v3.model.Invocation;
 import com.google.api.services.androidbuildinternal.v3.model.TestArtifactListResponse;
 import com.google.api.services.androidbuildinternal.v3.model.TestResult;
 import com.google.api.services.androidbuildinternal.v3.model.WorkUnit;
+import com.google.common.base.Strings;
 import com.google.common.collect.ImmutableList;
+import com.google.internal.android.testresults.ants.shadow.auth.oauth2.GoogleCredentials;
 import com.google.internal.android.testresults.ants.v4.InvocationGetRequest;
 import com.google.internal.android.testresults.ants.v4.InvocationInsertRequest;
 import com.google.internal.android.testresults.ants.v4.InvocationServiceClient;
@@ -41,47 +44,53 @@ import com.android.tradefed.util.FileUtil;
 
 import java.io.File;
 import java.io.IOException;
-import java.security.GeneralSecurityException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.List;
 
 /**
  * Client for interacting with Test Storage V4 API.
- *
- * <p>This class implements {@link AutoCloseable}. It is important to call {@link #close()} when
- * this client is no longer needed to ensure that underlying resources (like gRPC channels) are
- * properly released.
+ * <p>
+ * This class implements {@link AutoCloseable}. It is important to call {@link #close()} when this
+ * client is no longer needed to ensure that underlying resources (like gRPC channels) are properly
+ * released.
  */
-public final class ClientV4 implements ITestStorageClient, AutoCloseable {
+public class ClientV4 implements ITestStorageClient, AutoCloseable {
     private final InvocationServiceClient mInvocationServiceClient;
     private final WorkUnitServiceClient mWorkUnitServiceClient;
     private final TestResultServiceClient mTestResultServiceClient;
     private final TestArtifactServiceClient mTestArtifactServiceClient;
+    private final GoogleCredentials mGCSCredentials;
     private final IHttpHelper mHttpHelper;
     private final TestResultUploader mResultUploader;
     private final WorkUnitsCreator mWorkUnitsCreator;
 
-    ClientV4(
+    public ClientV4(
             InvocationServiceClient invocationService,
             WorkUnitServiceClient workUnitService,
             TestResultServiceClient testResultService,
             TestArtifactServiceClient testArtifactService,
+            GoogleCredentials gcsCredentials,
             IHttpHelper httpHelper) {
         mInvocationServiceClient = invocationService;
         mWorkUnitServiceClient = workUnitService;
         mTestResultServiceClient = testResultService;
         mTestArtifactServiceClient = testArtifactService;
+        mGCSCredentials = gcsCredentials;
         mHttpHelper = httpHelper;
         mResultUploader = new TestResultUploader(testResultService);
         mWorkUnitsCreator = new WorkUnitsCreator(workUnitService);
     }
 
-    public static ITestStorageClient create(String buildEnvironment)
-            throws IOException, GeneralSecurityException {
+    public static ITestStorageClient create(String buildEnvironment) throws IOException {
         return new ClientV4(
                 AndroidBuildAPIHelper.getV4InvocationClient(buildEnvironment),
                 AndroidBuildAPIHelper.getV4WorkUnitClient(buildEnvironment),
                 AndroidBuildAPIHelper.getV4TestResultClient(buildEnvironment),
                 AndroidBuildAPIHelper.getV4TestArtifactClient(buildEnvironment),
+                AndroidBuildAPIHelper.createAnTSV4Credential(),
                 new HttpHelper());
     }
 
@@ -107,7 +116,8 @@ public final class ClientV4 implements ITestStorageClient, AutoCloseable {
     @Override
     public Invocation createInvocation(Invocation invocation) throws IOException {
         var toInsert = ConverterV3V4.toInvocationV4(invocation);
-        var resp = mInvocationServiceClient.insert(InvocationInsertRequest.newBuilder().setBody(toInsert).build());
+        var resp = mInvocationServiceClient
+                .insert(InvocationInsertRequest.newBuilder().setBody(toInsert).build());
         return ConverterV3V4.toInvocationV3(resp);
     }
 
@@ -115,25 +125,25 @@ public final class ClientV4 implements ITestStorageClient, AutoCloseable {
     public Invocation updateInvocation(Invocation invocation) throws IOException {
         var toUpdate = ConverterV3V4.toInvocationV4(invocation);
         var resp = mInvocationServiceClient.update(
-                InvocationUpdateRequest.newBuilder().setResourceId(toUpdate.getInvocationId()).setBody(toUpdate)
+                InvocationUpdateRequest.newBuilder().setResourceId(toUpdate.getInvocationId())
+                        .setBody(toUpdate)
                         .build());
         return ConverterV3V4.toInvocationV3(resp);
     }
 
     @Override
     public Invocation getInvocation(String invocationId) throws IOException {
-        var resp = mInvocationServiceClient.get(InvocationGetRequest.newBuilder().setResourceId(invocationId).build());
+        var resp = mInvocationServiceClient
+                .get(InvocationGetRequest.newBuilder().setResourceId(invocationId).build());
         return ConverterV3V4.toInvocationV3(resp);
     }
 
     /**
-     * Uploads the given test result to AnTS, asynchronously. A side-effect of this
-     * method is that TestResult.setTestResultId will be called on the test result
-     * if it is successfully uploaded.
-     *
-     * To avoid race conditions and ensure all results which can be successfully
-     * uploaded are successfully uploaded, the caller should call
-     * finalizeTestResults() before checking TestResult.getTestResultId().
+     * Uploads the given test result to AnTS, asynchronously. A side-effect of this method is that
+     * TestResult.setTestResultId will be called on the test result if it is successfully uploaded.
+     * To avoid race conditions and ensure all results which can be successfully uploaded are
+     * successfully uploaded, the caller should call finalizeTestResults() before checking
+     * TestResult.getTestResultId().
      */
     @Override
     public void uploadResult(TestResult result) {
@@ -141,9 +151,9 @@ public final class ClientV4 implements ITestStorageClient, AutoCloseable {
     }
 
     /**
-     * Called when the client has finished calling uploadResult(...) for all test
-     * results and wants to ensure all not-yet-uploaded test results are flushed
-     * to the server at the end of an invocation.
+     * Called when the client has finished calling uploadResult(...) for all test results and wants
+     * to ensure all not-yet-uploaded test results are flushed to the server at the end of an
+     * invocation.
      */
     @Override
     public void finalizeTestResults() throws IOException {
@@ -153,20 +163,23 @@ public final class ClientV4 implements ITestStorageClient, AutoCloseable {
     @Override
     public WorkUnit createWorkUnit(WorkUnit workUnit) throws IOException {
         var toInsert = ConverterV3V4.toWorkUnitV4(workUnit);
-        var resp = mWorkUnitServiceClient.insert(WorkUnitInsertRequest.newBuilder().setBody(toInsert).build());
+        var resp = mWorkUnitServiceClient
+                .insert(WorkUnitInsertRequest.newBuilder().setBody(toInsert).build());
         return ConverterV3V4.toWorkUnitV3(resp);
     }
 
     @Override
     public WorkUnit updateWorkUnit(WorkUnit workUnit) throws IOException {
         var toUpdate = ConverterV3V4.toWorkUnitV4(workUnit);
-        var resp = mWorkUnitServiceClient.update(WorkUnitUpdateRequest.newBuilder().setBody(toUpdate).build());
+        var resp = mWorkUnitServiceClient
+                .update(WorkUnitUpdateRequest.newBuilder().setBody(toUpdate).build());
         return ConverterV3V4.toWorkUnitV3(resp);
     }
 
     @Override
     public WorkUnit getWorkUnit(String workUnitId) throws IOException {
-        var resp = mWorkUnitServiceClient.get(WorkUnitGetRequest.newBuilder().setResourceId(workUnitId).build());
+        var resp = mWorkUnitServiceClient
+                .get(WorkUnitGetRequest.newBuilder().setResourceId(workUnitId).build());
         return ConverterV3V4.toWorkUnitV3(resp);
     }
 
@@ -177,6 +190,7 @@ public final class ClientV4 implements ITestStorageClient, AutoCloseable {
 
     @Override
     public Build createLocalBuild(Build localBuild) throws IOException {
+        // This method is never called by ResultReporter if Build API v4 is enabled.
         throw new UnsupportedOperationException(
                 "createLocalBuild not supported with AnTS API v4; to resolve, enable Build API v4.");
     }
@@ -185,7 +199,8 @@ public final class ClientV4 implements ITestStorageClient, AutoCloseable {
     public TestArtifactListResponse listTestArtifact(String invocationId, String artifactType)
             throws IOException {
         var resp = mTestArtifactServiceClient.list(
-                TestArtifactListRequest.newBuilder().setInvocationId(invocationId).setArtifactType(artifactType)
+                TestArtifactListRequest.newBuilder().setInvocationId(invocationId)
+                        .setArtifactType(artifactType)
                         .build());
         var result = new TestArtifactListResponse();
         if (resp.hasNextPageToken()) {
@@ -209,7 +224,8 @@ public final class ClientV4 implements ITestStorageClient, AutoCloseable {
     @Override
     public BuildArtifactMetadata getTestArtifact(String invocationId, String resourceId)
             throws IOException {
-        var req = com.google.internal.android.testresults.ants.v4.TestArtifactGetRequest.newBuilder()
+        var req = com.google.internal.android.testresults.ants.v4.TestArtifactGetRequest
+                .newBuilder()
                 .setInvocationId(invocationId)
                 .setResourceId(resourceId)
                 .build();
@@ -219,7 +235,8 @@ public final class ClientV4 implements ITestStorageClient, AutoCloseable {
 
     @Override
     public File fetchTestArtifact(String invocationId, String resourceId) throws IOException {
-        var req = com.google.internal.android.testresults.ants.v4.TestArtifactGetDownloadUrlRequest.newBuilder()
+        var req = com.google.internal.android.testresults.ants.v4.TestArtifactGetDownloadUrlRequest
+                .newBuilder()
                 .setInvocationId(invocationId)
                 .setResourceId(resourceId)
                 .build();
@@ -258,19 +275,106 @@ public final class ClientV4 implements ITestStorageClient, AutoCloseable {
     }
 
     /**
-     * Uploads the content of a test artifact to AnTS. The artifact will be
-     * associated with
-     * a test result separately.
+     * Uploads the content of a test artifact to AnTS. The artifact will be associated with a test
+     * result separately.
      */
     @Override
     public BuildArtifactMetadata updateTestArtifact(
             BuildArtifactMetadata artifact, long legacyId, AbstractInputStreamContent content)
             throws IOException {
-        // TODO(b/489257195): Rather than implement this method, define specialised
-        // methods for (1) uploading artifact contents and (2) associating an artifact
-        // with a test result, and update the callers (i.e. AndroidBuildApiLogSaver).
-        // This will be easier to follow and reflects the actual capabilities of the
-        // AnTS v4 API.
-        throw new UnsupportedOperationException("Not implemented.");
+        // This method has been replaced by uploadTestArtifact().
+        throw new UnsupportedOperationException(
+                "Not implemented, use uploadTestArtifact() instead.");
+    }
+
+    /**
+     * Uploads the content of a test artifact using the AnTS v4 API.
+     */
+    public com.google.api.services.androidbuildinternal.v3.model.BuildArtifactMetadata uploadTestArtifact(
+            BuildArtifactMetadata artifact, AbstractInputStreamContent content)
+            throws IOException {
+        String invocationId = artifact.getInvocationId();
+        String workUnitId = artifact.getWorkUnitId();
+        String testResultId = artifact.getTestResultId();
+        String resourceId = artifact.getName();
+        String contentType = artifact.getContentType();
+
+        if (Strings.isNullOrEmpty(invocationId)) {
+            throw new IllegalArgumentException("artifact.invocation_id is required");
+        }
+        if (Strings.isNullOrEmpty(workUnitId)) {
+            throw new IllegalArgumentException("artifact.work_unit_id is required");
+        }
+        var getUploadUrlRequestBuilder = com.google.internal.android.testresults.ants.v4.TestArtifactGetUploadUrlRequest
+                .newBuilder()
+                .setResourceId(resourceId)
+                .setInvocationId(invocationId)
+                .setWorkUnitId(workUnitId)
+                .setResourceId(resourceId);
+        if (!Strings.isNullOrEmpty(testResultId)) {
+            // This is not required right now, it can be associated later via
+            // uploadAssociations(...).
+            getUploadUrlRequestBuilder.setResultId(testResultId);
+        }
+
+        var getUploadUrlResponse = mTestArtifactServiceClient
+                .getUploadUrl(getUploadUrlRequestBuilder.build());
+        String signedUrl = getUploadUrlResponse.getSignedUrl();
+        String uploadToken = getUploadUrlResponse.getUploadToken();
+
+        // TODO(b/489257195): While this is okay for initial testing, it is not
+        // yet sufficiently robust and should be replaced with use of the GCS
+        // Client library. That will take care of retries in case of network
+        // failures and allow us to use resumable uploads for large artifacts.
+        URL url = java.net.URI.create(signedUrl).toURL();
+        HttpURLConnection connection = mHttpHelper.createConnection(url, "PUT", contentType);
+
+        // Attach credentials for authenticating to GCS.
+        java.util.Map<String, java.util.List<String>> metadata = mGCSCredentials
+                .getRequestMetadata(java.net.URI.create(signedUrl));
+        if (metadata != null) {
+            for (java.util.Map.Entry<String, java.util.List<String>> entry : metadata.entrySet()) {
+                for (String val : entry.getValue()) {
+                    connection.setRequestProperty(entry.getKey(), val);
+                }
+            }
+        }
+        if (content.getLength() >= 0) {
+            connection.setRequestProperty("Content-Length", String.valueOf(content.getLength()));
+        }
+        try (OutputStream os = connection.getOutputStream();
+                InputStream is = content.getInputStream()) {
+            com.android.tradefed.util.StreamUtil.copyStreams(is, os);
+        }
+
+        int responseCode = connection.getResponseCode();
+        if (responseCode != HttpURLConnection.HTTP_OK
+                && responseCode != HttpURLConnection.HTTP_CREATED) {
+            throw new IOException(
+                    "Failed to upload artifact to GCS, response code: " + responseCode);
+        }
+
+        var bodyBuilder = com.google.internal.android.testresults.ants.v4.BuildArtifactMetadata
+                .newBuilder();
+        if (!Strings.isNullOrEmpty(artifact.getArtifactType())) {
+            bodyBuilder.setArtifactType(artifact.getArtifactType());
+        }
+        if (!Strings.isNullOrEmpty(artifact.getContentType())) {
+            bodyBuilder.setContentType(artifact.getContentType());
+        }
+
+        var cloneRequestBuilder = com.google.internal.android.testresults.ants.v4.TestArtifactCloneRequest
+                .newBuilder()
+                .setInvocationId(invocationId)
+                .setWorkUnitId(workUnitId)
+                .setResourceId(resourceId)
+                .setUploadToken(uploadToken)
+                .setBody(bodyBuilder);
+        if (!Strings.isNullOrEmpty(testResultId)) {
+            cloneRequestBuilder.setResultId(testResultId);
+        }
+
+        var clonedMetadataV4 = mTestArtifactServiceClient.clone(cloneRequestBuilder.build());
+        return ConverterV3V4.toBuildArtifactMetadataV3(clonedMetadataV4);
     }
 }

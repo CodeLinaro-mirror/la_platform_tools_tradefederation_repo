@@ -42,6 +42,7 @@ import com.android.tradefed.util.executor.ParallelDeviceExecutor;
 
 import com.google.android.tradefed.build.AbLocalBuildProvider;
 import com.google.android.tradefed.build.RemoteBuildInfo;
+import com.google.android.tradefed.result.teststorage.ClientV4;
 import com.google.android.tradefed.result.teststorage.ObjectUpdater;
 import com.google.android.tradefed.util.androidbuildapi.AndroidBuildAPIHelper;
 import com.google.api.client.googleapis.json.GoogleJsonResponseException;
@@ -49,6 +50,7 @@ import com.google.api.client.http.AbstractInputStreamContent;
 import com.google.api.client.http.FileContent;
 import com.google.api.services.androidbuildinternal.Androidbuildinternal;
 import com.google.api.services.androidbuildinternal.v3.model.Build;
+import com.google.api.services.androidbuildinternal.v3.model.BuildArtifactMetadata;
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Strings;
 import com.google.common.net.UrlEscapers;
@@ -168,6 +170,9 @@ public class AndroidBuildApiLogSaver implements ILogSaver {
     @Option(name = "parallel-upload", description = "Whether or not to upload on path in parallel.")
     private boolean mParallelUpload = true;
 
+    @Option(name = "use-ants-v4", description = "Report results using the AnTS v4 API, instead of AnTS v3.")
+    private boolean mUseAnTSV4 = false;
+
     /** The base path used for showing in Android Build Api. */
     private String mRemotePath = null;
 
@@ -192,6 +197,7 @@ public class AndroidBuildApiLogSaver implements ILogSaver {
 
     private Androidbuildinternal mClient;
     private com.google.api.services.androidbuildinternal.v3.Androidbuildinternal mClientV3;
+    private ClientV4 mClientV4 = null;
     private boolean mClientInitialized;
     private IBuildInfo mBuildInfo;
     private String mBuildEnvironment = "prod";
@@ -620,13 +626,7 @@ public class AndroidBuildApiLogSaver implements ILogSaver {
             InvocationMetricLogger.addInvocationMetrics(
                     InvocationMetricKey.ARTIFACTS_UPLOAD_SIZE, f.length());
 
-            com.google.api.services.androidbuildinternal.v3.Androidbuildinternal client =
-                    getV3Client();
             String contentType = FileUtil.getContentType(filePath);
-            String md5;
-            try (CloseableTraceScope ignored = new CloseableTraceScope("md5:" + f.getName())) {
-                md5 = FileUtil.calculateMd5(f);
-            }
             LogDataType type = getFilePathToLogDataTypeMap().get(filePath);
             String resourceId = getRemoteFilePath(f.getName());
             FileContent fileContent = new FileContent(contentType, f);
@@ -634,6 +634,24 @@ public class AndroidBuildApiLogSaver implements ILogSaver {
             CLog.i(
                     "Updating i:%s fpath:%s name:%s remote:%s",
                     mInvocationId, filePath, f.getName(), resourceId);
+
+            if (mUseAnTSV4) {
+                ClientV4 clientV4 = getClientV4();
+                BuildArtifactMetadata metadata = new BuildArtifactMetadata()
+                        .setInvocationId(mInvocationId)
+                        .setWorkUnitId(mWorkUnitId)
+                        .setName(resourceId)
+                        .setContentType(contentType)
+                        .setArtifactType(type == null ? null : type.name());
+                clientV4.uploadTestArtifact(metadata, fileContent);
+                return;
+            }
+
+            com.google.api.services.androidbuildinternal.v3.Androidbuildinternal client = getV3Client();
+            String md5;
+            try (CloseableTraceScope ignored = new CloseableTraceScope("md5:" + f.getName())) {
+                md5 = FileUtil.calculateMd5(f);
+            }
 
             runUpdate(client, filePath, resourceId, md5, fileContent, type, contentType);
         } finally {
@@ -916,6 +934,26 @@ public class AndroidBuildApiLogSaver implements ILogSaver {
             CLog.e("Logs will be saved locally");
         }
         return mClientV3;
+    }
+
+    /**
+     * Obtains the AnTS v4 client.
+     **/
+    ClientV4 getClientV4() throws IOException {
+        // Prevent multiple threads from trying to initialize a client at the same time.
+        synchronized (this) {
+            if (mClientV4 != null) {
+                return mClientV4;
+            }
+            try {
+                mClientV4 = (ClientV4) ClientV4.create(mBuildEnvironment);
+            } catch (IOException e) {
+                CLog.e("Failed to create ClientV4");
+                CLog.e(e);
+                throw e;
+            }
+            return mClientV4;
+        }
     }
 
     /**

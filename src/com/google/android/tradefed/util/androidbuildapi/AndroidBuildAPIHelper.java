@@ -260,7 +260,7 @@ public class AndroidBuildAPIHelper {
     }
 
     public static TestResultServiceClient getV4TestResultClient(String environment)
-            throws IOException, GeneralSecurityException {
+            throws IOException {
         com.google.internal.android.testresults.ants.shadow.auth.oauth2.GoogleCredentials
                 credentials = createAnTSV4Credential();
         TestResultServiceSettings.Builder builder = TestResultServiceSettings.newBuilder();
@@ -274,7 +274,7 @@ public class AndroidBuildAPIHelper {
     }
 
     public static InvocationServiceClient getV4InvocationClient(String environment)
-            throws IOException, GeneralSecurityException {
+            throws IOException {
         com.google.internal.android.testresults.ants.shadow.auth.oauth2.GoogleCredentials
                 credentials = createAnTSV4Credential();
         InvocationServiceSettings.Builder builder = InvocationServiceSettings.newBuilder();
@@ -288,7 +288,7 @@ public class AndroidBuildAPIHelper {
     }
 
     public static WorkUnitServiceClient getV4WorkUnitClient(String environment)
-            throws IOException, GeneralSecurityException {
+            throws IOException {
         com.google.internal.android.testresults.ants.shadow.auth.oauth2.GoogleCredentials
                 credentials = createAnTSV4Credential();
         WorkUnitServiceSettings.Builder builder = WorkUnitServiceSettings.newBuilder();
@@ -302,7 +302,7 @@ public class AndroidBuildAPIHelper {
     }
 
     public static TestArtifactServiceClient getV4TestArtifactClient(String environment)
-            throws IOException, GeneralSecurityException {
+            throws IOException {
         com.google.internal.android.testresults.ants.shadow.auth.oauth2.GoogleCredentials
                 credentials = createAnTSV4Credential();
         TestArtifactServiceSettings.Builder builder = TestArtifactServiceSettings.newBuilder();
@@ -378,7 +378,7 @@ public class AndroidBuildAPIHelper {
                 .createScoped(ACCESS_SCOPE);
     }
 
-    private static com.google.internal.android.testresults.ants.shadow.auth.oauth2.GoogleCredentials
+    public static com.google.internal.android.testresults.ants.shadow.auth.oauth2.GoogleCredentials
             createAnTSV4Credential() throws IOException {
         AndroidBuildAPIOptions abOptions = getAndroidBuildAPIOptions();
 
