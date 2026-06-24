@@ -517,7 +517,5 @@ public final class TestResultUploader implements Runnable {
         synchronized (mLock) {
             mFutures.clear();
         }
-
-        mExecutorService.shutdown();
     }
 }

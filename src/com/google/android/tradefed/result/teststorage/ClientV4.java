@@ -58,6 +58,7 @@ public final class ClientV4 implements ITestStorageClient, AutoCloseable {
     private final TestArtifactServiceClient mTestArtifactServiceClient;
     private final IHttpHelper mHttpHelper;
     private final TestResultUploader mResultUploader;
+    private final WorkUnitsCreator mWorkUnitsCreator;
 
     ClientV4(
             InvocationServiceClient invocationService,
@@ -71,6 +72,7 @@ public final class ClientV4 implements ITestStorageClient, AutoCloseable {
         mTestArtifactServiceClient = testArtifactService;
         mHttpHelper = httpHelper;
         mResultUploader = new TestResultUploader(testResultService);
+        mWorkUnitsCreator = new WorkUnitsCreator(workUnitService);
     }
 
     public static ITestStorageClient create(String buildEnvironment)
@@ -170,11 +172,7 @@ public final class ClientV4 implements ITestStorageClient, AutoCloseable {
 
     @Override
     public ImmutableList<WorkUnit> createWorkUnits(List<WorkUnit> workUnits) throws IOException {
-        // TODO(b/489257195): As AnTS v4 GAPIC client does not support OnePlatform
-        // HTTP Batch, we will perform multiple calls asynchronously instead.
-        // Under the hood, AnTS v4 client should use gRPC over HTTP/2 which
-        // multiplexes multiple requests over the same connection.
-        throw new UnsupportedOperationException("Not implemented yet.");
+        return mWorkUnitsCreator.createWorkUnits(workUnits);
     }
 
     @Override
