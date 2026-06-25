@@ -341,13 +341,13 @@ public class AndroidBuildAPIHelper {
                     environment);
         }
         if (environment.equals("atp")) {
-            return "atp-qa-androidteststorage.pa.sandbox.googleapis.com";
+            return "atp-qa-androidteststorage.pa.sandbox.googleapis.com:443";
         } else if (environment.equals("build")) {
-            return "staging-androidteststorage.pa.sandbox.googleapis.com";
+            return "staging-androidteststorage.pa.sandbox.googleapis.com:443";
         } else if (environment.equals("treehugger")) {
-            return "treehugger-qa-androidteststorage.pa.sandbox.googleapis.com";
+            return "treehugger-qa-androidteststorage.pa.sandbox.googleapis.com:443";
         } else {
-            return "androidteststorage.pa.googleapis.com";
+            return "androidteststorage.pa.googleapis.com:443";
         }
     }
 
