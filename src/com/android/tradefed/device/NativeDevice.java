@@ -4801,6 +4801,24 @@ public class NativeDevice
             CLog.d("Skipping postAdbReboot reconnection for mode %s", rebootMode);
         } else {
             getConnection().reconnect(getSerialNumber());
+            if (!notAvailable) {
+                // The device never appeared unavailable. This happens on bridged/remote
+                // connections (e.g. a virtualized/AVF guest) that keep reporting the device as
+                // ONLINE while it is actually rebooting. In that case the cached adb state cannot
+                // be trusted to know the device is back, so poll the shell directly until it is
+                // genuinely responsive before returning. waitForDeviceShell() busy-waits on
+                // "adb shell id" and tolerates the whole transient offline window (unlike the
+                // state-based waitForDeviceOnline()/waitForDeviceAvailable(), which return early
+                // here because the state reads ONLINE). Otherwise the post-reboot 'adb root' /
+                // 'adb shell id' check races the still-rebooting device, recovery is skipped
+                // because the state reads ONLINE (see recoverDevice()), and the reboot aborts with
+                // "Attempted shell id ... without communication success".
+                CLog.d(
+                        "Could not confirm device %s rebooted via adb state; waiting for its shell"
+                                + " to be responsive before proceeding.",
+                        getSerialNumber());
+                mStateMonitor.waitForDeviceShell(mOptions.getRebootTimeout());
+            }
         }
     }
 
