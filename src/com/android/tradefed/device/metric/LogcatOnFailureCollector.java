@@ -15,7 +15,7 @@
  */
 package com.android.tradefed.device.metric;
 
-import com.google.common.annotations.VisibleForTesting;
+import com.android.tradefed.config.Option;
 import com.android.tradefed.device.CollectingByteOutputReceiver;
 import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.ILogcatReceiver;
@@ -32,6 +32,8 @@ import com.android.tradefed.result.TestDescription;
 import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.RunUtil;
 
+import com.google.common.annotations.VisibleForTesting;
+
 import java.util.HashMap;
 import java.util.Map;
 
@@ -41,8 +43,20 @@ import java.util.Map;
  */
 public class LogcatOnFailureCollector extends BaseDeviceMetricCollector {
 
-    private static final int MAX_LOGCAT_SIZE_BYTES = 4 * 1024 * 1024;
-    private static final int MODULE_MAX_LOGCAT_SIZE_BYTES = 40 * 1024 * 1024;
+    @Option(
+            name = "max-run-level-logcat-size",
+            description = "The maximum size of test run level logcat data to retain, in bytes.")
+    private int mMaxLogcatSizeBytes = 4 * 1024 * 1024;
+
+    @Option(
+            name = "max-module-level-logcat-size",
+            description = "The maximum size of module level logcat data to retain, in bytes.")
+    private int mModuleMaxLogcatSizeBytes = 400 * 1024 * 1024;
+
+    @Option(
+            name = "max-logcat-count-per-run",
+            description = "The maximum amount of logcats to collect for a single run.")
+    private int mThrotteLimitPerRun = 10;
 
     /** Always include a bit of prior data to capture what happened before */
     private static final int OFFSET_CORRECTION = 10000;
@@ -53,8 +67,6 @@ public class LogcatOnFailureCollector extends BaseDeviceMetricCollector {
     // -t implies -d (dump) so it's a one time collection
     private static final String LOGCAT_COLLECT_CMD_LEGACY = "logcat -b all -t 5000";
     private static final int API_LIMIT = 20;
-
-    private static final int THROTTLE_LIMIT_PER_RUN = 10;
 
     private Map<ITestDevice, ILogcatReceiver> mLogcatReceivers = new HashMap<>();
     private Map<ITestDevice, LogOffsets> mOffset = new HashMap<>();
@@ -120,7 +132,7 @@ public class LogcatOnFailureCollector extends BaseDeviceMetricCollector {
                 if (getApiLevelNoThrow(device) < API_LIMIT) {
                     continue;
                 }
-                initReceiver(device);
+                initReceiver(device, mModuleMaxLogcatSizeBytes);
             }
             // Get the current offset of the buffer to be able to query later
             collectCurrentOffsets(MetricCollectionLevel.MODULE);
@@ -133,11 +145,11 @@ public class LogcatOnFailureCollector extends BaseDeviceMetricCollector {
         mCurrentTestFailed = true;
         if (!isDefaultMetricCollectionEnabled()) {
             // During non-default collection, start collecting from test run offset
-            collectAndLog(test.toString(), MAX_LOGCAT_SIZE_BYTES, MetricCollectionLevel.TEST_RUN);
+            collectAndLog(test.toString(), mMaxLogcatSizeBytes, MetricCollectionLevel.TEST_RUN);
         } else if (MetricCollectionLevel.TEST_CASE.equals(getOnFailureCollectionLevel())) {
             collectAndLog(
                     "test_level-" + test.toString(),
-                    MAX_LOGCAT_SIZE_BYTES,
+                    mMaxLogcatSizeBytes,
                     MetricCollectionLevel.TEST_CASE);
         }
     }
@@ -147,11 +159,11 @@ public class LogcatOnFailureCollector extends BaseDeviceMetricCollector {
             throws DeviceNotAvailableException {
         mCurrentTestRunFailed = true;
         if (!isDefaultMetricCollectionEnabled()) {
-            collectAndLog("run-failure", MAX_LOGCAT_SIZE_BYTES, MetricCollectionLevel.TEST_RUN);
+            collectAndLog("run-failure", mMaxLogcatSizeBytes, MetricCollectionLevel.TEST_RUN);
         } else if (MetricCollectionLevel.TEST_RUN.equals(getOnFailureCollectionLevel())) {
             collectAndLog(
                     "test_run_level-" + getRunName(),
-                    MAX_LOGCAT_SIZE_BYTES,
+                    mMaxLogcatSizeBytes,
                     MetricCollectionLevel.TEST_RUN);
         }
     }
@@ -165,7 +177,7 @@ public class LogcatOnFailureCollector extends BaseDeviceMetricCollector {
                         || !MetricCollectionLevel.TEST_CASE.equals(getOnFailureCollectionLevel())) {
                     collectAndLog(
                             "test_level-" + getTestName(),
-                            MAX_LOGCAT_SIZE_BYTES,
+                            mMaxLogcatSizeBytes,
                             MetricCollectionLevel.TEST_CASE);
                 }
             }
@@ -182,7 +194,7 @@ public class LogcatOnFailureCollector extends BaseDeviceMetricCollector {
                         || !MetricCollectionLevel.TEST_RUN.equals(getOnFailureCollectionLevel())) {
                     collectAndLog(
                             "test_run_level-" + getRunName(),
-                            MAX_LOGCAT_SIZE_BYTES,
+                            mMaxLogcatSizeBytes,
                             MetricCollectionLevel.TEST_RUN);
                 }
             }
@@ -199,7 +211,7 @@ public class LogcatOnFailureCollector extends BaseDeviceMetricCollector {
                             && doesModuleContainFailure())) {
                 collectAndLog(
                         "module_level-" + getModuleName(),
-                        MODULE_MAX_LOGCAT_SIZE_BYTES,
+                        mModuleMaxLogcatSizeBytes,
                         MetricCollectionLevel.MODULE);
             }
             clearReceivers();
@@ -207,10 +219,9 @@ public class LogcatOnFailureCollector extends BaseDeviceMetricCollector {
     }
 
     @VisibleForTesting
-    ILogcatReceiver createLogcatReceiver(ITestDevice device) {
+    ILogcatReceiver createLogcatReceiver(ITestDevice device, long maxFileSize) {
         // Use logcat -T 'count' to only print a few line before we start and not the full buffer
-        return new LogcatReceiver(
-                device, LOGCAT_COLLECT_CMD, device.getOptions().getMaxLogcatDataSize(), 0);
+        return new LogcatReceiver(device, LOGCAT_COLLECT_CMD, maxFileSize, 0);
     }
 
     @VisibleForTesting
@@ -225,7 +236,7 @@ public class LogcatOnFailureCollector extends BaseDeviceMetricCollector {
 
     protected void collectAndLog(String testName, int size, MetricCollectionLevel level)
             throws DeviceNotAvailableException {
-        if (mCurrentCount > THROTTLE_LIMIT_PER_RUN) {
+        if (mCurrentCount > mThrotteLimitPerRun) {
             if (mFirstThrottle) {
                 CLog.w("Throttle capture of logcat-on-failure due to too many failures.");
                 mFirstThrottle = false;
@@ -267,8 +278,13 @@ public class LogcatOnFailureCollector extends BaseDeviceMetricCollector {
     }
 
     private void initReceiver(ITestDevice device) {
+        initReceiver(
+                device, Math.max(device.getOptions().getMaxLogcatDataSize(), mMaxLogcatSizeBytes));
+    }
+
+    private void initReceiver(ITestDevice device, long maxFileSize) {
         if (mLogcatReceivers.get(device) == null) {
-            ILogcatReceiver receiver = createLogcatReceiver(device);
+            ILogcatReceiver receiver = createLogcatReceiver(device, maxFileSize);
             mLogcatReceivers.put(device, receiver);
             receiver.start();
         }

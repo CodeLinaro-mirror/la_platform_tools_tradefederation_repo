@@ -44,6 +44,7 @@ import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.DeviceUnresponsiveException;
 import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.device.ITestDevice.RecoveryMode;
+import com.android.tradefed.error.HarnessRuntimeException;
 import com.android.tradefed.invoker.IInvocationContext;
 import com.android.tradefed.invoker.TestInformation;
 import com.android.tradefed.invoker.TestInvocation;
@@ -64,6 +65,7 @@ import com.android.tradefed.result.ResultForwarder;
 import com.android.tradefed.result.TestDescription;
 import com.android.tradefed.result.TestRunResult;
 import com.android.tradefed.result.error.DeviceErrorIdentifier;
+import com.android.tradefed.result.error.ErrorIdentifier;
 import com.android.tradefed.result.error.InfraErrorIdentifier;
 import com.android.tradefed.result.proto.TestRecordProto.FailureStatus;
 import com.android.tradefed.retry.BaseRetryDecision;
@@ -488,6 +490,29 @@ public class ModuleDefinitionTest {
                 .testRunEnded(Mockito.anyLong(), Mockito.<HashMap<String, Metric>>any());
 
         assertTrue(captured.getValue().getErrorMessage().contains("teardown failed"));
+    }
+
+    @Test
+    public void testRun_tearDownException_harnessException() throws Exception {
+        mModule.setBuild(mMockBuildInfo);
+        mModule.setDevice(mMockDevice);
+        when(mMockPrep.isDisabled()).thenReturn(false);
+        when(mMockPrep.isTearDownDisabled()).thenReturn(false);
+
+        ErrorIdentifier id = InfraErrorIdentifier.TRADEFED_SHUTTING_DOWN;
+        HarnessRuntimeException exception = new HarnessRuntimeException("teardown failed", id);
+        doThrow(exception).when(mMockPrep).tearDown(Mockito.eq(mModuleInfo), Mockito.isNull());
+
+        mModule.run(mModuleInfo, mMockListener);
+
+        ArgumentCaptor<FailureDescription> captured =
+                ArgumentCaptor.forClass(FailureDescription.class);
+        verify(mMockListener).testRunFailed(captured.capture());
+
+        FailureDescription failure = captured.getValue();
+        assertTrue(failure.getErrorMessage().contains("teardown failed"));
+        assertEquals(id, failure.getErrorIdentifier());
+        assertEquals(id.status(), failure.getFailureStatus());
     }
 
     /**

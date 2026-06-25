@@ -31,11 +31,13 @@ import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.StreamUtil;
 
 import com.google.android.tradefed.build.RemoteBuildInfo;
+import com.google.android.tradefed.result.teststorage.ClientV4;
 import com.google.android.tradefed.result.teststorage.LogAssociation;
 import com.google.api.client.googleapis.json.GoogleJsonResponseException;
 import com.google.api.client.http.FileContent;
 import com.google.api.client.http.HttpHeaders;
 import com.google.api.client.http.HttpResponseException.Builder;
+import com.google.api.services.androidbuildinternal.v3.model.BuildArtifactMetadata;
 import com.google.api.services.androidbuildinternal.v3.model.Invocation;
 import com.google.api.services.androidbuildinternal.v3.model.TestResult;
 
@@ -132,6 +134,21 @@ public class AndroidBuildApiLogSaverTest {
     }
 
     public class TestableAndroidBuildApiLogSaver extends AndroidBuildApiLogSaver {
+        private ClientV4 mMockClientV4 = null;
+
+        public void setMockClientV4(ClientV4 mockClientV4) {
+            mMockClientV4 = mockClientV4;
+        }
+
+        @Override
+        ClientV4 getClientV4() throws IOException {
+            if (mMockClientV4 == null) {
+                throw new IOException(
+                        "AnTS v4 client test double not specified; did you need to call setMockClientV4()?");
+            }
+            return mMockClientV4;
+        }
+
         @Override
         public void invocationStarted(IInvocationContext context) {
             super.invocationStarted(context);
@@ -700,5 +717,36 @@ public class AndroidBuildApiLogSaverTest {
         File[] logs = mSaver.getLogStagingDir().listFiles();
         assertThat(logs.length).isEqualTo(1);
         assertThat(FileUtil.readStringFromFile(logs[0])).isEqualTo("test");
+    }
+
+    @Test
+    public void testSaveLogData_useAnTSV4() throws Exception {
+        mShouldUpload = true;
+        ClientV4 mockClientV4 = Mockito.mock(ClientV4.class);
+        ((TestableAndroidBuildApiLogSaver) mSaver).setMockClientV4(mockClientV4);
+
+        mSetter = new OptionSetter(mSaver);
+        mSetter.setOptionValue("use-ants-v4", "true");
+
+        mSaver.setCompressFiles(false);
+        mSaver.setUsePeriodicUpload(false);
+        mSaver.invocationStarted(mContext);
+
+        InputStream input = new ByteArrayInputStream("test".getBytes());
+        LogFile logFile = mSaver.saveLogData("dataname", LogDataType.TEXT, input);
+
+        mSaver.invocationEnded(0L);
+
+        // Verify uploadTestArtifact was called on ClientV4 with correct arguments
+        Mockito.verify(mockClientV4).uploadTestArtifact(
+                Mockito.argThat(
+                        (BuildArtifactMetadata metadata) -> "I9999".equals(metadata.getInvocationId())
+                                && "W8888".equals(metadata.getWorkUnitId())
+                                && mSaver.getRemoteFilePath(new File(logFile.getPath()).getName())
+                                        .equals(metadata.getName())
+                                && "text/plain".equals(metadata.getContentType())
+                                && "TEXT".equals(metadata.getArtifactType())),
+                Mockito.any(FileContent.class));
+
     }
 }

@@ -1413,6 +1413,18 @@ public class NativeDevice
             long maxTimeToOutputResponse,
             TimeUnit timeUnit)
             throws TimeoutException, IOException, DeviceNotAvailableException {
+        executeShellV2CommandNoRecovery(command, receiver, 0L, maxTimeToOutputResponse, timeUnit);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void executeShellV2CommandNoRecovery(
+            String command,
+            IShellOutputReceiver receiver,
+            long maxTimeout,
+            long maxTimeToOutputResponse,
+            TimeUnit timeUnit)
+            throws TimeoutException, IOException, DeviceNotAvailableException {
         ShellOutputReceiverStream outputReceiverStream = new ShellOutputReceiverStream(receiver);
         boolean parseExitStatus = !isShellV2Support() && getOptions().useExitStatusWorkaround();
         String[] fullCmd = buildAdbShellCommand(command, parseExitStatus, true);
@@ -1422,14 +1434,11 @@ public class NativeDevice
                         null,
                         outputReceiverStream,
                         outputReceiverStream,
-                        0,
+                        timeUnit.toMillis(maxTimeout),
                         timeUnit.toMillis(maxTimeToOutputResponse));
         try {
             adbAction.run();
         } catch (TimeoutException | IOException e) {
-            // In ddmlib, the "device offline" error used to be catch by AdbCommandRejectedException
-            // and now its catch by IOException, convert it to DeviceNotAvailableException for
-            // backward compatibility.
             String errMessage = e.getMessage();
             if (errMessage != null && errMessage.contains("device offline")) {
                 throw new DeviceNotAvailableException(errMessage, getSerialNumber());
@@ -1439,7 +1448,6 @@ public class NativeDevice
             receiver.flush();
         }
 
-        // if exit code is non-zero or status is not SUCCESS, throw exception.
         if (adbAction.mResult.getStatus() != CommandStatus.SUCCESS
                 || adbAction.mResult.getExitCode() != 0) {
             throw new DeviceNotAvailableException(

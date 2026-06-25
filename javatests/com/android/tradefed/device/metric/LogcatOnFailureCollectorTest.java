@@ -29,6 +29,7 @@ import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.ILogcatReceiver;
 import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.device.NullDevice;
+import com.android.tradefed.device.TestDeviceOptions;
 import com.android.tradefed.device.TestDeviceState;
 import com.android.tradefed.invoker.IInvocationContext;
 import com.android.tradefed.invoker.InvocationContext;
@@ -86,7 +87,7 @@ public class LogcatOnFailureCollectorTest {
         }
 
         @Override
-        ILogcatReceiver createLogcatReceiver(ITestDevice device) {
+        ILogcatReceiver createLogcatReceiver(ITestDevice device, long maxFileSize) {
             return mMockReceiver;
         }
 
@@ -120,6 +121,7 @@ public class LogcatOnFailureCollectorTest {
         when(mMockDevice.getDeviceState()).thenReturn(TestDeviceState.ONLINE);
 
         when(mNullMockDevice.getIDevice()).thenReturn(new NullDevice("null-dev"));
+        when(mMockDevice.getOptions()).thenReturn(new TestDeviceOptions());
     }
 
     @Test
