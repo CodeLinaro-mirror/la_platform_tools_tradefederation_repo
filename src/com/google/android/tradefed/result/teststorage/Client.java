@@ -163,8 +163,13 @@ public final class Client implements ITestStorageClient {
 
     /** {@inheritDoc} */
     @Override
-    public void uploadResult(TestResult result) {
-        mUploader.enqueue(result);
+    public void uploadResult(TestResultUploadRequest result) {
+        mUploader.enqueue(result.getTestResult());
+
+        // TODO(b/489257195): Do not upload test result-log associations here.
+        // We receive test result-log associations both in uploadAssociations
+        // and here, and we choose to upload them in uploadAssociations,
+        // which also receives work unit-log associations.
     }
 
     @Override

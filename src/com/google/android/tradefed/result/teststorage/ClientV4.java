@@ -24,7 +24,6 @@ import com.google.api.services.androidbuildinternal.v3.model.Build;
 import com.google.api.services.androidbuildinternal.v3.model.BuildArtifactMetadata;
 import com.google.api.services.androidbuildinternal.v3.model.Invocation;
 import com.google.api.services.androidbuildinternal.v3.model.TestArtifactListResponse;
-import com.google.api.services.androidbuildinternal.v3.model.TestResult;
 import com.google.api.services.androidbuildinternal.v3.model.WorkUnit;
 import com.google.common.base.Strings;
 import com.google.common.collect.ImmutableList;
@@ -146,8 +145,10 @@ public class ClientV4 implements ITestStorageClient, AutoCloseable {
      * TestResult.getTestResultId().
      */
     @Override
-    public void uploadResult(TestResult result) {
-        mResultUploader.enqueue(result);
+    public void uploadResult(TestResultUploadRequest request) {
+        mResultUploader.enqueue(request.getTestResult());
+
+        // TODO(b/489257195): Upload test result log associations here.
     }
 
     /**
@@ -255,6 +256,9 @@ public class ClientV4 implements ITestStorageClient, AutoCloseable {
     @Override
     public void uploadAssociations(List<LogAssociation> associations, int poolSize)
             throws IOException {
+        // TODO(b/489257195): Upload only work unit log associations here.
+        // Ignore the test result log associations, as we also receive those
+        // in uploadResult, and we choose to upload them there.
         throw new UnsupportedOperationException("Not implemented yet.");
     }
 

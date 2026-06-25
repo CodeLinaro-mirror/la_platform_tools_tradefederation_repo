@@ -50,8 +50,9 @@ class StubClient implements ITestStorageClient {
     }
 
     @Override
-    public void uploadResult(TestResult result) {
+    public void uploadResult(TestResultUploadRequest request) {
         String id = String.format("test-result-%03d", mTestResults.size());
+        var result = request.getTestResult();
         if (result.getTestIdentifier().getModuleParameters().isEmpty()) {
             result.getTestIdentifier().setModuleParameters(new ArrayList<>());
         }

@@ -21,7 +21,6 @@ import com.google.api.services.androidbuildinternal.v3.model.Build;
 import com.google.api.services.androidbuildinternal.v3.model.BuildArtifactMetadata;
 import com.google.api.services.androidbuildinternal.v3.model.Invocation;
 import com.google.api.services.androidbuildinternal.v3.model.TestArtifactListResponse;
-import com.google.api.services.androidbuildinternal.v3.model.TestResult;
 import com.google.api.services.androidbuildinternal.v3.model.WorkUnit;
 import com.google.common.collect.ImmutableList;
 
@@ -68,10 +67,15 @@ public interface ITestStorageClient {
      * Upload provided test result to Test Storage. Test result must be part of a previously created
      * invocation.
      *
+     * The implementation can choose to upload the log associations provided with the
+     * test result now, or when they are passed to uploadAssociations. Note that there are
+     * LogAssociations that are work unit-scoped too, and those will only be passed to
+     * uploadAssociations.
+     *
      * @param result - result to upload.
      * @throws IOException
      */
-    public void uploadResult(TestResult result);
+    public void uploadResult(TestResultUploadRequest result);
 
     /**
      * Uploads associations between logs and tests/work units. Associations allow Android Test

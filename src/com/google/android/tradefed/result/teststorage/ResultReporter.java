@@ -342,7 +342,13 @@ public class ResultReporter
     @Option(name = "use-ants-v4", description = "Report results using the AnTS v4 API, instead of AnTS v3.")
     private boolean mUseAnTSV4 = false;
 
+    // The current test result. Set by testStart, cleared by testEnded.
     private TestResult mCurrentTestResult;
+
+    // The logs associated with the current test result. Initialized by testStart,
+    // cleared by testEnded.
+    private List<LogAssociation> mCurrentTestResultLogAssociations;
+
     private String mSummaryUrl;
     private DebugInfo mFailureInfo; // Contains invocation failure message.
     private SkipReason mInvocationSkipReason;
@@ -581,7 +587,7 @@ public class ResultReporter
                             new LogAssociation(
                                     mInvocation,
                                     mWorkUnitId,
-                                    mCurrentTestResult,
+                                    null, // we should not be in a testStarted...testEnded block.
                                     mLegacyResultId,
                                     log));
                 }
@@ -1237,6 +1243,8 @@ public class ResultReporter
                                 .setTestClass(test.getClassName())
                                 .setModuleParameters(mModuleParameters)
                                 .setMethod(test.getTestName()));
+
+        mCurrentTestResultLogAssociations = new ArrayList<LogAssociation>();
     }
 
     @Override
@@ -1363,7 +1371,6 @@ public class ResultReporter
             CLog.e("Received #testEnded(%s) without a valid testStart before.", test);
             return;
         }
-
         if (mEnableMetricFile) {
             mMetricFileUtil.testEnded(test, testMetrics);
         }
@@ -1394,8 +1401,11 @@ public class ResultReporter
         if (!propertyBuilder.isEmpty()) {
             mCurrentTestResult.setProperties(propertyBuilder.build());
         }
-        mClient.uploadResult(mCurrentTestResult);
+        TestResultUploadRequest uploadRequest = new TestResultUploadRequest(mCurrentTestResult,
+                mCurrentTestResultLogAssociations);
+        mClient.uploadResult(uploadRequest);
         mCurrentTestResult = null;
+        mCurrentTestResultLogAssociations = null;
     }
 
     @Override
@@ -1454,7 +1464,8 @@ public class ResultReporter
             SkippedReason reason =
                     convertTfToAnTS(entry.getValue(), SkipReasonType.REASON_DEMOTION);
             currentTest.setSkippedReason(reason);
-            mClient.uploadResult(currentTest);
+            var request = new TestResultUploadRequest(currentTest, new ArrayList<>());
+            mClient.uploadResult(request);
             CLog.d("Backfilled %s SKIPPED", currentTest);
         }
     }
@@ -1484,7 +1495,7 @@ public class ResultReporter
                     dataName, log.getPath(), log.getUrl(), mWorkUnitId);
             LogAssociation logAssociation =
                     new LogAssociation(
-                            mInvocation, mWorkUnitId, mCurrentTestResult, mLegacyResultId, log);
+                            mInvocation, mWorkUnitId, null, mLegacyResultId, log);
             try {
                 uploadLogAssociations(new ArrayList<>(Arrays.asList(logAssociation)));
             } catch (IOException e) {
@@ -1496,10 +1507,16 @@ public class ResultReporter
         CLog.v(
                 "Received association %s %s %s for work unit ID %s",
                 dataName, log.getPath(), log.getUrl(), workUnitId);
-        mLogAssociations.put(
-                workUnitId,
-                new LogAssociation(
-                        mInvocation, workUnitId, mCurrentTestResult, mLegacyResultId, log));
+        // mCurrentTestResult might be null or non-null depending on whether we are
+        // currently in a testStarted ... testEnded block. If it is set, the log
+        // will be associated with the test result; otherwise it will be associated
+        // with the work unit.
+        var logAssociation = new LogAssociation(
+                mInvocation, workUnitId, mCurrentTestResult, mLegacyResultId, log);
+        mLogAssociations.put(workUnitId, logAssociation);
+        if (mCurrentTestResult != null) {
+            mCurrentTestResultLogAssociations.add(logAssociation);
+        }
     }
 
     private WorkUnit newWorkUnit(String invocationId) {
