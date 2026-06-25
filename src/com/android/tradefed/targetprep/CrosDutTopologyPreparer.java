@@ -39,7 +39,7 @@ import java.util.List;
 public class CrosDutTopologyPreparer extends BaseTargetPreparer {
 
     @Option(name = "dt-converter-path", description = "The path to the dt-converter executable.")
-    private File mDtConverterPath = new File("dt-converter");
+    private File mDtConverterPath = new File("/tradefed/cipd_packages/dt-converter");
 
     @Option(
             name = "inventory-service",
@@ -83,7 +83,7 @@ public class CrosDutTopologyPreparer extends BaseTargetPreparer {
         List<String> command =
                 new ArrayList<>(
                         Arrays.asList(
-                                mDtConverterPath.getPath(),
+                                mDtConverterPath.getAbsolutePath(),
                                 "convert",
                                 "-unit",
                                 dutName,
