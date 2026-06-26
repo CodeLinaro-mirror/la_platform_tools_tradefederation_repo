@@ -56,6 +56,22 @@ public class UserCheckerTest {
     }
 
     @Test
+    public void testDisable_isSuccess() throws Exception {
+        UserChecker checker = new UserChecker();
+        OptionSetter optionSetter = new OptionSetter(checker);
+        optionSetter.setOptionValue("disable", "true");
+
+        ITestDevice preDevice =
+                mockDeviceUserState(/* currentUser= */ 0, /* userIds= */ new Integer[] {0});
+        assertEquals(CheckStatus.SUCCESS, checker.preExecutionCheck(preDevice).getStatus());
+
+        // User changed, which would normally fail, but should succeed because disabled
+        ITestDevice postDevice =
+                mockDeviceUserState(/* currentUser= */ 10, /* userIds= */ new Integer[] {0, 10});
+        assertEquals(CheckStatus.SUCCESS, checker.postExecutionCheck(postDevice).getStatus());
+    }
+
+    @Test
     public void testSwitchIsSuccess() throws Exception {
         UserChecker checker = new UserChecker();
         OptionSetter mOptionSetter = new OptionSetter(checker);

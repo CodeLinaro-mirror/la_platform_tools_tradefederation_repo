@@ -359,6 +359,7 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
 
     @Override
     public File downloadFile(String remoteFilePath) throws BuildRetrievalError {
+        boolean isCasTimeout = false;
         if (mUseCasDownloader.get()) {
             try (CloseableTraceScope ignored = new CloseableTraceScope("cas " + remoteFilePath)) {
                 return downloadFromCas(remoteFilePath);
@@ -369,6 +370,9 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
                                 + "Error: %s",
                         remoteFilePath, e.getMessage());
                 recordFileFailCountMetric(e);
+                if (e.isCasTimeout()) {
+                    isCasTimeout = true;
+                }
             } catch (CasDigestConfigurationException e) {
                 CLog.w(
                         "Failed to download file %s from CAS, fallback to the original"
@@ -378,12 +382,19 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
             }
         }
         File destFile = createTempFile(remoteFilePath, mTempFileRoot);
+        long startTime = System.currentTimeMillis();
         try {
             mFallbackDownloader.downloadFile(remoteFilePath, destFile);
             return destFile;
         } catch (BuildRetrievalError e) {
             FileUtil.recursiveDelete(destFile);
             throw e;
+        } finally {
+            if (isCasTimeout) {
+                long duration = (System.currentTimeMillis() - startTime) / 1000;
+                InvocationMetricLogger.addInvocationMetrics(
+                        InvocationMetricKey.CAS_FALLBACK_DOWNLOAD_DURATION, duration);
+            }
         }
     }
 
@@ -398,6 +409,7 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
 
     @Override
     public void downloadFile(String relativeRemotePath, File destFile) throws BuildRetrievalError {
+        boolean isCasTimeout = false;
         if (mUseCasDownloader.get()) {
             try (CloseableTraceScope ignored =
                     new CloseableTraceScope("cas " + relativeRemotePath)) {
@@ -414,6 +426,9 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
                                 + " downloader. Error: %s",
                         relativeRemotePath, e.getMessage());
                 recordFileFailCountMetric(e);
+                if (e.isCasTimeout()) {
+                    isCasTimeout = true;
+                }
             } catch (CasDigestConfigurationException e) {
                 CLog.w(
                         "Failed to download file %s from CAS, fallback to the original"
@@ -421,7 +436,16 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
                         relativeRemotePath, e.getMessage());
             }
         }
-        mFallbackDownloader.downloadFile(relativeRemotePath, destFile);
+        long startTime = System.currentTimeMillis();
+        try {
+            mFallbackDownloader.downloadFile(relativeRemotePath, destFile);
+        } finally {
+            if (isCasTimeout) {
+                long duration = (System.currentTimeMillis() - startTime) / 1000;
+                InvocationMetricLogger.addInvocationMetrics(
+                        InvocationMetricKey.CAS_FALLBACK_DOWNLOAD_DURATION, duration);
+            }
+        }
     }
 
     @Override
@@ -461,6 +485,7 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
             includeFilters = new ArrayList<>();
         }
         boolean hasFilters = includeFilters.size() + excludeFilters.size() > 0;
+        boolean isCasTimeout = false;
         if (mUseCasDownloader.get() && canUseCasDownloader(remoteFilePath, hasFilters)) {
             try (CloseableTraceScope ignored = new CloseableTraceScope("cas " + remoteFilePath)) {
                 downloadFromCas(
@@ -472,6 +497,9 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
                                 + "fallback to the original downloader. Error: %s",
                         remoteFilePath, e.getMessage());
                 recordFileFailCountMetric(e);
+                if (e.isCasTimeout()) {
+                    isCasTimeout = true;
+                }
             } catch (CasDigestConfigurationException e) {
                 CLog.w(
                         "Failed to download file %s with include/exclude filters from CAS, "
@@ -481,8 +509,17 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
         }
         // if partial downloading is not enabled, or fail to download from CAS, fallback to the
         // original downloader.
-        mFallbackDownloader.downloadZippedFiles(
-                destDir, remoteFilePath, includeFilters, excludeFilters);
+        long startTime = System.currentTimeMillis();
+        try {
+            mFallbackDownloader.downloadZippedFiles(
+                    destDir, remoteFilePath, includeFilters, excludeFilters);
+        } finally {
+            if (isCasTimeout) {
+                long duration = (System.currentTimeMillis() - startTime) / 1000;
+                InvocationMetricLogger.addInvocationMetrics(
+                        InvocationMetricKey.CAS_FALLBACK_DOWNLOAD_DURATION, duration);
+            }
+        }
     }
 
     private File downloadFromCas(String remoteFilePath)
@@ -654,7 +691,8 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
                         String.format(
                                 "Timeout to download from CAS after %s.",
                                 TimeUtil.formatElapsedTime(
-                                        getCasOptions().getDownloadTimeoutMs())));
+                                        getCasOptions().getDownloadTimeoutMs())),
+                        true);
             }
             if (!CommandStatus.SUCCESS.equals(result.getStatus()) || result.getExitCode() != 0) {
                 InvocationMetricLogger.addInvocationMetrics(
@@ -1127,12 +1165,24 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
     }
 
     private static final class CasDownloadException extends Exception {
+        private final boolean mIsCasTimeout;
+
         private CasDownloadException(String message) {
+            this(message, false);
+        }
+
+        private CasDownloadException(String message, boolean isCasTimeout) {
             super(message);
+            this.mIsCasTimeout = isCasTimeout;
         }
 
         private CasDownloadException(String message, Throwable cause) {
             super(message, cause);
+            this.mIsCasTimeout = false;
+        }
+
+        public boolean isCasTimeout() {
+            return mIsCasTimeout;
         }
     }
 

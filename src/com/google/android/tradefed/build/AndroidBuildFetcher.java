@@ -17,8 +17,6 @@
 package com.google.android.tradefed.build;
 
 import com.android.tradefed.build.BuildRetrievalError;
-import com.android.tradefed.config.GlobalConfiguration;
-import com.android.tradefed.host.IHostOptions;
 import com.android.tradefed.invoker.logger.InvocationMetricLogger;
 import com.android.tradefed.invoker.logger.InvocationMetricLogger.InvocationMetricKey;
 import com.android.tradefed.invoker.tracing.CloseableTraceScope;
@@ -26,7 +24,6 @@ import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.result.error.ErrorIdentifier;
 import com.android.tradefed.result.error.InfraErrorIdentifier;
 import com.android.tradefed.util.FileUtil;
-import com.android.tradefed.util.TimeUtil;
 
 import com.google.android.ci.build.shadow.api.gax.rpc.ApiException;
 import com.google.android.ci.build.shadow.api.gax.rpc.NotFoundException;
@@ -37,11 +34,8 @@ import com.google.android.ci.build.v4.GetDownloadUrlRequest;
 import com.google.android.ci.build.v4.GetDownloadUrlResponse;
 import com.google.android.tradefed.util.androidbuildapi.AndroidBuildAPIHelper;
 import com.google.api.client.googleapis.json.GoogleJsonResponseException;
-import com.google.api.client.googleapis.media.MediaHttpDownloader;
-import com.google.api.client.googleapis.media.MediaHttpDownloaderProgressListener;
 import com.google.api.services.androidbuildinternal.v3.Androidbuildinternal;
 import com.google.api.services.androidbuildinternal.v3.model.BuildArtifactMetadata;
-import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Strings;
 
 import java.io.File;
@@ -73,8 +67,9 @@ public class AndroidBuildFetcher implements AutoCloseable {
      */
     public AndroidBuildFetcher(String buildEnv) throws IOException, GeneralSecurityException {
         mClient = AndroidBuildAPIHelper.getClient(buildEnv);
-        if (getHostOptions().useAndroidBuildApiV4()) {
-            mV4Client = AndroidBuildAPIHelper.getV4BuildArtifactClient(buildEnv);
+        mV4Client = AndroidBuildAPIHelper.getV4BuildArtifactClient(buildEnv);
+        if (mV4Client == null) {
+            throw new IOException("getV4BuildArtifactClient returned null.");
         }
     }
 
@@ -83,16 +78,6 @@ public class AndroidBuildFetcher implements AutoCloseable {
         if (mV4Client != null) {
             mV4Client.close();
         }
-    }
-
-    /**
-     * Gets the {@link IHostOptions} instance to use.
-     *
-     * <p>Exposed for unit testing
-     */
-    @VisibleForTesting
-    IHostOptions getHostOptions() {
-        return GlobalConfiguration.getInstance().getHostOptions();
     }
 
     public void setUseMd5(boolean useMd5) {
@@ -111,31 +96,26 @@ public class AndroidBuildFetcher implements AutoCloseable {
      */
     public BuildArtifactMetadata getArtifactMetadata(
             String target, String buildId, String resourceId, String attemptId) throws IOException {
-        if (mV4Client != null) {
-            try {
-                GetBuildArtifactRequest request =
-                        GetBuildArtifactRequest.newBuilder()
-                                .setBuildId(buildId)
-                                .setTarget(target)
-                                .setBuildAttemptId(
-                                        Strings.isNullOrEmpty(attemptId) ? "latest" : attemptId)
-                                .setBuildArtifactName(resourceId)
-                                .build();
-                GetBuildArtifactResponse response = mV4Client.get(request);
-                com.google.android.ci.build.v4.BuildArtifactMetadata artifact =
-                        response.getBuildArtifactMetadata();
-                BuildArtifactMetadata metadata = new BuildArtifactMetadata();
-                metadata.setMd5(artifact.getMd5());
-                metadata.setCrc32(Integer.toUnsignedLong(artifact.getCrc32C()));
-                metadata.setSize(artifact.getSize());
-                return metadata;
-            } catch (Exception e) {
-                throw new IOException("Failed to get V4 artifact metadata", e);
-            }
+        try {
+            GetBuildArtifactRequest request =
+                    GetBuildArtifactRequest.newBuilder()
+                            .setBuildId(buildId)
+                            .setTarget(target)
+                            .setBuildAttemptId(
+                                    Strings.isNullOrEmpty(attemptId) ? "latest" : attemptId)
+                            .setBuildArtifactName(resourceId)
+                            .build();
+            GetBuildArtifactResponse response = mV4Client.get(request);
+            com.google.android.ci.build.v4.BuildArtifactMetadata artifact =
+                    response.getBuildArtifactMetadata();
+            BuildArtifactMetadata metadata = new BuildArtifactMetadata();
+            metadata.setMd5(artifact.getMd5());
+            metadata.setCrc32(Integer.toUnsignedLong(artifact.getCrc32C()));
+            metadata.setSize(artifact.getSize());
+            return metadata;
+        } catch (Exception e) {
+            throw new IOException("Failed to get V4 artifact metadata", e);
         }
-        Androidbuildinternal.Buildartifact.Get getObject =
-                mClient.buildartifact().get(buildId, target, attemptId, resourceId);
-        return getObject.execute();
     }
 
     /**
@@ -186,37 +166,26 @@ public class AndroidBuildFetcher implements AutoCloseable {
             boolean retry = false;
             do {
                 try {
-                    if (mV4Client != null) {
-                        GetDownloadUrlRequest request =
-                                GetDownloadUrlRequest.newBuilder()
-                                        .setBuildId(buildId)
-                                        .setTarget(target)
-                                        .setBuildAttemptId(attemptId)
-                                        .setBuildArtifactName(resourceId)
-                                        .build();
-                        GetDownloadUrlResponse response = mV4Client.getDownloadUrl(request);
-                        URL url = URI.create(response.getSignedUrl()).toURL();
-                        URLConnection connection = url.openConnection();
-                        if (size >= 0) {
-                            connection.setRequestProperty(
-                                    "Range",
-                                    String.format(
-                                            "bytes=%d-%d", startOffset, startOffset + size - 1));
-                        }
-                        try (ReadableByteChannel rbc =
-                                        Channels.newChannel(connection.getInputStream());
-                                FileOutputStream fos = new FileOutputStream(outputFile)) {
-                            fos.getChannel().transferFrom(rbc, 0, Long.MAX_VALUE);
-                        }
-                    } else {
-                        internalDownload(
-                                target,
-                                buildId,
-                                resourceId,
-                                attemptId,
-                                outputFile,
-                                startOffset,
-                                size);
+                    GetDownloadUrlRequest request =
+                            GetDownloadUrlRequest.newBuilder()
+                                    .setBuildId(buildId)
+                                    .setTarget(target)
+                                    .setBuildAttemptId(attemptId)
+                                    .setBuildArtifactName(resourceId)
+                                    .build();
+                    GetDownloadUrlResponse response = mV4Client.getDownloadUrl(request);
+                    URL url = URI.create(response.getSignedUrl()).toURL();
+                    URLConnection connection = url.openConnection();
+                    if (size >= 0) {
+                        connection.setRequestProperty(
+                                "Range",
+                                String.format(
+                                        "bytes=%d-%d", startOffset, startOffset + size - 1));
+                    }
+                    try (ReadableByteChannel rbc =
+                                    Channels.newChannel(connection.getInputStream());
+                            FileOutputStream fos = new FileOutputStream(outputFile)) {
+                        fos.getChannel().transferFrom(rbc, 0, Long.MAX_VALUE);
                     }
                     long elapsedTime = System.currentTimeMillis() - startTime;
                     String metrics =
@@ -380,68 +349,4 @@ public class AndroidBuildFetcher implements AutoCloseable {
         }
     }
 
-    private void internalDownload(
-            String target,
-            String buildId,
-            String resourceId,
-            String attemptId,
-            File outputFile,
-            long startOffset,
-            long size)
-            throws IOException {
-        try (FileOutputStream outputStream = new FileOutputStream(outputFile)) {
-            Androidbuildinternal.Buildartifact.Get getObject =
-                    mClient.buildartifact().get(buildId, target, attemptId, resourceId);
-            if (size < 0) {
-                // Download the whole file.
-                long startTime = System.currentTimeMillis();
-                boolean directDownload =
-                        AndroidBuildAPIHelper.getAndroidBuildAPIOptions().isDirectDownload();
-                getObject.getMediaHttpDownloader().setDirectDownloadEnabled(directDownload);
-                int chunkSize = AndroidBuildAPIHelper.getAndroidBuildAPIOptions().getChunkSize();
-                getObject.getMediaHttpDownloader().setChunkSize(chunkSize);
-                if (directDownload) {
-                    CLog.d("Direct download without chunks is enabled.");
-                } else {
-                    CLog.d("Downloading with chunk size: %d", chunkSize);
-                }
-
-                getObject
-                        .getMediaHttpDownloader()
-                        .setProgressListener(
-                                new MediaHttpDownloaderProgressListener() {
-
-                                    @Override
-                                    public void progressChanged(MediaHttpDownloader downloader)
-                                            throws IOException {
-                                        switch (downloader.getDownloadState()) {
-                                            case MEDIA_IN_PROGRESS:
-                                                CLog.d(
-                                                        "Download percentage: "
-                                                                + downloader.getProgress());
-                                                break;
-                                            case MEDIA_COMPLETE:
-                                                CLog.d("Download Completed!");
-                                                break;
-                                            case NOT_STARTED:
-                                                CLog.d("Not started yet");
-                                                break;
-                                        }
-                                    }
-                                });
-                getObject.executeMediaAndDownloadTo(outputStream);
-                CLog.d(
-                        "Download time for %s: %s",
-                        resourceId,
-                        TimeUtil.formatElapsedTime(System.currentTimeMillis() - startTime));
-            } else {
-                getObject
-                        .getRequestHeaders()
-                        .setRange(
-                                String.format("bytes=%d-%d", startOffset, startOffset + size - 1));
-                getObject.getMediaHttpDownloader().setDirectDownloadEnabled(true);
-                getObject.executeMediaAndDownloadTo(outputStream);
-            }
-        }
-    }
 }

@@ -223,6 +223,7 @@ public class NativeDevice
     private static final int CUR_DEVELOPMENT_VERSION = 10000;
 
     private static final long BATTERY_CACHE_DURATION_MS = TimeUnit.MINUTES.toMillis(5);
+    private static final long BATTERY_FETCH_TIMEOUT_MS = 9100;
 
     /** The time in ms to wait for a 'long' command to complete. */
     private long mLongCmdTimeout = 25 * 60 * 1000L;
@@ -4800,6 +4801,24 @@ public class NativeDevice
             CLog.d("Skipping postAdbReboot reconnection for mode %s", rebootMode);
         } else {
             getConnection().reconnect(getSerialNumber());
+            if (!notAvailable) {
+                // The device never appeared unavailable. This happens on bridged/remote
+                // connections (e.g. a virtualized/AVF guest) that keep reporting the device as
+                // ONLINE while it is actually rebooting. In that case the cached adb state cannot
+                // be trusted to know the device is back, so poll the shell directly until it is
+                // genuinely responsive before returning. waitForDeviceShell() busy-waits on
+                // "adb shell id" and tolerates the whole transient offline window (unlike the
+                // state-based waitForDeviceOnline()/waitForDeviceAvailable(), which return early
+                // here because the state reads ONLINE). Otherwise the post-reboot 'adb root' /
+                // 'adb shell id' check races the still-rebooting device, recovery is skipped
+                // because the state reads ONLINE (see recoverDevice()), and the reboot aborts with
+                // "Attempted shell id ... without communication success".
+                CLog.d(
+                        "Could not confirm device %s rebooted via adb state; waiting for its shell"
+                                + " to be responsive before proceeding.",
+                        getSerialNumber());
+                mStateMonitor.waitForDeviceShell(mOptions.getRebootTimeout());
+            }
         }
     }
 
@@ -7003,7 +7022,15 @@ public class NativeDevice
             }
             mBatteryLevel = null;
             String cmd = "dumpsys battery";
-            CommandResult result = executeShellV2Command(cmd);
+            CommandResult result =
+                    executeShellV2Command(
+                            cmd,
+                            null,
+                            null,
+                            null,
+                            BATTERY_FETCH_TIMEOUT_MS,
+                            TimeUnit.MILLISECONDS,
+                            0);
             if (CommandStatus.SUCCESS.equals(result.getStatus())) {
                 final Pattern batteryLevelPattern =
                         Pattern.compile("^\\s*level:\\s*(\\d+)", Pattern.MULTILINE);

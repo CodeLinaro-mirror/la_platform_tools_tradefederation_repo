@@ -47,7 +47,7 @@ public class CrosLsNexusPreparer extends BaseTargetPreparer
         implements ITestLoggerReceiver {
 
     @Option(name = "lsnexus-path", description = "The path to the lsnexus executable.")
-    private File mLsNexusPath = new File("lsnexus");
+    private File mLsNexusPath = new File("/tradefed/cipd_packages/lsnexus");
 
     @Option(
             name = "inventory-service",
@@ -152,7 +152,7 @@ public class CrosLsNexusPreparer extends BaseTargetPreparer
         mDeviceLogDirs.put(dutName, logDir);
         List<String> command =
                 Arrays.asList(
-                        mLsNexusPath.getPath(),
+                        mLsNexusPath.getAbsolutePath(),
                         "server",
                         "-port",
                         "0",

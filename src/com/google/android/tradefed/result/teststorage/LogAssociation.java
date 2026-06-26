@@ -207,7 +207,10 @@ public class LogAssociation {
 
     @Override
     public int hashCode() {
+        // Do not include the result of getTestResultId() as it is only set
+        // once the test result (if any) is uploaded and therefore liable
+        // to change over the lifetime of this object.
         return Objects.hash(
-                mInvocation, mWorkUnitId, getTestResultId(), mLog, mResourceId, mLegacyResultId);
+                mInvocation, mWorkUnitId, mLog, mResourceId, mLegacyResultId);
     }
 }

@@ -15,10 +15,6 @@
  */
 package com.android.tradefed.suite.checker;
 
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Map;
-
 import com.android.tradefed.config.Option;
 import com.android.tradefed.config.OptionClass;
 import com.android.tradefed.device.DeviceNotAvailableException;
@@ -26,6 +22,10 @@ import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.device.UserInfo;
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.suite.checker.StatusCheckerResult.CheckStatus;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Map;
 
 /**
  * Checks if users have changed during the test.
@@ -53,6 +53,9 @@ public class UserChecker implements ISystemStatusChecker {
     )
     private boolean mCleanup = false;
 
+    @Option(name = "disable", description = "Disable the user checker.")
+    private boolean mDisable = false;
+
     private UserInfo mPreCurrentUserInfo = null;
     private Map<Integer, UserInfo> mPreUsersInfo = null;
     private int mSwitchedToUserId = -1;
@@ -61,6 +64,9 @@ public class UserChecker implements ISystemStatusChecker {
     @Override
     public StatusCheckerResult preExecutionCheck(ITestDevice device)
             throws DeviceNotAvailableException {
+        if (mDisable) {
+            return new StatusCheckerResult(CheckStatus.SUCCESS);
+        }
 
         mPreUsersInfo = device.getUserInfos();
         mPreCurrentUserInfo = mPreUsersInfo.get(device.getCurrentUser());
@@ -98,6 +104,9 @@ public class UserChecker implements ISystemStatusChecker {
     @Override
     public StatusCheckerResult postExecutionCheck(ITestDevice device)
             throws DeviceNotAvailableException {
+        if (mDisable) {
+            return new StatusCheckerResult(CheckStatus.SUCCESS);
+        }
         Map<Integer, UserInfo> postUsersInfo = device.getUserInfos();
         UserInfo postCurrentUserInfo = postUsersInfo.get(device.getCurrentUser());
 

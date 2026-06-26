@@ -77,7 +77,7 @@ public final class CipdUtil {
         if (binaryPath == null) {
             return;
         }
-        String path = binaryPath.getPath();
+        String path = binaryPath.getAbsolutePath();
         String name = binaryPath.getName();
         CLog.d("Checking %s version at %s", name, path);
 
