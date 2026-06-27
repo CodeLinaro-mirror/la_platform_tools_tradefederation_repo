@@ -162,6 +162,7 @@ import com.android.tradefed.error.HarnessExceptionTest;
 import com.android.tradefed.external_dependency.ExternalDependencyTest;
 import com.android.tradefed.host.LocalHostResourceManagerTest;
 import com.android.tradefed.host.gcs.GCSHostResourceManagerTest;
+import com.android.tradefed.invoker.DelegatedInvocationExecutionTest;
 import com.android.tradefed.invoker.InvocationContextTest;
 import com.android.tradefed.invoker.InvocationExecutionTest;
 import com.android.tradefed.invoker.RemoteInvocationExecutionTest;
@@ -796,6 +797,7 @@ import org.junit.runners.Suite.SuiteClasses;
 
     // invoker
     InvocationContextTest.class,
+    DelegatedInvocationExecutionTest.class,
     InvocationExecutionTest.class,
     RemoteInvocationExecutionTest.class,
     ShardListenerTest.class,
