@@ -54,6 +54,7 @@ import org.junit.runners.JUnit4;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.MockitoAnnotations;
+import org.mockito.ArgumentCaptor;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -144,6 +145,32 @@ public class DynamicRemoteFileResolverTest {
                 .containsExactly(fake);
 
         verify(mMockResolver).setPrimaryDevice(null);
+    }
+
+    @Test
+    public void testResolve_parentTfVersion() throws Exception {
+        RemoteFileOption object = new RemoteFileOption();
+        OptionSetter setter = new OptionSetter(object);
+        setter.setOptionValue("remote-file", "gs://fake/parent-tf-version/path");
+        File fake = temporaryFolder.newFile();
+        assertEquals(
+                new File("gs://fake/parent-tf-version/path").getPath(),
+                object.remoteFile.getPath());
+
+        when(mMockResolver.resolveRemoteFile(Mockito.any(RemoteFileResolverArgs.class))).thenReturn(new ResolvedFile(fake));
+
+        Set<File> downloadedFile = setter.validateRemoteFilePath(mResolver);
+
+        assertThat(object.remoteFile.getAbsolutePath()).isEqualTo(fake.getAbsolutePath());
+        assertThat(downloadedFile)
+                .comparingElementsUsing(FILE_PATH_EQUIVALENCE)
+                .containsExactly(fake);
+
+        verify(mMockResolver).setPrimaryDevice(null);
+        ArgumentCaptor<RemoteFileResolverArgs> captor = ArgumentCaptor.forClass(RemoteFileResolverArgs.class);
+        verify(mMockResolver).resolveRemoteFile(captor.capture());
+        RemoteFileResolverArgs capturedArgs = captor.getValue();
+        assertThat(capturedArgs.getConsideredFile().getPath()).doesNotContain("parent-tf-version");
     }
 
     @Test

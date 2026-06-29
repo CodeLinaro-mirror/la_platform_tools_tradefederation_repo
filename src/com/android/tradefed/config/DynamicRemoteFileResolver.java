@@ -36,6 +36,7 @@ import com.android.tradefed.testtype.suite.ITestSuite;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.IDisableable;
 import com.android.tradefed.util.MultiMap;
+import com.android.tradefed.util.VersionParser;
 import com.android.tradefed.util.ZipUtil;
 
 import com.google.common.collect.ImmutableList;
@@ -81,6 +82,8 @@ public class DynamicRemoteFileResolver {
     public static final String OPTION_NAME_KEY = "option_name";
     // Query key for the parallel setting
     public static final String OPTION_PARALLEL_KEY = "parallel";
+
+    private static final String PARENT_TF_VERSION_PLACEHOLDER = "parent-tf-version";
 
     /**
      * Loads file resolvers using a dedicated {@link ServiceFileResolverLoader} that is scoped to
@@ -347,6 +350,7 @@ public class DynamicRemoteFileResolver {
             List<String> includeFilters,
             List<String> excludeFilters)
             throws BuildRetrievalError {
+        remoteZipFilePath = applyVersionPlaceholder(remoteZipFilePath);
         Map<String, String> queryArgs;
         String protocol;
         try {
@@ -447,10 +451,26 @@ public class DynamicRemoteFileResolver {
         return downloadedFile;
     }
 
+    private String applyVersionPlaceholder(String path) {
+        if (path == null) {
+            return path;
+        }
+        if (path.contains(PARENT_TF_VERSION_PLACEHOLDER)) {
+            String version = VersionParser.fetchVersion();
+            if (version != null) {
+                path = path.replace(PARENT_TF_VERSION_PLACEHOLDER, version);
+            } else {
+                CLog.w("Could not determine Tradefed version. Defaulting to 'latest' for %s", PARENT_TF_VERSION_PLACEHOLDER);
+                path = path.replace(PARENT_TF_VERSION_PLACEHOLDER, "latest");
+            }
+        }
+        return path;
+    }
+
     private ResolvedFile resolveRemoteFiles(File consideredFile, Option option)
             throws BuildRetrievalError {
         File fileToResolve;
-        String path = consideredFile.getPath();
+        String path = applyVersionPlaceholder(consideredFile.getPath());
         String protocol;
         Map<String, String> query;
         try {
