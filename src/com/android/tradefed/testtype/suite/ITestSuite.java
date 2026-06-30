@@ -222,6 +222,11 @@ public abstract class ITestSuite
     @Option(name = "reboot-per-module", description = "Reboot the device before every module run.")
     private boolean mRebootPerModule = false;
 
+    @Option(
+            name = "fail-fast",
+            description = "Halt suite execution across remaining modules on first test failure.")
+    private boolean mFailFast = false;
+
     @Option(name = "skip-all-system-status-check",
             description = "Whether all system status check between modules should be skipped")
     private boolean mSkipAllSystemStatusCheck = false;
@@ -463,6 +468,7 @@ public abstract class ITestSuite
     private boolean mCollectKernelLog = false;
 
     private boolean mCurrentModuleFailedCheckers = false;
+    private boolean mHasAnyModuleFailed = false;
 
     public enum IsolatedModuleGrade {
         REBOOT_ISOLATED, // Reboot was done before the test.
@@ -946,6 +952,7 @@ public abstract class ITestSuite
         mDefaultLogCollectors = populateDefaultLogCollectors();
 
         /** Run all the module, make sure to reduce the list to release resources as we go. */
+        mHasAnyModuleFailed = false;
         while (!mRunModules.isEmpty()) {
             ModuleDefinition module = mRunModules.remove(0);
             List<IMetricCollector> clonedDefaultCollectors =
@@ -1200,6 +1207,9 @@ public abstract class ITestSuite
                     } else {
                         listener.testModuleEnded();
                     }
+                }
+                if (module.hasModuleFailed()) {
+                    mHasAnyModuleFailed = true;
                 }
                 // clear out module invocation context since we are now done with module
                 // execution
@@ -2221,6 +2231,10 @@ public abstract class ITestSuite
     }
 
     protected boolean shouldModuleRun(ModuleDefinition module) {
+        if (mFailFast && mHasAnyModuleFailed) {
+            CLog.i("Fail-fast active and prior module failed. Skipping remaining modules.");
+            return false;
+        }
         return true;
     }
 

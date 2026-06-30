@@ -128,6 +128,11 @@ public class InstrumentationTest
     private String mPackageName = null;
 
     @Option(
+            name = "fail-fast",
+            description = "Stop instrumentation run immediately on first test failure.")
+    private boolean mFailFast = false;
+
+    @Option(
             name = "runner",
             description =
                     "The instrumentation test runner class name to use. Will try to determine "
@@ -1235,6 +1240,9 @@ public class InstrumentationTest
                     getDevice().getProcessByName("system_server"));
         }
         instrumentationListener.setReportUnexecutedTests(mReportUnexecuted);
+        if (mFailFast) {
+            mRunner.addInstrumentationArg("failfast", "true");
+        }
 
         try (CloseableTraceScope instru = new CloseableTraceScope("run_instrumentation")) {
             if (testsToRun == null) {
@@ -1289,6 +1297,10 @@ public class InstrumentationTest
 
         runInstrumentationTests(testInfo, mRunner, instrumentationListener);
         TestRunResult testRun = testTracker.getCurrentRunResults();
+        if (mFailFast && (testRun.hasFailedTests() || testRun.isRunFailure())) {
+            CLog.i("Fail-fast active and test failure detected. Bypassing rerunTests().");
+            return;
+        }
         if (testRun.isRunFailure() || !testRun.getCompletedTests().containsAll(expectedTests)) {
             // Don't re-run any completed tests, unless this is a coverage run.
             if (mConfiguration != null
