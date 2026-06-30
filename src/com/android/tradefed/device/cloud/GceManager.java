@@ -522,6 +522,8 @@ public class GceManager {
             return;
         }
         logger.testLog(dataName, LogDataType.CUTTLEFISH_LOG, new FileInputStreamSource(tempFile));
+        InvocationMetricLogger.addInvocationMetrics(
+                InvocationMetricKey.CF_LOG_SIZE, tempFile.length());
         FileUtil.deleteFile(tempFile);
     }
 
@@ -811,7 +813,7 @@ public class GceManager {
         mGceAvdInfo.setInstanceUser(user);
         mGceAvdInfo.setHostOrchestratorPort(hostOrchestratorPort);
         mHOUtil =
-                new HostOrchestratorUtil(
+                createHostOrchestratorUtil(
                         ipDevice,
                         hostOrchestratorPort != null ? String.valueOf(hostOrchestratorPort) : null);
         String buildTarget = mBuildInfo.getBuildFlavor();
@@ -838,29 +840,55 @@ public class GceManager {
                 "Creating cuttlefish instance with environment specification: %s",
                 envSpec.toString());
         long startTime = System.currentTimeMillis();
-        String buildApiCreds = getBuildApiCredentialToken();
-        CommandResult res = mHOUtil.createCvd(envSpec, buildApiCreds);
-        if (!CommandStatus.SUCCESS.equals(res.getStatus())) {
-            CLog.w("create cvd request failed: %s", mGceAvdInfo);
-            mGceAvdInfo.setErrorType(InfraErrorIdentifier.CUTTLEFISH_LAUNCH_FAILURE_HO_CALL_FAILED);
-            mGceAvdInfo.setStatus(GceStatus.FAIL);
-            mGceAvdInfo.setErrors("`create cvd` request failed");
+        long fetchTime = 0;
+        try {
+            String buildApiCreds = getBuildApiCredentialToken();
+            CommandResult res = mHOUtil.createCvd(envSpec, buildApiCreds);
+            fetchTime = System.currentTimeMillis() - startTime;
+            if (!CommandStatus.SUCCESS.equals(res.getStatus())) {
+                CLog.w("create cvd request failed: %s", mGceAvdInfo);
+                mGceAvdInfo.setErrorType(
+                        InfraErrorIdentifier.CUTTLEFISH_LAUNCH_FAILURE_HO_CALL_FAILED);
+                mGceAvdInfo.setStatus(GceStatus.FAIL);
+                mGceAvdInfo.setErrors("`create cvd` request failed");
+                return mGceAvdInfo;
+            }
+            long timeout =
+                    startTime
+                            + getTestDeviceOptions().getGceCmdTimeout()
+                            - System.currentTimeMillis();
+            boolean bootOk = mHOUtil.deviceBootCompleted(timeout);
+            if (!bootOk) {
+                mGceAvdInfo.setErrorType(
+                        InfraErrorIdentifier.CUTTLEFISH_LAUNCH_FAILURE_HO_BOOT_TIMEOUT);
+                mGceAvdInfo.setStatus(GceStatus.BOOT_FAIL);
+                mGceAvdInfo.setErrors("Waiting for boot complete timed out");
+                CLog.w("Waiting for boot complete timed out");
+                CommonLogRemoteFileUtil.pullCommonCvdLogs(
+                        mGceAvdInfo, mHOUtil, logger, getTestDeviceOptions());
+            } else {
+                mGceAvdInfo.setStatus(GceStatus.SUCCESS);
+            }
             return mGceAvdInfo;
+        } finally {
+            if (mGceAvdInfo != null && GceStatus.SUCCESS.equals(mGceAvdInfo.getStatus())) {
+                InvocationMetricLogger.addInvocationMetrics(
+                        InvocationMetricKey.CF_FETCH_ARTIFACT_TIME, fetchTime);
+                InvocationMetricLogger.addInvocationMetrics(
+                        InvocationMetricKey.CF_LAUNCH_CVD_TIME,
+                        System.currentTimeMillis() - startTime);
+                if (!InvocationMetricLogger.getInvocationMetrics()
+                        .containsKey(InvocationMetricKey.CF_INSTANCE_COUNT.toString())) {
+                    InvocationMetricLogger.addInvocationMetrics(
+                            InvocationMetricKey.CF_INSTANCE_COUNT, 1);
+                }
+            }
         }
-        long timeout =
-                startTime + getTestDeviceOptions().getGceCmdTimeout() - System.currentTimeMillis();
-        boolean bootOk = mHOUtil.deviceBootCompleted(timeout);
-        // TODO(dshi): parse metrics for fetch and launch time.
-        if (!bootOk) {
-            mGceAvdInfo.setErrorType(
-                    InfraErrorIdentifier.CUTTLEFISH_LAUNCH_FAILURE_HO_BOOT_TIMEOUT);
-            mGceAvdInfo.setStatus(GceStatus.BOOT_FAIL);
-            mGceAvdInfo.setErrors("Waiting for boot complete timed out");
-            CLog.w("Waiting for boot complete timed out");
-            CommonLogRemoteFileUtil.pullCommonCvdLogs(
-                    mGceAvdInfo, mHOUtil, logger, getTestDeviceOptions());
-        }
-        return mGceAvdInfo;
+    }
+
+    @VisibleForTesting
+    HostOrchestratorUtil createHostOrchestratorUtil(String ipDevice, String hostOrchestratorPort) {
+        return new HostOrchestratorUtil(ipDevice, hostOrchestratorPort);
     }
 
     /**
