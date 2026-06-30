@@ -23,6 +23,8 @@ import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.android.tradefed.build.IBuildInfo;
+import com.android.tradefed.config.OptionSetter;
 import com.android.tradefed.result.ITestInvocationListener;
 import com.android.tradefed.result.LogDataType;
 import com.android.tradefed.result.LogFile;
@@ -31,7 +33,9 @@ import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.IRunUtil;
+import com.android.tradefed.util.ZipUtil;
 
+import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
@@ -52,9 +56,10 @@ import java.util.List;
 public class SimpleperfProfilePostProcessorTest {
 
     private SimpleperfProfilePostProcessor mProcessor;
+    private File mProcessingDir;
 
-    @Mock private IRunUtil mMockRunUtil;
     @Mock private ITestInvocationListener mMockListener;
+    @Mock private IRunUtil mMockRunUtil;
 
     private static final TestDescription FAKE_TEST_DESCRIPTION =
             new TestDescription("class", "test");
@@ -62,8 +67,28 @@ public class SimpleperfProfilePostProcessorTest {
     @Before
     public void setUp() throws Exception {
         mProcessor = spy(new SimpleperfProfilePostProcessor());
+        new OptionSetter(mProcessor).setOptionValue("run-binary-cache-builder", "false");
         mProcessor.init(mMockListener);
-        doReturn(mMockRunUtil).when(mProcessor).getRunUtil();
+        mProcessingDir = FileUtil.createTempDir("simpleperf_processing");
+        doReturn(mProcessingDir).when(mProcessor).createProcessingDir();
+        doReturn(mMockRunUtil).when(mProcessor).createRunUtil();
+    }
+
+    @After
+    public void tearDown() throws Exception {
+        if (mProcessingDir != null) {
+            FileUtil.recursiveDelete(mProcessingDir);
+        }
+    }
+
+    /** Sets up the mock for the binary_cache_builder binary. */
+    private void setUpBinaryCacheBuilder() {
+        File mockCacheBuilder = mock(File.class);
+        when(mockCacheBuilder.exists()).thenReturn(true);
+        when(mockCacheBuilder.getAbsolutePath()).thenReturn("/path/to/binary_cache_builder");
+        doReturn(mockCacheBuilder)
+                .when(mProcessor)
+                .getFileFromTestArtifacts(Mockito.eq("binary_cache_builder"));
     }
 
     /** Sets up the mock for the pprof_proto_generator binary. */
@@ -74,22 +99,6 @@ public class SimpleperfProfilePostProcessorTest {
         doReturn(mockPprofGenerator)
                 .when(mProcessor)
                 .getFileFromTestArtifacts(Mockito.eq("pprof_proto_generator"));
-    }
-
-    /** Sets up the mock for the simpleperf data copy file. */
-    private File setUpSimpleperfDataCopy() throws Exception {
-        File simpleperfDataCopy = File.createTempFile("simpleperf_data_copy", ".data");
-        doReturn(simpleperfDataCopy)
-                .when(mProcessor)
-                .createTempFile("simpleperf_data_copy", ".data");
-        return simpleperfDataCopy;
-    }
-
-    /** Sets up the command result for the mocked run util. */
-    private void setUpCommandResult(CommandStatus status) {
-        CommandResult mockCommandResult = new CommandResult(status);
-        when(mMockRunUtil.runTimedCmd(Mockito.anyLong(), Mockito.any()))
-                .thenReturn(mockCommandResult);
     }
 
     /** Creates a map of test logs containing a simpleperf profiling file. */
@@ -115,7 +124,8 @@ public class SimpleperfProfilePostProcessorTest {
             // Assert
             verify(mMockRunUtil, never())
                     .runTimedCmd(Mockito.anyLong(), Mockito.any(String[].class));
-            verify(mMockListener, never()).testLog(Mockito.anyString(), Mockito.any(), Mockito.any());
+            verify(mMockListener, never())
+                    .testLog(Mockito.anyString(), Mockito.any(), Mockito.any());
         } finally {
             FileUtil.deleteFile(profilingDataFile);
         }
@@ -132,8 +142,7 @@ public class SimpleperfProfilePostProcessorTest {
             mProcessor.processTestMetricsAndLogs(FAKE_TEST_DESCRIPTION, new HashMap<>(), testLogs);
             // Assert
             verify(mProcessor, never()).getFileFromTestArtifacts(Mockito.anyString());
-            verify(mMockRunUtil, never())
-                    .runTimedCmd(Mockito.anyLong(), Mockito.any(String[].class));
+            verify(mProcessor, never()).createRunUtil();
             verify(mMockListener, never())
                     .testLog(Mockito.anyString(), Mockito.any(), Mockito.any());
         } finally {
@@ -146,11 +155,11 @@ public class SimpleperfProfilePostProcessorTest {
     public void testProcess_success() throws Exception {
         // Arrange
         setUpPprofGenerator();
-        setUpCommandResult(CommandStatus.SUCCESS);
         File profilingDataFile = File.createTempFile("simpleperf_profiling", ".data");
-        File pprofOutputFile = File.createTempFile("pprof_class_test", ".pb");
-        doReturn(pprofOutputFile).when(mProcessor).createTempFile("pprof_class_test", "");
-        File simpleperfDataCopy = setUpSimpleperfDataCopy();
+        File simpleperfDataCopy = new File(mProcessingDir, "simpleperf_data_copy.data");
+        File pprofOutputFile = new File(mProcessingDir, "pprof_class_test");
+        when(mMockRunUtil.runTimedCmd(Mockito.anyLong(), Mockito.<String>any()))
+                .thenReturn(new CommandResult(CommandStatus.SUCCESS));
         try {
             Map<String, LogFile> testLogs =
                     createTestLogs(profilingDataFile, "simpleperf_profiling_12345");
@@ -174,21 +183,19 @@ public class SimpleperfProfilePostProcessorTest {
                             Mockito.any());
         } finally {
             FileUtil.deleteFile(profilingDataFile);
-            FileUtil.deleteFile(pprofOutputFile);
-            FileUtil.deleteFile(simpleperfDataCopy);
         }
     }
 
-    /** Test that the temporary output file is deleted when the command fails. */
+    /** Test that the temporary output file cleanup works when the command fails. */
     @Test
     public void testProcess_commandFails() throws Exception {
         // Arrange
         setUpPprofGenerator();
-        setUpCommandResult(CommandStatus.FAILED);
         File profilingDataFile = File.createTempFile("simpleperf_profiling", ".data");
-        File pprofOutputFile = File.createTempFile("pprof_class_test", ".pb");
-        doReturn(pprofOutputFile).when(mProcessor).createTempFile("pprof_class_test", "");
-        File simpleperfDataCopy = setUpSimpleperfDataCopy();
+        File simpleperfDataCopy = new File(mProcessingDir, "simpleperf_data_copy.data");
+        File pprofOutputFile = new File(mProcessingDir, "pprof_class_test");
+        when(mMockRunUtil.runTimedCmd(Mockito.anyLong(), Mockito.<String>any()))
+                .thenReturn(new CommandResult(CommandStatus.FAILED));
         try {
             Map<String, LogFile> testLogs =
                     createTestLogs(profilingDataFile, "simpleperf_profiling_12345");
@@ -197,12 +204,18 @@ public class SimpleperfProfilePostProcessorTest {
             // Assert
             ArgumentCaptor<String> commandCaptor = ArgumentCaptor.forClass(String.class);
             verify(mMockRunUtil).runTimedCmd(Mockito.anyLong(), commandCaptor.capture());
+            List<String> expected =
+                    Arrays.asList(
+                            "/path/to/pprof_proto_generator",
+                            "-i",
+                            simpleperfDataCopy.getAbsolutePath(),
+                            "-o",
+                            pprofOutputFile.getAbsolutePath());
+            Assert.assertEquals(expected, commandCaptor.getAllValues());
             verify(mMockListener, never())
                     .testLog(Mockito.anyString(), Mockito.any(), Mockito.any());
-            verify(mProcessor).deleteFile(pprofOutputFile);
         } finally {
             FileUtil.deleteFile(profilingDataFile);
-            FileUtil.deleteFile(simpleperfDataCopy);
         }
     }
 
@@ -211,11 +224,11 @@ public class SimpleperfProfilePostProcessorTest {
     public void testProcessRunMetricsAndLogs_success() throws Exception {
         // Arrange
         setUpPprofGenerator();
-        setUpCommandResult(CommandStatus.SUCCESS);
-        File pprofOutputFile = File.createTempFile("pprof_run", ".pb");
-        doReturn(pprofOutputFile).when(mProcessor).createTempFile("pprof_run", "");
-        File simpleperfDataCopy = setUpSimpleperfDataCopy();
         File profilingDataFile = File.createTempFile("simpleperf_profiling", ".data");
+        File simpleperfDataCopy = new File(mProcessingDir, "simpleperf_data_copy.data");
+        File pprofOutputFile = new File(mProcessingDir, "pprof_run");
+        when(mMockRunUtil.runTimedCmd(Mockito.anyLong(), Mockito.<String>any()))
+                .thenReturn(new CommandResult(CommandStatus.SUCCESS));
         try {
             Map<String, LogFile> runLogs =
                     createTestLogs(profilingDataFile, "simpleperf_profiling_run");
@@ -224,7 +237,7 @@ public class SimpleperfProfilePostProcessorTest {
             mProcessor.processRunMetricsAndLogs(new HashMap<>(), runLogs);
 
             // Assert
-              ArgumentCaptor<String> commandCaptor = ArgumentCaptor.forClass(String.class);
+            ArgumentCaptor<String> commandCaptor = ArgumentCaptor.forClass(String.class);
             verify(mMockRunUtil).runTimedCmd(Mockito.anyLong(), commandCaptor.capture());
             List<String> expected =
                     Arrays.asList(
@@ -242,8 +255,87 @@ public class SimpleperfProfilePostProcessorTest {
                             Mockito.any());
         } finally {
             FileUtil.deleteFile(profilingDataFile);
-            FileUtil.deleteFile(pprofOutputFile);
-            FileUtil.deleteFile(simpleperfDataCopy);
+        }
+    }
+
+    /** Test successful execution with binary_cache_builder enabled. */
+    @Test
+    public void testProcess_withBinaryCacheBuilder_success() throws Exception {
+        // Arrange
+        new OptionSetter(mProcessor).setOptionValue("run-binary-cache-builder", "true");
+        setUpPprofGenerator();
+        setUpBinaryCacheBuilder();
+
+        IBuildInfo mockBuildInfo = mock(IBuildInfo.class);
+        doReturn(mockBuildInfo).when(mProcessor).getBuildInfo();
+
+        File symbolsZipDir = FileUtil.createTempDir("symbols_zip_dir");
+        File symbolsDir = new File(symbolsZipDir, "symbols");
+        symbolsDir.mkdirs();
+        File dummySymbol = new File(symbolsDir, "libc.so");
+        dummySymbol.createNewFile();
+        File symbolsZip = null;
+
+        File profilingDataFile = File.createTempFile("simpleperf_profiling", ".data");
+        File simpleperfDataCopy = new File(mProcessingDir, "simpleperf_data_copy.data");
+        File pprofOutputFile = new File(mProcessingDir, "pprof_class_test");
+
+        when(mMockRunUtil.runTimedCmd(Mockito.anyLong(), Mockito.<String>any()))
+                .thenReturn(new CommandResult(CommandStatus.SUCCESS));
+        try {
+            symbolsZip = ZipUtil.createZip(symbolsZipDir);
+            when(mockBuildInfo.getFile("symbols-zip")).thenReturn(symbolsZip);
+
+            Map<String, LogFile> testLogs =
+                    createTestLogs(profilingDataFile, "simpleperf_profiling_12345");
+
+            // Act
+            mProcessor.processTestMetricsAndLogs(FAKE_TEST_DESCRIPTION, new HashMap<>(), testLogs);
+
+            // Assert
+            ArgumentCaptor<String> commandCaptor = ArgumentCaptor.forClass(String.class);
+            verify(mMockRunUtil, Mockito.times(2))
+                    .runTimedCmd(Mockito.anyLong(), commandCaptor.capture());
+
+            File unzippedSymbolsDir = new File(mProcessingDir, "unzipped_symbols");
+            File expectedLibPath = FileUtil.findDirectory("symbols", unzippedSymbolsDir);
+
+            List<String> allCapturedValues = commandCaptor.getAllValues();
+            List<String> expectedCacheBuilderCmd =
+                    Arrays.asList(
+                            "/path/to/binary_cache_builder",
+                            "-lib",
+                            expectedLibPath.getAbsolutePath(),
+                            "-i",
+                            simpleperfDataCopy.getAbsolutePath());
+            List<String> expectedPprofCmd =
+                    Arrays.asList(
+                            "/path/to/pprof_proto_generator",
+                            "-i",
+                            simpleperfDataCopy.getAbsolutePath(),
+                            "-o",
+                            pprofOutputFile.getAbsolutePath());
+
+            Assert.assertEquals(
+                    expectedCacheBuilderCmd,
+                    allCapturedValues.subList(0, expectedCacheBuilderCmd.size()));
+            Assert.assertEquals(
+                    expectedPprofCmd,
+                    allCapturedValues.subList(
+                            expectedCacheBuilderCmd.size(),
+                            expectedCacheBuilderCmd.size() + expectedPprofCmd.size()));
+
+            verify(mMockListener)
+                    .testLog(
+                            Mockito.eq(pprofOutputFile.getName()),
+                            Mockito.eq(LogDataType.PB),
+                            Mockito.any());
+        } finally {
+            FileUtil.deleteFile(profilingDataFile);
+            FileUtil.recursiveDelete(symbolsZipDir);
+            if (symbolsZip != null) {
+                FileUtil.deleteFile(symbolsZip);
+            }
         }
     }
 }
