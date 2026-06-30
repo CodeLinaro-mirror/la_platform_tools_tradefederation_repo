@@ -17,6 +17,7 @@
 package com.google.android.tradefed.result.teststorage;
 
 import com.android.tradefed.log.LogUtil.CLog;
+import com.google.api.client.util.Strings;
 import com.google.api.services.androidbuildinternal.v3.model.TestResult;
 import com.google.internal.android.testresults.ants.shadow.rpc.Code;
 import com.google.internal.android.testresults.ants.shadow.api.core.ApiFuture;
@@ -87,13 +88,20 @@ public final class TestResultUploader implements Runnable {
     /* Stores any uncaught exception from the background thread. */
     private volatile IOException mUncaughtException = null;
 
-    public TestResultUploader(TestResultServiceClient testResultServiceClient) {
-        this(testResultServiceClient, MAX_CONCURRENT_REQUESTS);
+    private final ILogAssociationUploader mLogAssociationUploader;
+
+    public TestResultUploader(
+            TestResultServiceClient testResultServiceClient,
+            ILogAssociationUploader logAssociationUploader) {
+        this(testResultServiceClient, logAssociationUploader, MAX_CONCURRENT_REQUESTS);
     }
 
-    public TestResultUploader(TestResultServiceClient testResultServiceClient,
+    public TestResultUploader(
+            TestResultServiceClient testResultServiceClient,
+            ILogAssociationUploader logAssociationUploader,
             int maxConcurrentRequests) {
         mTestResultServiceClient = testResultServiceClient;
+        mLogAssociationUploader = logAssociationUploader;
         mConcurrentRequestsSemaphore = new Semaphore(maxConcurrentRequests);
         mExecutorService = Executors.newFixedThreadPool(maxConcurrentRequests, r -> {
             Thread t = new Thread(r, "AnTS V4 Test Result upload worker thread");
@@ -119,15 +127,15 @@ public final class TestResultUploader implements Runnable {
     /**
      * Enqueues a test result for upload.
      *
-     * @param result The test result to upload.
+     * @param request The test result upload request.
      */
-    public void enqueue(TestResult result) {
+    public void enqueue(TestResultUploadRequest request) {
         synchronized (mLock) {
             if (mCanceled) {
                 throw new IllegalStateException(
                         "Attempted to upload results after upload thread was cancelled (via finalizeUploads())");
             }
-            mResultQueue.enqueue(result);
+            mResultQueue.enqueue(request);
             if (mResultQueue.hasCompleteBatch()) {
                 mLock.notifyAll();
             }
@@ -231,12 +239,15 @@ public final class TestResultUploader implements Runnable {
         final TestResult v3Result;
         final com.google.internal.android.testresults.ants.v4.TestResult v4Result;
         final int size;
+        final List<LogAssociation> logAssociations;
 
-        QueuedResult(TestResult v3Result) {
+        QueuedResult(TestResultUploadRequest request) {
+            TestResult v3Result = request.getTestResult();
             com.google.internal.android.testresults.ants.v4.TestResult v4Result = ConverterV3V4
                     .toTestResultV4(v3Result);
             this.v3Result = v3Result;
             this.v4Result = v4Result;
+            this.logAssociations = request.getLogAssociations();
             this.size = v4Result.getSerializedSize();
             if (this.size > MAX_BATCH_BYTES) {
                 throw new IllegalArgumentException(
@@ -251,8 +262,8 @@ public final class TestResultUploader implements Runnable {
         // Total bytes of results currently in the queue.
         private long mTotalBytes = 0;
 
-        private void enqueue(TestResult result) {
-            QueuedResult queued = new QueuedResult(result);
+        private void enqueue(TestResultUploadRequest request) {
+            QueuedResult queued = new QueuedResult(request);
             mQueue.add(queued);
             mTotalBytes += queued.size;
         }
@@ -277,6 +288,7 @@ public final class TestResultUploader implements Runnable {
             }
             List<TestResult> v3TestResults = new ArrayList<>();
             List<com.google.internal.android.testresults.ants.v4.TestResult> testResults = new ArrayList<>();
+            List<List<LogAssociation>> logAssociationsList = new ArrayList<>();
             long batchBytes = 0;
             while (!mQueue.isEmpty() && v3TestResults.size() < MAX_BATCH_ITEMS) {
                 QueuedResult peeked = mQueue.peek();
@@ -286,12 +298,14 @@ public final class TestResultUploader implements Runnable {
                 QueuedResult polled = mQueue.poll();
                 v3TestResults.add(polled.v3Result);
                 testResults.add(polled.v4Result);
+                logAssociationsList.add(polled.logAssociations);
                 batchBytes += polled.size;
                 mTotalBytes -= polled.size;
             }
             Batch batch = new Batch();
             batch.v3TestResults = v3TestResults;
             batch.testResults = testResults;
+            batch.logAssociationsList = logAssociationsList;
             return batch;
         }
 
@@ -312,6 +326,9 @@ public final class TestResultUploader implements Runnable {
         List<TestResult> v3TestResults;
         // The converted v4 test results to upload.
         List<com.google.internal.android.testresults.ants.v4.TestResult> testResults;
+        // The log associations for each test result in the batch. Guaranteed to be
+        // non-null.
+        List<List<LogAssociation>> logAssociationsList;
     }
 
     /**
@@ -409,7 +426,7 @@ public final class TestResultUploader implements Runnable {
                                         String.format(
                                                 "TestResultsService.BatchInsert request for invocation %s failed, status code: %s, reason: %s",
                                                 request.getInvocationId(),
-                                                        apiException.getStatusCode(),
+                                                apiException.getStatusCode(),
                                                 apiException.getReason()),
                                         apiException);
                             } else {
@@ -431,6 +448,11 @@ public final class TestResultUploader implements Runnable {
                             }
                         } finally {
                             mConcurrentRequestsSemaphore.release();
+
+                            // Ensure that log associations are still uploaded
+                            // where the test results failed to upload.
+                            // These logs will be associated with the work unit.
+                            enqueueLogAssociationsForUploadFailedResults(batch);
                         }
                         return null;
                     }, mExecutorService);
@@ -439,6 +461,23 @@ public final class TestResultUploader implements Runnable {
             // Release permit if we failed to register the future listener.
             mConcurrentRequestsSemaphore.release();
             throw e;
+        }
+    }
+
+    private void enqueueLogAssociationsForUploadFailedResults(Batch batch) {
+        List<LogAssociation> toEnqueue = new ArrayList<>();
+        for (int i = 0; i < batch.v3TestResults.size(); i++) {
+            TestResult v3Result = batch.v3TestResults.get(i);
+            List<LogAssociation> associations = batch.logAssociationsList.get(i);
+            if (Strings.isNullOrEmpty(v3Result.getTestResultId())) {
+                // For test results which failed to upload.
+                for (LogAssociation assoc : associations) {
+                    toEnqueue.add(assoc.toWorkUnitGranularity());
+                }
+            }
+        }
+        if (!toEnqueue.isEmpty()) {
+            mLogAssociationUploader.enqueue(toEnqueue);
         }
     }
 
@@ -453,10 +492,25 @@ public final class TestResultUploader implements Runnable {
             TestResultBatchInsertResponse response, Batch batch) {
         if (response.getTestResultsCount() > 0) {
             for (BatchInsertEntry entry : response.getTestResultsList()) {
-                TestResult result = batch.v3TestResults.get(entry.getToken());
-                if (result != null) {
-                    result.setTestResultId(entry.getTestResult().getTestResultId());
+                if (entry.getToken() < 0 || entry.getToken() >= batch.v3TestResults.size()) {
+                    throw new IllegalStateException(
+                            String.format("Received invalid token %d on batch of size %d",
+                                    entry.getToken(),
+                                    batch.testResults.size()));
                 }
+                TestResult result = batch.v3TestResults.get(entry.getToken());
+                // Set the test result ID on each test result in the Batch.
+                if (result.getTestResultId() != null) {
+                    throw new IllegalStateException(
+                            String.format("Test result %s already has a test result ID",
+                                    result));
+                }
+                result.setTestResultId(entry.getTestResult().getTestResultId());
+
+                // The log associations in this list will alias the same
+                // TestResult as what we set the Result ID on above.
+                var logAssociations = batch.logAssociationsList.get(entry.getToken());
+                mLogAssociationUploader.enqueue(logAssociations);
             }
         }
         List<BatchInsertEntry> entriesToRetry = new ArrayList<>();

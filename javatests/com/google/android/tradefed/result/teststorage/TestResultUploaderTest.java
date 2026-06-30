@@ -60,12 +60,14 @@ public final class TestResultUploaderTest {
 
     private TestResultServiceClient mMockClient;
     private FakeTestResultServiceStub mFakeStub;
+    private ILogAssociationUploader mMockLogUploader;
     private TestResultUploader mUploader;
 
     @Before
     public void setUp() throws Exception {
         mMockClient = mock(TestResultServiceClient.class);
         mFakeStub = new FakeTestResultServiceStub();
+        mMockLogUploader = mock(ILogAssociationUploader.class);
 
         // Inject the fake stub into the client's internal "stub" field because
         // batchInsertCallable() is final.
@@ -75,7 +77,11 @@ public final class TestResultUploaderTest {
 
         // Initialize TestResultUploader with a concurrency of 1 for testing.
         // This should ensure a deterministic upload order.
-        mUploader = new TestResultUploader(mMockClient, 1);
+        mUploader = new TestResultUploader(mMockClient, mMockLogUploader, 1);
+    }
+
+    private void enqueue(TestResult result) {
+        mUploader.enqueue(new TestResultUploadRequest(result, new ArrayList<>()));
     }
 
     @After
@@ -90,7 +96,7 @@ public final class TestResultUploaderTest {
         TestResult result = new TestResult();
         result.setInvocationId("inv-123");
 
-        mUploader.enqueue(result);
+        enqueue(result);
         mUploader.waitForUploadsSucceeded();
 
         List<TestResultBatchInsertRequest> requests = mFakeStub.getBatchInsertCallable()
@@ -112,7 +118,7 @@ public final class TestResultUploaderTest {
             TestResult r = new TestResult();
             r.setInvocationId("inv-123");
             results.add(r);
-            mUploader.enqueue(r);
+            enqueue(r);
         }
         mUploader.waitForUploadsSucceeded();
 
@@ -136,8 +142,8 @@ public final class TestResultUploaderTest {
         TestResult result1 = createLargeResult("inv-123", largeSize);
         TestResult result2 = createLargeResult("inv-123", largeSize);
 
-        mUploader.enqueue(result1);
-        mUploader.enqueue(result2);
+        enqueue(result1);
+        enqueue(result2);
         mUploader.waitForUploadsSucceeded();
 
         List<TestResultBatchInsertRequest> requests = mFakeStub.getBatchInsertCallable()
@@ -205,9 +211,9 @@ public final class TestResultUploaderTest {
                             }
                         });
 
-        mUploader.enqueue(r0);
-        mUploader.enqueue(r1);
-        mUploader.enqueue(r2);
+        enqueue(r0);
+        enqueue(r1);
+        enqueue(r2);
         mUploader.waitForUploadsSucceeded();
 
         assertEquals("id-0", r0.getTestResultId());
@@ -230,7 +236,7 @@ public final class TestResultUploaderTest {
         });
 
         TestResult result = new TestResult().setInvocationId("inv-123");
-        mUploader.enqueue(result);
+        enqueue(result);
 
         try {
             mUploader.waitForUploadsSucceeded();
@@ -265,8 +271,8 @@ public final class TestResultUploaderTest {
                     .build();
         });
 
-        mUploader.enqueue(r0);
-        mUploader.enqueue(r1);
+        enqueue(r0);
+        enqueue(r1);
 
         // Should complete successfully without throwing exception because the RPC
         // itself succeeded
@@ -289,6 +295,62 @@ public final class TestResultUploaderTest {
         p.setValue("a".repeat(sizeInBytes));
         tr.setProperties(Collections.singletonList(p));
         return tr;
+    }
+
+    @Test
+    public void testUpload_enqueuesAssociationsCorrectly() throws Exception {
+        java.util.List<LogAssociation> captured = new ArrayList<>();
+        mMockLogUploader = new ILogAssociationUploader() {
+            @Override
+            public void enqueue(List<LogAssociation> logAssociations) {
+                captured.addAll(logAssociations);
+            }
+        };
+        TestResultUploader uploader = new TestResultUploader(mMockClient, mMockLogUploader, 1);
+
+        com.google.api.services.androidbuildinternal.v3.model.Invocation inv =
+            new com.google.api.services.androidbuildinternal.v3.model.Invocation()
+                .setInvocationId("inv-123")
+                .setPrimaryBuild(new com.google.api.services.androidbuildinternal.v3.model.BuildDescriptor()
+                    .setBuildId("build-123")
+                    .setBuildTarget("target-123"));
+
+        com.android.tradefed.result.LogFile log = new com.android.tradefed.result.LogFile("log1", "https://android-build.googleplex.com/builds/I123/log1", com.android.tradefed.result.LogDataType.TEXT);
+
+        TestResult successResult = new TestResult().setInvocationId("inv-123");
+        LogAssociation successAssoc = new LogAssociation(inv, "wu-123", successResult, 999L, log);
+        TestResultUploadRequest successRequest = new TestResultUploadRequest(successResult, Collections.singletonList(successAssoc));
+
+        TestResult failResult = new TestResult().setInvocationId("inv-123");
+        LogAssociation failAssoc = new LogAssociation(inv, "wu-123", failResult, 999L, log);
+        TestResultUploadRequest failRequest = new TestResultUploadRequest(failResult, Collections.singletonList(failAssoc));
+
+        mFakeStub.getBatchInsertCallable().setHandler(request -> {
+            return TestResultBatchInsertResponse.newBuilder()
+                    .addTestResults(BatchInsertEntry.newBuilder()
+                            .setToken(0)
+                            .setTestResult(request.getBody().getTestResults(0).getTestResult().toBuilder()
+                                    .setTestResultId("id-success").build())
+                            .build())
+                    .addInsertErrors(BatchInsertError.newBuilder()
+                            .setToken(1)
+                            .setErrorCode(Code.INVALID_ARGUMENT_VALUE)
+                            .setErrorMessage("Bad argument")
+                            .build())
+                    .build();
+        });
+
+        uploader.enqueue(successRequest);
+        uploader.enqueue(failRequest);
+        uploader.waitForUploadsSucceeded();
+
+        assertEquals(2, captured.size());
+
+        assertEquals("id-success", successResult.getTestResultId());
+        assertEquals("id-success", captured.get(0).getTestResultId());
+
+        assertNull(failResult.getTestResultId());
+        assertEquals("", captured.get(1).getTestResultId());
     }
 
     // =========================================================================

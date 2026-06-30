@@ -120,6 +120,14 @@ public class LogAssociation {
     }
 
     /**
+     * Returns a copy of this LogAssociation but at work unit granularity (without
+     * test result).
+     */
+    public LogAssociation toWorkUnitGranularity() {
+        return new LogAssociation(mInvocation, mWorkUnitId, null, mLegacyResultId, mLog);
+    }
+
+    /**
      * Returns true if log association is supported for this entry. Logs without resource id do not
      * have a valid association.
      */
