@@ -107,11 +107,12 @@ public class TestMapping {
      * @param path The {@link Path} to a TEST_MAPPING file.
      * @param testMappingsDir The {@link Path} to the folder of all TEST_MAPPING files for a build.
      * @param matchedPatternPaths The {@link Set<String>} to file paths matched patterns.
+     * @param testGroup A {@link String} of the test group.
      * @return A {@link Map} of test collection.
      */
     @VisibleForTesting
     Map<String, Set<TestInfo>> getTestCollection(
-            Path path, Path testMappingsDir, Set<String> matchedPatternPaths) {
+            Path path, Path testMappingsDir, Set<String> matchedPatternPaths, String testGroup) {
         Map<String, Set<TestInfo>> testCollection = new LinkedHashMap<>();
         String relativePath = testMappingsDir.relativize(path.getParent()).toString();
         String errorMessage = null;
@@ -131,7 +132,7 @@ public class TestMapping {
 
             Set<Path> filePaths = new HashSet<>();
             if (!mIgnoreTestMappingImports) {
-                listTestMappingFiles(path.getParent(), testMappingsDir, filePaths);
+                listTestMappingFiles(path.getParent(), testMappingsDir, filePaths, testGroup);
             }
 
             while (testGroups.hasNext()) {
@@ -144,6 +145,9 @@ public class TestMapping {
                 JSONArray arr = root.getJSONArray(group);
                 for (int i = 0; i < arr.length(); i++) {
                     JSONObject testObject = arr.getJSONObject(i);
+                    if (!testObject.has(KEY_NAME)) {
+                        continue;
+                    }
                     boolean hostOnly = testObject.has(KEY_HOST) && testObject.getBoolean(KEY_HOST);
                     Set<String> keywords = new HashSet<>();
                     if (testObject.has(KEY_KEYWORDS)) {
@@ -196,7 +200,7 @@ public class TestMapping {
                     Map<String, Set<TestInfo>> filePathImportedTestCollection =
                             new TestMapping(mTestMappingRelativePaths, true)
                                     .getTestCollection(
-                                            filePath, testMappingsDir, matchedPatternPaths);
+                                             filePath, testMappingsDir, matchedPatternPaths, testGroup);
                     for (String group : filePathImportedTestCollection.keySet()) {
                         // Add all imported TestInfo to testCollection.
                         if (filePathImportedTestCollection.get(group) != null) {
@@ -295,9 +299,11 @@ public class TestMapping {
      * @param testMappingsRootDir The {@link Path} to the folder of all TEST_MAPPING files for a
      *     build.
      * @param filePaths A {@link Set<Path>} to store all TEST_MAPPING paths.
+     * @param testGroup A {@link String} of the test group.
      */
+    @VisibleForTesting
     public void listTestMappingFiles(
-            Path testMappingDir, Path testMappingsRootDir, Set<Path> filePaths) {
+            Path testMappingDir, Path testMappingsRootDir, Set<Path> filePaths, String testGroup) {
         String errorMessage = null;
 
         if (!testMappingDir.toAbsolutePath().startsWith(testMappingsRootDir.toAbsolutePath())) {
@@ -329,31 +335,33 @@ public class TestMapping {
             }
             JSONTokener tokener = new JSONTokener(content);
             JSONObject root = new JSONObject(tokener);
-            if (root.has(IMPORTS) && !mIgnoreTestMappingImports) {
-                JSONArray arr = root.getJSONArray(IMPORTS);
-                for (int i = 0; i < arr.length(); i++) {
-                    JSONObject testObject = arr.getJSONObject(i);
-                    Path importPath = Paths.get(testObject.getString(KEY_IMPORT_PATH));
-                    Path normImportPath =
-                            Paths.get(testMappingsRootDir.toString(), importPath.toString());
 
-                    if (!Files.exists(normImportPath)) {
-                        continue;
-                    }
-                    // Force to import a directory to align with the search logic.
-                    if (Files.isRegularFile(normImportPath)){
-                        normImportPath = normImportPath.getParent();
-                    }
 
-                    Path importPathTestMappingPath = normImportPath.resolve(TEST_MAPPING);
-                    if (!Files.exists(importPathTestMappingPath)) {
+            if (!mIgnoreTestMappingImports) {
+                // Process imports at the root level.
+                if (root.has(IMPORTS)) {
+                    processImports(
+                            root.getJSONArray(IMPORTS), testMappingsRootDir, filePaths, testGroup);
+                }
+
+                // Process imports in the specified test group.
+                Iterator<String> keys = (Iterator<String>) root.keys();
+                while (keys.hasNext()) {
+                    String group = keys.next();
+                    if (testGroup != null && !group.equals(testGroup)) {
                         continue;
                     }
-                    if (filePaths.contains(importPathTestMappingPath)) {
-                        continue;
+                    JSONArray groupArray = root.getJSONArray(group);
+                    for (int i = 0; i < groupArray.length(); i++) {
+                        JSONObject testObject = groupArray.getJSONObject(i);
+                        if (testObject.has(IMPORTS)) {
+                            processImports(
+                                    testObject.getJSONArray(IMPORTS),
+                                    testMappingsRootDir,
+                                    filePaths,
+                                    testGroup);
+                        }
                     }
-                    filePaths.add(importPathTestMappingPath);
-                    listTestMappingFiles(normImportPath, testMappingsRootDir, filePaths);
                 }
             }
 
@@ -367,8 +375,7 @@ public class TestMapping {
                 Path upperDirectoryTestMappingPath = upperDirectory.resolve(TEST_MAPPING);
                 if (Files.exists(upperDirectoryTestMappingPath)
                         && !filePaths.contains(upperDirectoryTestMappingPath)) {
-                    filePaths.add(upperDirectoryTestMappingPath);
-                    listTestMappingFiles(upperDirectory, testMappingsRootDir, filePaths);
+                    listTestMappingFiles(upperDirectory, testMappingsRootDir, filePaths, testGroup);
                 }
                 testMappingDir = upperDirectory;
             }
@@ -387,6 +394,50 @@ public class TestMapping {
         if (errorMessage != null) {
             CLog.e(errorMessage);
             throw new RuntimeException(errorMessage);
+        }
+    }
+
+    /**
+     * Helper to process imports in a TEST_MAPPING file.
+     *
+     * @param imports A {@link JSONArray} of imports to process.
+     * @param testMappingsRootDir The {@link Path} to the folder of all TEST_MAPPING files for a
+     *     build.
+     * @param filePaths A {@link Set<Path>} of resolved TEST_MAPPING paths to be updated.
+     * @param testGroup A {@link String} of the test group context.
+     * @throws JSONException if parsing JSON fails.
+     */
+    @VisibleForTesting
+    void processImports(
+            JSONArray imports,
+            Path testMappingsRootDir,
+            Set<Path> filePaths,
+            String testGroup) throws JSONException {
+        for (int i = 0; i < imports.length(); i++) {
+            JSONObject importObj = imports.getJSONObject(i);
+            if (!importObj.has(KEY_IMPORT_PATH)) {
+                continue;
+            }
+            Path importPath = Paths.get(importObj.getString(KEY_IMPORT_PATH));
+            Path normImportPath =
+                    Paths.get(testMappingsRootDir.toString(), importPath.toString());
+
+            if (!Files.exists(normImportPath)) {
+                continue;
+            }
+            // Force to import a directory to align with the search logic.
+            if (Files.isRegularFile(normImportPath)){
+                normImportPath = normImportPath.getParent();
+            }
+
+            Path importPathTestMappingPath = normImportPath.resolve(TEST_MAPPING).toAbsolutePath();
+            if (!Files.exists(importPathTestMappingPath)) {
+                continue;
+            }
+            if (filePaths.contains(importPathTestMappingPath)) {
+                continue;
+            }
+            listTestMappingFiles(normImportPath, testMappingsRootDir, filePaths, testGroup);
         }
     }
 
@@ -523,7 +574,8 @@ public class TestMapping {
                                                     getTestCollection(
                                                             path,
                                                             testMappingsRootPath,
-                                                            matchedPatternPaths),
+                                                            matchedPatternPaths,
+                                                            testGroup),
                                                     testGroup,
                                                     hostOnly,
                                                     keywords,
@@ -627,7 +679,7 @@ public class TestMapping {
     private void getAllTests(
             Map<String, Set<TestInfo>> allTests, Path path, Path testMappingsRootPath) {
         Map<String, Set<TestInfo>> testCollection =
-                getTestCollection(path, testMappingsRootPath, new HashSet<>());
+                getTestCollection(path, testMappingsRootPath, new HashSet<>(), null);
         for (String group : testCollection.keySet()) {
             allTests.computeIfAbsent(group, k -> new HashSet<>()).addAll(testCollection.get(group));
         }
