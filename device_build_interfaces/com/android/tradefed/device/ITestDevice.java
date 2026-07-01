@@ -1434,4 +1434,9 @@ public interface ITestDevice extends INativeDevice {
             throws DeviceNotAvailableException {
         // Empty on purpose
     }
+
+    /** Set expected HSUM boot strategy. */
+    public default void setExpectedHsumBootStrategy(HsumBootStrategy strategy) {
+        // Empty on purpose
+    }
 }

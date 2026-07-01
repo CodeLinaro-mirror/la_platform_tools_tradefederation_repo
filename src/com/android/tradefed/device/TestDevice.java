@@ -227,6 +227,9 @@ public class TestDevice extends NativeDevice {
     private SnapuserdWaitPhase mWaitPhase = null;
     private long mSnapuserNotificationTimestamp = 0L;
 
+    private HsumBootStrategy mExpectedHsumBootStrategy = null;
+    private Integer mSystemServerPid = null;
+
     /**
      * @param device
      * @param stateMonitor
@@ -2143,6 +2146,86 @@ public class TestDevice extends NativeDevice {
                     entry.getKey(), entry.getValue());
             startVisibleBackgroundUser(entry.getKey(), entry.getValue(), /* waitFlag= */ true);
         }
+        restoreHsumStateIfNeeded();
+        if (hasPostBootStateToRestore()) {
+            mSystemServerPid = getSystemServerPid();
+            CLog.d("Stored system_server PID: %s", mSystemServerPid);
+        }
+    }
+
+    @Override
+    public boolean waitForDeviceAvailable() throws DeviceNotAvailableException {
+        boolean available = super.waitForDeviceAvailable();
+        if (available && hasPostBootStateToRestore()) {
+            checkAndHandleRuntimeRestart();
+        }
+        return available;
+    }
+
+    @Override
+    public boolean waitForDeviceAvailable(long waitTime) throws DeviceNotAvailableException {
+        boolean available = super.waitForDeviceAvailable(waitTime);
+        if (available && hasPostBootStateToRestore()) {
+            checkAndHandleRuntimeRestart();
+        }
+        return available;
+    }
+
+    private boolean hasPostBootStateToRestore() {
+        return mExpectedHsumBootStrategy != null || !mVisibleBackgroundUsers.isEmpty();
+    }
+
+    private void checkAndHandleRuntimeRestart() throws DeviceNotAvailableException {
+        Integer currentPid = getSystemServerPid();
+        if (currentPid != null) {
+            if (mSystemServerPid == null) {
+                mSystemServerPid = currentPid;
+            } else if (!currentPid.equals(mSystemServerPid)) {
+                CLog.i(
+                        "Detected system_server restart (PID changed from %s to %s). Running"
+                                + " postBootSetup.",
+                        mSystemServerPid, currentPid);
+                mSystemServerPid = currentPid;
+                postBootSetup();
+            }
+        }
+    }
+
+    private Integer getSystemServerPid() throws DeviceNotAvailableException {
+        String output = executeShellCommand("pidof system_server");
+        if (output != null) {
+            output = output.trim();
+            if (!output.isEmpty()) {
+                try {
+                    return Integer.parseInt(output);
+                } catch (NumberFormatException e) {
+                    CLog.w("Failed to parse system_server PID: '%s'", output);
+                }
+            }
+        }
+        return null;
+    }
+
+    @VisibleForTesting
+    void restoreHsumStateIfNeeded() throws DeviceNotAvailableException {
+        if (mExpectedHsumBootStrategy == null
+                || getApiLevel() < 29
+                || !isHeadlessSystemUserMode()) {
+            return;
+        }
+        if (mExpectedHsumBootStrategy != null) {
+            HsumHelper hsumHelper = new HsumHelper(this);
+            // If we can reach inside of this if statement, then we should already
+            // have set the expected hsum boot strategy value and we should not worry about the
+            // property being empty.
+            HsumBootStrategy current = hsumHelper.getHsumBootStrategy();
+            if (current != mExpectedHsumBootStrategy) {
+                CLog.i(
+                        "Restoring HSUM boot strategy to %s after reboot",
+                        mExpectedHsumBootStrategy.name());
+                hsumHelper.setHsumBootStrategy(mExpectedHsumBootStrategy);
+            }
+        }
     }
 
     @Override
@@ -3963,5 +4046,10 @@ public class TestDevice extends NativeDevice {
             }
         }
         return false;
+    }
+
+    @Override
+    public void setExpectedHsumBootStrategy(HsumBootStrategy strategy) {
+        mExpectedHsumBootStrategy = strategy;
     }
 }

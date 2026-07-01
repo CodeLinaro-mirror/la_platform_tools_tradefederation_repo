@@ -16,18 +16,16 @@
 
 package com.android.tradefed.device;
 
+import static com.android.tradefed.device.HsumBootStrategy.DEFAULT_BEHAVIOR;
+import static com.android.tradefed.device.HsumBootStrategy.STAY_ON_SYSTEM_USER;
+import static com.android.tradefed.device.HsumBootStrategy.SWITCH_TO_PREVIOUS_USER;
 import static com.android.tradefed.device.HsumHelper.BOOT_STRATEGY_PROPERTY;
-import static com.android.tradefed.device.HsumHelper.HsumBootStrategy.DEFAULT_BEHAVIOR;
-import static com.android.tradefed.device.HsumHelper.HsumBootStrategy.STAY_ON_SYSTEM_USER;
-import static com.android.tradefed.device.HsumHelper.HsumBootStrategy.SWITCH_TO_PREVIOUS_USER;
 
 import static org.junit.Assert.assertThrows;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
-import com.android.tradefed.device.HsumHelper.HsumBootStrategy;
 
 import com.google.common.truth.Expect;
 

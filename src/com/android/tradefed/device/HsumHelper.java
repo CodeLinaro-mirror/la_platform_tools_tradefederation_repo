@@ -15,7 +15,7 @@
  */
 package com.android.tradefed.device;
 
-import static com.android.tradefed.device.HsumHelper.HsumBootStrategy.DEFAULT_BEHAVIOR;
+import static com.android.tradefed.device.HsumBootStrategy.DEFAULT_BEHAVIOR;
 
 import com.google.common.annotations.VisibleForTesting;
 
@@ -40,9 +40,9 @@ public final class HsumHelper {
      * @throws IllegalStateException if the current strategy is set to an invalid value.
      */
     public HsumBootStrategy getHsumBootStrategy() throws DeviceNotAvailableException {
-        var value = mDevice.getIntProperty(BOOT_STRATEGY_PROPERTY, DEFAULT_BEHAVIOR.mValue);
+        var value = mDevice.getIntProperty(BOOT_STRATEGY_PROPERTY, DEFAULT_BEHAVIOR.getValue());
         for (var strategy : HsumBootStrategy.values()) {
-            if (strategy.mValue == value) {
+            if (strategy.getValue() == value) {
                 return strategy;
             }
         }
@@ -53,36 +53,8 @@ public final class HsumHelper {
     /** Sets the device's {@link HsumBootStrategy} */
     public void setHsumBootStrategy(HsumBootStrategy strategy) throws DeviceNotAvailableException {
         Objects.requireNonNull(strategy, "strategy cannot be null");
-        mDevice.setProperty(BOOT_STRATEGY_PROPERTY, String.valueOf(strategy.mValue));
+        mDevice.setProperty(BOOT_STRATEGY_PROPERTY, String.valueOf(strategy.getValue()));
     }
 
-    /* Defines which user the Android system switches to on boot. */
-    public enum HsumBootStrategy {
 
-        // NOTE: values were copied from UMS (UserManagerService)
-
-        /**
-         * Uses the default strategy provided by the device configuration.
-         *
-         * <p>This is the value tests should mostly use on cleanup tasks.
-         */
-        DEFAULT_BEHAVIOR(-1), // UMS.BOOT_STRATEGY_DO_NOT_OVERRIDE
-
-        /* Switches to the previous (before boot) current user . */
-        SWITCH_TO_PREVIOUS_USER(0), // UMS.BOOT_STRATEGY_TO_PREVIOUS_OR_FIRST_SWITCHABLE_USER
-
-        /** Doesn't switch. */
-        STAY_ON_SYSTEM_USER(1); // UMS.BOOT_STRATEGY_TO_HSU_FOR_PROVISIONED_DEVICE
-
-        private final int mValue;
-
-        HsumBootStrategy(int value) {
-            mValue = value;
-        }
-
-        @VisibleForTesting
-        public int getValue() {
-            return mValue;
-        }
-    }
 }

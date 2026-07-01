@@ -16,14 +16,13 @@
 
 package com.android.tradefed.targetprep;
 
-import static com.android.tradefed.device.HsumHelper.HsumBootStrategy;
-
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.android.tradefed.config.ConfigurationDef;
 import com.android.tradefed.config.OptionSetter;
 import com.android.tradefed.device.DeviceNotAvailableException;
+import com.android.tradefed.device.HsumBootStrategy;
 import com.android.tradefed.device.HsumHelper;
 import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.invoker.IInvocationContext;
@@ -74,6 +73,7 @@ public final class HsumBootStrategyPreparerTest {
                 .setProperty(
                         HsumHelper.BOOT_STRATEGY_PROPERTY,
                         String.valueOf(HsumBootStrategy.SWITCH_TO_PREVIOUS_USER.getValue()));
+        verify(mMockDevice).setExpectedHsumBootStrategy(HsumBootStrategy.SWITCH_TO_PREVIOUS_USER);
 
         // tearDown
         mHsumBootStrategyPreparer.tearDown(mTestInformation, null);
@@ -81,6 +81,7 @@ public final class HsumBootStrategyPreparerTest {
                 .setProperty(
                         HsumHelper.BOOT_STRATEGY_PROPERTY,
                         String.valueOf(HsumBootStrategy.DEFAULT_BEHAVIOR.getValue()));
+        verify(mMockDevice).setExpectedHsumBootStrategy(null);
     }
 
     private void mockHsumBootStrategy(HsumBootStrategy hsumBootStrategy)
