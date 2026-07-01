@@ -20,6 +20,8 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.when;
 
@@ -30,12 +32,16 @@ import com.android.tradefed.config.ConfigurationException;
 import com.android.tradefed.config.OptionSetter;
 import com.android.tradefed.device.TestDeviceOptions;
 import com.android.tradefed.device.cloud.GceAvdInfo.GceStatus;
+import com.android.tradefed.invoker.logger.InvocationMetricLogger;
+import com.android.tradefed.invoker.logger.InvocationMetricLogger.InvocationMetricKey;
+import com.android.tradefed.log.ITestLogger;
 import com.android.tradefed.targetprep.TargetSetupError;
 import com.android.tradefed.util.ArrayUtil;
 import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.IRunUtil;
+import com.android.tradefed.util.avd.HostOrchestratorUtil;
 
 import com.google.common.net.HostAndPort;
 
@@ -791,5 +797,55 @@ public class GceManagerTest {
         setter.setOptionValue("use-oxygenation-device", "true");
         mGceManager = new GceManager(mMockDeviceDesc, mOptions, mMockBuildInfo);
         mGceManager.startGce();
+    }
+
+    @Test
+    public void testStartGce_createWithHO_tracksMetrics() throws Exception {
+        OptionSetter setter = new OptionSetter(mOptions);
+        setter.setOptionValue("create-with-ho", "true");
+        HostOrchestratorUtil mockHOUtil = Mockito.mock(HostOrchestratorUtil.class);
+        when(mockHOUtil.createCvd(any(), any()))
+                .thenReturn(new CommandResult(CommandStatus.SUCCESS));
+        when(mockHOUtil.deviceBootCompleted(anyLong())).thenReturn(true);
+
+        mGceManager =
+                new GceManager(mMockDeviceDesc, mOptions, mMockBuildInfo) {
+                    @Override
+                    IRunUtil getRunUtil() {
+                        return mMockRunUtil;
+                    }
+
+                    @Override
+                    HostOrchestratorUtil createHostOrchestratorUtil(
+                            String ipDevice, String hostOrchestratorPort) {
+                        return mockHOUtil;
+                    }
+                };
+
+        InvocationMetricLogger.clearInvocationMetrics();
+        GceAvdInfo avdInfo = mGceManager.startGce("127.0.0.1", null);
+        assertNotNull(avdInfo);
+        assertEquals(GceStatus.SUCCESS, avdInfo.getStatus());
+        assertTrue(
+                InvocationMetricLogger.getInvocationMetrics()
+                        .containsKey(InvocationMetricKey.CF_FETCH_ARTIFACT_TIME.toString()));
+        assertTrue(
+                InvocationMetricLogger.getInvocationMetrics()
+                        .containsKey(InvocationMetricKey.CF_LAUNCH_CVD_TIME.toString()));
+        assertTrue(
+                InvocationMetricLogger.getInvocationMetrics()
+                        .containsKey(InvocationMetricKey.CF_INSTANCE_COUNT.toString()));
+    }
+
+    @Test
+    public void testLogAndDeleteFile_tracksLogSize() throws Exception {
+        File tmp = FileUtil.createTempFile("test_log", ".txt");
+        FileUtil.writeToFile("test content", tmp);
+        ITestLogger mockLogger = Mockito.mock(ITestLogger.class);
+        InvocationMetricLogger.clearInvocationMetrics();
+        GceManager.logAndDeleteFile(tmp, "test_log", mockLogger);
+        assertTrue(
+                InvocationMetricLogger.getInvocationMetrics()
+                        .containsKey(InvocationMetricKey.CF_LOG_SIZE.toString()));
     }
 }
