@@ -1439,4 +1439,9 @@ public interface ITestDevice extends INativeDevice {
     public default void setExpectedHsumBootStrategy(HsumBootStrategy strategy) {
         // Empty on purpose
     }
+
+    /** Set expected current user type. */
+    public default void setExpectedCurrentUserType(UserInfo.UserType userType) {
+        // Empty on purpose
+    }
 }

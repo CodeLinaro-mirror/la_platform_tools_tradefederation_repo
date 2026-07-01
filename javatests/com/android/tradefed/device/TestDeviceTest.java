@@ -6886,10 +6886,12 @@ public class TestDeviceTest {
     @Test
     public void testRestoreHsumStateIfNeeded_noExpectedState() throws Exception {
         TestDevice testDevice = spy(newTestDeviceForDevelopmentApiLevel(29));
+        doReturn(true).when(testDevice).isHeadlessSystemUserMode();
 
         testDevice.restoreHsumStateIfNeeded();
 
         verify(testDevice, never()).setProperty(anyString(), anyString());
+        verify(testDevice, never()).switchUser(anyInt());
     }
 
     @Test
@@ -6897,21 +6899,25 @@ public class TestDeviceTest {
         TestDevice testDevice = spy(newTestDeviceForDevelopmentApiLevel(29));
         doReturn(false).when(testDevice).isHeadlessSystemUserMode();
         testDevice.setExpectedHsumBootStrategy(HsumBootStrategy.SWITCH_TO_PREVIOUS_USER);
+        testDevice.setExpectedCurrentUserType(UserInfo.UserType.SECONDARY);
 
         testDevice.restoreHsumStateIfNeeded();
 
         verify(testDevice, never()).setProperty(anyString(), anyString());
+        verify(testDevice, never()).switchUser(anyInt());
     }
 
     @Test
     public void testRestoreHsumStateIfNeeded_unsupportedApiLevel() throws Exception {
         TestDevice testDevice = spy(newTestDeviceForReleaseApiLevel(28));
         testDevice.setExpectedHsumBootStrategy(HsumBootStrategy.SWITCH_TO_PREVIOUS_USER);
+        testDevice.setExpectedCurrentUserType(UserInfo.UserType.SECONDARY);
 
         testDevice.restoreHsumStateIfNeeded();
 
         verify(testDevice, never()).isHeadlessSystemUserMode();
         verify(testDevice, never()).setProperty(anyString(), anyString());
+        verify(testDevice, never()).switchUser(anyInt());
     }
 
     @Test
@@ -6920,13 +6926,24 @@ public class TestDeviceTest {
         doReturn(true).when(testDevice).isHeadlessSystemUserMode();
         testDevice.setExpectedHsumBootStrategy(HsumBootStrategy.SWITCH_TO_PREVIOUS_USER);
 
-        // Mock device state: property is not set
+        Map<Integer, UserInfo> userInfos = new java.util.HashMap<>();
+        userInfos.put(0, new UserInfo(0, "system", UserInfo.FLAG_PRIMARY, true));
+        userInfos.put(
+                10, new UserInfo(10, "secondary", 0, true, UserInfo.USER_TYPE_FULL_SECONDARY));
+        doReturn(userInfos).when(testDevice).getUserInfos();
+        doReturn(0).when(testDevice).getCurrentUser();
+
+        testDevice.setExpectedCurrentUserType(UserInfo.UserType.SECONDARY);
+
+        // Mock device state: property is not set, current user is 0
         doReturn(null).when(testDevice).getProperty(HsumHelper.BOOT_STRATEGY_PROPERTY);
+        doReturn(true).when(testDevice).switchUser(10);
         doReturn(true).when(testDevice).setProperty(HsumHelper.BOOT_STRATEGY_PROPERTY, "0");
 
         testDevice.restoreHsumStateIfNeeded();
 
         verify(testDevice).setProperty(HsumHelper.BOOT_STRATEGY_PROPERTY, "0");
+        verify(testDevice).switchUser(10);
     }
 
     @Test
@@ -6935,12 +6952,53 @@ public class TestDeviceTest {
         doReturn(true).when(testDevice).isHeadlessSystemUserMode();
         testDevice.setExpectedHsumBootStrategy(HsumBootStrategy.SWITCH_TO_PREVIOUS_USER);
 
-        // Mock device state: property is already 0
+        Map<Integer, UserInfo> userInfos = new java.util.HashMap<>();
+        userInfos.put(0, new UserInfo(0, "system", UserInfo.FLAG_PRIMARY, true));
+        userInfos.put(
+                10, new UserInfo(10, "secondary", 0, true, UserInfo.USER_TYPE_FULL_SECONDARY));
+        doReturn(userInfos).when(testDevice).getUserInfos();
+        doReturn(10).when(testDevice).getCurrentUser();
+
+        testDevice.setExpectedCurrentUserType(UserInfo.UserType.SECONDARY);
+
+        // Mock device state: property is already 0, current user is already 10
         doReturn("0").when(testDevice).getProperty(HsumHelper.BOOT_STRATEGY_PROPERTY);
 
         testDevice.restoreHsumStateIfNeeded();
 
         verify(testDevice, never()).setProperty(anyString(), anyString());
+        verify(testDevice, never()).switchUser(anyInt());
+    }
+
+    @Test
+    public void testRestoreHsumStateIfNeeded_restoresCreatedUserIfMissing() throws Exception {
+        TestDevice testDevice = spy(newTestDeviceForDevelopmentApiLevel(29));
+        doReturn(true).when(testDevice).isHeadlessSystemUserMode();
+        testDevice.setExpectedHsumBootStrategy(HsumBootStrategy.SWITCH_TO_PREVIOUS_USER);
+
+        Map<Integer, UserInfo> userInfosBefore = new java.util.HashMap<>();
+        userInfosBefore.put(0, new UserInfo(0, "system", UserInfo.FLAG_PRIMARY, true));
+        userInfosBefore.put(
+                10, new UserInfo(10, "secondary", 0, true, UserInfo.USER_TYPE_FULL_SECONDARY));
+        doReturn(userInfosBefore).when(testDevice).getUserInfos();
+        doReturn(0).when(testDevice).getCurrentUser();
+
+        testDevice.setExpectedCurrentUserType(UserInfo.UserType.SECONDARY);
+
+        // Mock state after a wipe: User 10 is gone! Only User 0 exists.
+        Map<Integer, UserInfo> userInfosAfter = new java.util.HashMap<>();
+        userInfosAfter.put(0, new UserInfo(0, "system", UserInfo.FLAG_PRIMARY, true));
+        doReturn(userInfosAfter).when(testDevice).getUserInfos();
+        doReturn(0).when(testDevice).getCurrentUser();
+
+        doReturn(null).when(testDevice).getProperty(HsumHelper.BOOT_STRATEGY_PROPERTY);
+        doReturn(11).when(testDevice).createUser("TradefedSecondaryUser");
+        doReturn(true).when(testDevice).switchUser(11);
+
+        testDevice.restoreHsumStateIfNeeded();
+
+        verify(testDevice).createUser("TradefedSecondaryUser");
+        verify(testDevice).switchUser(11);
     }
 
     @Test
