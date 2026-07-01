@@ -562,6 +562,7 @@ import com.google.android.tradefed.result.CoverageMetadataCollectorTest;
 import com.google.android.tradefed.result.teststorage.ClientV4Test;
 import com.google.android.tradefed.result.teststorage.ConverterV3V4Test;
 import com.google.android.tradefed.result.teststorage.LogAssociationTest;
+import com.google.android.tradefed.result.teststorage.LogAssociationUploaderTest;
 import com.google.android.tradefed.result.teststorage.MetricFileUtilTest;
 import com.google.android.tradefed.result.teststorage.MetricUtilsTest;
 import com.google.android.tradefed.result.teststorage.ResultReporterTest;
@@ -922,6 +923,7 @@ import org.junit.runners.Suite.SuiteClasses;
     ConverterV3V4Test.class,
     ClientV4Test.class,
     LogAssociationTest.class,
+    LogAssociationUploaderTest.class,
     MetricFileUtilTest.class,
     MetricUtilsTest.class,
     ResultReporterTest.class,

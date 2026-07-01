@@ -34,11 +34,17 @@ import javax.annotation.Nullable;
 public class SwitchUserTargetPreparer extends BaseSwitchUserTargetPreparer {
     public static final String OPTION_USER_TYPE = "user-type";
     public static final String OPTION_USER_TYPE_MODE = "user-type-mode";
+    public static final String OPTION_IS_USER_ADMIN = "is-user-admin";
 
     @Option(
             name = OPTION_USER_TYPE,
             description = "The type of user to switch to before the module run.")
     private UserType mUserType = UserType.CURRENT;
+
+    @Option(
+            name = OPTION_IS_USER_ADMIN,
+            description = "Whether the user to switch to must be an admin.")
+    private boolean mIsUserAdmin = false;
 
     @Option(
             name = OPTION_USER_TYPE_MODE,
@@ -52,7 +58,9 @@ public class SwitchUserTargetPreparer extends BaseSwitchUserTargetPreparer {
     @Override
     public void setUp(TestInformation testInformation)
             throws TargetSetupError, DeviceNotAvailableException {
-        mUserSwitcher = new UserSwitcher(testInformation.getDevice(), mUserType, mUserTypeMode);
+        mUserSwitcher =
+                new UserSwitcher(
+                        testInformation.getDevice(), mUserType, mUserTypeMode, mIsUserAdmin);
         int switchedUser = mUserSwitcher.switchUser();
         setPreparedUser(testInformation, switchedUser);
     }
@@ -66,5 +74,9 @@ public class SwitchUserTargetPreparer extends BaseSwitchUserTargetPreparer {
 
     public void setUserType(UserType userType) {
         mUserType = userType;
+    }
+
+    public void setIsUserAdmin(boolean isUserAdmin) {
+        mIsUserAdmin = isUserAdmin;
     }
 }

@@ -79,7 +79,12 @@ public class ClientV4 implements ITestStorageClient, AutoCloseable {
         mTestArtifactServiceClient = testArtifactService;
         mGCSCredentials = gcsCredentials;
         mHttpHelper = httpHelper;
-        mResultUploader = new TestResultUploader(testResultService);
+        mResultUploader = new TestResultUploader(testResultService, new ILogAssociationUploader() {
+            @Override
+            public void enqueue(List<LogAssociation> logAssociations) {
+                // TODO(b/489257195): Enqueue log associations for upload.
+            }
+        });
         mWorkUnitsCreator = new WorkUnitsCreator(workUnitService);
     }
 
@@ -138,17 +143,15 @@ public class ClientV4 implements ITestStorageClient, AutoCloseable {
     }
 
     /**
-     * Uploads the given test result to AnTS, asynchronously. A side-effect of this method is that
-     * TestResult.setTestResultId will be called on the test result if it is successfully uploaded.
-     * To avoid race conditions and ensure all results which can be successfully uploaded are
-     * successfully uploaded, the caller should call finalizeTestResults() before checking
-     * TestResult.getTestResultId().
+     * Uploads the given test result and related log associations to AnTS, asynchronously. A
+     * side-effect of this method is that TestResult.setTestResultId will be called on the test
+     * result if it is successfully uploaded. To avoid race conditions and ensure all results which
+     * can be successfully uploaded are successfully uploaded, the caller should call
+     * finalizeTestResults() before checking TestResult.getTestResultId().
      */
     @Override
     public void uploadResult(TestResultUploadRequest request) {
-        mResultUploader.enqueue(request.getTestResult());
-
-        // TODO(b/489257195): Upload test result log associations here.
+        mResultUploader.enqueue(request);
     }
 
     /**

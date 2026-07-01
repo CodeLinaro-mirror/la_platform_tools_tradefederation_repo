@@ -71,6 +71,9 @@ public class AdbTcpConnectionTest {
         CommandResult adbResultConfirmation = new CommandResult();
         adbResultConfirmation.setStatus(CommandStatus.SUCCESS);
         adbResultConfirmation.setStdout("already connected to localhost:1234");
+        CommandResult shellResult = new CommandResult();
+        shellResult.setStatus(CommandStatus.SUCCESS);
+
         when(mMockRunUtil.runTimedCmd(
                         Mockito.anyLong(),
                         Mockito.eq("adb"),
@@ -83,6 +86,14 @@ public class AdbTcpConnectionTest {
                         Mockito.eq("connect"),
                         Mockito.eq(MOCK_DEVICE_SERIAL)))
                 .thenReturn(adbResultConfirmation);
+        when(mMockRunUtil.runTimedCmd(
+                        Mockito.anyLong(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq(MOCK_DEVICE_SERIAL),
+                        Mockito.eq("shell"),
+                        Mockito.eq("true")))
+                .thenReturn(shellResult);
 
         assertTrue(mConnection.adbTcpConnect("localhost", "1234"));
     }
@@ -133,6 +144,56 @@ public class AdbTcpConnectionTest {
                         Mockito.anyLong(),
                         Mockito.eq("adb"),
                         Mockito.eq("connect"),
+                        Mockito.eq(MOCK_DEVICE_SERIAL));
+        verify(mMockRunUtil, times(AdbTcpConnection.MAX_RETRIES)).sleep(Mockito.anyLong());
+    }
+
+    @Test
+    public void testAdbConnect_fails_shell_verification() {
+        CommandResult adbResult = new CommandResult();
+        adbResult.setStatus(CommandStatus.SUCCESS);
+        adbResult.setStdout("connected to");
+        CommandResult adbResultConfirmation = new CommandResult();
+        adbResultConfirmation.setStatus(CommandStatus.SUCCESS);
+        adbResultConfirmation.setStdout("already connected to localhost:1234");
+        CommandResult shellResult = new CommandResult();
+        shellResult.setStatus(CommandStatus.FAILED);
+        CommandResult disconnectResult = new CommandResult();
+        disconnectResult.setStatus(CommandStatus.SUCCESS);
+
+        when(mMockRunUtil.runTimedCmd(
+                        Mockito.anyLong(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("connect"),
+                        Mockito.eq(MOCK_DEVICE_SERIAL)))
+                .thenReturn(
+                        adbResult,
+                        adbResultConfirmation,
+                        adbResult,
+                        adbResultConfirmation,
+                        adbResult,
+                        adbResultConfirmation);
+        when(mMockRunUtil.runTimedCmd(
+                        Mockito.anyLong(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq(MOCK_DEVICE_SERIAL),
+                        Mockito.eq("shell"),
+                        Mockito.eq("true")))
+                .thenReturn(shellResult);
+        when(mMockRunUtil.runTimedCmd(
+                        Mockito.anyLong(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("disconnect"),
+                        Mockito.eq(MOCK_DEVICE_SERIAL)))
+                .thenReturn(disconnectResult);
+
+        assertFalse(mConnection.adbTcpConnect("localhost", "1234"));
+        verify(mMockRunUtil, times(AdbTcpConnection.MAX_RETRIES))
+                .runTimedCmd(
+                        Mockito.anyLong(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("disconnect"),
                         Mockito.eq(MOCK_DEVICE_SERIAL));
         verify(mMockRunUtil, times(AdbTcpConnection.MAX_RETRIES)).sleep(Mockito.anyLong());
     }

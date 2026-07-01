@@ -44,6 +44,12 @@ public class TestResultUploadRequest {
    * @param logAssociations The list of log associations to upload.
    */
   public TestResultUploadRequest(TestResult testResult, List<LogAssociation> logAssociations) {
+    if (testResult == null) {
+      throw new NullPointerException("testResult cannot be null");
+    }
+    if (logAssociations == null) {
+      throw new NullPointerException("logAssociations cannot be null");
+    }
     mTestResult = testResult;
     mLogAssociations = logAssociations;
   }

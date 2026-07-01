@@ -43,6 +43,7 @@ public final class UserSwitcher {
     private final ITestDevice mDevice;
     private final UserType mUserType;
     private final UserTypeMode mUserTypeMode;
+    private final boolean mIsUserAdmin;
     private @Nullable Integer mPreviousUserId;
 
     /**
@@ -53,19 +54,23 @@ public final class UserSwitcher {
      * @param userType type of user to switch to
      */
     public UserSwitcher(ITestDevice device, UserType userType) {
-        this(device, userType, UserTypeMode.REQUIRED_ONLY);
+        this(device, userType, UserTypeMode.REQUIRED_ONLY, false);
     }
 
     /**
      * Full constructor.
      *
+     * @param device the {@link ITestDevice}
      * @param userType type of user to switch to
      * @param userTypeMode defines the preparer's behavior based on some properties of the user type
+     * @param isUserAdmin whether the user to switch to must be an admin
      */
-    public UserSwitcher(ITestDevice device, UserType userType, UserTypeMode userTypeMode) {
+    public UserSwitcher(
+            ITestDevice device, UserType userType, UserTypeMode userTypeMode, boolean isUserAdmin) {
         mDevice = Objects.requireNonNull(device, "device cannot be null");
         mUserType = Objects.requireNonNull(userType, "userType cannot be null");
         mUserTypeMode = Objects.requireNonNull(userTypeMode, "userTypeMode cannot be null");
+        mIsUserAdmin = isUserAdmin;
     }
 
     @VisibleForTesting
@@ -186,6 +191,9 @@ public final class UserSwitcher {
     private int getUserIdOfType(UserType userType) throws DeviceNotAvailableException {
         int currentUser = mDevice.getCurrentUser();
         for (UserInfo userInfo : mDevice.getUserInfos().values()) {
+            if (mIsUserAdmin && !userInfo.isAdmin()) {
+                continue;
+            }
             if (userInfo.isUserType(userType, currentUser)) {
                 CLog.i(
                         "Found user %d (type: %s) as the target for switching.",
