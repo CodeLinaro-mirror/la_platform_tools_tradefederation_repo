@@ -42,6 +42,7 @@ import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.IRunUtil;
+import com.android.tradefed.util.MultiMap;
 import com.android.tradefed.util.Pair;
 import com.android.tradefed.util.PythonVirtualenvHelper;
 import com.android.tradefed.util.RunUtil;
@@ -159,6 +160,20 @@ public class MoblyBinaryHostTest
                     "If true, skip inserting '--' to the command, which allows use of existing"
                         + " mobly scripts as-is.")
     private boolean mNoDoubleDash = false;
+
+    @Option(
+            name = "mobly-extra-files",
+            description =
+                    "Extra files to be resolved by Tradefed and passed to Mobly. The key is the"
+                            + " parameter name, and the value is the file path (can be remote).")
+    private MultiMap<String, File> mExtraFiles = new MultiMap<>();
+
+    @Option(
+            name = "mobly-extra-params",
+            description =
+                    "Extra parameters to be passed to Mobly. The key is the parameter name, and the"
+                            + " value is the parameter value.")
+    private Map<String, String> mExtraParams = new HashMap<>();
 
     private ITestDevice mDevice;
     private IBuildInfo mBuildInfo;
@@ -714,6 +729,54 @@ public class MoblyBinaryHostTest
                 targetTb.put("TestParams", testParams);
             }
             testParams.put("ho_base_url", hoBaseUrl);
+        }
+
+        // Inject extra files under "files" key as lists of paths
+        if (!mExtraFiles.isEmpty()) {
+            Map<String, Object> testParams = (Map<String, Object>) targetTb.get("TestParams");
+            if (testParams == null) {
+                testParams = new HashMap<>();
+                targetTb.put("TestParams", testParams);
+            }
+            Map<String, Object> filesMap = (Map<String, Object>) testParams.get("files");
+            if (filesMap == null) {
+                filesMap = new HashMap<>();
+                testParams.put("files", filesMap);
+            }
+            for (String key : mExtraFiles.keySet()) {
+                List<String> pathList = new ArrayList<>();
+                for (File file : mExtraFiles.get(key)) {
+                    pathList.add(file.getAbsolutePath());
+                }
+                filesMap.put(key, pathList);
+            }
+        }
+
+        // Inject extra params
+        if (!mExtraParams.isEmpty()) {
+            Map<String, Object> testParams = (Map<String, Object>) targetTb.get("TestParams");
+            if (testParams == null) {
+                testParams = new HashMap<>();
+                targetTb.put("TestParams", testParams);
+            }
+            for (Map.Entry<String, String> entry : mExtraParams.entrySet()) {
+                String value = entry.getValue();
+                Object parsedValue = value;
+                try {
+                    parsedValue = Long.parseLong(value);
+                } catch (NumberFormatException e1) {
+                    try {
+                        parsedValue = Double.parseDouble(value);
+                    } catch (NumberFormatException e2) {
+                        if ("true".equalsIgnoreCase(value)) {
+                            parsedValue = true;
+                        } else if ("false".equalsIgnoreCase(value)) {
+                            parsedValue = false;
+                        }
+                    }
+                }
+                testParams.put(entry.getKey(), parsedValue);
+            }
         }
 
         // Inject log path
