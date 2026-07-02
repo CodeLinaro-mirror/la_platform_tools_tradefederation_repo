@@ -234,12 +234,10 @@ public class RamdumpPreparer extends BaseTargetPreparer implements ITestLoggerRe
         CLog.i("Enable Ramdump from Bootloader.");
         device.rebootIntoBootloader();
         device.executeFastbootCommand(new String[] {"oem", "ramdump", "enable"});
-        if (hardwarePlatform.startsWith("gs")) {
-            CLog.i("Disable ramdump encryption and enable compression for WHI product");
-            device.executeFastbootCommand(
-                    new String[] {"oem", "ramdump", "encryption", "disable-with-wipe"});
-            device.executeFastbootCommand(new String[] {"oem", "ramdump", "compression", "enable"});
-        }
+        CLog.i("Disable ramdump encryption and enable compression for all GChip products");
+        device.executeFastbootCommand(
+                new String[] {"oem", "ramdump", "encryption", "disable-with-wipe"});
+        device.executeFastbootCommand(new String[] {"oem", "ramdump", "compression", "enable"});
         device.executeFastbootCommand("reboot");
         device.waitForDeviceAvailable();
 
