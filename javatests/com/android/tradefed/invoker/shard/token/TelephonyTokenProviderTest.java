@@ -20,6 +20,7 @@ import static org.junit.Assert.assertTrue;
 
 import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.ITestDevice;
+import com.android.tradefed.device.helper.TelephonyHelper;
 import com.android.tradefed.device.helper.TelephonyHelper.SimCardInformation;
 
 import org.junit.Before;
@@ -53,8 +54,18 @@ public class TelephonyTokenProviderTest {
     public void testSimCard() {
         mSimInfo = new SimCardInformation();
         mSimInfo.mHasTelephonySupport = true;
-        mSimInfo.mSimState = "5"; // Ready
+        mSimInfo.mSimState = TelephonyHelper.SIM_STATE_READY;
+        mSimInfo.mDataState = TelephonyHelper.DATA_STATE_CONNECTED;
         assertTrue(provider.hasToken(mDevice, TokenProperty.SIM_CARD));
+    }
+
+    @Test
+    public void testSimCard_noDataConnectivity() {
+        mSimInfo = new SimCardInformation();
+        mSimInfo.mHasTelephonySupport = true;
+        mSimInfo.mSimState = TelephonyHelper.SIM_STATE_READY;
+        mSimInfo.mDataState = "0"; // Disconnected
+        assertFalse(provider.hasToken(mDevice, TokenProperty.SIM_CARD));
     }
 
     @Test

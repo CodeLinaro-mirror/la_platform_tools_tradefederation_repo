@@ -65,10 +65,14 @@ public class TelephonyHelperTest {
                             collector.testRunStarted("android.telephony.utility", 1);
                             collector.testStarted(TelephonyHelper.SIM_TEST);
                             HashMap<String, String> testMetrics = new HashMap<>();
-                            testMetrics.put(TelephonyHelper.SIM_STATE_KEY, "5");
+                            testMetrics.put(
+                                    TelephonyHelper.SIM_STATE_KEY, TelephonyHelper.SIM_STATE_READY);
                             testMetrics.put(TelephonyHelper.CARRIER_PRIVILEGES_KEY, "true");
                             testMetrics.put(TelephonyHelper.SECURED_ELEMENT_KEY, "false");
                             testMetrics.put(TelephonyHelper.SE_SERVICE_KEY, "false");
+                            testMetrics.put(
+                                    TelephonyHelper.DATA_STATE_KEY,
+                                    TelephonyHelper.DATA_STATE_CONNECTED);
                             collector.testEnded(TelephonyHelper.SIM_TEST, testMetrics);
                             collector.testRunEnded(500L, new HashMap<String, Metric>());
                             return true;
@@ -79,7 +83,8 @@ public class TelephonyHelperTest {
         assertTrue(info.mHasTelephonySupport);
         assertFalse(info.mHasSecuredElement);
         assertFalse(info.mHasSeService);
-        assertEquals("5", info.mSimState);
+        assertEquals(TelephonyHelper.DATA_STATE_CONNECTED, info.mDataState);
+        assertEquals(TelephonyHelper.SIM_STATE_READY, info.mSimState);
     }
 
     @Test

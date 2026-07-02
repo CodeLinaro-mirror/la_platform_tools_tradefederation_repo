@@ -52,8 +52,8 @@ public class TelephonyTokenProvider implements ITokenProvider {
             }
             switch (token) {
                 case SIM_CARD:
-                    // 5 is sim state ready
-                    if ("5".equals(info.mSimState)) {
+                    if (TelephonyHelper.SIM_STATE_READY.equals(info.mSimState)
+                            && TelephonyHelper.DATA_STATE_CONNECTED.equals(info.mDataState)) {
                         return true;
                     }
                     CLog.w(
