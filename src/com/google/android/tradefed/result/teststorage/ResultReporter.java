@@ -435,14 +435,19 @@ public class ResultReporter
             buildEnvironment = "prod";
         }
         String artifactLegacyMigration = context.getAttribute(ARTIFACT_UPLOAD_KEY);
-        var client =
-                Client.create(
-                        buildEnvironment,
-                        !"false".equals(artifactLegacyMigration),
-                        true,
-                        mUseBatchInsert,
-                        mMaxBatchSize,
-                        mInsertBatchSize);
+        ITestStorageClient client;
+        if (mUseAnTSV4) {
+            client = ClientV4.create(buildEnvironment);
+        } else {
+            client =
+                    Client.create(
+                            buildEnvironment,
+                            !"false".equals(artifactLegacyMigration),
+                            true,
+                            mUseBatchInsert,
+                            mMaxBatchSize,
+                            mInsertBatchSize);
+        }
 
         // Obtain the ResultDB reporter from the configuration.
         ResultDBReporter rdbReporter = null;
@@ -836,6 +841,7 @@ public class ResultReporter
                         new CloseableTraceScope(
                                 InvocationMetricKey.wait_for_results_upload.toString())) {
                     // Wait for all test results and log associations to upload.
+                    CLog.i("Finalizing upload of test results and log associations.");
                     mClient.finalizeUploads();
                 } catch (IOException e) {
                     // TODO(b/489257195): Bubble up test result upload errors
@@ -849,6 +855,7 @@ public class ResultReporter
                 if (ex != null) {
                     throw ex;
                 }
+                CLog.i("Finalizing TF work unit");
                 finalizeTfWorkUnit();
                 updateInvocation();
                 CLog.logAndDisplay(
