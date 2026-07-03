@@ -797,6 +797,9 @@ public class ResultReporter
                 finalizeEmptyModuleWorkUnit();
             }
 
+            IOException uploadException = null;
+            boolean uploadExceptionShouldBeRethrown = false;
+
             if (!mUseAnTSV4) {
                 try (CloseableTraceScope update =
                         new CloseableTraceScope(
@@ -807,6 +810,8 @@ public class ResultReporter
                     // TODO(b/489257195): Bubble up test result upload errors
                     // to parent work unit.
                     CLog.e(e);
+                    uploadException = e;
+                    uploadExceptionShouldBeRethrown = false;
                 }
             }
 
@@ -823,14 +828,14 @@ public class ResultReporter
                 CLog.e(e);
             }
 
-            IOException ex = null;
             try {
                 CLog.i("Uploading %d cached modules", mCachedWorkUnits.size());
                 mClient.createWorkUnits(mCachedWorkUnits);
                 uploadLogAssociations(new ArrayList<>(mLogAssociations.values()));
             } catch (IOException e) {
                 // Hold onto the error for later.
-                ex = e;
+                uploadException = e;
+                uploadExceptionShouldBeRethrown = true;
             }
 
             if (mUseAnTSV4) {
@@ -844,19 +849,22 @@ public class ResultReporter
                     CLog.i("Finalizing upload of test results and log associations.");
                     mClient.finalizeUploads();
                 } catch (IOException e) {
-                    // TODO(b/489257195): Bubble up test result upload errors
-                    // to parent work unit.
+                    if (uploadException == null) {
+                        uploadException = e;
+                        uploadExceptionShouldBeRethrown = false;
+                    }
+                    // TODO(b/489257195): Bubble up test result upload errors to parent work unit.
                     CLog.e(e);
                 }
             }
 
             try {
-                // Raise any errors we found.
-                if (ex != null) {
-                    throw ex;
+                // Raise any fatal upload errors we encountered.
+                if (uploadException != null && uploadExceptionShouldBeRethrown) {
+                    throw uploadException;
                 }
                 CLog.i("Finalizing TF work unit");
-                finalizeTfWorkUnit();
+                finalizeTfWorkUnit(uploadException);
                 updateInvocation();
                 CLog.logAndDisplay(
                         LogLevel.INFO,
@@ -1825,10 +1833,11 @@ public class ResultReporter
         mEmptyModuleWorkUnit = null;
     }
 
-    private void finalizeTfWorkUnit() {
+    private void finalizeTfWorkUnit(IOException uploadException) {
         WorkUnit workUnit = mWorkUnits.pop();
 
         MultiMap<String, String> configurationProperties = createConfigurationMap(mContext);
+        MultiMap<String, String> statusProperties = createStatusProperties(uploadException);
 
         try {
             ObjectUpdater.create(mClient)
@@ -1863,13 +1872,18 @@ public class ResultReporter
                                     }
                                     // Avoid duplicate property reporting, report properties in the
                                     // parent
-                                    if (System.getenv(
-                                                    DelegatedInvocationExecution.DELEGATED_MODE_VAR)
-                                            != null) {
+                                    if (isDelegatedChild()) {
                                         CLog.d("Delegated mode. Skipping properties.");
                                     } else {
+                                        // If running in the parent or if delegation is not enabled.
                                         addWorkUnitProperties(current, configurationProperties);
                                     }
+
+                                    // Status properties are always reported; the property names
+                                    // used are different between the parent and child TF instances
+                                    // if delegation is used.
+                                    addWorkUnitProperties(current, statusProperties);
+
                                     if (mFailureInfo != null) {
                                         current.setDebugInfo(mFailureInfo);
                                     }
@@ -1882,6 +1896,38 @@ public class ResultReporter
         }
 
         mWorkUnits.push(workUnit);
+    }
+
+    /**
+     * Returns a map with a property for monitoring the AnTS upload status. This can be used to
+     * monitor the integrity of uploads. In future, this be directly included as part of the work
+     * unit status.
+     */
+    private MultiMap<String, String> createStatusProperties(IOException uploadException) {
+        boolean isDelegatedChild = isDelegatedChild();
+        boolean isDelegatingParent = mDelegatedMode;
+
+        String status = "SUCCEEDED";
+        if (uploadException != null) {
+            status = "ERRORED";
+        }
+        String propertySuffix = "";
+        // If there is delegation, report the parent and child separately. That way,
+        // if we are missing one of them, we can detect it.
+        if (isDelegatedChild) {
+            propertySuffix = "_child";
+        } else if (isDelegatingParent) {
+            propertySuffix = "_parent";
+        }
+        MultiMap<String, String> result = new MultiMap<>();
+        result.put("ants_upload_status" + propertySuffix, status);
+        result.put("ants_upload_version" + propertySuffix, mUseAnTSV4 ? "4" : "3");
+        return result;
+    }
+
+    @VisibleForTesting
+    boolean isDelegatedChild() {
+        return System.getenv(DelegatedInvocationExecution.DELEGATED_MODE_VAR) != null;
     }
 
     /**

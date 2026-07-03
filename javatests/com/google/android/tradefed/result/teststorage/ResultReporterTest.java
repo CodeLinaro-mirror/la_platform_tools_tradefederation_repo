@@ -30,6 +30,7 @@ import com.android.tradefed.config.ConfigurationDescriptor;
 import com.android.tradefed.config.IConfiguration;
 import com.android.tradefed.config.IGlobalConfiguration;
 import com.android.tradefed.config.OptionSetter;
+import com.android.tradefed.config.proxy.TradefedDelegator;
 import com.android.tradefed.invoker.IInvocationContext;
 import com.android.tradefed.invoker.InvocationContext;
 import com.android.tradefed.metrics.proto.MetricMeasurement;
@@ -94,6 +95,7 @@ public class ResultReporterTest {
         public String mVersion = "";
         private String mUser = null;
         private String mHostName = null;
+        public boolean mIsDelegatedChild = false;
 
         public ResultReporterTester() {
             super();
@@ -127,6 +129,11 @@ public class ResultReporterTest {
         @Override
         IGlobalConfiguration getGlobalConfig() {
             return Mockito.mock(IGlobalConfiguration.class);
+        }
+
+        @Override
+        boolean isDelegatedChild() {
+            return mIsDelegatedChild;
         }
     }
 
@@ -1392,6 +1399,114 @@ public class ResultReporterTest {
                                 .setValue(
                                         "[100]"
                                             + " com.google.android.test2_version=ab://git_fake_branch/fake_userdebug/123/fake_arm64/com.google.android.test2.apex"));
+    }
+
+    @Test
+    public void testStatusProperties_regular_success() throws Exception {
+        mSimulator
+                .setInvocationId(null)
+                .setWorkUnitId(null)
+                .withTest("com.google.ExampleClass", "testExampleMethod")
+                .simulateInvocation(mReporter);
+
+        WorkUnit workUnit = mReporter.mClient.getWorkUnit("work-unit-000");
+        List<Property> properties = workUnit.getProperties();
+        assertThat(properties).contains(newProperty("ants_upload_status", "SUCCEEDED"));
+    }
+
+    @Test
+    public void testStatusProperties_regular_error() throws Exception {
+        mReporter.mClient =
+                new StubClient() {
+                    @Override
+                    public void finalizeUploads() throws IOException {
+                        throw new IOException("finalizeUploads failed");
+                    }
+                };
+
+        mSimulator
+                .setInvocationId(null)
+                .setWorkUnitId(null)
+                .withTest("com.google.ExampleClass", "testExampleMethod")
+                .simulateInvocation(mReporter);
+
+        WorkUnit workUnit = mReporter.mClient.getWorkUnit("work-unit-000");
+        List<Property> properties = workUnit.getProperties();
+        assertThat(properties).contains(newProperty("ants_upload_status", "ERRORED"));
+    }
+
+    @Test
+    public void testStatusProperties_delegatingParent_success() throws Exception {
+        mConfig.setConfigurationObject(TradefedDelegator.DELEGATE_OBJECT, new TradefedDelegator());
+
+        mSimulator
+                .setInvocationId(null)
+                .setWorkUnitId(null)
+                .withTest("com.google.ExampleClass", "testExampleMethod")
+                .simulateInvocation(mReporter);
+
+        WorkUnit workUnit = mReporter.mClient.getWorkUnit("work-unit-000");
+        List<Property> properties = workUnit.getProperties();
+        assertThat(properties).contains(newProperty("ants_upload_status_parent", "SUCCEEDED"));
+    }
+
+    @Test
+    public void testStatusProperties_delegatingParent_error() throws Exception {
+        mConfig.setConfigurationObject(TradefedDelegator.DELEGATE_OBJECT, new TradefedDelegator());
+        mReporter.mClient =
+                new StubClient() {
+                    @Override
+                    public void finalizeUploads() throws IOException {
+                        throw new IOException("finalizeUploads failed");
+                    }
+                };
+
+        mSimulator
+                .setInvocationId(null)
+                .setWorkUnitId(null)
+                .withTest("com.google.ExampleClass", "testExampleMethod")
+                .simulateInvocation(mReporter);
+
+        WorkUnit workUnit = mReporter.mClient.getWorkUnit("work-unit-000");
+        List<Property> properties = workUnit.getProperties();
+        assertThat(properties).contains(newProperty("ants_upload_status_parent", "ERRORED"));
+    }
+
+    @Test
+    public void testStatusProperties_delegatedChild_success() throws Exception {
+        mReporter.mIsDelegatedChild = true;
+
+        mSimulator
+                .setInvocationId(null)
+                .setWorkUnitId(null)
+                .withTest("com.google.ExampleClass", "testExampleMethod")
+                .simulateInvocation(mReporter);
+
+        WorkUnit workUnit = mReporter.mClient.getWorkUnit("work-unit-000");
+        List<Property> properties = workUnit.getProperties();
+        assertThat(properties).contains(newProperty("ants_upload_status_child", "SUCCEEDED"));
+    }
+
+    @Test
+    public void testStatusProperties_delegatedChild_error() throws Exception {
+        mReporter.mIsDelegatedChild = true;
+        mReporter.mClient =
+                new StubClient() {
+                    @Override
+                    public void finalizeUploads() throws IOException {
+                        throw new IOException("finalizeUploads failed");
+                    }
+                };
+
+        mSimulator
+                .setInvocationId(null)
+                .setWorkUnitId(null)
+                .withTest("com.google.ExampleClass", "testExampleMethod")
+                .simulateInvocation(mReporter);
+
+        WorkUnit workUnit = mReporter.mClient.getWorkUnit("work-unit-000");
+        List<Property> properties = workUnit.getProperties();
+        assertThat(properties).contains(newProperty("ants_upload_status_child", "ERRORED"));
     }
 
     private static class InvocationSimulator {

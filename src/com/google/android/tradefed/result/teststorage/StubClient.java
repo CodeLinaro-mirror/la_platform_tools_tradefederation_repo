@@ -153,7 +153,7 @@ class StubClient implements ITestStorageClient {
     }
 
     @Override
-    public void finalizeUploads() {
+    public void finalizeUploads() throws IOException {
         // ignore
     }
 
