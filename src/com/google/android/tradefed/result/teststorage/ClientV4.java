@@ -16,7 +16,9 @@
 
 package com.google.android.tradefed.result.teststorage;
 
+import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.util.FileUtil;
+import com.android.tradefed.util.StreamUtil;
 import com.android.tradefed.util.net.HttpHelper;
 import com.android.tradefed.util.net.IHttpHelper;
 
@@ -358,7 +360,6 @@ public class ClientV4 implements ITestStorageClient, AutoCloseable {
         String workUnitId = artifact.getWorkUnitId();
         String testResultId = artifact.getTestResultId();
         String resourceId = artifact.getName();
-        String contentType = artifact.getContentType();
 
         if (Strings.isNullOrEmpty(invocationId)) {
             throw new IllegalArgumentException("artifact.invocation_id is required");
@@ -387,32 +388,30 @@ public class ClientV4 implements ITestStorageClient, AutoCloseable {
         // yet sufficiently robust and should be replaced with use of the GCS
         // Client library. That will take care of retries in case of network
         // failures and allow us to use resumable uploads for large artifacts.
+        // Do not specify content type when uploading, as it causes request
+        // signature mismatch for our signed upload URLs.
         URL url = java.net.URI.create(signedUrl).toURL();
-        HttpURLConnection connection = mHttpHelper.createConnection(url, "PUT", contentType);
+        HttpURLConnection connection = mHttpHelper.createConnection(url, "PUT", "");
 
-        // Attach credentials for authenticating to GCS.
-        java.util.Map<String, java.util.List<String>> metadata = mGCSCredentials
-                .getRequestMetadata(java.net.URI.create(signedUrl));
-        if (metadata != null) {
-            for (java.util.Map.Entry<String, java.util.List<String>> entry : metadata.entrySet()) {
-                for (String val : entry.getValue()) {
-                    connection.setRequestProperty(entry.getKey(), val);
-                }
-            }
-        }
-        if (content.getLength() >= 0) {
-            connection.setRequestProperty("Content-Length", String.valueOf(content.getLength()));
-        }
+        CLog.v("Uploading artifact " + resourceId);
         try (OutputStream os = connection.getOutputStream();
                 InputStream is = content.getInputStream()) {
-            com.android.tradefed.util.StreamUtil.copyStreams(is, os);
+            StreamUtil.copyStreams(is, os);
         }
 
         int responseCode = connection.getResponseCode();
         if (responseCode != HttpURLConnection.HTTP_OK
                 && responseCode != HttpURLConnection.HTTP_CREATED) {
+            String errorMsg = "";
+            try (InputStream errorStream = connection.getErrorStream()) {
+                if (errorStream != null) {
+                    errorMsg = ", error: " + StreamUtil.getStringFromStream(errorStream);
+                }
+            } catch (IOException e) {
+                // Ignore error reading error stream
+            }
             throw new IOException(
-                    "Failed to upload artifact to GCS, response code: " + responseCode);
+                    "Failed to upload artifact to GCS, response code: " + responseCode + errorMsg);
         }
 
         var bodyBuilder = com.google.internal.android.testresults.ants.v4.BuildArtifactMetadata

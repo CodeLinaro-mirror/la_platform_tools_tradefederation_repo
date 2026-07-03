@@ -24,10 +24,12 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.android.tradefed.util.net.IHttpHelper;
+
 import com.google.api.client.http.AbstractInputStreamContent;
 import com.google.api.client.http.ByteArrayContent;
 import com.google.internal.android.testresults.ants.shadow.api.core.ApiFuture;
 import com.google.internal.android.testresults.ants.shadow.api.gax.rpc.UnaryCallable;
+import com.google.internal.android.testresults.ants.shadow.auth.oauth2.GoogleCredentials;
 import com.google.internal.android.testresults.ants.v4.BuildArtifactMetadata;
 import com.google.internal.android.testresults.ants.v4.InvocationServiceClient;
 import com.google.internal.android.testresults.ants.v4.TestArtifactCloneRequest;
@@ -37,7 +39,6 @@ import com.google.internal.android.testresults.ants.v4.TestArtifactServiceClient
 import com.google.internal.android.testresults.ants.v4.TestResultServiceClient;
 import com.google.internal.android.testresults.ants.v4.WorkUnitServiceClient;
 import com.google.internal.android.testresults.ants.v4.stub.TestArtifactServiceStub;
-import com.google.internal.android.testresults.ants.shadow.auth.oauth2.GoogleCredentials;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -115,7 +116,8 @@ public final class ClientV4Test {
 
         HttpURLConnection mockConnection = mock(HttpURLConnection.class);
         ByteArrayOutputStream uploadStream = new ByteArrayOutputStream();
-        when(mMockHttpHelper.createConnection(any(URL.class), eq("PUT"), eq(contentType))).thenReturn(mockConnection);
+        when(mMockHttpHelper.createConnection(any(URL.class), eq("PUT"), eq("")))
+                .thenReturn(mockConnection);
         when(mockConnection.getOutputStream()).thenReturn(uploadStream);
         when(mockConnection.getResponseCode()).thenReturn(HttpURLConnection.HTTP_OK);
 
