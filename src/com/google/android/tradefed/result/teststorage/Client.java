@@ -65,6 +65,7 @@ public final class Client implements ITestStorageClient {
     private final Thread mUploadThread;
     private final int mMaxBatchSize;
     private final int mInsertBatchSize;
+    private volatile ILogAssociationListener mListener;
 
     private final boolean mUseBatchApi;
 
@@ -173,7 +174,7 @@ public final class Client implements ITestStorageClient {
     }
 
     @Override
-    public void finalizeTestResults() {
+    public void finalizeUploads() {
         mUploader.cancel();
         try {
             mUploadThread.join();
@@ -190,6 +191,14 @@ public final class Client implements ITestStorageClient {
         uploadMigratedAssociations(associations, poolSize);
     }
 
+    @Override
+    public void setAssociationListener(ILogAssociationListener listener) {
+        if (mListener != null) {
+            throw new IllegalStateException("Association listener already set.");
+        }
+        mListener = listener;
+    }
+
     // Will upload log association using the migration api available in V3 client.
     // This will still make logs available using V2 api, but migration will
     // be made automatically on the backend.
@@ -202,7 +211,7 @@ public final class Client implements ITestStorageClient {
                 CLog.w("Log saver does not support association for %s", association);
                 continue;
             }
-            LogAssociationUpload oneUpload = new LogAssociationUpload(association, this);
+            LogAssociationUpload oneUpload = new LogAssociationUpload(association, this, mListener);
             toBeUploaded.add(oneUpload);
         }
         if (toBeUploaded.isEmpty()) {
@@ -221,38 +230,48 @@ public final class Client implements ITestStorageClient {
     }
 
     /** A Callable implementation that upload a single logAssociation. */
-    private class LogAssociationUpload implements Callable<Boolean> {
+    private static class LogAssociationUpload implements Callable<Boolean> {
 
         private final LogAssociation mAssociation;
         private final ITestStorageClient mClient;
+        private final ILogAssociationListener mListener;
 
-        LogAssociationUpload(LogAssociation association, ITestStorageClient client) {
+        LogAssociationUpload(
+                LogAssociation association,
+                ITestStorageClient client,
+                ILogAssociationListener listener) {
             mAssociation = association;
             mClient = client;
+            mListener = listener;
         }
 
         @Override
         public Boolean call() throws IOException {
             CLog.v("Updating association %s name: %s:", mAssociation, mAssociation.getResourceId());
             ObjectUpdater updater = ObjectUpdater.create(mClient);
-            updater.runUpdate(
-                    mAssociation.getInvocationId(),
-                    mAssociation.getResourceId(),
-                    mAssociation.getLegacyResultId(),
-                    new ObjectUpdater.TestArtifactUpdate() {
-                        @Override
-                        public BuildArtifactMetadata doUpdate(BuildArtifactMetadata current) {
-                            if (current == null) { // We are creating a new artifact here.
-                                current =
-                                        new BuildArtifactMetadata()
-                                                .setName(mAssociation.getResourceId());
-                            }
-                            current.setInvocationId(mAssociation.getInvocationId())
-                                    .setWorkUnitId(mAssociation.getWorkUnitId())
-                                    .setTestResultId(mAssociation.getTestResultId());
-                            return current;
-                        }
-                    });
+            BuildArtifactMetadata response =
+                    updater.runUpdate(
+                            mAssociation.getInvocationId(),
+                            mAssociation.getResourceId(),
+                            mAssociation.getLegacyResultId(),
+                            new ObjectUpdater.TestArtifactUpdate() {
+                                @Override
+                                public BuildArtifactMetadata doUpdate(
+                                        BuildArtifactMetadata current) {
+                                    if (current == null) { // We are creating a new artifact here.
+                                        current =
+                                                new BuildArtifactMetadata()
+                                                        .setName(mAssociation.getResourceId());
+                                    }
+                                    current.setInvocationId(mAssociation.getInvocationId())
+                                            .setWorkUnitId(mAssociation.getWorkUnitId())
+                                            .setTestResultId(mAssociation.getTestResultId());
+                                    return current;
+                                }
+                            });
+            if (mListener != null) {
+                mListener.onUploadSucceeded(mAssociation, response);
+            }
             return true;
         }
     }

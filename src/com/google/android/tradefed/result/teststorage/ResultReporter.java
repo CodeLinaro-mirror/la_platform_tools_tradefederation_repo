@@ -56,7 +56,6 @@ import com.android.tradefed.util.StreamUtil;
 import com.android.tradefed.util.SystemUtil;
 import com.android.tradefed.util.UniqueMultiMap;
 import com.android.tradefed.util.VersionParser;
-import com.android.tradefed.util.executor.ParallelDeviceExecutor;
 
 import com.google.android.tradefed.build.AbLocalBuildProvider;
 import com.google.android.tradefed.result.AndroidBuildApiLogSaver;
@@ -104,9 +103,7 @@ import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -157,7 +154,8 @@ public class ResultReporter
     private static final String TF_INVOCATION_LABEL = "tf_invocation";
 
     // Short-link to redirect to the result page.
-    // Full-link: https://android-build.googleplex.com/builds/tests/view?invocationId=
+    // Full-link:
+    // https://android-build.googleplex.com/builds/tests/view?invocationId=
     private static final String RESULT_LINK = "http://ab/%s";
 
     // Settings to use when TF is creating a Test Storage invocation.
@@ -339,7 +337,9 @@ public class ResultReporter
             description = "Enable the creation of a module workunit test run without a module.")
     private boolean mEnableEmptyModuleReporting = true;
 
-    @Option(name = "use-ants-v4", description = "Report results using the AnTS v4 API, instead of AnTS v3.")
+    @Option(
+            name = "use-ants-v4",
+            description = "Report results using the AnTS v4 API, instead of AnTS v3.")
     private boolean mUseAnTSV4 = false;
 
     // The current test result. Set by testStart, cleared by testEnded.
@@ -357,7 +357,8 @@ public class ResultReporter
 
     // Set to true if the result reporter created its own invocation
     // and will be updating it.
-    // Set to false if invocation was created somewhere else and will not be updated.
+    // Set to false if invocation was created somewhere else and will not be
+    // updated.
     private boolean mManagingInvocation;
     private Invocation mInvocation;
     private String mWorkUnitId;
@@ -370,23 +371,26 @@ public class ResultReporter
     // the correct one is obtained by calling mWorkUnits.peek.
     private Deque<WorkUnit> mWorkUnits;
 
-    // The module work unit which is used for test runs which are not associated with a module. This
-    // ensures that every TF_TEST_RUN module has a TF_MODULE parent. This is only created when the
-    // test run is created without a module and every test run after will use it. The empty module
-    // will then be finalized when the invocation ends.
+    // The module work unit which is used for test runs which are not associated
+    // with a module. This ensures that every TF_TEST_RUN module has a TF_MODULE
+    // parent. This is only created when the test run is created without a
+    // module and every test run after will use it. The empty module will then
+    // be finalized when the invocation ends.
     private WorkUnit mEmptyModuleWorkUnit = null;
 
-    // List that stores cached work units. Cached work units are for tests where result is known
-    // ahead of time
-    // from a previous run. These work units are expected to be module level, and should not contain
-    // any child work units, artifacts or test results. Since no tests runs for these work units
-    // it is much more efficient to collect them and upload them all at once in a batch.
+    // List that stores cached work units. Cached work units are for tests where
+    // result is known ahead of time from a previous run. These work units are
+    // expected to be module level, and should not contain any child work units,
+    // artifacts or test results. Since no tests runs for these work units it is
+    // much more efficient to collect them and upload them all at once in a
+    // batch.
     private List<WorkUnit> mCachedWorkUnits = new ArrayList<WorkUnit>();
 
     private String mCurrentModule = null;
     // All properties which should be reported to the work unit.
     private List<Property> mModuleProperties = Collections.emptyList();
-    // Filtered module properties to use in the test identifier (module-abi & module-param)
+    // Filtered module properties to use in the test identifier (module-abi &
+    // module-param)
     private List<Property> mModuleParameters = Collections.emptyList();
 
     private List<Property> mMigrationTestProperties = new ArrayList<Property>();
@@ -405,7 +409,8 @@ public class ResultReporter
     // to ensure compatibility with logs uploaded using the legacy v2 api.
     private long mLegacyResultId;
 
-    // BuildInfo attributes are added to work unit properties so need to keep a reference to it.
+    // BuildInfo attributes are added to work unit properties so need to keep a
+    // reference to it.
     private IBuildInfo mBuildInfo;
 
     // Same for invocation context
@@ -430,13 +435,34 @@ public class ResultReporter
             buildEnvironment = "prod";
         }
         String artifactLegacyMigration = context.getAttribute(ARTIFACT_UPLOAD_KEY);
-        return Client.create(
-                buildEnvironment,
-                !"false".equals(artifactLegacyMigration),
-                true,
-                mUseBatchInsert,
-                mMaxBatchSize,
-                mInsertBatchSize);
+        var client =
+                Client.create(
+                        buildEnvironment,
+                        !"false".equals(artifactLegacyMigration),
+                        true,
+                        mUseBatchInsert,
+                        mMaxBatchSize,
+                        mInsertBatchSize);
+
+        // Obtain the ResultDB reporter from the configuration.
+        ResultDBReporter rdbReporter = null;
+        for (ITestInvocationListener listener : mConfiguration.getTestInvocationListeners()) {
+            if (listener instanceof ResultDBReporter) {
+                rdbReporter = (ResultDBReporter) listener;
+                break;
+            }
+        }
+        if (rdbReporter == null) {
+            CLog.v("ResultDB reporter is null, not forwarding AnTS stored artifacts to ResultDB.");
+        } else {
+            // Let ResultDB piggy back on artifacts uploaded to AnTS, to avoid the need
+            // to upload the same artifacts twice during the AnTS/ResultDB co-existence
+            // phase (go/convergence-tr).
+            // TODO(beining): Remove this once we can properly migrate AnTS artifacts to
+            // ResultDB.
+            client.setAssociationListener(new ResultDBLogAssociationListener(rdbReporter, client));
+        }
+        return client;
     }
 
     @Override
@@ -587,7 +613,7 @@ public class ResultReporter
                             new LogAssociation(
                                     mInvocation,
                                     mWorkUnitId,
-                                    null, // we should not be in a testStarted...testEnded block.
+                                    null, // there is no test result yet.
                                     mLegacyResultId,
                                     log));
                 }
@@ -597,7 +623,7 @@ public class ResultReporter
                     // Make sure we cancel the client, otherwise it will leak a thread since
                     // invocationEnded will be skipped.
                     try {
-                        mClient.finalizeTestResults();
+                        mClient.finalizeUploads();
                     } catch (IOException ex) {
                         // Log the exception but don't throw it, as we're already handling
                         // an exception.
@@ -765,15 +791,24 @@ public class ResultReporter
             if (mEnableEmptyModuleReporting) {
                 finalizeEmptyModuleWorkUnit();
             }
-            try {
-                mClient.finalizeTestResults();
-            } catch (IOException ex) {
-                // TODO: Bubble up test result upload errors to parent work unit.
-                CLog.e(ex);
+
+            if (!mUseAnTSV4) {
+                try (CloseableTraceScope update =
+                        new CloseableTraceScope(
+                                InvocationMetricKey.wait_for_results_upload.toString())) {
+                    // Wait for all test results to upload.
+                    mClient.finalizeUploads();
+                } catch (IOException e) {
+                    // TODO(b/489257195): Bubble up test result upload errors
+                    // to parent work unit.
+                    CLog.e(e);
+                }
             }
+
+            // Wait for any work unit updates to complete.
             try (CloseableTraceScope update =
                     new CloseableTraceScope(
-                            InvocationMetricKey.wait_for_results_update.toString())) {
+                            InvocationMetricKey.wait_for_work_units_update.toString())) {
                 for (Thread t : mUpdateActions) {
                     if (t.isAlive()) {
                         t.join(20 * 60000L); // Wait 20 minutes max for final result upload
@@ -782,10 +817,38 @@ public class ResultReporter
             } catch (InterruptedException e) {
                 CLog.e(e);
             }
+
+            IOException ex = null;
             try {
                 CLog.i("Uploading %d cached modules", mCachedWorkUnits.size());
                 mClient.createWorkUnits(mCachedWorkUnits);
                 uploadLogAssociations(new ArrayList<>(mLogAssociations.values()));
+            } catch (IOException e) {
+                // Hold onto the error for later.
+                ex = e;
+            }
+
+            if (mUseAnTSV4) {
+                // In AnTS v4, finalize uploads after the uploadLogAssociations
+                // call has completed, as finalizeUploads covers both test
+                // results and log associations.
+                try (CloseableTraceScope update =
+                        new CloseableTraceScope(
+                                InvocationMetricKey.wait_for_results_upload.toString())) {
+                    // Wait for all test results and log associations to upload.
+                    mClient.finalizeUploads();
+                } catch (IOException e) {
+                    // TODO(b/489257195): Bubble up test result upload errors
+                    // to parent work unit.
+                    CLog.e(e);
+                }
+            }
+
+            try {
+                // Raise any errors we found.
+                if (ex != null) {
+                    throw ex;
+                }
                 finalizeTfWorkUnit();
                 updateInvocation();
                 CLog.logAndDisplay(
@@ -852,7 +915,8 @@ public class ResultReporter
             workUnit.setAconfigFlagOverrides(flagOverrides);
             if (mEnableModuleBatching
                     && containsProperty(mModuleProperties, SPARSE_MODULE_PROPERTY, "true")) {
-                // batch sparsely reported modules together, upload at the end of the invocation.
+                // batch sparsely reported modules together, upload at the end of the
+                // invocation.
                 mCachedWorkUnits.add(workUnit);
                 mWorkUnits.push(workUnit);
                 return;
@@ -909,7 +973,8 @@ public class ResultReporter
             final WorkUnit update = mWorkUnits.pop();
             if (mEnableModuleBatching
                     && containsProperty(update.getProperties(), SPARSE_MODULE_PROPERTY, "true")) {
-                // batch sparsely reported modules together, upload at the end of the invocation.
+                // batch sparsely reported modules together, upload at the end of the
+                // invocation.
                 updateModuleWorkUnit(update, currentTimeStamp, moduleCheckerProperties, moduleSkip);
                 return;
             }
@@ -1382,10 +1447,11 @@ public class ResultReporter
         }
         ListBuilder<Property> propertyBuilder = new ListBuilder<>(Collections.emptyList());
         if (testMetrics.get(TEST_MAPPING_PROPERTY) != null) {
-            // Get Test Mapping sources from string formatting with list such as "[path1, path2]".
-            // Note: Some test mapping sources may not be recorded. This is because a test module
-            // can be defined across multiple TEST_MAPPING files, and TF doesn't run it again if
-            // it's passed in the previous run.
+            // Get Test Mapping sources from string formatting with list such as "[path1,
+            // path2]".
+            // Note: Some test mapping sources may not be recorded. This is because a test
+            // module can be defined across multiple TEST_MAPPING files, and TF doesn't run
+            // it again if it's passed in the previous run.
             String testMappingMeasurement =
                     testMetrics
                             .get(TEST_MAPPING_PROPERTY)
@@ -1436,7 +1502,8 @@ public class ResultReporter
                 getConfiguration().getSkipManager().getDemotedTests().entrySet()) {
             String key = entry.getKey();
             SuiteTestFilter filter = SuiteTestFilter.createFrom(key);
-            // If module filter has an ABI, we expect the filter to match it to be applicable
+            // If module filter has an ABI, we expect the filter to match it to be
+            // applicable
             // not having it is a bit ambiguous so we default to report for all abi similar
             // to how filters are applied.
             if (filter.getAbi() != null && !filter.getAbi().equals(moduleAbi)) {
@@ -1479,23 +1546,36 @@ public class ResultReporter
             return;
         }
         if (mWorkUnits == null) {
-            // InvocationStarted is not called and the work unit ID is not known.
-            // We save these early association to memory and add them to the mLogAssociations map
+            // InvocationStarted is not called yet.
+            // All such artifacts will be associated with the top-level work unit of
+            // this Tradefed invocation (TF_COMMAND_TASK work unit).
+            // To ensure such artifacts are notified to ResultDB, we save these early
+            // association to memory and add them to the mLogAssociations map
             // when invocation is started.
+            // For AnTS purposes, we do not need to capture these associations here
+            // (as AndroidBuildApiLogSaver will ensure the artifact is associated with
+            // the top-level Tradefed work unit anyway), but the current ResultDB Artifact upload
+            // approach requires us to ensure the artifacts associations are explicitly
+            // uploaded so that ResultDB can piggy back on the AnTS artifact storage path.
             CLog.v("Received early association %s %s %s", dataName, log.getPath(), log.getUrl());
             mEarlyAssociations.add(log);
             return;
         }
         if (mInvocationEnded) {
-            // InvocationEnded is called. There will no more calls to upload log associations in
-            // mLogAssociations.
-            // So we upload the log association directly here.
+            // InvocationEnded has already been called. There will no more calls to upload log
+            // associations in mLogAssociations.
+            // All such artifacts will be associated with the top-level work unit of this
+            // Tradefed invocation.
+            // For AnTS purposes, we do not need to upload these associations here
+            // (as AndroidBuildApiLogSaver will ensure the artifact is associated with
+            // the top-level Tradefed work unit anyway), but the current ResultDB Artifact upload
+            // approach requires us to ensure the artifacts associations are explicitly
+            // uploaded so that ResultDB can piggy back on the AnTS artifact storage path.
             CLog.v(
                     "Received association after invocation ended %s %s %s for work unit ID %s",
                     dataName, log.getPath(), log.getUrl(), mWorkUnitId);
             LogAssociation logAssociation =
-                    new LogAssociation(
-                            mInvocation, mWorkUnitId, null, mLegacyResultId, log);
+                    new LogAssociation(mInvocation, mWorkUnitId, null, mLegacyResultId, log);
             try {
                 uploadLogAssociations(new ArrayList<>(Arrays.asList(logAssociation)));
             } catch (IOException e) {
@@ -1610,7 +1690,7 @@ public class ResultReporter
                                     // prepend the version of the specific module to its build info.
                                     // e.g., module installed:
                                     // <version_module_1><module_1_build_info>
-                                    //       module installed:
+                                    // module installed:
                                     // <version_module_2><module_2_build_info>
                                     if (mContext.getBuildInfos().size() > 0) {
                                         // Keep updated to true if already set
@@ -1894,8 +1974,10 @@ public class ResultReporter
     }
 
     private Invocation newInvocation(IInvocationContext context, String invocationId) {
-        // To post results we need to keep track of invocation id, and build id and build target.
-        // Even if invocation was created by the scheduler we must still set build id and target
+        // To post results we need to keep track of invocation id, and build id and
+        // build target.
+        // Even if invocation was created by the scheduler we must still set build id
+        // and target
         // here so we can post results to it.
         Invocation invocation = new Invocation().setInvocationId(invocationId);
         List<IBuildInfo> buildInfos;
@@ -2003,8 +2085,7 @@ public class ResultReporter
     }
 
     /*
-     * Only module-abi and module-param are used in the module identifier, so filter other
-     * values.
+     * Only module-abi and module-param are used in the module identifier, so filter other values.
      */
     private List<Property> getModuleParameters(List<Property> properties) {
         List<Property> result = new ArrayList<>();
@@ -2073,99 +2154,45 @@ public class ResultReporter
         if (logAssociations.isEmpty()) {
             return;
         }
-        // Obtain the ResultDB reporter from the configuration.
-        ResultDBReporter rdbReporter = null;
-        for (ITestInvocationListener listener : mConfiguration.getTestInvocationListeners()) {
-            if (listener instanceof ResultDBReporter) {
-                rdbReporter = (ResultDBReporter) listener;
-                break;
-            }
-        }
-
         try (CloseableTraceScope ignored = new CloseableTraceScope("uploadLogAssociations")) {
-            // UploadAssociations to AnTS. This call is blocking.
+            // UploadAssociations to AnTS. In AnTS v3, this call is blocking.
+            // In AnTS v4, is happens async, except if .finalizeUploads() has
+            // already been called on the client.
             mClient.uploadAssociations(logAssociations, mParallelLogUploadPool);
         }
-
-        try (CloseableTraceScope ignored = new CloseableTraceScope("reportStoragePath")) {
-            if (rdbReporter == null) {
-                CLog.v("ResultDB reporter is null, skipping reporting storage path.");
-                return;
-            }
-            if (rdbReporter.isDisabled()) {
-                CLog.v("ResultDB reporter is disabled, skipping reporting storage path.");
-                return;
-            }
-            // Temporary solution to sent AnTS test artifact storage path to ResultDB, as part of
-            // the migration from AnTS to ResultDB (go/convergence-tr).
-            // TODO(beining): Remove this method once we can properly migrate AnTS artifacts to
-            // ResultDB.
-            reportLogToResultDB(logAssociations, rdbReporter);
-        }
     }
 
-    public void reportLogToResultDB(
-            List<LogAssociation> logAssociations, ResultDBReporter rdbReporter) throws IOException {
-        List<Callable<Void>> tasks = new ArrayList<>();
-        for (LogAssociation association : logAssociations) {
-            if (!association.isSupported()) {
-                continue;
-            }
-            ResultDBLogReportTask oneTask =
-                    new ResultDBLogReportTask(
-                            association, mInvocation.getInvocationId(), mClient, rdbReporter);
-            tasks.add(oneTask);
-        }
-
-        if (tasks.isEmpty()) {
-            return;
-        }
-        if (mParallelLogUploadPool > 0) {
-            int effectivePoolSize = Math.min(mParallelLogUploadPool, tasks.size());
-            ParallelDeviceExecutor<Void> executor = new ParallelDeviceExecutor<>(effectivePoolSize);
-            // The invokeAll method will block until all tasks are completed.
-            executor.invokeAll(tasks, 0, TimeUnit.MILLISECONDS);
-        } else {
-            // Call sequentially with blocking call.
-            for (Callable<Void> callable : tasks) {
-                ((ResultDBLogReportTask) callable).call();
-            }
-        }
-    }
-
-    /**
-     * A Callable class that encapsulates the logic for reporting a single log association to
-     * ResultDB.
+    /*
+     * Listens to log associations that were uploaded to AnTS and forwards them to ResultDB.
      */
-    private class ResultDBLogReportTask implements Callable<Void> {
-        private final LogAssociation mAssociation;
+    private static class ResultDBLogAssociationListener implements ILogAssociationListener {
+        private final ResultDBReporter mRdbReporter;
         private final ITestStorageClient mClient;
-        private final ResultDBReporter rdbReporter;
-        private final String mInvocationId;
 
-        private ResultDBLogReportTask(
-                LogAssociation association,
-                String invocationId,
-                ITestStorageClient mClient,
-                ResultDBReporter rdbReporter) {
-            this.mAssociation = association;
-            this.mClient = mClient;
-            this.rdbReporter = rdbReporter;
-            this.mInvocationId = invocationId;
+        private ResultDBLogAssociationListener(
+                ResultDBReporter rdbReporter, ITestStorageClient client) {
+            mRdbReporter = rdbReporter;
+            mClient = client;
         }
 
         @Override
-        public Void call() throws IOException {
-            CLog.v(
-                    "Reporting log association to ResultDB %s name: %s:",
-                    mAssociation, mAssociation.getResourceId());
-
+        public void onUploadSucceeded(LogAssociation logAssociation, BuildArtifactMetadata metadata)
+                throws IOException {
+            if (mRdbReporter.isDisabled()) {
+                CLog.v(
+                        "ResultDB reporter is disabled, not forwarding AnTS stored artifacts to"
+                                + " ResultDB.");
+                return;
+            }
+            // The LogAssociation returned by TestArtifactService.Update does not
+            // contain the storage path. Requery to get the path.
             BuildArtifactMetadata artifact =
-                    mClient.getTestArtifact(mInvocationId, mAssociation.getResourceId());
-            String storagePath = artifact.getStoragePath();
-            rdbReporter.uploadStoragePath(
-                    mAssociation.getResourceId(), storagePath, mAssociation.getLog());
-            return null;
+                    mClient.getTestArtifact(
+                            logAssociation.getInvocationId(), logAssociation.getResourceId());
+            mRdbReporter.uploadStoragePath(
+                    logAssociation.getResourceId(),
+                    artifact.getStoragePath(),
+                    logAssociation.getLog());
         }
     }
 

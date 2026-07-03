@@ -17,11 +17,12 @@
 package com.google.android.tradefed.result.teststorage;
 
 import com.android.tradefed.log.LogUtil.CLog;
+
 import com.google.api.client.util.Strings;
 import com.google.api.services.androidbuildinternal.v3.model.TestResult;
-import com.google.internal.android.testresults.ants.shadow.rpc.Code;
 import com.google.internal.android.testresults.ants.shadow.api.core.ApiFuture;
 import com.google.internal.android.testresults.ants.shadow.api.gax.rpc.ApiException;
+import com.google.internal.android.testresults.ants.shadow.rpc.Code;
 import com.google.internal.android.testresults.ants.v4.BatchInsertEntry;
 import com.google.internal.android.testresults.ants.v4.BatchInsertError;
 import com.google.internal.android.testresults.ants.v4.TestResultBatchInsertRequest;
@@ -133,7 +134,8 @@ public final class TestResultUploader implements Runnable {
         synchronized (mLock) {
             if (mCanceled) {
                 throw new IllegalStateException(
-                        "Attempted to upload results after upload thread was cancelled (via finalizeUploads())");
+                        "Attempted to upload results after upload thread was cancelled (via"
+                                + " finalizeUploads())");
             }
             mResultQueue.enqueue(request);
             if (mResultQueue.hasCompleteBatch()) {
@@ -378,84 +380,122 @@ public final class TestResultUploader implements Runnable {
             // then items which are eligible to be retried are retried.
             // If the RPC encounters a permanent failure, then the exception is logged and
             // captured in mUncaughtException.
-            CompletableFuture<Void> future = CompletableFuture.supplyAsync(
-                    () -> mTestResultServiceClient.batchInsertCallable().futureCall(request),
-                    mExecutorService)
-                    .thenApplyAsync((ApiFuture<TestResultBatchInsertResponse> responseFuture) -> {
-                        try {
-                            TestResultBatchInsertResponse response = responseFuture.get();
-                            List<BatchInsertEntry> toRetry = handleResponse(response, batch);
-                            if (toRetry.size() > 0) {
-                                // The RPC produced granular failure information and some test
-                                // results in the request are eligible to be retried. Retry these
-                                // results once.
-                                // Note that the RPC as a whole can be retried too, this is
-                                // configured when the TestResultServiceClient is created. We let
-                                // that retry logic handle the case where the entire batch insert
-                                // fails.
+            CompletableFuture<Void> future =
+                    CompletableFuture.supplyAsync(
+                                    () ->
+                                            mTestResultServiceClient
+                                                    .batchInsertCallable()
+                                                    .futureCall(request),
+                                    mExecutorService)
+                            .thenApplyAsync(
+                                    (ApiFuture<TestResultBatchInsertResponse> responseFuture) -> {
+                                        try {
+                                            TestResultBatchInsertResponse response =
+                                                    responseFuture.get();
+                                            List<BatchInsertEntry> toRetry =
+                                                    handleResponse(response, batch);
+                                            if (toRetry.size() > 0) {
+                                                // The RPC produced granular failure information and
+                                                // some test
+                                                // results in the request are eligible to be
+                                                // retried. Retry these
+                                                // results once.
+                                                // Note that the RPC as a whole can be retried too,
+                                                // this is
+                                                // configured when the TestResultServiceClient is
+                                                // created. We let
+                                                // that retry logic handle the case where the entire
+                                                // batch insert
+                                                // fails.
 
-                                TestResultBatchInsertRequestBody retryBody = TestResultBatchInsertRequestBody
-                                        .newBuilder()
-                                        .addAllTestResults(toRetry)
-                                        .build();
-                                TestResultBatchInsertRequest retryRequest = TestResultBatchInsertRequest
-                                        .newBuilder()
-                                        .setInvocationId(invocationId)
-                                        .setBody(retryBody)
-                                        .build();
-                                // Make the retry call synchronously on the thread pool, to keep
-                                // the semaphore permit alive for the duration of the retry.
-                                TestResultBatchInsertResponse retryResponse = mTestResultServiceClient
-                                        .batchInsert(retryRequest);
+                                                TestResultBatchInsertRequestBody retryBody =
+                                                        TestResultBatchInsertRequestBody
+                                                                .newBuilder()
+                                                                .addAllTestResults(toRetry)
+                                                                .build();
+                                                TestResultBatchInsertRequest retryRequest =
+                                                        TestResultBatchInsertRequest.newBuilder()
+                                                                .setInvocationId(invocationId)
+                                                                .setBody(retryBody)
+                                                                .build();
+                                                // Make the retry call synchronously on the thread
+                                                // pool, to keep
+                                                // the semaphore permit alive for the duration of
+                                                // the retry.
+                                                TestResultBatchInsertResponse retryResponse =
+                                                        mTestResultServiceClient.batchInsert(
+                                                                retryRequest);
 
-                                // Handle the retry response, but do not further retry errors.
-                                handleResponse(retryResponse, batch);
-                            }
-                        } catch (Exception e) {
-                            // The first responseFuture.get() will throw an ExecutionException
-                            // wrapping the APIException if the RPC fails, whereas if the retry
-                            // fails, it may throw an ApiException directly.
-                            // Unwrap if necessary.
-                            Throwable cause = e instanceof java.util.concurrent.ExecutionException
-                                    ? e.getCause()
-                                    : e;
-                            IOException wrappedException;
-                            if (cause instanceof ApiException) {
-                                ApiException apiException = (ApiException) cause;
-                                wrappedException = new IOException(
-                                        String.format(
-                                                "TestResultsService.BatchInsert request for invocation %s failed, status code: %s, reason: %s",
-                                                request.getInvocationId(),
-                                                apiException.getStatusCode(),
-                                                apiException.getReason()),
-                                        apiException);
-                            } else {
-                                wrappedException = new IOException(
-                                        String.format(
-                                                "Batch insert of test results for invocation %s failed",
-                                                request.getInvocationId()),
-                                        e);
-                            }
-                            CLog.e(wrappedException);
-                            // We did not insert all test results the user enqueued. This is a
-                            // completeness issue and deserves to be bubbled up as an error to an
-                            // enclosing work unit.
-                            // However, we don't need to abort the rest of the test uploads for
-                            // this. Keep the exception for later and carry on.
-                            if (mUncaughtException == null) {
-                                // Keep only the first exception.
-                                mUncaughtException = wrappedException;
-                            }
-                        } finally {
-                            mConcurrentRequestsSemaphore.release();
+                                                // Handle the retry response, but do not further
+                                                // retry errors.
+                                                handleResponse(retryResponse, batch);
+                                            }
+                                        } catch (Exception e) {
+                                            // The first responseFuture.get() will throw an
+                                            // ExecutionException
+                                            // wrapping the APIException if the RPC fails, whereas
+                                            // if the retry
+                                            // fails, it may throw an ApiException directly.
+                                            // Unwrap if necessary.
+                                            Throwable cause =
+                                                    e
+                                                                    instanceof
+                                                                    java.util.concurrent
+                                                                            .ExecutionException
+                                                            ? e.getCause()
+                                                            : e;
+                                            IOException wrappedException;
+                                            if (cause instanceof ApiException) {
+                                                ApiException apiException = (ApiException) cause;
+                                                wrappedException =
+                                                        new IOException(
+                                                                String.format(
+                                                                        "TestResultsService.BatchInsert"
+                                                                            + " request for"
+                                                                            + " invocation %s"
+                                                                            + " failed, status"
+                                                                            + " code: %s, reason:"
+                                                                            + " %s",
+                                                                        request.getInvocationId(),
+                                                                        apiException
+                                                                                .getStatusCode(),
+                                                                        apiException.getReason()),
+                                                                apiException);
+                                            } else {
+                                                wrappedException =
+                                                        new IOException(
+                                                                String.format(
+                                                                        "Batch insert of test"
+                                                                                + " results for"
+                                                                                + " invocation %s"
+                                                                                + " failed",
+                                                                        request.getInvocationId()),
+                                                                e);
+                                            }
+                                            CLog.e(wrappedException);
+                                            // We did not insert all test results the user enqueued.
+                                            // This is a
+                                            // completeness issue and deserves to be bubbled up as
+                                            // an error to an
+                                            // enclosing work unit.
+                                            // However, we don't need to abort the rest of the test
+                                            // uploads for
+                                            // this. Keep the exception for later and carry on.
+                                            if (mUncaughtException == null) {
+                                                // Keep only the first exception.
+                                                mUncaughtException = wrappedException;
+                                            }
+                                        } finally {
+                                            mConcurrentRequestsSemaphore.release();
 
-                            // Ensure that log associations are still uploaded
-                            // where the test results failed to upload.
-                            // These logs will be associated with the work unit.
-                            enqueueLogAssociationsForUploadFailedResults(batch);
-                        }
-                        return null;
-                    }, mExecutorService);
+                                            // Ensure that log associations are still uploaded
+                                            // where the test results failed to upload.
+                                            // These logs will be associated with the work unit.
+                                            enqueueLogAssociationsForUploadFailedResults(batch);
+                                        }
+                                        return null;
+                                    },
+                                    mExecutorService);
             return future;
         } catch (Exception e) {
             // Release permit if we failed to register the future listener.
@@ -491,6 +531,7 @@ public final class TestResultUploader implements Runnable {
     private List<BatchInsertEntry> handleResponse(
             TestResultBatchInsertResponse response, Batch batch) {
         if (response.getTestResultsCount() > 0) {
+            // Iterate over successfully uploaded test results.
             for (BatchInsertEntry entry : response.getTestResultsList()) {
                 if (entry.getToken() < 0 || entry.getToken() >= batch.v3TestResults.size()) {
                     throw new IllegalStateException(
@@ -521,6 +562,7 @@ public final class TestResultUploader implements Runnable {
         Set<Integer> seenErrorCodes = new HashSet<Integer>();
         CLog.w("Failed to upload %d results from a V4 batch.", response.getInsertErrorsCount());
         for (BatchInsertError error : response.getInsertErrorsList()) {
+            // Iterate over test results which failed to upload.
             int index = error.getToken();
             if (index < 0 || index >= batch.v3TestResults.size()) {
                 CLog.w("Received error token %d with no matching result.", error.getToken());
