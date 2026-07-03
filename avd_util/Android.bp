@@ -47,6 +47,7 @@ java_library_host {
         "tradefed-common-util",
         "virtual-device-manager-proto",
         "gson",
+        "gson-protobuf",
         "cvd-env-config-proto",
         "libprotobuf-java-util-full",
     ],

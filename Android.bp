@@ -321,6 +321,7 @@ java_library_host {
         "google-auth-library-java-oauth2_http",
         "google-http-client-jackson2-1.28.0",
         "gson",
+        "gson-protobuf",
         "jackson-core",
         "jacoco-cli",
         "jline",

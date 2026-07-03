@@ -19,8 +19,10 @@ import com.android.tradefed.log.LogUtil.CLog;
 
 import com.google.android_cuttlefish.base.cvd.cuttlefish.host.commands.cvd.cli.parser.CvdConfig.EnvironmentSpecification;
 import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.protobuf.LegacyProtoTypeAdapterFactory;
 import com.google.protobuf.util.JsonFormat;
 
 import java.io.IOException;
@@ -54,6 +56,10 @@ import javax.net.ssl.X509ExtendedTrustManager;
  * https://github.com/google/android-cuttlefish/blob/main/frontend/src/host_orchestrator/api/v1/messages.go
  */
 public class HostOrchestratorClient {
+    private static final Gson GSON =
+            new GsonBuilder()
+                    .registerTypeAdapterFactory(LegacyProtoTypeAdapterFactory.INSTANCE)
+                    .create();
 
     // https://github.com/google/android-cuttlefish/blob/main/frontend/src/host_orchestrator/api/v1/messages.go#L104
     public static final class Operation {
@@ -224,7 +230,7 @@ public class HostOrchestratorClient {
             String baseURL, String group, String name, CreateSnapshotRequest request) {
         return HttpRequest.newBuilder()
                 .uri(URI.create(String.format("%s/cvds/%s/%s/snapshots", baseURL, group, name)))
-                .POST(java.net.http.HttpRequest.BodyPublishers.ofString(new Gson().toJson(request)))
+                .POST(java.net.http.HttpRequest.BodyPublishers.ofString(GSON.toJson(request)))
                 .build();
     }
 
@@ -241,7 +247,7 @@ public class HostOrchestratorClient {
             String baseURL, String group, String name, StartCVDRequest request) {
         return HttpRequest.newBuilder()
                 .uri(URI.create(String.format("%s/cvds/%s/%s/:start", baseURL, group, name)))
-                .POST(java.net.http.HttpRequest.BodyPublishers.ofString(new Gson().toJson(request)))
+                .POST(java.net.http.HttpRequest.BodyPublishers.ofString(GSON.toJson(request)))
                 .build();
     }
 
@@ -250,7 +256,7 @@ public class HostOrchestratorClient {
             String baseURL, String group, String name, DisplayAddRequest request) {
         return HttpRequest.newBuilder()
                 .uri(URI.create(String.format("%s/cvds/%s/%s/displays", baseURL, group, name)))
-                .POST(java.net.http.HttpRequest.BodyPublishers.ofString(new Gson().toJson(request)))
+                .POST(java.net.http.HttpRequest.BodyPublishers.ofString(GSON.toJson(request)))
                 .build();
     }
 
@@ -403,7 +409,7 @@ public class HostOrchestratorClient {
         if (res.statusCode() != 200) {
             throw new ErrorResponseException(res.statusCode(), res.body());
         }
-        return new Gson().fromJson(res.body(), responseClass);
+        return GSON.fromJson(res.body(), responseClass);
     }
 
     public static void saveToFile(IHoHttpClient client, HttpRequest request, Path dst)

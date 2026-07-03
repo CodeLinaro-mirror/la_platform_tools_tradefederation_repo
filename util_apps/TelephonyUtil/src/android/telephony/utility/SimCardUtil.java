@@ -15,6 +15,8 @@
  */
 package android.telephony.utility;
 
+import static org.junit.Assert.assertNotNull;
+
 import android.app.Instrumentation;
 import android.content.Context;
 import android.os.Bundle;
@@ -22,10 +24,6 @@ import android.se.omapi.Reader;
 import android.se.omapi.SEService;
 import android.se.omapi.SEService.OnConnectedListener;
 import android.telephony.TelephonyManager;
-
-import java.util.Timer;
-import java.util.TimerTask;
-import java.util.concurrent.Executor;
 
 import androidx.test.InstrumentationRegistry;
 import androidx.test.runner.AndroidJUnit4;
@@ -35,7 +33,9 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import static org.junit.Assert.assertNotNull;
+import java.util.Timer;
+import java.util.TimerTask;
+import java.util.concurrent.Executor;
 
 /**
  * Instrumentation test that allows to get some telephony states.
@@ -49,6 +49,7 @@ public class SimCardUtil {
     private static final String CARRIER_PRIVILEGES = "has_carried_privileges";
     private static final String SECURED_ELEMENT = "has_secured_element";
     private static final String SE_SERVICE = "has_se_service";
+    private static final String DATA_STATE = "data_state";
 
     private static final long SERVICE_CONNECTION_TIME_OUT = 3000;
 
@@ -91,6 +92,10 @@ public class SimCardUtil {
         // Sim card - SIM_STATE_READY 5
         int state = tm.getSimState();
         returnBundle.putInt(SIM_STATE, state);
+
+        // Cellular data connection state - DATA_CONNECTED 2
+        int dataState = tm.getDataState();
+        returnBundle.putInt(DATA_STATE, dataState);
 
         // UICC check
         boolean carrierPrivileges = tm.hasCarrierPrivileges();

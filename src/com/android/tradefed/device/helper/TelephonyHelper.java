@@ -45,9 +45,12 @@ public class TelephonyHelper {
     private static final String AJUR_RUNNER = "androidx.test.runner.AndroidJUnitRunner";
 
     public static final String SIM_STATE_KEY = "sim_state";
+    public static final String SIM_STATE_READY = "5";
     public static final String CARRIER_PRIVILEGES_KEY = "has_carried_privileges";
     public static final String SECURED_ELEMENT_KEY = "has_secured_element";
     public static final String SE_SERVICE_KEY = "has_se_service";
+    public static final String DATA_STATE_KEY = "data_state";
+    public static final String DATA_STATE_CONNECTED = "2";
 
     public static final TestDescription SIM_TEST =
             new TestDescription(PACKAGE_NAME + CLASS_NAME, METHOD_NAME);
@@ -60,6 +63,7 @@ public class TelephonyHelper {
         public boolean mCarrierPrivileges;
         public boolean mHasSecuredElement;
         public boolean mHasSeService;
+        public String mDataState;
 
         @Override
         public String toString() {
@@ -73,6 +77,8 @@ public class TelephonyHelper {
                     + mHasSecuredElement
                     + ", mHasSeService="
                     + mHasSeService
+                    + ", mDataState="
+                    + mDataState
                     + "]";
         }
     }
@@ -128,6 +134,7 @@ public class TelephonyHelper {
             info.mHasSecuredElement =
                     stringToBool(testResult.getMetrics().get(SECURED_ELEMENT_KEY));
             info.mHasSeService = stringToBool(testResult.getMetrics().get(SE_SERVICE_KEY));
+            info.mDataState = testResult.getMetrics().get(DATA_STATE_KEY);
             CLog.d("%s", info);
             return info;
         } finally {
