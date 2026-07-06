@@ -89,7 +89,8 @@ public class AndroidBuildAPIOptions {
                             "^licensetexts/",
                             "^shareprojects/",
                             "^apilint/",
-                            "^soong_ui/"));
+                            "^soong_ui/",
+                            ".*-symbols(-mapping)?-.*\\.(zip|textproto)$"));
 
     @Deprecated
     public String getServiceAccount() {
