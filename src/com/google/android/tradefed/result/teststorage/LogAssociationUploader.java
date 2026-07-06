@@ -16,6 +16,7 @@
 package com.google.android.tradefed.result.teststorage;
 
 import com.android.tradefed.log.LogUtil.CLog;
+import com.google.api.client.util.Strings;
 import com.google.internal.android.testresults.ants.shadow.api.gax.rpc.ApiException;
 import com.google.internal.android.testresults.ants.v4.BuildArtifactMetadata;
 import com.google.internal.android.testresults.ants.v4.TestArtifactServiceClient;
@@ -143,6 +144,18 @@ public final class LogAssociationUploader implements ILogAssociationUploader, Ru
                         "Attempted to upload log associations after upload thread was cancelled");
             }
             for (LogAssociation assoc : logAssociations) {
+                if (assoc.isTestResultScoped() && Strings.isNullOrEmpty(assoc.getTestResultId())) {
+                    // This should never happen - if the test result failed to upload,
+                    // the caller should have converted the LogAssociation to be work
+                    // unit scoped.
+                    throw new IllegalArgumentException(
+                            "Log association "
+                                    + assoc.getResourceId()
+                                    + " for work unit "
+                                    + assoc.getWorkUnitId()
+                                    + " has specified association to a test result, but the test"
+                                    + " result has not been uploaded yet.");
+                }
                 if (assoc.isSupported()) {
                     mQueue.add(assoc);
                 } else {
@@ -244,12 +257,14 @@ public final class LogAssociationUploader implements ILogAssociationUploader, Ru
      * @throws InterruptedException if the thread is interrupted while acquiring a permit.
      */
     private Future<Void> uploadAssociation(LogAssociation association, ILogAssociationListener listener) throws InterruptedException {
-        TestArtifactUpdateRequest request = TestArtifactUpdateRequest.newBuilder()
+        TestArtifactUpdateRequest.Builder builder = TestArtifactUpdateRequest.newBuilder()
                 .setInvocationId(association.getInvocationId())
                 .setResourceId(association.getResourceId())
-                .setWorkUnitId(association.getWorkUnitId())
-                .setResultId(association.getTestResultId())
-                .build();
+                .setWorkUnitId(association.getWorkUnitId());
+        if (association.isTestResultScoped()) {
+            builder.setResultId(association.getTestResultId());
+        }
+        TestArtifactUpdateRequest request = builder.build();
 
         mConcurrentRequestsSemaphore.acquire();
         try {

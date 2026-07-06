@@ -283,7 +283,7 @@ public class ClientV4 implements ITestStorageClient, AutoCloseable {
         // associations are already dealt with in uploadResult().
         java.util.List<LogAssociation> workUnitAssociations = new java.util.ArrayList<>();
         for (LogAssociation association : associations) {
-            if (com.google.common.base.Strings.isNullOrEmpty(association.getTestResultId())) {
+            if (association.isWorkUnitScoped()) {
                 workUnitAssociations.add(association);
             }
         }
