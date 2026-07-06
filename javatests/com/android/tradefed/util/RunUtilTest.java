@@ -41,6 +41,7 @@ import org.junit.runners.JUnit4;
 import org.mockito.Mockito;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -199,7 +200,9 @@ public class RunUtilTest {
     @Test
     public void testRunTimed_output_monitor() {
         // Long-running operation with changing output stream.
-        String[] command = {"/bin/bash", "-c", "for i in {1..5}; do echo hello; sleep 1; echo 'done'; done"};
+        String[] command = {
+            "/bin/bash", "-c", "for i in {1..5}; do echo hello; sleep 1; echo 'done'; done"
+        };
 
         // Should succeed and return sooner regardless of timeout.
         CommandResult result =
@@ -219,6 +222,22 @@ public class RunUtilTest {
         // Should fail and return sooner regardless of timeout.
         CommandResult result =
                 mRunUtil.runTimedCmdWithOutputMonitor(VERY_LONG_TIMEOUT_MS * 5, 1200, command);
+        assertEquals(CommandStatus.FAILED, result.getStatus());
+    }
+
+    /**
+     * Test {@link RunUtil#runTimedCmdWithOutputMonitor(long, long, OutputStream, OutputStream,
+     * String...)} exits with status FAILED when redirecting to OutputStreams and no new output is
+     * observed.
+     */
+    @Test
+    public void testRunTimed_output_monitor_stream_failed() {
+        ByteArrayOutputStream stdout = new ByteArrayOutputStream();
+        ByteArrayOutputStream stderr = new ByteArrayOutputStream();
+        String[] command = {"sleep", String.valueOf(VERY_LONG_TIMEOUT_MS * 5)};
+
+        CommandResult result =
+                mRunUtil.runTimedCmdWithOutputMonitor(0, 1200, stdout, stderr, command);
         assertEquals(CommandStatus.FAILED, result.getStatus());
     }
 
