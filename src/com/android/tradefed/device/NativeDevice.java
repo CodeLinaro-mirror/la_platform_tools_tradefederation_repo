@@ -6770,6 +6770,10 @@ public class NativeDevice
      * @return the MAC address of the device, null if it fails to query from the device
      */
     private String getMacAddress(String command) {
+        return getMacAddress(command, MAX_RETRY_ATTEMPTS);
+    }
+
+    private String getMacAddress(String command, int retryAttempts) {
         if (getIDevice() instanceof StubDevice) {
             // Do not query MAC addresses from stub devices.
             return null;
@@ -6781,7 +6785,13 @@ public class NativeDevice
         CollectingOutputReceiver receiver = new CollectingOutputReceiver();
         ShellOutputReceiverStream outputReceiverStream = new ShellOutputReceiverStream(receiver);
         try {
-            executeShellV2Command(command, outputReceiverStream);
+            executeShellV2Command(
+                    command,
+                    /* pipeAsInput= */ null,
+                    outputReceiverStream,
+                    getCommandTimeout(),
+                    TimeUnit.MILLISECONDS,
+                    retryAttempts);
             receiver.flush();
         } catch (DeviceNotAvailableException e) {
             CLog.w("Failed to query MAC address for %s by '%s'", getSerialNumber(), command);
@@ -6798,7 +6808,7 @@ public class NativeDevice
     /** {@inheritDoc} */
     @Override
     public String getMacAddress() {
-        return getMacAddress(MAC_ADDRESS_COMMAND);
+        return getMacAddress(MAC_ADDRESS_COMMAND, 0);
     }
 
     /**
