@@ -40,6 +40,7 @@ import com.google.api.client.http.HttpResponseException.Builder;
 import com.google.api.services.androidbuildinternal.v3.model.BuildArtifactMetadata;
 import com.google.api.services.androidbuildinternal.v3.model.Invocation;
 import com.google.api.services.androidbuildinternal.v3.model.TestResult;
+import com.google.api.services.androidbuildinternal.v3.model.WorkUnit;
 
 import org.junit.After;
 import org.junit.Before;
@@ -144,7 +145,8 @@ public class AndroidBuildApiLogSaverTest {
         ClientV4 getClientV4() throws IOException {
             if (mMockClientV4 == null) {
                 throw new IOException(
-                        "AnTS v4 client test double not specified; did you need to call setMockClientV4()?");
+                        "AnTS v4 client test double not specified; did you need to call"
+                                + " setMockClientV4()?");
             }
             return mMockClientV4;
         }
@@ -160,7 +162,8 @@ public class AndroidBuildApiLogSaverTest {
         synchronized com.google.api.services.androidbuildinternal.v3.Androidbuildinternal
                 getV3Client() {
             return Mockito.mock(
-                    com.google.api.services.androidbuildinternal.v3.Androidbuildinternal.class);
+                    com.google.api.services.androidbuildinternal.v3.Androidbuildinternal.class,
+                    Mockito.RETURNS_DEEP_STUBS);
         }
 
         @Override
@@ -748,5 +751,87 @@ public class AndroidBuildApiLogSaverTest {
                                 && "TEXT".equals(metadata.getArtifactType())),
                 Mockito.any(FileContent.class));
 
+    }
+
+    @Test
+    public void testSaveLogData_capturesException() throws Exception {
+        mShouldUpload = true;
+        ClientV4 mockClientV4 = Mockito.mock(ClientV4.class);
+        WorkUnit workUnit = new WorkUnit();
+        when(mockClientV4.getWorkUnit("W8888")).thenReturn(workUnit);
+
+        IOException exception = new IOException("upload failure");
+        Mockito.doThrow(exception)
+                .when(mockClientV4)
+                .uploadTestArtifact(Mockito.any(), Mockito.any());
+
+        mSaver =
+                new TestableAndroidBuildApiLogSaver() {
+
+                    @Override
+                    protected void runUpdate(
+                            com.google.api.services.androidbuildinternal.v3.Androidbuildinternal
+                                    client,
+                            String filePath,
+                            String resourceId,
+                            String md5,
+                            FileContent fileContent,
+                            LogDataType type,
+                            String contentType)
+                            throws IOException {
+                        throw exception;
+                    }
+                };
+        ((TestableAndroidBuildApiLogSaver) mSaver).setMockClientV4(mockClientV4);
+
+        mSetter = new OptionSetter(mSaver);
+        mSetter.setOptionValue("use-ants-v4", "true");
+
+        mSaver.invocationStarted(mContext);
+
+        mSaver.setCompressFiles(false);
+        mSaver.setUsePeriodicUpload(false);
+        mSaver.invocationStarted(mContext);
+
+        InputStream input = new ByteArrayInputStream("test".getBytes());
+        mSaver.saveLogData("dataname", LogDataType.TEXT, input);
+
+        mSaver.invocationEnded(0L);
+
+        // Verify the exception was caught and stored, and updateWorkUnit was called
+        // with ERRORED status.
+        Mockito.verify(mockClientV4)
+                .updateWorkUnit(
+                        Mockito.argThat(
+                                wu -> {
+                                    if (wu == null || wu.getProperties() == null) {
+                                        return false;
+                                    }
+                                    boolean hasStatus =
+                                            wu.getProperties().stream()
+                                                    .anyMatch(
+                                                            p ->
+                                                                    "ants_artifact_upload_status"
+                                                                                    .equals(
+                                                                                            p
+                                                                                                    .getName())
+                                                                            && "ERRORED"
+                                                                                    .equals(
+                                                                                            p
+                                                                                                    .getValue()));
+                                    boolean hasError =
+                                            wu.getProperties().stream()
+                                                    .anyMatch(
+                                                            p ->
+                                                                    "ants_artifact_upload_error"
+                                                                                    .equals(
+                                                                                            p
+                                                                                                    .getName())
+                                                                            && "upload failure"
+                                                                                    .equals(
+                                                                                            p
+                                                                                                    .getValue()));
+                                    return hasStatus && hasError;
+                                }));
     }
 }

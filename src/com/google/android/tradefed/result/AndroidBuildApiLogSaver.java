@@ -51,6 +51,8 @@ import com.google.api.client.http.FileContent;
 import com.google.api.services.androidbuildinternal.Androidbuildinternal;
 import com.google.api.services.androidbuildinternal.v3.model.Build;
 import com.google.api.services.androidbuildinternal.v3.model.BuildArtifactMetadata;
+import com.google.api.services.androidbuildinternal.v3.model.Property;
+import com.google.api.services.androidbuildinternal.v3.model.WorkUnit;
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Strings;
 import com.google.common.net.UrlEscapers;
@@ -61,6 +63,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -89,6 +92,8 @@ public class AndroidBuildApiLogSaver implements ILogSaver {
             "https://android-build.googleplex.com/builds/%s/";
     private static final String INVOCATION_ID_KEY = "invocation_id";
     private static final String WORK_UNIT_ID_KEY = "work_unit_id";
+    private static final String ANTS_UPLOAD_STATUS_PROPERTY = "ants_artifact_upload_status";
+    private static final String ANTS_UPLOAD_ERROR_PROPERTY = "ants_artifact_upload_error";
     // Key that determines if we are using legacy V2 api or only v3 api for logs
     private static final String ARTIFACT_UPLOAD_KEY = "use_artifact_v3_api";
 
@@ -170,7 +175,9 @@ public class AndroidBuildApiLogSaver implements ILogSaver {
     @Option(name = "parallel-upload", description = "Whether or not to upload on path in parallel.")
     private boolean mParallelUpload = true;
 
-    @Option(name = "use-ants-v4", description = "Report results using the AnTS v4 API, instead of AnTS v3.")
+    @Option(
+            name = "use-ants-v4",
+            description = "Report results using the AnTS v4 API, instead of AnTS v3.")
     private boolean mUseAnTSV4 = false;
 
     /** The base path used for showing in Android Build Api. */
@@ -213,6 +220,9 @@ public class AndroidBuildApiLogSaver implements ILogSaver {
 
     /** Stores all the log files that have been already handled for upload to Android Build API. */
     private Set<String> mUploadedLogs = new LinkedHashSet<>();
+
+    /** Captures the first exception encountered during log file uploads to AnTS. */
+    private volatile IOException mAntsUploadException = null;
 
     /** This is a class for full test result identify. It include the build info. */
     static class TestResultIdentity {
@@ -532,12 +542,13 @@ public class AndroidBuildApiLogSaver implements ILogSaver {
                                     + "unbalanced invocationStarted/Ended calls");
                 }
             }
+            reportAntsUploadStatus();
             CLog.d("Done uploading with AndroidBuildApiLogSaver");
         }
     }
 
     /** Routine to upload a given stagedPath */
-    private void uploadOnPath(String stagedPath) {
+    void uploadOnPath(String stagedPath) {
         try (CloseableTraceScope ignored =
                 new CloseableTraceScope("ab-upload:" + new File(stagedPath).getName())) {
             uploadFileToAndroidBuildApi(stagedPath);
@@ -545,6 +556,11 @@ public class AndroidBuildApiLogSaver implements ILogSaver {
                 FileUtil.deleteFile(new File(stagedPath));
             }
         } catch (IOException e) {
+            synchronized (this) {
+                if (mAntsUploadException == null) {
+                    mAntsUploadException = e;
+                }
+            }
             CLog.e("Failed to upload %s to Android Build Api.", stagedPath);
             String message = e.getMessage();
             if (!Strings.isNullOrEmpty(message)) {
@@ -558,6 +574,82 @@ public class AndroidBuildApiLogSaver implements ILogSaver {
             if (mRemoveStagedFiles && mPeriodicUpload) {
                 FileUtil.deleteFile(new File(stagedPath));
             }
+        }
+    }
+
+    /**
+     * Reports the antsUploadException status to the top level work unit property
+     * ants_upload_status.
+     */
+    void reportAntsUploadStatus() {
+        fetchInvocationAndWorkUnitId();
+        if (Strings.isNullOrEmpty(mWorkUnitId)) {
+            CLog.w("Unable to update ants_upload_status because work_unit_id is not set");
+            return;
+        }
+
+        try {
+            ObjectUpdater updater;
+            if (mUseAnTSV4) {
+                updater = ObjectUpdater.create(getClientV4());
+            } else {
+                updater = ObjectUpdater.create(getV3Client());
+            }
+
+            String targetStatus = (mAntsUploadException != null) ? "ERRORED" : "SUCCEEDED";
+            updater.runUpdate(
+                    mWorkUnitId,
+                    new ObjectUpdater.WorkUnitUpdate() {
+                        @Override
+                        public WorkUnit doUpdate(WorkUnit current) {
+                            if (current == null) {
+                                return null;
+                            }
+                            List<Property> props = new ArrayList<>();
+                            if (current.getProperties() != null) {
+                                for (Property p : current.getProperties()) {
+                                    if (!ANTS_UPLOAD_STATUS_PROPERTY.equals(p.getName())) {
+                                        // Preserve non-status properties unchanged.
+                                        props.add(p);
+                                    } else if (targetStatus.equals(p.getValue())
+                                            || "ERRORED".equalsIgnoreCase(p.getValue())) {
+                                        // Skip update if status already matches target or is
+                                        // already ERRORED.
+                                        return null;
+                                    } else {
+                                        // Skip the current status property. A new status property
+                                        // will be appended.
+                                    }
+                                }
+                            }
+                            Property newProp = new Property();
+                            newProp.setName(ANTS_UPLOAD_STATUS_PROPERTY);
+                            newProp.setValue(targetStatus);
+                            props.add(newProp);
+
+                            // Set the exception message (truncated to 128 bytes) to the work unit
+                            // property.
+                            if (mAntsUploadException != null) {
+                                String msg = mAntsUploadException.getMessage();
+                                if (msg != null) {
+                                    byte[] bytes = msg.getBytes(StandardCharsets.UTF_8);
+                                    if (bytes.length > 128) {
+                                        msg = new String(bytes, 0, 128, StandardCharsets.UTF_8);
+                                    }
+                                    Property errorProp = new Property();
+                                    errorProp.setName(ANTS_UPLOAD_ERROR_PROPERTY);
+                                    errorProp.setValue(msg);
+                                    props.add(errorProp);
+                                }
+                            }
+
+                            current.setProperties(props);
+                            return current;
+                        }
+                    });
+        } catch (IOException e) {
+            CLog.e("Failed to update ants_artifact_upload_status on work unit %s", mWorkUnitId);
+            CLog.e(e);
         }
     }
 
