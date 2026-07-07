@@ -46,6 +46,7 @@ import com.android.tradefed.util.Pair;
 import com.android.tradefed.util.PythonVirtualenvHelper;
 import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.StreamUtil;
+import com.android.tradefed.util.SystemUtil;
 
 import com.google.common.annotations.VisibleForTesting;
 
@@ -437,8 +438,18 @@ public class MoblyBinaryHostTest
             try {
                 File configFile = null;
                 if (mConfigFileName != null) {
-                    configFile =
-                            mTestInfo.getDependencyFile(mConfigFileName, /* targetFirst */ false);
+                    try {
+                        configFile = mTestInfo.getDependencyFile(mConfigFileName, /* targetFirst */ false);
+                    } catch (FileNotFoundException e) {
+                        File localFile = new File(mConfigFileName);
+                        if (SystemUtil.isLocalMode()
+                                && localFile.isAbsolute()
+                                && localFile.exists()) {
+                            configFile = localFile;
+                        } else {
+                            throw e;
+                        }
+                    }
                 }
                 configPath = updateTemplateConfigFile(configFile);
             } catch (FileNotFoundException e) {
