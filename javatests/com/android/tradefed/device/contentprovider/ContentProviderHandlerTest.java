@@ -41,6 +41,8 @@ import org.mockito.Mockito;
 
 import java.io.File;
 import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 
 /** Run unit tests for {@link ContentProviderHandler}. */
@@ -93,14 +95,52 @@ public class ContentProviderHandlerTest {
                 .when(mMockDevice)
                 .executeShellV2Command(
                         String.format(
-                                "cmd appops set %s android:legacy_storage allow",
-                                ContentProviderHandler.PACKAGE_NAME));
+                                "cmd appops set --user %d %s android:legacy_storage allow",
+                                TEST_USER_ID, ContentProviderHandler.PACKAGE_NAME));
         CommandResult res = new CommandResult(CommandStatus.SUCCESS);
         res.setStdout("LEGACY_STORAGE: allow");
         doReturn(res)
                 .when(mMockDevice)
                 .executeShellV2Command(
-                        String.format("cmd appops get %s", ContentProviderHandler.PACKAGE_NAME));
+                        String.format(
+                                "cmd appops get --user %d %s",
+                                TEST_USER_ID, ContentProviderHandler.PACKAGE_NAME));
+
+        assertTrue(mProvider.setUp());
+    }
+
+    /** Test the install flow when multiple users exist on the device. */
+    @Test
+    public void testSetUp_install_multipleUsers() throws Exception {
+        doReturn(new ArrayList<>(Arrays.asList(0, TEST_USER_ID))).when(mMockDevice).listUsers();
+        doReturn(null).when(mMockDevice).installPackage(any(), eq(true), eq(true));
+        CommandResult resSet = new CommandResult(CommandStatus.SUCCESS);
+        doReturn(resSet)
+                .when(mMockDevice)
+                .executeShellV2Command(
+                        String.format(
+                                "cmd appops set --user %d %s android:legacy_storage allow",
+                                0, ContentProviderHandler.PACKAGE_NAME));
+        doReturn(resSet)
+                .when(mMockDevice)
+                .executeShellV2Command(
+                        String.format(
+                                "cmd appops set --user %d %s android:legacy_storage allow",
+                                TEST_USER_ID, ContentProviderHandler.PACKAGE_NAME));
+        CommandResult res = new CommandResult(CommandStatus.SUCCESS);
+        res.setStdout("LEGACY_STORAGE: allow");
+        doReturn(res)
+                .when(mMockDevice)
+                .executeShellV2Command(
+                        String.format(
+                                "cmd appops get --user %d %s",
+                                0, ContentProviderHandler.PACKAGE_NAME));
+        doReturn(res)
+                .when(mMockDevice)
+                .executeShellV2Command(
+                        String.format(
+                                "cmd appops get --user %d %s",
+                                TEST_USER_ID, ContentProviderHandler.PACKAGE_NAME));
 
         assertTrue(mProvider.setUp());
     }
