@@ -16,9 +16,10 @@
 
 package com.android.tradefed.postprocessor;
 
-import com.google.common.annotations.VisibleForTesting;
+import com.android.tradefed.build.IBuildInfo;
 import com.android.tradefed.config.Option;
 import com.android.tradefed.config.OptionClass;
+import com.android.tradefed.invoker.logger.CurrentInvocation;
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.metrics.proto.MetricMeasurement.DataType;
 import com.android.tradefed.metrics.proto.MetricMeasurement.Metric;
@@ -33,6 +34,9 @@ import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.SearchArtifactUtil;
+import com.android.tradefed.util.ZipUtil;
+
+import com.google.common.annotations.VisibleForTesting;
 
 import java.io.File;
 import java.io.IOException;
@@ -59,12 +63,19 @@ public class SimpleperfProfilePostProcessor extends BasePostProcessor {
     private String mPostProcessorName = "pprof_proto_generator";
 
     @Option(
+            name = "run-binary-cache-builder",
+            description = "Whether to run binary_cache_builder before generating pprof.")
+    private boolean mRunBinaryCacheBuilder = true;
+
+    @Option(
             name = "post-processor-timeout",
             description = "Timeout for the post processor to run.",
             isTimeVal = true)
     private long mPostProcessorTimeout = TimeUnit.MINUTES.toMillis(20);
 
     private File mPostProcessorBinary;
+    private File mCacheBuilderBinary;
+    private String mBinaryCacheBuilderName = "binary_cache_builder";
     private Map<String, File> mTestArtifactFilePathMap = new HashMap<>();
 
     @Override
@@ -98,108 +109,163 @@ public class SimpleperfProfilePostProcessor extends BasePostProcessor {
                 CLog.i("Processing profiling file: %s", fileName);
                 processProfilingFile(logs.get(fileName), testDescription);
             } else {
-                CLog.i("Cannot find simpleperf profiling data file.");
+                CLog.i("Cannot find simpleperf profiling data file matching pattern: %s", fileName);
             }
         }
         return new HashMap<>();
     }
 
     /**
-     * Runs the pprof proto generator on the given simpleperf profiling data file.
+     * Coordinates the simpleperf processing workflow by setting up an isolated environment.
      *
      * @param logFile The simpleperf profiling data file.
      */
     private void processProfilingFile(LogFile logFile, TestDescription testDescription) {
         CLog.i("SimpleperfProfilePostProcessor: processProfilingFile");
+        File processingDir = null;
         File simpleperfDataFile = null;
-        File pprofOutputFile = null;
-
-        if (mPostProcessorBinary == null || !mPostProcessorBinary.exists()) {
-            mPostProcessorBinary = getFileFromTestArtifacts(mPostProcessorName);
-        }
-
-        if (mPostProcessorBinary == null) {
-            CLog.e("Failed to locate the post processor binary: %s", mPostProcessorName);
-            return;
-        }
-        FileUtil.chmodGroupRWX(mPostProcessorBinary);
-
         try {
-            // Create a local copy of the simpleperf data to ensure file integrity and naming.
+            // Create a dedicated directory for isolation and environment continuity
+            processingDir = createProcessingDir();
+            simpleperfDataFile = new File(processingDir, "simpleperf_data_copy.data");
+            // 1. Create a local copy of the simpleperf data to ensure file integrity and naming.
             try (InputStreamSource source = new FileInputStreamSource(new File(logFile.getPath()));
                     InputStream stream = source.createInputStream()) {
                 if (stream == null) {
                     CLog.e("Failed to get stream for %s", logFile.getPath());
                     return;
                 }
-                simpleperfDataFile = createTempFile("simpleperf_data_copy", ".data");
                 FileUtil.writeToFile(stream, simpleperfDataFile);
+                CLog.i("Successfully copied simpleperf data file to %s", simpleperfDataFile);
             } catch (IOException e) {
                 CLog.e("Failed to read simpleperf data file.", e);
                 return;
             }
-
-            try {
-                String fileName;
-                if (testDescription != null) {
-                    fileName =
-                            String.format(
-                                    "%s%s_%s",
-                                    SIMPLEPERF_PPROF_PREFIX,
-                                    testDescription.getClassName(),
-                                    testDescription.getTestName());
-                } else {
-                    fileName = String.format("%srun", SIMPLEPERF_PPROF_PREFIX);
-                }
-                pprofOutputFile = createTempFile(fileName, "");
-            } catch (IOException e) {
-                CLog.e("Failed to create temporary file for pprof output.", e);
-                return;
+            CLog.i("SimpleperfProfilePostProcessor: processProfilingFile - Create RunUtil");
+            // Create a fresh RunUtil to ensure environment variables like PATH are isolated
+            IRunUtil runUtil = createRunUtil();
+            runUtil.setWorkingDir(processingDir);
+            // 2. Run optional binary enrichment
+            if (mRunBinaryCacheBuilder) {
+                CLog.i(
+                        "SimpleperfProfilePostProcessor: processProfilingFile - Run"
+                                + " binary_cache_builder");
+                runBinaryCacheBuilder(simpleperfDataFile, processingDir, runUtil);
             }
-
-            List<String> command = new ArrayList<>();
-            command.add(mPostProcessorBinary.getAbsolutePath());
-            command.add("-i");
-            command.add(simpleperfDataFile.getAbsolutePath());
-            command.add("-o");
-            command.add(pprofOutputFile.getAbsolutePath());
-
-            CLog.i("Running pprof proto generator on: %s", simpleperfDataFile.getName());
-            CommandResult result =
-                    getRunUtil()
-                            .runTimedCmd(
-                                    mPostProcessorTimeout,
-                                    command.toArray(new String[command.size()]));
-
-            if (result != null && CommandStatus.SUCCESS.equals(result.getStatus())) {
-                CLog.i("Successfully generated pprof profile: %s", pprofOutputFile.getName());
-                try (InputStreamSource source = new FileInputStreamSource(pprofOutputFile, true)) {
-                    testLog(pprofOutputFile.getName(), LogDataType.PB, source);
-                }
-            } else {
-                CLog.e(
-                        "Failed to generate pprof profile for %s. Stderr: %s",
-                        simpleperfDataFile.getName(), result == null ? "null" : result.getStderr());
-                deleteFile(pprofOutputFile);
-            }
+            // 3. Run mandatory profile generation
+            runPprofProtoGenerator(simpleperfDataFile, processingDir, runUtil, testDescription);
+        } catch (IOException e) {
+            CLog.e("Error during simpleperf processing context setup", e);
         } finally {
-            deleteFile(simpleperfDataFile);
+            // Cleanup unzipped symbols and temporary binaries
+            // FileUtil.recursiveDelete(processingDir);
         }
     }
 
-    @VisibleForTesting
-    IRunUtil getRunUtil() {
-        return RunUtil.getDefault();
+    /** Executes binary_cache_builder to collect debug binaries into a local cache directory. */
+    private void runBinaryCacheBuilder(File profilingData, File processingDir, IRunUtil runUtil) {
+        CLog.i("Starting binary_cache_builder process.");
+        if (mCacheBuilderBinary == null || !mCacheBuilderBinary.exists()) {
+            mCacheBuilderBinary = getFileFromTestArtifacts(mBinaryCacheBuilderName);
+        }
+        if (mCacheBuilderBinary == null) {
+            CLog.e("Failed to locate %s binary.", mBinaryCacheBuilderName);
+            return;
+        } else {
+            CLog.i("Using binary_cache_builder from %s", mCacheBuilderBinary.getAbsolutePath());
+        }
+        FileUtil.chmodGroupRWX(mCacheBuilderBinary);
+        // Step 1: Resolve the build symbols artifact zip
+        IBuildInfo buildInfo = getBuildInfo();
+        if (buildInfo == null) {
+            CLog.e("Could not retrieve build information.");
+            return;
+        }
+        File symbolsZip = buildInfo.getFile("symbols-zip");
+        if (symbolsZip == null) {
+            CLog.e("Build symbols artifact not found.");
+            return;
+        } else {
+            CLog.i("Using build symbols artifact: %s", symbolsZip.getAbsolutePath());
+        }
+        try {
+            // Step 2: Unzip the artifact into a dedicated folder
+            File symbolsUnzipDir = new File(processingDir, "unzipped_symbols");
+            symbolsUnzipDir.mkdir();
+            CLog.i("Extracting symbols zip to %s", symbolsUnzipDir.getAbsolutePath());
+            ZipUtil.extractZip(symbolsZip, symbolsUnzipDir);
+            // Step 3: Find the "symbols" directory dynamically within the unzipped content.
+            // This avoids hardcoding paths like "out/target/product/{product}/symbols".
+            File libPath = FileUtil.findDirectory("symbols", symbolsUnzipDir);
+            if (libPath != null && libPath.exists()) {
+                CLog.i("Running binary_cache_builder with libPath: %s", libPath.getAbsolutePath());
+                CommandResult result =
+                        runUtil.runTimedCmd(
+                                mPostProcessorTimeout,
+                                mCacheBuilderBinary.getAbsolutePath(),
+                                "-lib",
+                                libPath.getAbsolutePath(),
+                                "-i",
+                                profilingData.getAbsolutePath());
+                if (result == null || !CommandStatus.SUCCESS.equals(result.getStatus())) {
+                    CLog.e(
+                            "binary_cache_builder failed. Stderr: %s",
+                            result == null ? "null" : result.getStderr());
+                } else {
+                    CLog.i("Successfully populated 'binary_cache' folder.");
+                }
+            } else {
+                CLog.e(
+                        "Could not find a 'symbols' directory within the unzipped artifact: %s",
+                        symbolsUnzipDir.getAbsolutePath());
+            }
+        } catch (IOException e) {
+            CLog.e("IO error during binary cache building", e);
+        }
     }
 
-    @VisibleForTesting
-    File createTempFile(String prefix, String suffix) throws IOException {
-        return FileUtil.createTempFile(prefix, suffix);
-    }
-
-    @VisibleForTesting
-    void deleteFile(File file) {
-        FileUtil.deleteFile(file);
+    /** Executes pprof_proto_generator to produce the final pprof profile. */
+    private void runPprofProtoGenerator(
+            File profilingData,
+            File processingDir,
+            IRunUtil runUtil,
+            TestDescription testDescription) {
+        if (mPostProcessorBinary == null || !mPostProcessorBinary.exists()) {
+            mPostProcessorBinary = getFileFromTestArtifacts(mPostProcessorName);
+        }
+        if (mPostProcessorBinary == null) {
+            CLog.e("Failed to locate %s binary.", mPostProcessorName);
+            return;
+        }
+        FileUtil.chmodGroupRWX(mPostProcessorBinary);
+        String fileName =
+                (testDescription != null)
+                        ? String.format(
+                                "%s%s_%s",
+                                SIMPLEPERF_PPROF_PREFIX,
+                                testDescription.getClassName(),
+                                testDescription.getTestName())
+                        : String.format("%srun", SIMPLEPERF_PPROF_PREFIX);
+        File pprofOutputFile = new File(processingDir, fileName);
+        List<String> command = new ArrayList<>();
+        command.add(mPostProcessorBinary.getAbsolutePath());
+        command.add("-i");
+        command.add(profilingData.getAbsolutePath());
+        command.add("-o");
+        command.add(pprofOutputFile.getAbsolutePath());
+        CLog.i("Running pprof_proto_generator on: %s", profilingData.getName());
+        CommandResult result =
+                runUtil.runTimedCmd(mPostProcessorTimeout, command.toArray(new String[0]));
+        if (result != null && CommandStatus.SUCCESS.equals(result.getStatus())) {
+            CLog.i("Successfully generated pprof profile: %s", pprofOutputFile.getName());
+            try (InputStreamSource source = new FileInputStreamSource(pprofOutputFile, true)) {
+                testLog(pprofOutputFile.getName(), LogDataType.PB, source);
+            }
+        } else {
+            CLog.e(
+                    "Failed to generate pprof profile. Stderr: %s",
+                    result == null ? "null" : result.getStderr());
+        }
     }
 
     @VisibleForTesting
@@ -207,16 +273,34 @@ public class SimpleperfProfilePostProcessor extends BasePostProcessor {
         if (mTestArtifactFilePathMap.containsKey(fileName)) {
             return mTestArtifactFilePathMap.get(fileName);
         }
-
         File resolvedFile = SearchArtifactUtil.searchFile(fileName, true);
         if (resolvedFile == null || !resolvedFile.exists()) {
             CLog.e("Failed to retrieve file %s from test artifacts", fileName);
             return null;
         }
-
         CLog.i("Using file %s from %s", fileName, resolvedFile.getAbsolutePath());
         mTestArtifactFilePathMap.put(fileName, resolvedFile);
         return resolvedFile;
+    }
+
+    @VisibleForTesting
+    File createProcessingDir() throws IOException {
+        return FileUtil.createTempDir("simpleperf_processing");
+    }
+
+    @VisibleForTesting
+    IRunUtil createRunUtil() {
+        return new RunUtil();
+    }
+
+    /** Helper to retrieve the primary build information for the current invocation. */
+    @VisibleForTesting
+    IBuildInfo getBuildInfo() {
+        if (CurrentInvocation.getInvocationContext() != null
+                && !CurrentInvocation.getInvocationContext().getBuildInfos().isEmpty()) {
+            return CurrentInvocation.getInvocationContext().getBuildInfos().get(0);
+        }
+        return null;
     }
 
     @Override
