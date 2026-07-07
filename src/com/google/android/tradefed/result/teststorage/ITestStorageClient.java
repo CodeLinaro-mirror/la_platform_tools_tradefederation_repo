@@ -90,6 +90,13 @@ public interface ITestStorageClient {
             throws IOException;
 
     /**
+     * Sets the listener to be notified once log associations have been uploaded successfully.
+     *
+     * @param listener The listener to register.
+     */
+    public void setAssociationListener(ILogAssociationListener listener);
+
+    /**
      * Creates a work unit in Test Storage.
      *
      * @param workUnit - describes the work unit to create.
@@ -126,11 +133,11 @@ public interface ITestStorageClient {
     public ImmutableList<WorkUnit> createWorkUnits(List<WorkUnit> workUnits) throws IOException;
 
     /**
-     * Waits until all test results are uploaded.
+     * Waits until all test results and log associations are uploaded.
      *
      * @throws IOException if there were any issues uploading test results.
      */
-    public void finalizeTestResults() throws IOException;
+    public void finalizeUploads() throws IOException;
 
     /**
      * Insert a local build in the backend.

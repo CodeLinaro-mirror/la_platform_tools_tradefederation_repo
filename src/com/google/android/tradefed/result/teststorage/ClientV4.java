@@ -16,8 +16,12 @@
 
 package com.google.android.tradefed.result.teststorage;
 
+import com.android.tradefed.log.LogUtil.CLog;
+import com.android.tradefed.util.FileUtil;
+import com.android.tradefed.util.StreamUtil;
 import com.android.tradefed.util.net.HttpHelper;
 import com.android.tradefed.util.net.IHttpHelper;
+
 import com.google.android.tradefed.util.androidbuildapi.AndroidBuildAPIHelper;
 import com.google.api.client.http.AbstractInputStreamContent;
 import com.google.api.services.androidbuildinternal.v3.model.Build;
@@ -39,7 +43,6 @@ import com.google.internal.android.testresults.ants.v4.WorkUnitGetRequest;
 import com.google.internal.android.testresults.ants.v4.WorkUnitInsertRequest;
 import com.google.internal.android.testresults.ants.v4.WorkUnitServiceClient;
 import com.google.internal.android.testresults.ants.v4.WorkUnitUpdateRequest;
-import com.android.tradefed.util.FileUtil;
 
 import java.io.File;
 import java.io.IOException;
@@ -63,8 +66,11 @@ public class ClientV4 implements ITestStorageClient, AutoCloseable {
     private final TestArtifactServiceClient mTestArtifactServiceClient;
     private final GoogleCredentials mGCSCredentials;
     private final IHttpHelper mHttpHelper;
+    private final LogAssociationUploader mLogAssociationUploader;
     private final TestResultUploader mResultUploader;
     private final WorkUnitsCreator mWorkUnitsCreator;
+    private volatile ILogAssociationListener mListener;
+    private volatile boolean mUploadsFinalized;
 
     public ClientV4(
             InvocationServiceClient invocationService,
@@ -79,12 +85,8 @@ public class ClientV4 implements ITestStorageClient, AutoCloseable {
         mTestArtifactServiceClient = testArtifactService;
         mGCSCredentials = gcsCredentials;
         mHttpHelper = httpHelper;
-        mResultUploader = new TestResultUploader(testResultService, new ILogAssociationUploader() {
-            @Override
-            public void enqueue(List<LogAssociation> logAssociations) {
-                // TODO(b/489257195): Enqueue log associations for upload.
-            }
-        });
+        mLogAssociationUploader = new LogAssociationUploader(testArtifactService);
+        mResultUploader = new TestResultUploader(testResultService, mLogAssociationUploader);
         mWorkUnitsCreator = new WorkUnitsCreator(workUnitService);
     }
 
@@ -102,6 +104,9 @@ public class ClientV4 implements ITestStorageClient, AutoCloseable {
     public void close() {
         if (mResultUploader != null) {
             mResultUploader.close();
+        }
+        if (mLogAssociationUploader != null) {
+            mLogAssociationUploader.close();
         }
         if (mInvocationServiceClient != null) {
             mInvocationServiceClient.close();
@@ -151,6 +156,10 @@ public class ClientV4 implements ITestStorageClient, AutoCloseable {
      */
     @Override
     public void uploadResult(TestResultUploadRequest request) {
+        if (mUploadsFinalized) {
+            throw new IllegalStateException(
+                    "Cannot upload test results after finalizeUploads has been called");
+        }
         mResultUploader.enqueue(request);
     }
 
@@ -160,8 +169,18 @@ public class ClientV4 implements ITestStorageClient, AutoCloseable {
      * invocation.
      */
     @Override
-    public void finalizeTestResults() throws IOException {
-        mResultUploader.waitForUploadsSucceeded();
+    public void finalizeUploads() throws IOException {
+        try {
+            mUploadsFinalized = true;
+            mResultUploader.waitForUploadsSucceeded();
+        } finally {
+            // Make sure that the log associations are awaited even if there
+            // were errors uploading test results.
+            // Log associations must be wound up only once all test results
+            // are uploaded, as some log associations will not be enqueued
+            // for upload until all test results are uploaded.
+            mLogAssociationUploader.waitForUploadsSucceeded();
+        }
     }
 
     @Override
@@ -196,7 +215,8 @@ public class ClientV4 implements ITestStorageClient, AutoCloseable {
     public Build createLocalBuild(Build localBuild) throws IOException {
         // This method is never called by ResultReporter if Build API v4 is enabled.
         throw new UnsupportedOperationException(
-                "createLocalBuild not supported with AnTS API v4; to resolve, enable Build API v4.");
+                "createLocalBuild not supported with AnTS API v4; to resolve, enable Build API"
+                        + " v4.");
     }
 
     @Override
@@ -259,10 +279,46 @@ public class ClientV4 implements ITestStorageClient, AutoCloseable {
     @Override
     public void uploadAssociations(List<LogAssociation> associations, int poolSize)
             throws IOException {
-        // TODO(b/489257195): Upload only work unit log associations here.
-        // Ignore the test result log associations, as we also receive those
-        // in uploadResult, and we choose to upload them there.
-        throw new UnsupportedOperationException("Not implemented yet.");
+        // Only deal with work unit log associations here, as the test result log
+        // associations are already dealt with in uploadResult().
+        java.util.List<LogAssociation> workUnitAssociations = new java.util.ArrayList<>();
+        for (LogAssociation association : associations) {
+            if (association.isWorkUnitScoped()) {
+                workUnitAssociations.add(association);
+            }
+        }
+
+        if (mUploadsFinalized) {
+            // Unfortunately, the parent ResultReporter does not have a callback
+            // from Tradefed to say things are really done, so it instead wraps
+            // things up on the invocation end callback. Unfortunately, there can be
+            // straggling log associations that need to be are reported after that.
+            // We deal with those here by a synchronous upload step.
+            // TODO: Get tradefed to make a new callback, so we don't have to do this,
+            // and so that we have a chance for errors at this stage of the upload
+            // process to propagate up to the root work unit for the TF invocation.
+            LogAssociationUploader uploader =
+                    new LogAssociationUploader(mTestArtifactServiceClient);
+            uploader.setListener(mListener);
+            uploader.enqueue(associations);
+            uploader.waitForUploadsSucceeded();
+            return;
+        }
+        // Normal path: log associations upload asynchronously.
+        if (!workUnitAssociations.isEmpty()) {
+            mLogAssociationUploader.enqueue(workUnitAssociations);
+        }
+    }
+
+    /**
+     * Sets the listener to be notified once log associations have been uploaded successfully.
+     *
+     * @param listener The listener to register.
+     */
+    @Override
+    public void setAssociationListener(ILogAssociationListener listener) {
+        mLogAssociationUploader.setListener(listener);
+        mListener = listener;
     }
 
     @Override
@@ -304,7 +360,6 @@ public class ClientV4 implements ITestStorageClient, AutoCloseable {
         String workUnitId = artifact.getWorkUnitId();
         String testResultId = artifact.getTestResultId();
         String resourceId = artifact.getName();
-        String contentType = artifact.getContentType();
 
         if (Strings.isNullOrEmpty(invocationId)) {
             throw new IllegalArgumentException("artifact.invocation_id is required");
@@ -333,32 +388,30 @@ public class ClientV4 implements ITestStorageClient, AutoCloseable {
         // yet sufficiently robust and should be replaced with use of the GCS
         // Client library. That will take care of retries in case of network
         // failures and allow us to use resumable uploads for large artifacts.
+        // Do not specify content type when uploading, as it causes request
+        // signature mismatch for our signed upload URLs.
         URL url = java.net.URI.create(signedUrl).toURL();
-        HttpURLConnection connection = mHttpHelper.createConnection(url, "PUT", contentType);
+        HttpURLConnection connection = mHttpHelper.createConnection(url, "PUT", "");
 
-        // Attach credentials for authenticating to GCS.
-        java.util.Map<String, java.util.List<String>> metadata = mGCSCredentials
-                .getRequestMetadata(java.net.URI.create(signedUrl));
-        if (metadata != null) {
-            for (java.util.Map.Entry<String, java.util.List<String>> entry : metadata.entrySet()) {
-                for (String val : entry.getValue()) {
-                    connection.setRequestProperty(entry.getKey(), val);
-                }
-            }
-        }
-        if (content.getLength() >= 0) {
-            connection.setRequestProperty("Content-Length", String.valueOf(content.getLength()));
-        }
+        CLog.v("Uploading artifact " + resourceId);
         try (OutputStream os = connection.getOutputStream();
                 InputStream is = content.getInputStream()) {
-            com.android.tradefed.util.StreamUtil.copyStreams(is, os);
+            StreamUtil.copyStreams(is, os);
         }
 
         int responseCode = connection.getResponseCode();
         if (responseCode != HttpURLConnection.HTTP_OK
                 && responseCode != HttpURLConnection.HTTP_CREATED) {
+            String errorMsg = "";
+            try (InputStream errorStream = connection.getErrorStream()) {
+                if (errorStream != null) {
+                    errorMsg = ", error: " + StreamUtil.getStringFromStream(errorStream);
+                }
+            } catch (IOException e) {
+                // Ignore error reading error stream
+            }
             throw new IOException(
-                    "Failed to upload artifact to GCS, response code: " + responseCode);
+                    "Failed to upload artifact to GCS, response code: " + responseCode + errorMsg);
         }
 
         var bodyBuilder = com.google.internal.android.testresults.ants.v4.BuildArtifactMetadata

@@ -115,6 +115,14 @@ public class LogAssociation {
         return mTestResult == null ? "" : mTestResult.getTestResultId();
     }
 
+    public boolean isWorkUnitScoped() {
+        return mTestResult == null;
+    }
+
+    public boolean isTestResultScoped() {
+        return mTestResult != null;
+    }
+
     public LogFile getLog() {
         return mLog;
     }

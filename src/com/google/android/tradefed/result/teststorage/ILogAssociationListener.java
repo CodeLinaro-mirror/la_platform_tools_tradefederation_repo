@@ -18,15 +18,18 @@ package com.google.android.tradefed.result.teststorage;
 
 import com.google.api.services.androidbuildinternal.v3.model.BuildArtifactMetadata;
 
+import java.io.IOException;
+
 /** Interface for listening to log associations that have been uploaded. */
 public interface ILogAssociationListener {
-  /**
-   * Notifies that the given log association has been uploaded successfully.
-   *
-   * This method may be called on any thread.
-   *
-   * @param logAssociation The log association.
-   * @param metadata       The uploaded metadata returned by the server.
-   */
-  public void onUploadSucceeded(LogAssociation logAssociation, BuildArtifactMetadata metadata);
+    /**
+     * Notifies that the given log association has been uploaded successfully.
+     *
+     * <p>This method may be called on any thread.
+     *
+     * @param logAssociation The log association.
+     * @param metadata The uploaded metadata returned by the server.
+     */
+    public void onUploadSucceeded(LogAssociation logAssociation, BuildArtifactMetadata metadata)
+            throws IOException;
 }
