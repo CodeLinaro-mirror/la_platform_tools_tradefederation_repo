@@ -24,6 +24,7 @@ java_library_host {
     name: "tradefed-lite",
     // Restrict visibility to only those targets that need to access it.
     visibility: [
+        "//frameworks/base/ravenwood:__subpackages__",
         "//tools/tradefederation/core",
         "//tools/tradefederation/core/isolation",
     ],

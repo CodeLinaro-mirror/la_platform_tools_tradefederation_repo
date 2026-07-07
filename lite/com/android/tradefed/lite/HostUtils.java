@@ -83,7 +83,7 @@ public final class HostUtils {
                 jarFile = new JarFile(file);
                 Stream<JarEntry> s = jarFile.stream();
                 URL[] urls = {new URL(String.format("jar:file:%s!/", file.getAbsolutePath()))};
-                URLClassLoader cl = URLClassLoader.newInstance(urls);
+                URLClassLoader cl = URLClassLoader.newInstance(urls, pcl);
 
                 // This first stage of filtering makes sure that the jar entries are somewhat valid;
                 // this includes not being a directory, not being a java language class,
