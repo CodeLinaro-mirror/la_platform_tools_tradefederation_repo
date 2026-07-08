@@ -287,8 +287,7 @@ public class AndroidBuildAPIHelper {
         return InvocationServiceClient.create(builder.build());
     }
 
-    public static WorkUnitServiceClient getV4WorkUnitClient(String environment)
-            throws IOException {
+    public static WorkUnitServiceClient getV4WorkUnitClient(String environment) throws IOException {
         com.google.internal.android.testresults.ants.shadow.auth.oauth2.GoogleCredentials
                 credentials = createAnTSV4Credential();
         WorkUnitServiceSettings.Builder builder = WorkUnitServiceSettings.newBuilder();
