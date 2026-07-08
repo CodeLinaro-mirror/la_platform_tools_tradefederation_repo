@@ -24,11 +24,11 @@ import com.android.tradefed.metrics.proto.MetricMeasurement.DataType;
 import com.android.tradefed.metrics.proto.MetricMeasurement.Metric;
 import com.android.tradefed.postprocessor.util.PerfettoV2MetricConverterUtil;
 import com.android.tradefed.postprocessor.util.PerfettoV2ToDimensionalMetricConverter;
+import com.android.tradefed.result.FailureDescription;
 import com.android.tradefed.result.FileInputStreamSource;
 import com.android.tradefed.result.LogDataType;
 import com.android.tradefed.result.LogFile;
 import com.android.tradefed.result.TestDescription;
-import com.android.tradefed.result.FailureDescription;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.ZipUtil;
 import com.android.tradefed.util.proto.TfMetricProtoUtil;
@@ -216,6 +216,13 @@ public class PerfettoGenericPostProcessor extends BasePostProcessor {
                             + " strict-mode is enabled.")
     private Set<String> mStrictModeExpectedMetrics = new HashSet<>();
 
+    @Option(
+            name = "include-failed-tests",
+            description =
+                    "Set it to true to process metrics for the failed tests. By default metrics for"
+                            + " failed tests are not processed.")
+    private boolean mIncludeFailedTests = false;
+
     // Matches 1.73, 1.73E+2
     private Pattern mNumberWithExponentPattern =
             Pattern.compile("[-+]?[0-9]*[\\.]?[0-9]+([eE][-+]?[0-9]+)?");
@@ -232,6 +239,10 @@ public class PerfettoGenericPostProcessor extends BasePostProcessor {
             TestDescription testDescription,
             HashMap<String, Metric> testMetrics,
             Map<String, LogFile> testLogs) {
+        if (!mIncludeFailedTests && isTestFailed()) {
+            CLog.d("Skipping Perfetto metrics processing due to test failure.");
+            return new HashMap<>();
+        }
         buildMetricFilterPatterns();
 
         List<File> perfettoMetricFiles = filterPerfeticMetricFiles(testLogs);

@@ -16,8 +16,6 @@
 
 package com.android.tradefed.postprocessor;
 
-import org.mockito.ArgumentCaptor;
-import org.mockito.Mockito;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -44,12 +42,12 @@ import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.metrics.proto.MetricMeasurement.DataType;
 import com.android.tradefed.metrics.proto.MetricMeasurement.Metric;
 import com.android.tradefed.postprocessor.PerfettoGenericPostProcessor.METRIC_FILE_FORMAT;
+import com.android.tradefed.result.FailureDescription;
 import com.android.tradefed.result.ITestInvocationListener;
 import com.android.tradefed.result.InputStreamSource;
 import com.android.tradefed.result.LogDataType;
 import com.android.tradefed.result.LogFile;
 import com.android.tradefed.result.TestDescription;
-import com.android.tradefed.result.FailureDescription;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.ZipUtil;
 
@@ -61,7 +59,9 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
+import org.mockito.Mockito;
 
 import perfetto.protos.PerfettoMergedMetrics.TraceMetrics;
 
@@ -101,6 +101,7 @@ public class PerfettoGenericPostProcessorTest {
     private static final String ALTERNATIVE_PARSE_FORMAT_OPTION =
             "perfetto-alternative-parse-format";
     private static final String SKIP_MESSAGE_FIELD_OPTION = "perfetto-skip-message-field";
+    private static final String INCLUDE_FAILED_TESTS_OPTION = "include-failed-tests";
 
     File perfettoMetricProtoFile = null;
     File perfettoV2MetricProtoFile = null;
@@ -283,6 +284,87 @@ public class PerfettoGenericPostProcessorTest {
                 "perfetto_android_mem-process_metrics-process_name-"
                         + ".dataservices-total_counters-anon_rss-min",
                 27938816);
+    }
+
+    /** Test the post processor does not parse reports from test metrics for failed tests. */
+    @Test
+    public void testSkipProcessingTestMetrics_onFailedTests()
+            throws ConfigurationException, IOException {
+        setupPerfettoMetricFile(METRIC_FILE_FORMAT.text, true, true);
+        mOptionSetter.setOptionValue(PREFIX_OPTION, PREFIX_OPTION_VALUE);
+        mOptionSetter.setOptionValue(ALL_METRICS_OPTION, "true");
+        mOptionSetter.setOptionValue(INCLUDE_FAILED_TESTS_OPTION, "false");
+        Map<String, LogFile> testLogs = new HashMap<>();
+        testLogs.put(
+                PREFIX_OPTION_VALUE,
+                new LogFile(
+                        perfettoMetricProtoFile.getAbsolutePath(), "some.url", LogDataType.TEXTPB));
+        TestDescription testDesc = new TestDescription("class", "test");
+        // Simulate a test failure
+        mProcessor.testFailed(testDesc, "Test was failed");
+
+        Map<String, Metric.Builder> parsedMetrics =
+                mProcessor.processTestMetricsAndLogs(testDesc, new HashMap<>(), testLogs);
+        assertTrue(parsedMetrics.isEmpty());
+    }
+
+    /**
+     * Test that the post processor can parse reports from test metrics for failed tests when
+     * "include-failed-tests" set to true.
+     */
+    @Test
+    public void testProcessingTestMetrics_onFailedTestsWhenIncluded()
+            throws ConfigurationException, IOException {
+        setupPerfettoMetricFile(METRIC_FILE_FORMAT.text, true, true);
+        mOptionSetter.setOptionValue(PREFIX_OPTION, PREFIX_OPTION_VALUE);
+        mOptionSetter.setOptionValue(ALL_METRICS_OPTION, "true");
+        mOptionSetter.setOptionValue(INCLUDE_FAILED_TESTS_OPTION, "true");
+        Map<String, LogFile> testLogs = new HashMap<>();
+        testLogs.put(
+                PREFIX_OPTION_VALUE,
+                new LogFile(
+                        perfettoMetricProtoFile.getAbsolutePath(), "some.url", LogDataType.TEXTPB));
+        TestDescription testDesc = new TestDescription("class", "test");
+        // Simulate a test failure
+        mProcessor.testFailed(testDesc, "Test was failed");
+
+        Map<String, Metric.Builder> parsedMetrics =
+                mProcessor.processTestMetricsAndLogs(testDesc, new HashMap<>(), testLogs);
+        assertFalse(parsedMetrics.isEmpty());
+        assertMetricsContainString(
+                parsedMetrics,
+                "perfetto_android_mem-process_metrics-process_name-"
+                        + ".dataservices-total_counters-anon_rss-min",
+                27938816);
+    }
+
+    /**
+     * Test that the post processor skips parse reports from test metrics for failed tests and does
+     * not trigger secondary failure when strict-mode is set.
+     */
+    @Test
+    public void testNoStrictModeFailure_whenTestFailed()
+            throws ConfigurationException, IOException {
+        setupPerfettoMetricFile(METRIC_FILE_FORMAT.text, true, true);
+        mOptionSetter.setOptionValue("strict-mode", "true");
+        mOptionSetter.setOptionValue(PREFIX_OPTION, PREFIX_OPTION_VALUE);
+        mOptionSetter.setOptionValue(ALL_METRICS_OPTION, "true");
+        mOptionSetter.setOptionValue(INCLUDE_FAILED_TESTS_OPTION, "false");
+        Map<String, LogFile> testLogs = new HashMap<>();
+        testLogs.put(
+                PREFIX_OPTION_VALUE,
+                new LogFile(
+                        perfettoMetricProtoFile.getAbsolutePath(), "some.url", LogDataType.TEXTPB));
+        TestDescription testDesc = new TestDescription("class", "test");
+        // Simulate a test failure
+        mProcessor.testFailed(testDesc, "Original test failure");
+
+        Map<String, Metric.Builder> parsedMetrics =
+                mProcessor.processTestMetricsAndLogs(testDesc, new HashMap<>(), testLogs);
+        assertTrue(parsedMetrics.isEmpty());
+
+        Mockito.verify(mListener, Mockito.never())
+                .testFailed(Mockito.eq(testDesc), Mockito.any(FailureDescription.class));
     }
 
     /** Test Wattson metrics with indexing and inner message key field. */
