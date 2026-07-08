@@ -3383,7 +3383,13 @@ public class NativeDeviceTest {
                     }
 
                     @Override
-                    public CommandResult executeShellV2Command(String command, OutputStream output)
+                    public CommandResult executeShellV2Command(
+                            String command,
+                            File pipeAsInput,
+                            OutputStream output,
+                            long maxTimeoutForCommand,
+                            TimeUnit timeUnit,
+                            int retryAttempts)
                             throws DeviceNotAvailableException {
                         try {
                             output.write(address.getBytes(), 0, address.length());
@@ -3431,7 +3437,13 @@ public class NativeDeviceTest {
                     }
 
                     @Override
-                    public CommandResult executeShellV2Command(String command, OutputStream output)
+                    public CommandResult executeShellV2Command(
+                            String command,
+                            File pipeAsInput,
+                            OutputStream output,
+                            long maxTimeoutForCommand,
+                            TimeUnit timeUnit,
+                            int retryAttempts)
                             throws DeviceNotAvailableException {
                         throw new DeviceNotAvailableException();
                     }
@@ -4137,7 +4149,13 @@ public class NativeDeviceTest {
                     }
 
                     @Override
-                    public CommandResult executeShellV2Command(String command, OutputStream output)
+                    public CommandResult executeShellV2Command(
+                            String command,
+                            File pipeAsInput,
+                            OutputStream output,
+                            long maxTimeoutForCommand,
+                            TimeUnit timeUnit,
+                            int retryAttempts)
                             throws DeviceNotAvailableException {
                         try {
                             output.write(address.getBytes(), 0, address.length());
@@ -4178,7 +4196,13 @@ public class NativeDeviceTest {
                     }
 
                     @Override
-                    public CommandResult executeShellV2Command(String command, OutputStream output)
+                    public CommandResult executeShellV2Command(
+                            String command,
+                            File pipeAsInput,
+                            OutputStream output,
+                            long maxTimeoutForCommand,
+                            TimeUnit timeUnit,
+                            int retryAttempts)
                             throws DeviceNotAvailableException {
                         try {
                             output.write(address.getBytes(), 0, address.length());

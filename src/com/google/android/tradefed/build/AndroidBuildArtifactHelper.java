@@ -361,7 +361,11 @@ public class AndroidBuildArtifactHelper implements AutoCloseable {
         // find tests zip file
         List<String> selectedArtifacts =
                 artifacts.stream()
-                        .filter(file -> file.contains("-tests-") && file.endsWith(".zip"))
+                        .filter(
+                                file ->
+                                        file.contains("-tests-")
+                                                && !file.contains("-symbols-")
+                                                && file.endsWith(".zip"))
                         .collect(Collectors.toList());
         Optional<String> opt = getOptional(selectedArtifacts);
         if (!opt.isEmpty()) {

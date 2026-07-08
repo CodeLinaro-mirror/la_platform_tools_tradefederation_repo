@@ -113,7 +113,12 @@ public class SizeLimitedOutputStream extends OutputStream {
             if (mFiles[currentPos] != null) {
                 // skip a file if it was last modified before the start time, since this file
                 // will not contain any data that came after startTime.
+                // Never skip the current active file because its lastModified time might not
+                // have been updated by the OS yet.
+                boolean isCurrentFile =
+                        (mCurrentOutputStream != null && currentPos == mCurrentFilePos);
                 if (startTime > 0
+                        && !isCurrentFile
                         && mFiles[currentPos].lastModified() != 0L
                         && mFiles[currentPos].lastModified() < startTime) {
                     continue;

@@ -29,6 +29,7 @@ import com.google.common.base.Strings;
 
 import java.io.BufferedOutputStream;
 import java.io.File;
+import java.io.FilterOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -42,6 +43,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 
 import javax.annotation.Nonnull;
@@ -778,6 +780,7 @@ public class RunUtil implements IRunUtil {
         private File mOutputMonitorStderrFile;
         private long mOutputMonitorFileLastSize;
         private long mOutputMonitorLastChangeTime;
+        private final AtomicLong mOutputMonitorBytesWritten = new AtomicLong(0);
 
         RunnableResult(final String input, final ProcessBuilder processBuilder) {
             this(input, processBuilder, null, null, null, true);
@@ -900,7 +903,7 @@ public class RunUtil implements IRunUtil {
                     stdoutThread =
                             inheritIO(
                                     mProcess.getInputStream(),
-                                    mStdOut,
+                                    new CountingOutputStream(mStdOut, mOutputMonitorBytesWritten),
                                     String.format(
                                             "inheritio-stdout-%s", mProcessBuilder.command()));
                 }
@@ -908,7 +911,7 @@ public class RunUtil implements IRunUtil {
                     stderrThread =
                             inheritIO(
                                     mProcess.getErrorStream(),
-                                    mStdErr,
+                                    new CountingOutputStream(mStdErr, mOutputMonitorBytesWritten),
                                     String.format(
                                             "inheritio-stderr-%s", mProcessBuilder.command()));
                 }
@@ -1022,10 +1025,12 @@ public class RunUtil implements IRunUtil {
         @Override
         public boolean checkOutputMonitor(Long idleOutputTimeout) {
             synchronized (mLock) {
-                // If we don't have what we need to check for progress, abort the check.
-                if ((mOutputMonitorStdoutFile == null || !mOutputMonitorStdoutFile.exists())
-                        && (mOutputMonitorStderrFile == null
-                                || !mOutputMonitorStderrFile.exists())) {
+                boolean hasFileMonitor =
+                        (mOutputMonitorStdoutFile != null && mOutputMonitorStdoutFile.exists())
+                                || (mOutputMonitorStderrFile != null
+                                        && mOutputMonitorStderrFile.exists());
+                boolean hasStreamMonitor = mStdOut != null || mStdErr != null;
+                if (!hasFileMonitor && !hasStreamMonitor) {
                     // Let the operation timeout on its own.
                     return true;
                 }
@@ -1039,7 +1044,10 @@ public class RunUtil implements IRunUtil {
                 }
 
                 // Observing progress by monitoring the size of the output changing.
-                long currentFileSize = getMonitoredStdoutSize() + getMonitoredStderrSize();
+                long currentFileSize =
+                        getMonitoredStdoutSize()
+                                + getMonitoredStderrSize()
+                                + mOutputMonitorBytesWritten.get();
                 long idleTime = System.currentTimeMillis() - mOutputMonitorLastChangeTime;
                 if (currentFileSize == mOutputMonitorFileLastSize && idleTime > idleOutputTimeout) {
                     CLog.d(
@@ -1071,6 +1079,27 @@ public class RunUtil implements IRunUtil {
                 return mOutputMonitorStderrFile.length();
             }
             return 0;
+        }
+
+        private class CountingOutputStream extends FilterOutputStream {
+            private final AtomicLong mCount;
+
+            public CountingOutputStream(OutputStream out, AtomicLong count) {
+                super(out);
+                mCount = count;
+            }
+
+            @Override
+            public void write(int b) throws IOException {
+                out.write(b);
+                mCount.incrementAndGet();
+            }
+
+            @Override
+            public void write(byte[] b, int off, int len) throws IOException {
+                out.write(b, off, len);
+                mCount.addAndGet(len);
+            }
         }
     }
 

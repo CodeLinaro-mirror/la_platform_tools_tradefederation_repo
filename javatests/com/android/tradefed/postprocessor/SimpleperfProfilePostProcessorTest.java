@@ -54,13 +54,10 @@ import java.util.List;
 /** Unit tests for {@link SimpleperfProfilePostProcessor}. */
 @RunWith(MockitoJUnitRunner.class)
 public class SimpleperfProfilePostProcessorTest {
-
     private SimpleperfProfilePostProcessor mProcessor;
     private File mProcessingDir;
-
     @Mock private ITestInvocationListener mMockListener;
     @Mock private IRunUtil mMockRunUtil;
-
     private static final TestDescription FAKE_TEST_DESCRIPTION =
             new TestDescription("class", "test");
 
@@ -232,10 +229,8 @@ public class SimpleperfProfilePostProcessorTest {
         try {
             Map<String, LogFile> runLogs =
                     createTestLogs(profilingDataFile, "simpleperf_profiling_run");
-
             // Act
             mProcessor.processRunMetricsAndLogs(new HashMap<>(), runLogs);
-
             // Assert
             ArgumentCaptor<String> commandCaptor = ArgumentCaptor.forClass(String.class);
             verify(mMockRunUtil).runTimedCmd(Mockito.anyLong(), commandCaptor.capture());
@@ -247,7 +242,6 @@ public class SimpleperfProfilePostProcessorTest {
                             "-o",
                             pprofOutputFile.getAbsolutePath());
             Assert.assertEquals(expected, commandCaptor.getAllValues());
-
             verify(mMockListener)
                     .testLog(
                             Mockito.eq(pprofOutputFile.getName()),
@@ -265,41 +259,32 @@ public class SimpleperfProfilePostProcessorTest {
         new OptionSetter(mProcessor).setOptionValue("run-binary-cache-builder", "true");
         setUpPprofGenerator();
         setUpBinaryCacheBuilder();
-
         IBuildInfo mockBuildInfo = mock(IBuildInfo.class);
         doReturn(mockBuildInfo).when(mProcessor).getBuildInfo();
-
         File symbolsZipDir = FileUtil.createTempDir("symbols_zip_dir");
         File symbolsDir = new File(symbolsZipDir, "symbols");
         symbolsDir.mkdirs();
         File dummySymbol = new File(symbolsDir, "libc.so");
         dummySymbol.createNewFile();
         File symbolsZip = null;
-
         File profilingDataFile = File.createTempFile("simpleperf_profiling", ".data");
         File simpleperfDataCopy = new File(mProcessingDir, "simpleperf_data_copy.data");
         File pprofOutputFile = new File(mProcessingDir, "pprof_class_test");
-
         when(mMockRunUtil.runTimedCmd(Mockito.anyLong(), Mockito.<String>any()))
                 .thenReturn(new CommandResult(CommandStatus.SUCCESS));
         try {
             symbolsZip = ZipUtil.createZip(symbolsZipDir);
             when(mockBuildInfo.getFile("symbols-zip")).thenReturn(symbolsZip);
-
             Map<String, LogFile> testLogs =
                     createTestLogs(profilingDataFile, "simpleperf_profiling_12345");
-
             // Act
             mProcessor.processTestMetricsAndLogs(FAKE_TEST_DESCRIPTION, new HashMap<>(), testLogs);
-
             // Assert
             ArgumentCaptor<String> commandCaptor = ArgumentCaptor.forClass(String.class);
             verify(mMockRunUtil, Mockito.times(2))
                     .runTimedCmd(Mockito.anyLong(), commandCaptor.capture());
-
             File unzippedSymbolsDir = new File(mProcessingDir, "unzipped_symbols");
             File expectedLibPath = FileUtil.findDirectory("symbols", unzippedSymbolsDir);
-
             List<String> allCapturedValues = commandCaptor.getAllValues();
             List<String> expectedCacheBuilderCmd =
                     Arrays.asList(
@@ -315,7 +300,6 @@ public class SimpleperfProfilePostProcessorTest {
                             simpleperfDataCopy.getAbsolutePath(),
                             "-o",
                             pprofOutputFile.getAbsolutePath());
-
             Assert.assertEquals(
                     expectedCacheBuilderCmd,
                     allCapturedValues.subList(0, expectedCacheBuilderCmd.size()));
@@ -324,7 +308,6 @@ public class SimpleperfProfilePostProcessorTest {
                     allCapturedValues.subList(
                             expectedCacheBuilderCmd.size(),
                             expectedCacheBuilderCmd.size() + expectedPprofCmd.size()));
-
             verify(mMockListener)
                     .testLog(
                             Mockito.eq(pprofOutputFile.getName()),
