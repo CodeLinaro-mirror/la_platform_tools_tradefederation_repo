@@ -69,6 +69,21 @@ public class DeviceSnapshotFeatureTest {
     }
 
     @Test
+    public void testFeature_noConfiguration() {
+        DeviceSnapshotFeature feature = new DeviceSnapshotFeature();
+        FeatureRequest.Builder request =
+                FeatureRequest.newBuilder()
+                        .putArgs("serial", "device-serial")
+                        .putArgs("device_name", ConfigurationDef.DEFAULT_DEVICE_NAME);
+
+        FeatureResponse response = feature.execute(request.build());
+        assertTrue(response.hasErrorInfo());
+        assertEquals(
+                "No IConfiguration or TestInformation injected for feature 'snapshotDevice'.",
+                response.getErrorInfo().getErrorTrace());
+    }
+
+    @Test
     public void testFeature_snapshot() throws Exception {
         FeatureRequest.Builder request =
                 FeatureRequest.newBuilder()
