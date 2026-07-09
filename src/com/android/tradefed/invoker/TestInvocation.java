@@ -114,6 +114,7 @@ import com.android.tradefed.targetprep.TargetSetupError;
 import com.android.tradefed.testtype.IRemoteTest;
 import com.android.tradefed.testtype.ITestInformationReceiver;
 import com.android.tradefed.testtype.SubprocessTfLauncher;
+import com.android.tradefed.testtype.suite.ITestSuite;
 import com.android.tradefed.testtype.suite.ModuleDefinition;
 import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.FileUtil;
@@ -2189,6 +2190,8 @@ public class TestInvocation implements ITestInvocation {
             moduleContext.addInvocationAttribute(
                     ModuleDefinition.SPARSE_MODULE,
                     "true");
+            moduleContext.addInvocationAttribute(
+                    ITestSuite.MODULE_START_TIME, Long.toString(System.currentTimeMillis()));
             listener.testModuleStarted(moduleContext);
             listener.testModuleEnded();
         }
