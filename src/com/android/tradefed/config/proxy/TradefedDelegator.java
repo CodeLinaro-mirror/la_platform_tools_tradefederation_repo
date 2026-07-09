@@ -26,6 +26,7 @@ import com.google.common.base.Joiner;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -139,31 +140,19 @@ public class TradefedDelegator {
     /** Remove a given option from the command line. */
     public static String[] clearCommandlineFromOneArg(String[] originalCommand, String optionName, boolean booleanOption)
             throws ConfigurationException {
-        List<String> argsList = new ArrayList<>();
-        String targetPrefix = "--" + optionName + "=";
-        String targetOption = "--" + optionName;
-        String targetShortOption = null;
-        if ("serial".equals(optionName)) {
-            targetShortOption = "-s";
-        }
-        for (int i = 0; i < originalCommand.length; i++) {
-            String arg = originalCommand[i];
-            if (arg.startsWith(targetPrefix)) {
-                continue;
-            }
-            if (arg.equals(targetOption)) {
-                if (!booleanOption && i + 1 < originalCommand.length) {
-                    i++;
+        List<String> argsList = new ArrayList<>(Arrays.asList(originalCommand));
+        try {
+            while (argsList.contains("--" + optionName)) {
+                int index = argsList.indexOf("--" + optionName);
+                if (index != -1) {
+                    if (!booleanOption) {
+                        argsList.remove(index + 1);
+                    }
+                    argsList.remove(index);
                 }
-                continue;
             }
-            if (targetShortOption != null && arg.equals(targetShortOption)) {
-                if (!booleanOption && i + 1 < originalCommand.length) {
-                    i++;
-                }
-                continue;
-            }
-            argsList.add(arg);
+        } catch (RuntimeException e) {
+            throw new ConfigurationException(e.getMessage(), e);
         }
         return argsList.toArray(new String[0]);
     }

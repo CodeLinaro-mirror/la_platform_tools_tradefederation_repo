@@ -1383,6 +1383,63 @@ public class MoblyBinaryHostTestTest {
     }
 
     @Test
+    public void testUpdateConfigFile_withExtraParamsAndFiles() throws Exception {
+        Mockito.doReturn(DEVICE_SERIAL).when(mMockDevice).getSerialNumber();
+        Mockito.doReturn(LOG_PATH).when(mSpyTest).getLogDirAbsolutePath();
+        Mockito.doReturn("testBedName").when(mSpyTest).getTestBed();
+
+        OptionSetter setter = new OptionSetter(mSpyTest);
+        setter.setOptionValue("mobly-extra-files", "file_key", "/path/to/file1.txt");
+        setter.setOptionValue("mobly-extra-files", "file_key", "/path/to/file2.txt");
+        setter.setOptionValue("mobly-extra-files", "file_key2", "/path/to/file3.txt");
+        setter.setOptionValue("mobly-extra-params", "param_string", "value");
+        setter.setOptionValue("mobly-extra-params", "param_int", "123");
+        setter.setOptionValue("mobly-extra-params", "param_double", "1.23");
+        setter.setOptionValue("mobly-extra-params", "param_bool", "true");
+
+        String configString =
+                new StringBuilder()
+                        .append("TestBeds:")
+                        .append("\n")
+                        .append("- TestParams:")
+                        .append("\n")
+                        .append("    dut_name: is_dut")
+                        .append("\n")
+                        .append("  Name: testBedName")
+                        .append("\n")
+                        .append("  Controllers:")
+                        .append("\n")
+                        .append("    AndroidDevice:")
+                        .append("\n")
+                        .append("    - dimensions: {mobile_type: 'dut_rear'}")
+                        .append("\n")
+                        .append("      serial: old123")
+                        .append("\n")
+                        .append("MoblyParams: {{LogPath: {log_path}}}")
+                        .append("\n")
+                        .toString();
+        InputStream inputStream = new ByteArrayInputStream(configString.getBytes());
+        Writer writer = new StringWriter();
+        mSpyTest.updateConfigFile(inputStream, writer);
+        String updatedConfigString = writer.toString();
+        LogUtil.CLog.d("Updated config string: %s", updatedConfigString);
+
+        // Verify extra files are injected under 'files' key as lists of paths.
+        assertThat(updatedConfigString).contains("files:");
+        assertThat(updatedConfigString).contains("file_key:");
+        assertThat(updatedConfigString).contains("/path/to/file1.txt");
+        assertThat(updatedConfigString).contains("/path/to/file2.txt");
+        assertThat(updatedConfigString).contains("file_key2:");
+        assertThat(updatedConfigString).contains("/path/to/file3.txt");
+
+        // Verify extra params are injected.
+        assertThat(updatedConfigString).contains("param_string: value");
+        assertThat(updatedConfigString).contains("param_int: 123");
+        assertThat(updatedConfigString).contains("param_double: 1.23");
+        assertThat(updatedConfigString).contains("param_bool: true");
+    }
+
+    @Test
     public void testBuildCommandLineForListTests() throws Exception {
         String[] cmdArray = mSpyTest.buildCommandLineForListTests(BINARY_PATH);
         Truth.assertThat(cmdArray)

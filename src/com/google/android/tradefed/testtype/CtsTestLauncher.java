@@ -614,9 +614,9 @@ public class CtsTestLauncher
             // If we enabled multi-devices for subprocess and we have multiple devices we pass them
             // all
             if (mMultiDevice && mContext.getDevices().size() > 1) {
-                for (String deviceName : mContext.getDeviceConfigNames()) {
-                    args.add("--{" + deviceName + "}serial");
-                    args.add(mContext.getDevice(deviceName).getSerialNumber());
+                for (ITestDevice device : mContext.getDevices()) {
+                    args.add("--serial");
+                    args.add(device.getSerialNumber());
                 }
             } else {
                 if (!mLocalShardingMode) {

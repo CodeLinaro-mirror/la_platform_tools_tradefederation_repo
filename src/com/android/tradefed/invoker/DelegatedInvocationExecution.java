@@ -158,27 +158,7 @@ public class DelegatedInvocationExecution extends InvocationExecution {
                 String.format("-DTF_JAR_DIR=%s", delegator.getTfRootDir().getAbsolutePath()));
         commandLine.add("com.android.tradefed.command.CommandRunner");
         // Add command line
-        String[] delegatedCmd = delegator.getCommandLine();
-        if (info.getContext().getDeviceConfigNames() != null
-                && info.getContext().getDeviceConfigNames().size() > 1) {
-            for (String deviceName : info.getContext().getDeviceConfigNames()) {
-                delegatedCmd =
-                        TradefedDelegator.clearCommandlineFromOneArg(
-                                delegatedCmd, "{" + deviceName + "}serial");
-            }
-            delegatedCmd = TradefedDelegator.clearCommandlineFromOneArg(delegatedCmd, "serial");
-            List<String> delegatedCmdList = new ArrayList<>(Arrays.asList(delegatedCmd));
-            for (String deviceName : info.getContext().getDeviceConfigNames()) {
-                ITestDevice device = info.getContext().getDevice(deviceName);
-                if (device != null) {
-                    delegatedCmdList.add("--{" + deviceName + "}serial");
-                    delegatedCmdList.add(device.getSerialNumber());
-                }
-            }
-            commandLine.addAll(delegatedCmdList);
-        } else {
-            commandLine.addAll(Arrays.asList(delegatedCmd));
-        }
+        commandLine.addAll(Arrays.asList(delegator.getCommandLine()));
 
         try (StreamProtoReceiver receiver = createReceiver(listener, info.getContext())) {
             mStdoutFile = FileUtil.createTempFile("stdout_delegate_", ".log", mTmpDelegatedDir);
@@ -253,7 +233,7 @@ public class DelegatedInvocationExecution extends InvocationExecution {
         FileUtil.deleteFile(mGlobalConfig);
     }
 
-    protected IRunUtil createRunUtil(int port, IConfiguration config, TradefedDelegator delegator)
+    private IRunUtil createRunUtil(int port, IConfiguration config, TradefedDelegator delegator)
             throws IOException {
         IRunUtil runUtil = new RunUtil();
         // Handle the global configs for the subprocess
@@ -282,7 +262,7 @@ public class DelegatedInvocationExecution extends InvocationExecution {
         return runUtil;
     }
 
-    protected StreamProtoReceiver createReceiver(
+    private StreamProtoReceiver createReceiver(
             ITestInvocationListener listener, IInvocationContext mainContext) throws IOException {
         StreamProtoReceiver receiver =
                 new StreamProtoReceiver(

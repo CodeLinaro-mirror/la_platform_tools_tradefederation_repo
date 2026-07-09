@@ -1433,6 +1433,7 @@ public class ResultReporterTest {
         WorkUnit workUnit = mReporter.mClient.getWorkUnit("work-unit-000");
         List<Property> properties = workUnit.getProperties();
         assertThat(properties).contains(newProperty("ants_upload_status", "ERRORED"));
+        assertThat(properties).contains(newProperty("ants_upload_error", "finalizeUploads failed"));
     }
 
     @Test
@@ -1470,6 +1471,8 @@ public class ResultReporterTest {
         WorkUnit workUnit = mReporter.mClient.getWorkUnit("work-unit-000");
         List<Property> properties = workUnit.getProperties();
         assertThat(properties).contains(newProperty("ants_upload_status_parent", "ERRORED"));
+        assertThat(properties)
+                .contains(newProperty("ants_upload_error_parent", "finalizeUploads failed"));
     }
 
     @Test
@@ -1507,6 +1510,34 @@ public class ResultReporterTest {
         WorkUnit workUnit = mReporter.mClient.getWorkUnit("work-unit-000");
         List<Property> properties = workUnit.getProperties();
         assertThat(properties).contains(newProperty("ants_upload_status_child", "ERRORED"));
+        assertThat(properties)
+                .contains(newProperty("ants_upload_error_child", "finalizeUploads failed"));
+    }
+
+    @Test
+    public void testWorkUnitStatusProperties_createWorkUnit_error() throws Exception {
+        mReporter.mClient =
+                new StubClient() {
+                    @Override
+                    public WorkUnit createWorkUnit(WorkUnit workUnit) throws IOException {
+                        if (getWorkUnits().size() > 0) {
+                            throw new IOException("createWorkUnit failed");
+                        }
+                        return super.createWorkUnit(workUnit);
+                    }
+                };
+
+        mSimulator
+                .setInvocationId(null)
+                .setWorkUnitId(null)
+                .ignoreExceptions()
+                .withTest("com.google.ExampleClass", "testExampleMethod")
+                .simulateInvocation(mReporter);
+
+        WorkUnit workUnit = mReporter.mClient.getWorkUnit("work-unit-000");
+        List<Property> properties = workUnit.getProperties();
+        assertThat(properties).contains(newProperty("ants_upload_status", "ERRORED"));
+        assertThat(properties).contains(newProperty("ants_upload_error", "createWorkUnit failed"));
     }
 
     private static class InvocationSimulator {

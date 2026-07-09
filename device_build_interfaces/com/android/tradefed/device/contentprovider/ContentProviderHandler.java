@@ -37,7 +37,9 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.UnsupportedEncodingException;
 import java.net.URLEncoder;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Set;
 import java.util.StringJoiner;
 import java.util.regex.Matcher;
@@ -161,32 +163,47 @@ public class ContentProviderHandler {
             FileUtil.deleteFile(mContentProviderApk);
             return false;
         }
-        // Enable appops legacy storage
-        CommandResult setResult =
-                mDevice.executeShellV2Command(
-                        String.format(
-                                "cmd appops set %s android:legacy_storage allow", PACKAGE_NAME));
-        if (!CommandStatus.SUCCESS.equals(setResult.getStatus())) {
-            CLog.e(
-                    "Failed to set legacy_storage. Stdout: %s\nstderr: %s",
-                    setResult.getStdout(), setResult.getStderr());
-            FileUtil.deleteFile(mContentProviderApk);
-            return false;
+        // Enable appops legacy storage for all users
+        List<Integer> userIds = new ArrayList<>();
+        try {
+            userIds.addAll(mDevice.listUsers());
+        } catch (DeviceNotAvailableException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            CLog.e("Failed to list users: %s", e.getMessage());
         }
-        // Check that it worked and set on the system
-        CommandResult appOpsResult =
-                mDevice.executeShellV2Command(String.format("cmd appops get %s", PACKAGE_NAME));
-        if (CommandStatus.SUCCESS.equals(appOpsResult.getStatus())
-                && appOpsResult.getStdout().contains(PROPERTY_RESULT)) {
-            mReportNotFound = false;
-            mReportNotReady = false;
-            return true;
+        if (!userIds.contains(getEffectiveUserId())) {
+            userIds.add(getEffectiveUserId());
         }
-        CLog.e(
-                "Failed to get legacy_storage. Stdout: %s\nstderr: %s",
-                appOpsResult.getStdout(), appOpsResult.getStderr());
-        FileUtil.deleteFile(mContentProviderApk);
-        return false;
+        for (int userId : userIds) {
+            CommandResult setResult =
+                    mDevice.executeShellV2Command(
+                            String.format(
+                                    "cmd appops set --user %d %s android:legacy_storage allow",
+                                    userId, PACKAGE_NAME));
+            if (!CommandStatus.SUCCESS.equals(setResult.getStatus())) {
+                CLog.e(
+                        "Failed to set legacy_storage for user %d. Stdout: %s\nstderr: %s",
+                        userId, setResult.getStdout(), setResult.getStderr());
+                FileUtil.deleteFile(mContentProviderApk);
+                return false;
+            }
+            // Check that it worked and set on the system
+            CommandResult appOpsResult =
+                    mDevice.executeShellV2Command(
+                            String.format("cmd appops get --user %d %s", userId, PACKAGE_NAME));
+            if (!CommandStatus.SUCCESS.equals(appOpsResult.getStatus())
+                    || !appOpsResult.getStdout().contains(PROPERTY_RESULT)) {
+                CLog.e(
+                        "Failed to get legacy_storage for user %d. Stdout: %s\nstderr: %s",
+                        userId, appOpsResult.getStdout(), appOpsResult.getStderr());
+                FileUtil.deleteFile(mContentProviderApk);
+                return false;
+            }
+        }
+        mReportNotFound = false;
+        mReportNotReady = false;
+        return true;
     }
 
     /** Clean the device from the content provider helper. */

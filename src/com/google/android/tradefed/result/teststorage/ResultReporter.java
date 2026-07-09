@@ -88,6 +88,7 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
+import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -354,6 +355,7 @@ public class ResultReporter
     private SkipReason mInvocationSkipReason;
 
     private boolean mDelegatedMode = false;
+    private volatile IOException mAntsWorkUnitUploadException;
 
     // Set to true if the result reporter created its own invocation
     // and will be updating it.
@@ -834,6 +836,7 @@ public class ResultReporter
                 uploadLogAssociations(new ArrayList<>(mLogAssociations.values()));
             } catch (IOException e) {
                 // Hold onto the error for later.
+                setAntsWorkUnitUploadException(e);
                 uploadException = e;
                 uploadExceptionShouldBeRethrown = true;
             }
@@ -940,6 +943,7 @@ public class ResultReporter
                 mWorkUnits.push(mClient.createWorkUnit(workUnit));
             } catch (IOException e) {
                 CLog.w("%s\n", workUnit);
+                setAntsWorkUnitUploadException(e);
                 throw new RuntimeException(e);
             }
         } finally {
@@ -1017,6 +1021,7 @@ public class ResultReporter
                                                 });
                             } catch (IOException e) {
                                 CLog.w("%s\n", update);
+                                setAntsWorkUnitUploadException(e);
                                 throw new RuntimeException(e);
                             }
                             if (mUploadLogAssociationWithWorkUnit) {
@@ -1119,6 +1124,7 @@ public class ResultReporter
                 mWorkUnits.push(mClient.createWorkUnit(workUnit));
             } catch (IOException e) {
                 CLog.w("%s\n", workUnit);
+                setAntsWorkUnitUploadException(e);
                 throw new RuntimeException(e);
             }
         } finally {
@@ -1237,6 +1243,7 @@ public class ResultReporter
                                                 });
                             } catch (IOException e) {
                                 CLog.w("%s\n", workUnit);
+                                setAntsWorkUnitUploadException(e);
                                 throw new RuntimeException(e);
                             }
                             if (mUploadLogAssociationWithWorkUnit) {
@@ -1803,6 +1810,7 @@ public class ResultReporter
                 mEmptyModuleWorkUnit = mClient.createWorkUnit(workUnit);
             } catch (IOException e) {
                 CLog.w("%s\n", workUnit);
+                setAntsWorkUnitUploadException(e);
                 throw new RuntimeException(e);
             }
         }
@@ -1829,6 +1837,7 @@ public class ResultReporter
         } catch (IOException e) {
             CLog.w("Failed to update work unit %s", workUnit);
             CLog.w(e);
+            setAntsWorkUnitUploadException(e);
         }
         mEmptyModuleWorkUnit = null;
     }
@@ -1898,6 +1907,12 @@ public class ResultReporter
         mWorkUnits.push(workUnit);
     }
 
+    private synchronized void setAntsWorkUnitUploadException(IOException e) {
+        if (e != null && mAntsWorkUnitUploadException == null) {
+            mAntsWorkUnitUploadException = e;
+        }
+    }
+
     /**
      * Returns a map with a property for monitoring the AnTS upload status. This can be used to
      * monitor the integrity of uploads. In future, this be directly included as part of the work
@@ -1908,7 +1923,7 @@ public class ResultReporter
         boolean isDelegatingParent = mDelegatedMode;
 
         String status = "SUCCEEDED";
-        if (uploadException != null) {
+        if (uploadException != null || mAntsWorkUnitUploadException != null) {
             status = "ERRORED";
         }
         String propertySuffix = "";
@@ -1922,6 +1937,25 @@ public class ResultReporter
         MultiMap<String, String> result = new MultiMap<>();
         result.put("ants_upload_status" + propertySuffix, status);
         result.put("ants_upload_version" + propertySuffix, mUseAnTSV4 ? "4" : "3");
+
+        // Report error message to the ants_upload_error property if there is an error.
+        String errorMessage = null;
+        if (uploadException != null) {
+            errorMessage = uploadException.getMessage();
+        }
+        if (mAntsWorkUnitUploadException != null && errorMessage == null) {
+            errorMessage = mAntsWorkUnitUploadException.getMessage();
+        }
+        if (errorMessage != null) {
+            // Truncate error message to 128 bytes. This is not a multi-byte character safe
+            // truncation for simplicity.
+            byte[] bytes = errorMessage.getBytes(StandardCharsets.UTF_8);
+            if (bytes.length > 128) {
+                errorMessage = new String(bytes, 0, 128, StandardCharsets.UTF_8);
+            }
+            result.put("ants_upload_error" + propertySuffix, errorMessage);
+        }
+
         return result;
     }
 
