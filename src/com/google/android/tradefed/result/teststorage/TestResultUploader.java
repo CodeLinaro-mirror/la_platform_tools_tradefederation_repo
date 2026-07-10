@@ -16,6 +16,7 @@
 
 package com.google.android.tradefed.result.teststorage;
 
+import com.android.tradefed.invoker.tracing.CloseableTraceScope;
 import com.android.tradefed.log.LogUtil.CLog;
 
 import com.google.api.client.util.Strings;
@@ -183,7 +184,7 @@ public final class TestResultUploader implements Runnable {
     /** Implements Runnable.run(). */
     @Override
     public void run() {
-        try {
+        try (CloseableTraceScope start = new CloseableTraceScope("ants:testResultUploaderRun")) {
             while (!mCanceled) {
                 synchronized (mLock) {
                     try {

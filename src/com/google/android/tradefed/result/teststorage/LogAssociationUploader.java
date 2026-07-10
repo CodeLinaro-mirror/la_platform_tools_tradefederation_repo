@@ -15,16 +15,18 @@
  */
 package com.google.android.tradefed.result.teststorage;
 
+import com.android.tradefed.invoker.tracing.CloseableTraceScope;
 import com.android.tradefed.log.LogUtil.CLog;
+
 import com.google.api.client.util.Strings;
 import com.google.internal.android.testresults.ants.shadow.api.gax.rpc.ApiException;
 import com.google.internal.android.testresults.ants.v4.BuildArtifactMetadata;
 import com.google.internal.android.testresults.ants.v4.TestArtifactServiceClient;
 import com.google.internal.android.testresults.ants.v4.TestArtifactUpdateRequest;
 
-import java.util.ArrayList;
 import java.io.IOException;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Queue;
 import java.util.concurrent.ExecutorService;
@@ -180,7 +182,8 @@ public final class LogAssociationUploader implements ILogAssociationUploader, Ru
         try {
             mUploadThread.join();
         } catch (InterruptedException e) {
-            throw new RuntimeException("Interrupted while waiting for log associations to finish uploading.", e);
+            throw new RuntimeException(
+                    "Interrupted while waiting for log associations to finish uploading.", e);
         } finally {
             mExecutorService.shutdown();
         }
@@ -207,7 +210,8 @@ public final class LogAssociationUploader implements ILogAssociationUploader, Ru
     /** Implements Runnable.run(). */
     @Override
     public void run() {
-        try {
+        try (CloseableTraceScope start =
+                new CloseableTraceScope("ants:logAssociationUploaderRun")) {
             while (!mCanceled) {
                 synchronized (mLock) {
                     try {
@@ -268,45 +272,56 @@ public final class LogAssociationUploader implements ILogAssociationUploader, Ru
 
         mConcurrentRequestsSemaphore.acquire();
         try {
-            return mExecutorService.submit(() -> {
-                try {
-                    BuildArtifactMetadata response = mTestArtifactServiceClient.update(request);
+            return mExecutorService.submit(
+                    () -> {
+                        try {
+                            BuildArtifactMetadata response =
+                                    mTestArtifactServiceClient.update(request);
 
-                    // Notify any listeners.
-                    // This must happen synchronously to ensure callers can rely on the
-                    // fact that when waitForUploadsSucceeded returns, all uploads have
-                    // been notified to the configured listener.
-                    if (listener != null) {
-                        var v3Response = ConverterV3V4.toBuildArtifactMetadataV3(response);
-                        listener.onUploadSucceeded(association, v3Response);
-                    }
-                } catch (Exception e) {
-                    IOException wrappedException;
-                    if (e instanceof ApiException) {
-                        ApiException apiException = (ApiException) e;
-                        wrappedException = new IOException(
-                                String.format(
-                                        "TestArtifactsService.Update request for invocation %s, resource %s failed, status code: %s, reason: %s",
-                                        request.getInvocationId(), request.getResourceId(), apiException.getStatusCode(), apiException.getReason()),
-                                apiException);
-                    } else {
-                        wrappedException = new IOException(
-                                String.format(
-                                        "Update of test artifact %s for invocation %s failed",
-                                        request.getResourceId(), request.getInvocationId()),
-                                e);
-                    }
-                    CLog.e(wrappedException);
-                    synchronized (mLock) {
-                        if (mUncaughtException == null) {
-                            mUncaughtException = wrappedException;
+                            // Notify any listeners.
+                            // This must happen synchronously to ensure callers can rely on the
+                            // fact that when waitForUploadsSucceeded returns, all uploads have
+                            // been notified to the configured listener.
+                            if (listener != null) {
+                                var v3Response = ConverterV3V4.toBuildArtifactMetadataV3(response);
+                                listener.onUploadSucceeded(association, v3Response);
+                            }
+                        } catch (Exception e) {
+                            IOException wrappedException;
+                            if (e instanceof ApiException) {
+                                ApiException apiException = (ApiException) e;
+                                wrappedException =
+                                        new IOException(
+                                                String.format(
+                                                        "TestArtifactsService.Update request for"
+                                                            + " invocation %s, resource %s failed,"
+                                                            + " status code: %s, reason: %s",
+                                                        request.getInvocationId(),
+                                                        request.getResourceId(),
+                                                        apiException.getStatusCode(),
+                                                        apiException.getReason()),
+                                                apiException);
+                            } else {
+                                wrappedException =
+                                        new IOException(
+                                                String.format(
+                                                        "Update of test artifact %s for invocation"
+                                                                + " %s failed",
+                                                        request.getResourceId(),
+                                                        request.getInvocationId()),
+                                                e);
+                            }
+                            CLog.e(wrappedException);
+                            synchronized (mLock) {
+                                if (mUncaughtException == null) {
+                                    mUncaughtException = wrappedException;
+                                }
+                            }
+                        } finally {
+                            mConcurrentRequestsSemaphore.release();
                         }
-                    }
-                } finally {
-                    mConcurrentRequestsSemaphore.release();
-                }
-                return null;
-            });
+                        return null;
+                    });
         } catch (Exception e) {
             mConcurrentRequestsSemaphore.release();
             throw e;
