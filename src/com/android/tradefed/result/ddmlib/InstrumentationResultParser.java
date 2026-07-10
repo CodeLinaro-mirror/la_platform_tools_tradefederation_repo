@@ -602,6 +602,8 @@ public class InstrumentationResultParser extends MultiLineReceiver
                                 INCOMPLETE_TEST_ERR_MSG_POSTFIX));
                 listener.testEnded(testId, getAndResetTestMetrics());
             }
+            mLastTestResult = new TestResult();
+            mCurrentTestResult = null;
         }
         for (ITestRunListener listener : mTestListeners) {
             if (!mTestStartReported) {

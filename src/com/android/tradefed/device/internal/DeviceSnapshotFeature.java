@@ -82,6 +82,17 @@ public class DeviceSnapshotFeature
             return responseBuilder.build();
         }
 
+        if (mConfig == null || mTestInformation == null) {
+            responseBuilder.setErrorInfo(
+                    ErrorInfo.newBuilder()
+                            .setErrorTrace(
+                                    String.format(
+                                            "No IConfiguration or TestInformation injected for"
+                                                    + " feature '%s'.",
+                                            DEVICE_SNAPSHOT_FEATURE_NAME)));
+            return responseBuilder.build();
+        }
+
         IDeviceConfiguration configHolder = mConfig.getDeviceConfigByName(deviceName);
         int index = 0;
         for (IDeviceConfiguration deviceConfig : mConfig.getDeviceConfig()) {

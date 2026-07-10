@@ -15,6 +15,8 @@
  */
 package com.android.tradefed.service;
 
+import com.android.tradefed.invoker.IInvocationContext;
+import com.android.tradefed.invoker.logger.CurrentInvocation;
 import com.android.tradefed.invoker.logger.InvocationMetricLogger;
 import com.android.tradefed.invoker.logger.InvocationMetricLogger.InvocationMetricKey;
 import com.android.tradefed.invoker.tracing.CloseableTraceScope;
@@ -27,11 +29,11 @@ import com.proto.tradefed.feature.FeatureResponse;
 import com.proto.tradefed.feature.TradefedInformationGrpc;
 import com.proto.tradefed.feature.TradefedInformationGrpc.TradefedInformationBlockingStub;
 
-import java.util.Map;
-
 import io.grpc.ManagedChannel;
 import io.grpc.ManagedChannelBuilder;
 import io.grpc.StatusRuntimeException;
+
+import java.util.Map;
 
 /** A grpc client to request feature execution from the server. */
 public class TradefedFeatureClient implements AutoCloseable {
@@ -82,11 +84,34 @@ public class TradefedFeatureClient implements AutoCloseable {
                     FeatureRequest.newBuilder().setName(featureName).putAllArgs(args);
             if (invocationReference != null) {
                 request.setReferenceId(invocationReference);
-            } else if (InvocationMetricLogger.getInvocationMetrics().containsKey(InvocationMetricKey.SERVER_REFERENCE.toString())) {
-                CLog.d("Using reference id from metrics.");
-                request.setReferenceId(InvocationMetricLogger.getInvocationMetrics().get(InvocationMetricKey.SERVER_REFERENCE.toString()));
             } else {
-                CLog.w("Reference id is null.");
+                String metricRef =
+                        InvocationMetricLogger.getInvocationMetrics()
+                                .get(InvocationMetricKey.SERVER_REFERENCE.toString());
+                if (metricRef != null) {
+                    CLog.d("Using reference id from metrics.");
+                    request.setReferenceId(metricRef);
+                } else {
+                    IInvocationContext context = CurrentInvocation.getInvocationContext();
+                    if (context == null) {
+                        context = CurrentInvocation.getModuleContext();
+                    }
+                    if (context != null && context.getConfigurationDescriptor() != null) {
+                        Map<String, String> metadata =
+                                context.getConfigurationDescriptor()
+                                        .getAllMetaData()
+                                        .getUniqueMap();
+                        String serverRef = metadata.get(TradefedFeatureServer.SERVER_REFERENCE);
+                        if (serverRef != null) {
+                            CLog.d("Using reference id from invocation context.");
+                            request.setReferenceId(serverRef);
+                        } else {
+                            CLog.w("Reference id is null.");
+                        }
+                    } else {
+                        CLog.w("Reference id is null.");
+                    }
+                }
             }
             CLog.d("%s", request);
             response = mBlockingStub.triggerFeature(request.build());
