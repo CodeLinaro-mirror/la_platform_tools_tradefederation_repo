@@ -351,7 +351,6 @@ public class InvocationMetricLogger {
         AB_LOG_SAVER_UPLOAD_TIME("ab_log_saver_upload_time", true),
         // Ants metrics
         ANTS_INVOCATION_START_TIME("ants_invocation_start_time", true),
-        ANTS_INVOCATION_END_TIME("ants_invocation_end_time", true),
         ANTS_MODULE_START_TIME("ants_module_start_time", true),
         ANTS_MODULE_END_TIME("ants_module_end_time", true),
         ANTS_RUN_START_TIME("ants_run_start_time", true),
