@@ -23,7 +23,9 @@ import com.android.tradefed.util.zip.CentralDirectoryInfo;
 import com.android.tradefed.util.zip.EndCentralDirectoryInfo;
 import com.android.tradefed.util.zip.LocalFileHeader;
 
+import org.apache.commons.compress.archivers.zip.UnixStat;
 import org.apache.commons.compress.archivers.zip.ZipArchiveEntry;
+import org.apache.commons.compress.archivers.zip.ZipArchiveOutputStream;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
@@ -35,10 +37,13 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Enumeration;
 import java.util.HashSet;
 import java.util.LinkedList;
@@ -352,20 +357,7 @@ public class ZipUtil {
      * @throws IOException if failed to create zip file
      */
     public static void createZip(File dir, File zipFile) throws IOException {
-        ZipOutputStream out = null;
-        try {
-            FileOutputStream fileStream = new FileOutputStream(zipFile);
-            out = new ZipOutputStream(new BufferedOutputStream(fileStream));
-            addToZip(out, dir, new LinkedList<String>());
-        } catch (IOException e) {
-            zipFile.delete();
-            throw e;
-        } catch (RuntimeException e) {
-            zipFile.delete();
-            throw e;
-        } finally {
-            StreamUtil.close(out);
-        }
+        createZip(Collections.singletonList(dir), zipFile, false);
     }
 
     /**
@@ -401,19 +393,91 @@ public class ZipUtil {
      * @throws IOException if failed to create zip file
      */
     public static void createZip(List<File> files, File zipFile) throws IOException {
-        ZipOutputStream out = null;
-        try {
-            FileOutputStream fileStream = new FileOutputStream(zipFile);
-            out = new ZipOutputStream(new BufferedOutputStream(fileStream));
+        createZip(files, zipFile, false);
+    }
+
+    public static File createZip(List<File> files, boolean preserveSymlinks) throws IOException {
+        return createZip(files, DEFAULT_FILENAME, preserveSymlinks);
+    }
+
+    public static File createZip(List<File> files, String name, boolean preserveSymlinks)
+            throws IOException {
+        File zipFile = FileUtil.createTempFile(name, ZIP_EXTENSION);
+        createZip(files, zipFile, preserveSymlinks);
+        return zipFile;
+    }
+
+    /**
+     * Utility method to create a zip file containing the given files, optionally preserving symlinks.
+     *
+     * @param files list of files to zip
+     * @param zipFile the zip file to create - it should not already exist
+     * @param preserveSymlinks whether to preserve symbolic links
+     * @throws IOException if failed to create zip file
+     */
+    public static void createZip(List<File> files, File zipFile, boolean preserveSymlinks)
+            throws IOException {
+        try (FileOutputStream fileStream = new FileOutputStream(zipFile);
+                ZipArchiveOutputStream out =
+                        new ZipArchiveOutputStream(new BufferedOutputStream(fileStream))) {
             for (File file : files) {
-                addToZip(out, file, new LinkedList<String>());
+                addToZip(out, file, new LinkedList<String>(), preserveSymlinks);
             }
-        } catch (IOException|RuntimeException e) {
+        } catch (IOException | RuntimeException e) {
             zipFile.delete();
             throw e;
-        } finally {
-            StreamUtil.close(out);
         }
+    }
+
+    private static void addToZip(
+            ZipArchiveOutputStream out,
+            File file,
+            List<String> relativePathSegs,
+            boolean preserveSymlinks)
+            throws IOException {
+        relativePathSegs.add(file.getName());
+        if (file.isDirectory() && (!preserveSymlinks || !Files.isSymbolicLink(file.toPath()))) {
+            relativePathSegs.add("/");
+        }
+        String entryName = buildPath(relativePathSegs);
+
+        Path filePath = file.toPath();
+        if (preserveSymlinks && Files.isSymbolicLink(filePath)) {
+            ZipArchiveEntry zipEntry = new ZipArchiveEntry(entryName);
+            zipEntry.setUnixMode(UnixStat.LINK_FLAG | 0777);
+            Path target = Files.readSymbolicLink(filePath);
+            byte[] targetBytes =
+                    target.toString().replace('\\', '/').getBytes(StandardCharsets.UTF_8);
+            zipEntry.setSize(targetBytes.length);
+            out.putArchiveEntry(zipEntry);
+            out.write(targetBytes);
+            out.closeArchiveEntry();
+        } else if (file.isDirectory()) {
+            ZipArchiveEntry zipEntry = new ZipArchiveEntry(entryName);
+            out.putArchiveEntry(zipEntry);
+            out.closeArchiveEntry();
+
+            File[] subFiles = file.listFiles();
+            if (subFiles == null) {
+                throw new IOException(
+                        String.format("Could not read directory %s", file.getAbsolutePath()));
+            }
+            for (File subFile : subFiles) {
+                addToZip(out, subFile, relativePathSegs, preserveSymlinks);
+            }
+            if (relativePathSegs.size() > 0
+                    && "/".equals(relativePathSegs.get(relativePathSegs.size() - 1))) {
+                relativePathSegs.remove(relativePathSegs.size() - 1);
+            }
+        } else {
+            ZipArchiveEntry zipEntry = new ZipArchiveEntry(file, entryName);
+            out.putArchiveEntry(zipEntry);
+            if (file.isFile()) {
+                writeToStream(file, out);
+            }
+            out.closeArchiveEntry();
+        }
+        relativePathSegs.remove(relativePathSegs.size() - 1);
     }
 
     /**

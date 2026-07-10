@@ -45,11 +45,11 @@ import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.MultiMap;
 import com.android.tradefed.util.SearchArtifactUtil;
 import com.android.tradefed.util.ZipUtil;
-
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
@@ -554,7 +554,7 @@ public class PushFilePreparer extends BaseTargetPreparer
             copyDirectoryWithFilter(src, tempDir, filter);
             File[] copiedFiles = tempDir.listFiles();
             if (copiedFiles != null && copiedFiles.length > 0) {
-                localZipFile = ZipUtil.createZip(Arrays.asList(copiedFiles));
+                localZipFile = ZipUtil.createZip(Arrays.asList(copiedFiles), true);
                 String remoteZipPath =
                         Path.of(remotePath).resolve(localZipFile.getName()).toString();
                 if (!device.pushFile(localZipFile, remoteZipPath)) {
@@ -672,7 +672,7 @@ public class PushFilePreparer extends BaseTargetPreparer
                             throws IOException {
                         Path relative = sourcePath.relativize(file);
                         Path dest = targetPath.resolve(relative);
-                        Files.copy(file, dest, StandardCopyOption.REPLACE_EXISTING);
+                        Files.copy(file, dest, StandardCopyOption.REPLACE_EXISTING, LinkOption.NOFOLLOW_LINKS);
                         return FileVisitResult.CONTINUE;
                     }
                 });
