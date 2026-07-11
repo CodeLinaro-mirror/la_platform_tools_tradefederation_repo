@@ -486,16 +486,22 @@ public class AndroidBuildArtifactHelper implements AutoCloseable {
                 } catch (ApiException e) {
                     if (attempts < maxRetryAttempts && isV4Retryable(e)) {
                         CLog.w(
-                                "Retrying V4 artifact list on error: %s. Attempt: %d",
+                                "Retrying artifact list on error: %s. Attempt: %d",
                                 e.getMessage(), attempts + 1);
                         escalatingSleep(attempts);
                         continue;
                     }
-                    throw new BuildRetrievalError(
-                            "Failed to list V4 artifacts", e, mapApiException(e));
+                    String msg =
+                            String.format(
+                                    "Failed to list build artifacts (buildId=%s, target=%s)",
+                                    buildId, target);
+                    throw new BuildRetrievalError(msg, e, mapApiException(e));
                 } catch (Exception e) {
-                    throw new BuildRetrievalError(
-                            "Failed to list V4 artifacts", e, mapException(e));
+                    String msg =
+                            String.format(
+                                    "Failed to list build artifacts (buildId=%s, target=%s)",
+                                    buildId, target);
+                    throw new BuildRetrievalError(msg, e, mapException(e));
                 } finally {
                     InvocationMetricLogger.addInvocationPairMetrics(
                             InvocationMetricKey.AB_LIST_API_TIME_PAIR,
@@ -564,10 +570,10 @@ public class AndroidBuildArtifactHelper implements AutoCloseable {
 
     protected Build getLatestBuild(String branch, String buildFlavor, String os)
             throws BuildRetrievalError {
+        String target = getBuildFlavor(buildFlavor, os);
         if (mV4BuildClient != null) {
             for (int attempts = 0; ; attempts++) {
                 try {
-                    String target = getBuildFlavor(buildFlavor, os);
                     ListBuildsRequest request =
                             ListBuildsRequest.newBuilder()
                                     .addBranches(branch)
@@ -597,22 +603,27 @@ public class AndroidBuildArtifactHelper implements AutoCloseable {
                         InvocationMetricLogger.addInvocationMetrics(
                                 InvocationMetricKey.METADATA_RETRY_COUNT, 1);
                         CLog.w(
-                                "Retrying V4 build list on error: %s. Attempt: %d",
+                                "Retrying latest build query on error: %s. Attempt: %d",
                                 e.getMessage(), attempts + 1);
                         escalatingSleep(attempts);
                         continue;
                     }
-                    throw new BuildRetrievalError(
-                            "Failed to query V4 build service", e, mapApiException(e));
+                    String msg =
+                            String.format(
+                                    "Failed to query latest build (branch=%s, target=%s)",
+                                    branch, target);
+                    throw new BuildRetrievalError(msg, e, mapApiException(e));
                 } catch (Exception e) {
-                    throw new BuildRetrievalError(
-                            "Failed to query V4 build service", e, mapException(e));
+                    String msg =
+                            String.format(
+                                    "Failed to query latest build (branch=%s, target=%s)",
+                                    branch, target);
+                    throw new BuildRetrievalError(msg, e, mapException(e));
                 }
             }
         }
         for (int attempts = 0; ; attempts++) {
             try {
-                String target = getBuildFlavor(buildFlavor, os);
                 Androidbuildinternal.Build.List listOp =
                         mClient.build()
                                 .list()
@@ -673,6 +684,7 @@ public class AndroidBuildArtifactHelper implements AutoCloseable {
 
     protected Build getBuild(String branch, String buildId, String buildFlavor, String os)
             throws BuildRetrievalError {
+        String target = getBuildFlavor(buildFlavor, os);
         if (mV4BuildClient != null) {
             long start = System.currentTimeMillis();
             try {
@@ -681,7 +693,7 @@ public class AndroidBuildArtifactHelper implements AutoCloseable {
                         GetBuildRequest request =
                                 GetBuildRequest.newBuilder()
                                         .setBuildId(buildId)
-                                        .setTarget(getBuildFlavor(buildFlavor, os))
+                                        .setTarget(target)
                                         .build();
                         GetBuildResponse response = mV4BuildClient.get(request);
                         return mapV4BuildToV3(response.getBuild());
@@ -690,19 +702,27 @@ public class AndroidBuildArtifactHelper implements AutoCloseable {
                             InvocationMetricLogger.addInvocationMetrics(
                                     InvocationMetricKey.METADATA_RETRY_COUNT, 1);
                             CLog.w(
-                                    "Retrying V4 build get on error: %s. Attempt: %d",
+                                    "Retrying build get on error: %s. Attempt: %d",
                                     e.getMessage(), attempts + 1);
                             escalatingSleep(attempts);
                             continue;
                         }
+                        String msg =
+                                String.format(
+                                        "Failed to get build metadata (buildId=%s, target=%s)",
+                                        buildId, target);
                         throw new BuildRetrievalError(
-                                "Failed to get V4 build",
+                                msg,
                                 e,
                                 mapApiException(e),
                                 createErrorBuild(branch, buildId, buildFlavor));
                     } catch (Exception e) {
+                        String msg =
+                                String.format(
+                                        "Failed to get build metadata (buildId=%s, target=%s)",
+                                        buildId, target);
                         throw new BuildRetrievalError(
-                                "Failed to get V4 build",
+                                msg,
                                 e,
                                 mapException(e),
                                 createErrorBuild(branch, buildId, buildFlavor));
@@ -720,7 +740,7 @@ public class AndroidBuildArtifactHelper implements AutoCloseable {
             for (int attempts = 0; attempts < 3; attempts++) {
                 HttpHeaders requestHeaders = null;
                 try (CloseableTraceScope ignored = new CloseableTraceScope("build.get()")) {
-                    Get getOp = mClient.build().get(buildId, getBuildFlavor(buildFlavor, os));
+                    Get getOp = mClient.build().get(buildId, target);
                     requestHeaders = getOp.getRequestHeaders();
                     return getOp.execute();
                 } catch (IOException ioe) {
