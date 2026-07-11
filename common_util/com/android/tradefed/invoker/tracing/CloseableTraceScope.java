@@ -23,6 +23,8 @@ import com.google.common.base.Optional;
 
 import perfetto.protos.PerfettoTrace.TrackEvent;
 
+import java.util.Map;
+
 import javax.annotation.Nullable;
 
 /** A scoped class that allows to report tracing section via try-with-resources */
@@ -59,7 +61,20 @@ public class CloseableTraceScope implements AutoCloseable {
         this(DEFAULT_CATEGORY, Thread.currentThread().getName());
     }
 
+    public CloseableTraceScope(String name, Map<String, String> args) {
+        this(DEFAULT_CATEGORY, name, args);
+    }
+
+    public CloseableTraceScope(String category, String name, Map<String, String> args) {
+        this(TracingLogger.getActiveTrace(), category, name, args);
+    }
+
     private CloseableTraceScope(ActiveTrace trace, String category, String name) {
+        this(trace, category, name, null);
+    }
+
+    private CloseableTraceScope(
+            ActiveTrace trace, String category, String name, Map<String, String> args) {
         this.category = category;
         this.name = name;
         this.startTime = System.currentTimeMillis();
@@ -70,7 +85,7 @@ public class CloseableTraceScope implements AutoCloseable {
         int threadId = (int) Thread.currentThread().getId();
         String threadName = Thread.currentThread().getName();
         this.trace.reportTraceEvent(
-                category, name, threadId, threadName, TrackEvent.Type.TYPE_SLICE_BEGIN);
+                category, name, threadId, threadName, TrackEvent.Type.TYPE_SLICE_BEGIN, args);
     }
 
     @Override
