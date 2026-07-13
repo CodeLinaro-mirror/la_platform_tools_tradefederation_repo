@@ -7025,22 +7025,26 @@ public class NativeDevice
     }
 
     private Integer internalGetBattery(long freshnessTime) throws DeviceNotAvailableException {
+        long now = System.currentTimeMillis();
         synchronized (mBatteryCacheLock) {
-            long now = System.currentTimeMillis();
             if (mBatteryLevel != null && (now - mBatteryFetchTimestamp) < freshnessTime) {
                 return mBatteryLevel;
             }
+        }
+
+        String cmd = "dumpsys battery";
+        CommandResult result;
+        try {
+            result =
+                    executeShellV2CommandNoRecovery(
+                            cmd, BATTERY_FETCH_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException | IOException e) {
+            throw new DeviceNotAvailableException(
+                    "Timeout or IOException getting battery level", e, getSerialNumber());
+        }
+
+        synchronized (mBatteryCacheLock) {
             mBatteryLevel = null;
-            String cmd = "dumpsys battery";
-            CommandResult result =
-                    executeShellV2Command(
-                            cmd,
-                            null,
-                            null,
-                            null,
-                            BATTERY_FETCH_TIMEOUT_MS,
-                            TimeUnit.MILLISECONDS,
-                            0);
             if (CommandStatus.SUCCESS.equals(result.getStatus())) {
                 final Pattern batteryLevelPattern =
                         Pattern.compile("^\\s*level:\\s*(\\d+)", Pattern.MULTILINE);
@@ -7049,7 +7053,7 @@ public class NativeDevice
                     mBatteryLevel = Integer.parseInt(matcher.group(1));
                 }
             }
-            mBatteryFetchTimestamp = now;
+            mBatteryFetchTimestamp = System.currentTimeMillis();
             if (mBatteryLevel == null) {
                 throw new DeviceNotAvailableException(
                         String.format("Failed to get battery level: %s", result.getStderr()),
