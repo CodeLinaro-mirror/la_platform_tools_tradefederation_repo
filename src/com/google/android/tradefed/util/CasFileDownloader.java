@@ -57,6 +57,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Iterator;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -400,8 +401,14 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
     public File downloadFile(String remoteFilePath) throws BuildRetrievalError {
         boolean isCasTimeout = false;
         if (mUseCasDownloader.get()) {
-            try (CloseableTraceScope ignored = new CloseableTraceScope("cas " + remoteFilePath)) {
-                return downloadFromCas(remoteFilePath);
+            try (CloseableTraceScope trace =
+                    new CloseableTraceScope(
+                            "cas_download",
+                            Collections.singletonMap("remote_path", remoteFilePath))) {
+                File destFile = downloadFromCas(remoteFilePath);
+                long size = getFileSize(destFile);
+                trace.addArg("reconstructed_file_size", String.valueOf(size));
+                return destFile;
             } catch (CasDownloadException e) {
                 isCasTimeout = handleCasDownloadFailure(remoteFilePath, e, "from CAS");
             } catch (CasDigestConfigurationException e) {
@@ -442,14 +449,18 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
     public void downloadFile(String relativeRemotePath, File destFile) throws BuildRetrievalError {
         boolean isCasTimeout = false;
         if (mUseCasDownloader.get()) {
-            try (CloseableTraceScope ignored =
-                    new CloseableTraceScope("cas " + relativeRemotePath)) {
+            try (CloseableTraceScope trace =
+                    new CloseableTraceScope(
+                            "cas_download",
+                            Collections.singletonMap("remote_path", relativeRemotePath))) {
                 downloadFromCas(
                         relativeRemotePath,
                         destFile.toPath(),
                         ImmutableList.of(),
                         ImmutableList.of(),
                         true);
+                long size = getFileSize(destFile);
+                trace.addArg("reconstructed_file_size", String.valueOf(size));
                 return;
             } catch (CasDownloadException e) {
                 isCasTimeout = handleCasDownloadFailure(relativeRemotePath, e, "from CAS");
@@ -511,9 +522,14 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
         boolean hasFilters = includeFilters.size() + excludeFilters.size() > 0;
         boolean isCasTimeout = false;
         if (mUseCasDownloader.get() && canUseCasDownloader(remoteFilePath, hasFilters)) {
-            try (CloseableTraceScope ignored = new CloseableTraceScope("cas " + remoteFilePath)) {
+            try (CloseableTraceScope trace =
+                    new CloseableTraceScope(
+                            "cas_download",
+                            Collections.singletonMap("remote_path", remoteFilePath))) {
                 downloadFromCas(
                         remoteFilePath, destDir.toPath(), includeFilters, excludeFilters, false);
+                long actualSize = getFileSize(destDir);
+                trace.addArg("reconstructed_file_size", String.valueOf(actualSize));
                 return;
             } catch (CasDownloadException e) {
                 isCasTimeout =
@@ -1294,5 +1310,16 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
             }
         }
         return options;
+    }
+
+    private static long getFileSize(File file) {
+        if (file == null || !file.exists()) {
+            return 0L;
+        }
+        if (file.isDirectory()) {
+            Long size = FileUtil.sizeOfDirectory(file);
+            return (size != null) ? size : 0L;
+        }
+        return file.length();
     }
 }
