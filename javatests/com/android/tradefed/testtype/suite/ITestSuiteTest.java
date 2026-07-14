@@ -2080,7 +2080,11 @@ public class ITestSuiteTest {
     public void testReportNotExecuted() {
         mTestSuite.reportNotExecuted(mMockListener, "Injected message");
 
-        verify(mMockListener, times(1)).testModuleStarted(Mockito.any());
+        ArgumentCaptor<IInvocationContext> captureModuleContext =
+                ArgumentCaptor.forClass(IInvocationContext.class);
+        verify(mMockListener, times(1)).testModuleStarted(captureModuleContext.capture());
+        IInvocationContext moduleContext = captureModuleContext.getValue();
+        assertTrue(moduleContext.getAttributes().containsKey(ITestSuite.MODULE_START_TIME));
         verify(mMockListener)
                 .testRunStarted(
                         Mockito.eq(TEST_CONFIG_NAME),

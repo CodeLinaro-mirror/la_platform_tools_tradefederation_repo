@@ -1636,9 +1636,18 @@ public class LaunchControlProvider
                             return new SimpleEntry<>(download, f);
                         } catch (BuildRetrievalError e) {
                             if (!download.mMandatory) {
-                                CLog.w(
-                                        "Ignoring %s missing download. Non-mandatory file.",
-                                        download.mDownloadPath);
+                                if (InfraErrorIdentifier.ARTIFACT_NOT_FOUND.equals(
+                                        e.getErrorId())) {
+                                    CLog.w(
+                                            "Ignoring %s missing download. Non-mandatory file.",
+                                            download.mDownloadPath);
+                                } else {
+                                    CLog.w(
+                                            "Failed to retrieve non-mandatory file %s: %s."
+                                                    + " Ignoring.",
+                                            download.mDownloadPath, e.getMessage());
+                                    CLog.w(e);
+                                }
                                 return new SimpleEntry<>(download, null);
                             }
                             CLog.e(e);

@@ -23,6 +23,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.android.tradefed.util.GCSFileUploader;
 import com.android.tradefed.util.net.IHttpHelper;
 
 import com.google.api.client.http.AbstractInputStreamContent;
@@ -47,6 +48,7 @@ import org.junit.runners.JUnit4;
 
 import java.io.ByteArrayOutputStream;
 import java.net.HttpURLConnection;
+import java.net.URI;
 import java.net.URL;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
@@ -80,13 +82,28 @@ public final class ClientV4Test {
         mFakeStub = new FakeTestArtifactServiceStub();
         injectStub(mMockTestArtifactService, TestArtifactServiceClient.class, mFakeStub);
 
-        mClient = new ClientV4(
-                mMockInvocationService,
-                mMockWorkUnitService,
-                mMockTestResultService,
-                mMockTestArtifactService,
-                mock(GoogleCredentials.class),
-                mMockHttpHelper);
+        mClient =
+                new ClientV4(
+                        mMockInvocationService,
+                        mMockWorkUnitService,
+                        mMockTestResultService,
+                        mMockTestArtifactService,
+                        mock(GoogleCredentials.class),
+                        mMockHttpHelper) {
+                    @Override
+                    GCSFileUploader createGCSFileUploader() {
+                        return new GCSFileUploader() {
+                            @Override
+                            protected HttpURLConnection createConnection(String urlStr)
+                                    throws java.io.IOException {
+                                HttpURLConnection conn =
+                                        mMockHttpHelper.createConnection(
+                                                URI.create(urlStr).toURL(), "PUT", "");
+                                return conn;
+                            }
+                        };
+                    }
+                };
     }
 
     private void injectStub(Object client, Class<?> clientClass, Object stub) throws Exception {

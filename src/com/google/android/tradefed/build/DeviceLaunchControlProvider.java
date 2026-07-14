@@ -15,7 +15,6 @@
  */
 package com.google.android.tradefed.build;
 
-import com.google.common.annotations.VisibleForTesting;
 import com.android.tradefed.build.BuildInfoKey.BuildInfoFileKey;
 import com.android.tradefed.build.BuildRetrievalError;
 import com.android.tradefed.build.DeviceBuildInfo;
@@ -58,6 +57,7 @@ import com.android.tradefed.util.ZipUtil;
 import com.google.android.tradefed.build.RemoteBuildInfo.BuildAttributeKey;
 import com.google.android.tradefed.build.content.ContentBasedHelper;
 import com.google.android.tradefed.build.content.ContentMappings;
+import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Strings;
 
 import java.io.File;
@@ -421,8 +421,14 @@ public class DeviceLaunchControlProvider extends LaunchControlProvider
                 try {
                     localBuild.setMkbootimgFile(downloader.downloadFile(mkbootimgPath), buildId);
                 } catch (BuildRetrievalError e) {
-                    // Do nothing
-                    CLog.i("mkbootimg not found on build server. Ignoring.");
+                    if (InfraErrorIdentifier.ARTIFACT_NOT_FOUND.equals(e.getErrorId())) {
+                        CLog.i("mkbootimg not found on build server. Ignoring.");
+                    } else {
+                        CLog.w(
+                                "Failed to retrieve mkbootimg from build server: %s. Ignoring.",
+                                e.getMessage());
+                        CLog.w(e);
+                    }
                 }
             }
 
@@ -433,8 +439,14 @@ public class DeviceLaunchControlProvider extends LaunchControlProvider
                 try {
                     localBuild.setFile("ramdisk", downloader.downloadFile(ramdiskPath), buildId);
                 } catch (BuildRetrievalError e) {
-                    // Do nothing
-                    CLog.i("ramdisk.img not found on build server. Ignoring.");
+                    if (InfraErrorIdentifier.ARTIFACT_NOT_FOUND.equals(e.getErrorId())) {
+                        CLog.i("ramdisk.img not found on build server. Ignoring.");
+                    } else {
+                        CLog.w(
+                                "Failed to retrieve ramdisk.img from build server: %s. Ignoring.",
+                                e.getMessage());
+                        CLog.w(e);
+                    }
                 }
             }
 
@@ -523,7 +535,15 @@ public class DeviceLaunchControlProvider extends LaunchControlProvider
                         if (file.mMandatory) {
                             throw e;
                         }
-                        CLog.w("%s not found on build server. Ignoring.", file.mDownloadPath);
+                        if (InfraErrorIdentifier.ARTIFACT_NOT_FOUND.equals(e.getErrorId())) {
+                            CLog.w("%s not found on build server. Ignoring.", file.mDownloadPath);
+                        } else {
+                            CLog.w(
+                                    "Failed to retrieve non-mandatory file %s from build server:"
+                                            + " %s. Ignoring.",
+                                    file.mDownloadPath, e.getMessage());
+                            CLog.w(e);
+                        }
                     }
                 }
             } else {

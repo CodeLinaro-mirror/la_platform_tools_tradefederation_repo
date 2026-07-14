@@ -90,6 +90,7 @@ import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
+import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -778,7 +779,7 @@ public class ResultReporter
             return;
         }
         mInvocationEnded = true;
-        long invocationEnd = System.currentTimeMillis();
+        long invocationEndedStarted = System.currentTimeMillis();
         try (CloseableTraceScope end = new CloseableTraceScope("ants:invocationEnded")) {
             if (mEnableSponge && mSpongeInvocationId != null) {
                 CLog.i(
@@ -867,7 +868,9 @@ public class ResultReporter
                     throw uploadException;
                 }
                 CLog.i("Finalizing TF work unit");
-                finalizeTfWorkUnit(uploadException);
+                Duration uploadDuration =
+                        Duration.ofMillis(System.currentTimeMillis() - invocationEndedStarted);
+                finalizeTfWorkUnit(uploadException, uploadDuration);
                 updateInvocation();
                 CLog.logAndDisplay(
                         LogLevel.INFO,
@@ -880,10 +883,6 @@ public class ResultReporter
                 throw new RuntimeException(e);
             }
             CLog.d("Done with AnTs ResultReporter");
-        } finally {
-            InvocationMetricLogger.addInvocationMetrics(
-                    InvocationMetricKey.ANTS_INVOCATION_END_TIME,
-                    System.currentTimeMillis() - invocationEnd);
         }
     }
 
@@ -1842,11 +1841,12 @@ public class ResultReporter
         mEmptyModuleWorkUnit = null;
     }
 
-    private void finalizeTfWorkUnit(IOException uploadException) {
+    private void finalizeTfWorkUnit(IOException uploadException, Duration uploadDuration) {
         WorkUnit workUnit = mWorkUnits.pop();
 
         MultiMap<String, String> configurationProperties = createConfigurationMap(mContext);
-        MultiMap<String, String> statusProperties = createStatusProperties(uploadException);
+        MultiMap<String, String> statusProperties =
+                createStatusProperties(uploadException, uploadDuration);
 
         try {
             ObjectUpdater.create(mClient)
@@ -1918,7 +1918,8 @@ public class ResultReporter
      * monitor the integrity of uploads. In future, this be directly included as part of the work
      * unit status.
      */
-    private MultiMap<String, String> createStatusProperties(IOException uploadException) {
+    private MultiMap<String, String> createStatusProperties(
+            IOException uploadException, Duration uploadDuration) {
         boolean isDelegatedChild = isDelegatedChild();
         boolean isDelegatingParent = mDelegatedMode;
 
@@ -1937,6 +1938,13 @@ public class ResultReporter
         MultiMap<String, String> result = new MultiMap<>();
         result.put("ants_upload_status" + propertySuffix, status);
         result.put("ants_upload_version" + propertySuffix, mUseAnTSV4 ? "4" : "3");
+
+        // The time that it took AnTS uploads to finalize after the invocation
+        // ended. We do not count time spent uploading results in the background
+        // while tests were running in this metric.
+        result.put(
+                "ants_upload_duration_msec" + propertySuffix,
+                Long.toString(uploadDuration.toMillis()));
 
         // Report error message to the ants_upload_error property if there is an error.
         String errorMessage = null;

@@ -15,6 +15,7 @@
  */
 
 package com.android.tradefed.utils.wifi;
+
 import android.app.Activity;
 import android.app.Instrumentation;
 import android.content.Context;
@@ -26,6 +27,12 @@ import android.text.TextUtils;
 import android.util.Log;
 
 import com.android.tradefed.utils.wifi.WifiConnector.WifiException;
+
+import java.net.Inet6Address;
+import java.net.InetAddress;
+import java.net.NetworkInterface;
+import java.net.SocketException;
+import java.util.Collections;
 
 /**
  * An instrumentation class to manipulate Wi-Fi services on device.
@@ -85,8 +92,8 @@ public class WifiUtil extends Instrumentation {
     }
 
     /**
-     * Returns the string value of an argument for the specified name, or throws
-     * {@link MissingArgException} if the argument is not found or empty.
+     * Returns the string value of an argument for the specified name, or throws {@link
+     * MissingArgException} if the argument is not found or empty.
      *
      * @param arg the name of an argument
      * @return the value of an argument
@@ -119,8 +126,8 @@ public class WifiUtil extends Instrumentation {
     }
 
     /**
-     * Returns the integer value of an argument for the specified name, or throws
-     * {@link MissingArgException} if the argument is not found or cannot be parsed to an integer.
+     * Returns the integer value of an argument for the specified name, or throws {@link
+     * MissingArgException} if the argument is not found or cannot be parsed to an integer.
      *
      * @param arg the name of an argument
      * @return the value of an argument
@@ -132,8 +139,7 @@ public class WifiUtil extends Instrumentation {
         try {
             intVal = Integer.parseInt(val);
         } catch (NumberFormatException e) {
-            final String msg = String.format("Couldn't parse arg '%s': %s", arg,
-                    e.getMessage());
+            final String msg = String.format("Couldn't parse arg '%s': %s", arg, e.getMessage());
             throw new MissingArgException(msg);
         }
 
@@ -172,7 +178,8 @@ public class WifiUtil extends Instrumentation {
         try {
             final String method = expectString("method");
 
-            WifiManager wifiManager = (WifiManager) getContext().getSystemService(Context.WIFI_SERVICE);
+            WifiManager wifiManager =
+                    (WifiManager) getContext().getSystemService(Context.WIFI_SERVICE);
             if (wifiManager == null) {
                 fail("Couldn't get WifiManager reference; goodbye!");
                 return;
@@ -182,7 +189,7 @@ public class WifiUtil extends Instrumentation {
             // As a pattern, method implementations below should gather arguments _first_, and then
             // use those arguments so that the system is not left in an inconsistent state if an
             // argument is missing in the middle of an implementation.
-            if ("addOpenNetwork".equals(method)) {
+            if (method.equals("addOpenNetwork")) {
                 final String ssid = expectString("ssid");
                 final boolean scanSsid = getBoolean("scan_ssid", false);
                 final boolean disableMacRandomization =
@@ -191,8 +198,7 @@ public class WifiUtil extends Instrumentation {
                 result.putInt(
                         "result",
                         connector.addNetwork(ssid, null, scanSsid, disableMacRandomization));
-
-            } else if ("addWpaPskNetwork".equals(method)) {
+            } else if (method.equals("addWpaPskNetwork")) {
                 final String ssid = expectString("ssid");
                 final boolean scanSsid = getBoolean("scan_ssid", false);
                 final String psk = expectString("psk");
@@ -203,68 +209,63 @@ public class WifiUtil extends Instrumentation {
                         "result",
                         connector.addNetwork(ssid, psk, scanSsid, disableMacRandomization));
 
-            } else if ("associateNetwork".equals(method)) {
+            } else if (method.equals("associateNetwork")) {
                 final int id = expectInteger("id");
 
-                result.putBoolean("result",
-                        wifiManager.enableNetwork(id, true /* disable other networks */));
+                result.putBoolean(
+                        "result", wifiManager.enableNetwork(id, true /* disable other networks */));
 
-            } else if ("disconnect".equals(method)) {
+            } else if (method.equals("disconnect")) {
                 result.putBoolean("result", wifiManager.disconnect());
 
-            } else if ("disableNetwork".equals(method)) {
+            } else if (method.equals("disableNetwork")) {
                 final int id = expectInteger("id");
 
                 result.putBoolean("result", wifiManager.disableNetwork(id));
 
-            } else if ("isWifiEnabled".equals(method)) {
+            } else if (method.equals("isWifiEnabled")) {
                 result.putBoolean("result", wifiManager.isWifiEnabled());
 
-            } else if ("getIpAddress".equals(method)) {
-                final WifiInfo info = wifiManager.getConnectionInfo();
-                final int addr = info.getIpAddress();
-
-                // IP address is stored with the first octet in the lowest byte
-                final int a = (addr >> 0) & 0xff;
-                final int b = (addr >> 8) & 0xff;
-                final int c = (addr >> 16) & 0xff;
-                final int d = (addr >> 24) & 0xff;
-
-                result.putString("result", String.format("%s.%s.%s.%s", a, b, c, d));
-
-            } else if ("getSSID".equals(method)) {
+            } else if (method.equals("getIpAddress")) {
+                String ipVersion = getString("ipVersion", "ipv4");
+                if ("ipv6".equalsIgnoreCase(ipVersion)) {
+                    getIpv6Address(result);
+                } else {
+                    getIpv4Address(wifiManager, result);
+                }
+            } else if (method.equals("getSSID")) {
                 final WifiInfo info = wifiManager.getConnectionInfo();
 
                 result.putString("result", info.getSSID());
 
-            } else if ("getBSSID".equals(method)) {
+            } else if (method.equals("getBSSID")) {
                 final WifiInfo info = wifiManager.getConnectionInfo();
 
                 result.putString("result", info.getBSSID());
 
-            } else if ("removeAllNetworks".equals(method)) {
+            } else if (method.equals("removeAllNetworks")) {
                 connector.removeAllNetworks(true);
 
                 result.putBoolean("result", true);
 
-            } else if ("removeNetwork".equals(method)) {
+            } else if (method.equals("removeNetwork")) {
                 final int id = expectInteger("id");
 
                 result.putBoolean("result", wifiManager.removeNetwork(id));
 
-            } else if ("saveConfiguration".equals(method)) {
+            } else if (method.equals("saveConfiguration")) {
                 result.putBoolean("result", wifiManager.saveConfiguration());
 
-            } else if ("getSupplicantState".equals(method)) {
+            } else if (method.equals("getSupplicantState")) {
                 String state = wifiManager.getConnectionInfo().getSupplicantState().name();
                 result.putString("result", state);
 
-            } else if ("checkConnectivity".equals(method)) {
+            } else if (method.equals("checkConnectivity")) {
                 final String url = getString("urlToCheck", DEFAULT_URL_TO_CHECK);
 
-                result.putBoolean("result", connector.checkConnectivity(url));
+                result.putBoolean("result", WifiConnector.checkConnectivity(url));
 
-            } else if ("connectToNetwork".equals(method)) {
+            } else if (method.equals("connectToNetwork")) {
                 final String ssid = expectString("ssid");
                 final boolean scanSsid = getBoolean("scan_ssid", false);
                 final String psk = getString("psk", null);
@@ -277,15 +278,15 @@ public class WifiUtil extends Instrumentation {
 
                 result.putBoolean("result", true);
 
-            } else if ("disconnectFromNetwork".equals(method)) {
+            } else if (method.equals("disconnectFromNetwork")) {
                 connector.disconnectFromNetwork();
 
                 result.putBoolean("result", true);
 
-            } else if ("getWifiInfo".equals(method)) {
+            } else if (method.equals("getWifiInfo")) {
                 result.putString("result", connector.getWifiInfo().toString());
 
-            } else if ("startMonitor".equals(method)) {
+            } else if (method.equals("startMonitor")) {
                 final int interval = expectInteger("interval");
                 final String urlToCheck = getString("urlToCheck", DEFAULT_URL_TO_CHECK);
 
@@ -293,7 +294,7 @@ public class WifiUtil extends Instrumentation {
 
                 result.putBoolean("result", true);
 
-            } else if ("stopMonitor".equals(method)) {
+            } else if (method.equals("stopMonitor")) {
                 final Context context = getContext();
                 WifiMonitorService.disable(context);
 
@@ -309,5 +310,53 @@ public class WifiUtil extends Instrumentation {
         }
 
         finish(Activity.RESULT_OK, result);
+    }
+
+    private void getIpv4Address(WifiManager wifiManager, Bundle result) {
+        final WifiInfo info = wifiManager.getConnectionInfo();
+        final int addr = info.getIpAddress();
+
+        // IP address is stored with the first octet in the lowest byte
+        final int a = (addr >> 0) & 0xff;
+        final int b = (addr >> 8) & 0xff;
+        final int c = (addr >> 16) & 0xff;
+        final int d = (addr >> 24) & 0xff;
+
+        result.putString("result", String.format("%d.%d.%d.%d", a, b, c, d));
+    }
+
+    private void getIpv6Address(Bundle result) {
+        try {
+            boolean ipFound = false;
+            for (NetworkInterface intf :
+                    Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                if (!intf.isUp() || intf.isLoopback() || intf.isPointToPoint()) {
+                    continue;
+                }
+                for (InetAddress inetAddr : Collections.list(intf.getInetAddresses())) {
+                    if (inetAddr instanceof Inet6Address
+                            && !inetAddr.isLinkLocalAddress()
+                            && !inetAddr.isLoopbackAddress()) {
+                        String hostAddress = inetAddr.getHostAddress();
+                        // Remove scope ID if present
+                        int scopeIndex = hostAddress.indexOf('%');
+                        if (scopeIndex > 0) {
+                            hostAddress = hostAddress.substring(0, scopeIndex);
+                        }
+                        result.putString("result", hostAddress);
+                        ipFound = true;
+                        break;
+                    }
+                }
+                if (ipFound) {
+                    break;
+                }
+            }
+            if (!ipFound) {
+                fail("No suitable IPv6 address found");
+            }
+        } catch (SocketException e) {
+            fail("SocketException while getting IPv6: " + e.getMessage());
+        }
     }
 }

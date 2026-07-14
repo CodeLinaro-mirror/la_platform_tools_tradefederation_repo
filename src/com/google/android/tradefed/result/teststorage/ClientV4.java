@@ -16,9 +16,8 @@
 
 package com.google.android.tradefed.result.teststorage;
 
-import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.util.FileUtil;
-import com.android.tradefed.util.StreamUtil;
+import com.android.tradefed.util.GCSFileUploader;
 import com.android.tradefed.util.net.HttpHelper;
 import com.android.tradefed.util.net.IHttpHelper;
 
@@ -46,31 +45,28 @@ import com.google.internal.android.testresults.ants.v4.WorkUnitUpdateRequest;
 
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
 import java.util.List;
 
 /**
  * Client for interacting with Test Storage V4 API.
- * <p>
- * This class implements {@link AutoCloseable}. It is important to call {@link #close()} when this
- * client is no longer needed to ensure that underlying resources (like gRPC channels) are properly
- * released.
+ *
+ * <p>This class implements {@link AutoCloseable}. It is important to call {@link #close()} when
+ * this client is no longer needed to ensure that underlying resources (like gRPC channels) are
+ * properly released.
  */
 public class ClientV4 implements ITestStorageClient, AutoCloseable {
     private final InvocationServiceClient mInvocationServiceClient;
     private final WorkUnitServiceClient mWorkUnitServiceClient;
     private final TestResultServiceClient mTestResultServiceClient;
     private final TestArtifactServiceClient mTestArtifactServiceClient;
-    private final GoogleCredentials mGCSCredentials;
     private final IHttpHelper mHttpHelper;
     private final LogAssociationUploader mLogAssociationUploader;
     private final TestResultUploader mResultUploader;
     private final WorkUnitsCreator mWorkUnitsCreator;
     private volatile ILogAssociationListener mListener;
     private volatile boolean mUploadsFinalized;
+    private final GCSFileUploader mGCSFileUploader;
+    private static final long RESUMABLE_UPLOAD_CUTOFF_BYTES = 100 * 1024L * 1024L; // 100 MiB
 
     public ClientV4(
             InvocationServiceClient invocationService,
@@ -83,11 +79,11 @@ public class ClientV4 implements ITestStorageClient, AutoCloseable {
         mWorkUnitServiceClient = workUnitService;
         mTestResultServiceClient = testResultService;
         mTestArtifactServiceClient = testArtifactService;
-        mGCSCredentials = gcsCredentials;
         mHttpHelper = httpHelper;
         mLogAssociationUploader = new LogAssociationUploader(testArtifactService);
         mResultUploader = new TestResultUploader(testResultService, mLogAssociationUploader);
         mWorkUnitsCreator = new WorkUnitsCreator(workUnitService);
+        mGCSFileUploader = createGCSFileUploader();
     }
 
     public static ITestStorageClient create(String buildEnvironment) throws IOException {
@@ -350,6 +346,11 @@ public class ClientV4 implements ITestStorageClient, AutoCloseable {
                 "Not implemented, use uploadTestArtifact() instead.");
     }
 
+    @com.google.common.annotations.VisibleForTesting
+    GCSFileUploader createGCSFileUploader() {
+        return new GCSFileUploader();
+    }
+
     /**
      * Uploads the content of a test artifact using the AnTS v4 API.
      */
@@ -360,58 +361,41 @@ public class ClientV4 implements ITestStorageClient, AutoCloseable {
         String workUnitId = artifact.getWorkUnitId();
         String testResultId = artifact.getTestResultId();
         String resourceId = artifact.getName();
-
         if (Strings.isNullOrEmpty(invocationId)) {
             throw new IllegalArgumentException("artifact.invocation_id is required");
         }
         if (Strings.isNullOrEmpty(workUnitId)) {
             throw new IllegalArgumentException("artifact.work_unit_id is required");
         }
-        var getUploadUrlRequestBuilder = com.google.internal.android.testresults.ants.v4.TestArtifactGetUploadUrlRequest
-                .newBuilder()
-                .setResourceId(resourceId)
-                .setInvocationId(invocationId)
-                .setWorkUnitId(workUnitId)
-                .setResourceId(resourceId);
+        var getUploadUrlRequestBuilder =
+                com.google.internal.android.testresults.ants.v4.TestArtifactGetUploadUrlRequest
+                        .newBuilder()
+                        .setResourceId(resourceId)
+                        .setInvocationId(invocationId)
+                        .setWorkUnitId(workUnitId)
+                        .setResourceId(resourceId);
         if (!Strings.isNullOrEmpty(testResultId)) {
             // This is not required right now, it can be associated later via
             // uploadAssociations(...).
             getUploadUrlRequestBuilder.setResultId(testResultId);
         }
-
-        var getUploadUrlResponse = mTestArtifactServiceClient
-                .getUploadUrl(getUploadUrlRequestBuilder.build());
-        String signedUrl = getUploadUrlResponse.getSignedUrl();
-        String uploadToken = getUploadUrlResponse.getUploadToken();
-
-        // TODO(b/489257195): While this is okay for initial testing, it is not
-        // yet sufficiently robust and should be replaced with use of the GCS
-        // Client library. That will take care of retries in case of network
-        // failures and allow us to use resumable uploads for large artifacts.
-        // Do not specify content type when uploading, as it causes request
-        // signature mismatch for our signed upload URLs.
-        URL url = java.net.URI.create(signedUrl).toURL();
-        HttpURLConnection connection = mHttpHelper.createConnection(url, "PUT", "");
-
-        CLog.v("Uploading artifact " + resourceId);
-        try (OutputStream os = connection.getOutputStream();
-                InputStream is = content.getInputStream()) {
-            StreamUtil.copyStreams(is, os);
+        if (content.getLength() > RESUMABLE_UPLOAD_CUTOFF_BYTES) {
+            getUploadUrlRequestBuilder.setIsResumableUpload(true);
         }
 
-        int responseCode = connection.getResponseCode();
-        if (responseCode != HttpURLConnection.HTTP_OK
-                && responseCode != HttpURLConnection.HTTP_CREATED) {
-            String errorMsg = "";
-            try (InputStream errorStream = connection.getErrorStream()) {
-                if (errorStream != null) {
-                    errorMsg = ", error: " + StreamUtil.getStringFromStream(errorStream);
-                }
-            } catch (IOException e) {
-                // Ignore error reading error stream
-            }
-            throw new IOException(
-                    "Failed to upload artifact to GCS, response code: " + responseCode + errorMsg);
+        var getUploadUrlResponse =
+                mTestArtifactServiceClient.getUploadUrl(getUploadUrlRequestBuilder.build());
+        // Only one of sessionUrl and signedUrl should be set by the server.
+        String signedUrl = getUploadUrlResponse.getSignedUrl();
+        String sessionUrl = getUploadUrlResponse.getSessionUrl();
+        String uploadToken = getUploadUrlResponse.getUploadToken();
+
+        if (!Strings.isNullOrEmpty(signedUrl)) {
+            mGCSFileUploader.uploadWithSignedUrl(signedUrl, content);
+        } else if (!Strings.isNullOrEmpty(sessionUrl)) {
+            mGCSFileUploader.resumableUploadWithSessionUrl(sessionUrl, content);
+        } else {
+            throw new IOException("No signedUrl or sessionUrl returned from server.");
         }
 
         var bodyBuilder = com.google.internal.android.testresults.ants.v4.BuildArtifactMetadata
@@ -423,13 +407,14 @@ public class ClientV4 implements ITestStorageClient, AutoCloseable {
             bodyBuilder.setContentType(artifact.getContentType());
         }
 
-        var cloneRequestBuilder = com.google.internal.android.testresults.ants.v4.TestArtifactCloneRequest
-                .newBuilder()
-                .setInvocationId(invocationId)
-                .setWorkUnitId(workUnitId)
-                .setResourceId(resourceId)
-                .setUploadToken(uploadToken)
-                .setBody(bodyBuilder);
+        var cloneRequestBuilder =
+                com.google.internal.android.testresults.ants.v4.TestArtifactCloneRequest
+                        .newBuilder()
+                        .setInvocationId(invocationId)
+                        .setWorkUnitId(workUnitId)
+                        .setResourceId(resourceId)
+                        .setUploadToken(uploadToken)
+                        .setBody(bodyBuilder);
         if (!Strings.isNullOrEmpty(testResultId)) {
             cloneRequestBuilder.setResultId(testResultId);
         }

@@ -317,7 +317,9 @@ public class StreamProtoReceiver implements Closeable {
 
     /** If needed to ensure consistent reporting, complete the events of the module. */
     public void completeModuleEvents() {
-        mParser.completeModuleEvents();
+        synchronized (mListener) {
+            mParser.completeModuleEvents();
+        }
     }
 
     /** Returns whether or not the invocation failed has been reported. */
@@ -338,7 +340,10 @@ public class StreamProtoReceiver implements Closeable {
             return;
         }
         try {
-            TestLevel level = mParser.processNewProto(receivedRecord);
+            TestLevel level;
+            synchronized (mListener) {
+                level = mParser.processNewProto(receivedRecord);
+            }
             if (TestLevel.MODULE.equals(level) && !mJoinStarted.get()) {
                 mExtraWaitTimeForEvents += PER_MODULE_EXTRA_WAIT_TIME_MS;
             } else if (TestLevel.TEST_RUN.equals(level)

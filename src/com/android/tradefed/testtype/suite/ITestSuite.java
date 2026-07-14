@@ -1926,6 +1926,9 @@ public abstract class ITestSuite
         while (!runModules.isEmpty()) {
             ModuleDefinition module = runModules.remove(0);
             populateModuleContextWithDeviceBuildAndIsolation(module);
+            module.getModuleInvocationContext()
+                    .addInvocationAttribute(
+                            MODULE_START_TIME, Long.toString(System.currentTimeMillis()));
             module.reportNotExecuted(listener, message);
         }
     }

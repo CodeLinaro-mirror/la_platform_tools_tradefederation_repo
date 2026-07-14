@@ -21,6 +21,14 @@ import com.android.tradefed.invoker.logger.InvocationMetricLogger.InvocationMetr
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.util.FileUtil;
 
+import perfetto.protos.PerfettoTrace.DebugAnnotation;
+import perfetto.protos.PerfettoTrace.ProcessDescriptor;
+import perfetto.protos.PerfettoTrace.ThreadDescriptor;
+import perfetto.protos.PerfettoTrace.Trace;
+import perfetto.protos.PerfettoTrace.TracePacket;
+import perfetto.protos.PerfettoTrace.TrackDescriptor;
+import perfetto.protos.PerfettoTrace.TrackEvent;
+
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -29,14 +37,6 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.zip.GZIPInputStream;
-
-import perfetto.protos.PerfettoTrace.DebugAnnotation;
-import perfetto.protos.PerfettoTrace.ProcessDescriptor;
-import perfetto.protos.PerfettoTrace.ThreadDescriptor;
-import perfetto.protos.PerfettoTrace.Trace;
-import perfetto.protos.PerfettoTrace.TracePacket;
-import perfetto.protos.PerfettoTrace.TrackDescriptor;
-import perfetto.protos.PerfettoTrace.TrackEvent;
 
 /** Main class helping to describe and manage an active trace. */
 public class ActiveTrace {
@@ -132,6 +132,17 @@ public class ActiveTrace {
      */
     public void reportTraceEvent(
             String categories, String name, int threadId, String threadName, TrackEvent.Type type) {
+        reportTraceEvent(categories, name, threadId, threadName, type, null);
+    }
+
+    /** Very basic event reporting to do START / END of traces with debug annotations. */
+    public void reportTraceEvent(
+            String categories,
+            String name,
+            int threadId,
+            String threadName,
+            TrackEvent.Type type,
+            Map<String, String> args) {
         long traceIdentifier = traceUuid;
         if (threadId != this.tid) {
             synchronized (mThreadToTracker) {
@@ -151,6 +162,23 @@ public class ActiveTrace {
                 }
             }
         }
+        TrackEvent.Builder trackEvent =
+                TrackEvent.newBuilder()
+                        .setTrackUuid(traceIdentifier)
+                        .setName(name)
+                        .setType(type)
+                        .addCategories(categories)
+                        .addDebugAnnotations(DebugAnnotation.newBuilder().setName(name));
+        if (args != null) {
+            for (Map.Entry<String, String> entry : args.entrySet()) {
+                if (entry.getValue() != null) {
+                    trackEvent.addDebugAnnotations(
+                            DebugAnnotation.newBuilder()
+                                    .setName(entry.getKey())
+                                    .setStringValue(entry.getValue()));
+                }
+            }
+        }
         TracePacket.Builder tracePacket =
                 TracePacket.newBuilder()
                         .setTrustedUid(uid)
@@ -158,14 +186,7 @@ public class ActiveTrace {
                         .setTimestamp(System.nanoTime())
                         .setTrustedPacketSequenceId(1)
                         .setSequenceFlags(1)
-                        .setTrackEvent(
-                                TrackEvent.newBuilder()
-                                        .setTrackUuid(traceIdentifier)
-                                        .setName(name)
-                                        .setType(type)
-                                        .addCategories(categories)
-                                        .addDebugAnnotations(
-                                                DebugAnnotation.newBuilder().setName(name)));
+                        .setTrackEvent(trackEvent);
         writeToTrace(tracePacket.build());
     }
 
