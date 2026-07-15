@@ -24,6 +24,7 @@ import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.StreamUtil;
+import com.android.tradefed.util.ZipUtil;
 
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Strings;
@@ -88,6 +89,16 @@ public class ContentProviderHandler {
     // Error thrown by device when content provider is not ready yet.
     private static final String ERROR_PROVIDER_NOT_READY =
             "Error while accessing provider:android.tradefed.contentprovider";
+
+    private static final Pattern QUERY_ROW_PATTERN = compileQueryRowPattern();
+
+    private static Pattern compileQueryRowPattern() {
+        StringJoiner pattern = new StringJoiner(", ");
+        for (String col : COLUMNS) {
+            pattern.add(String.format("(%s=.*)", col));
+        }
+        return Pattern.compile(pattern.toString());
+    }
 
     private final Integer mUserId;
     private ITestDevice mDevice;
@@ -247,7 +258,108 @@ public class ContentProviderHandler {
      */
     public boolean pullDir(String deviceFilePath, File localDir)
             throws DeviceNotAvailableException {
+        if (shouldUseZipPull(deviceFilePath)) {
+            if (pullDirZip(deviceFilePath, localDir)) {
+                return true;
+            }
+            CLog.w(
+                    "pullDir: Zip-then-Pull failed for %s, falling back to sequential recursive"
+                            + " pull.",
+                    deviceFilePath);
+        }
         return pullDirInternal(deviceFilePath, localDir, getEffectiveUserId());
+    }
+
+    private boolean shouldUseZipPull(String deviceFilePath) {
+        return deviceFilePath != null && deviceFilePath.contains("device-info-files");
+    }
+
+    private boolean pullDirZip(String deviceFilePath, File localDir)
+            throws DeviceNotAvailableException {
+        int userId = getEffectiveUserId();
+        String remoteZipPath = executeRemoteZip(deviceFilePath, userId);
+        if (remoteZipPath == null) {
+            return false;
+        }
+
+        try {
+            return pullAndExtractZip(remoteZipPath, localDir, userId);
+        } catch (DeviceNotAvailableException e) {
+            CLog.e("pullDirZip: Device became unavailable: %s", e.getMessage());
+            throw e;
+        } catch (Exception e) {
+            CLog.e("pullDirZip: Unexpected exception while pulling/extracting: %s", e.getMessage());
+            CLog.e(e);
+            return false;
+        } finally {
+            cleanupRemoteZipAsync(remoteZipPath);
+        }
+    }
+
+    private String executeRemoteZip(String deviceFilePath, int userId)
+            throws DeviceNotAvailableException {
+        String callCommand =
+                String.format(
+                        "content call --user %d --uri %s --method zip --arg \"%s\"",
+                        userId, CONTENT_PROVIDER_URI, deviceFilePath);
+        String result = mDevice.executeShellCommand(callCommand);
+
+        if (result == null || result.trim().isEmpty()) {
+            CLog.w(
+                    "executeRemoteZip: Command returned null or empty result. Shell execution might"
+                            + " have failed.");
+            return null;
+        }
+
+        String remoteZipPath = parseBundleResult(result, COLUMN_ABSOLUTE_PATH);
+        if (remoteZipPath == null) {
+            CLog.w(
+                    "executeRemoteZip: Could not parse COLUMN_ABSOLUTE_PATH from bundle result."
+                            + " Output was: '%s'",
+                    result);
+            return null;
+        }
+        return remoteZipPath;
+    }
+
+    private boolean pullAndExtractZip(String remoteZipPath, File localDir, int userId)
+            throws DeviceNotAvailableException, IOException {
+        // Use FileUtil.createTempFile to guarantee a unique name and avoid collisions
+        File localZipFile = FileUtil.createTempFile(localDir.getName(), ".zip");
+        try {
+            if (!pullFileInternal(remoteZipPath, localZipFile, userId)) {
+                CLog.e(
+                        "pullAndExtractZip: Failed to pull remote zip file from %s to %s",
+                        remoteZipPath, localZipFile.getAbsolutePath());
+                return false;
+            }
+            ZipUtil.extractZip(localZipFile, localDir);
+            return true;
+        } finally {
+            FileUtil.deleteFile(localZipFile);
+        }
+    }
+
+    private void cleanupRemoteZipAsync(String remoteZipPath) {
+        if (remoteZipPath == null) {
+            return;
+        }
+        Thread cleanupThread =
+                new Thread(
+                        () -> {
+                            try {
+                                deleteFile(remoteZipPath);
+                            } catch (DeviceNotAvailableException e) {
+                                CLog.e(
+                                        "cleanupRemoteZipAsync: Failed to clean up remote zip file:"
+                                                + " %s",
+                                        remoteZipPath);
+                                CLog.e(e);
+                            }
+                        },
+                        "pullDirZip-cleanup");
+        cleanupThread.setDaemon(true);
+        cleanupThread.start();
     }
 
     /**
@@ -397,13 +509,7 @@ public class ContentProviderHandler {
     final HashMap<String, String> parseQueryResultRow(String row) {
         HashMap<String, String> columnValues = new HashMap<>();
 
-        StringJoiner pattern = new StringJoiner(", ");
-        for (int i = 0; i < COLUMNS.length; i++) {
-            pattern.add(String.format("(%s=.*)", COLUMNS[i]));
-        }
-
-        Pattern p = Pattern.compile(pattern.toString());
-        Matcher m = p.matcher(row);
+        Matcher m = QUERY_ROW_PATTERN.matcher(row);
         if (m.find()) {
             for (int i = 1; i <= m.groupCount(); i++) {
                 String[] keyValue = m.group(i).split("=");
@@ -413,6 +519,16 @@ public class ContentProviderHandler {
             }
         }
         return columnValues;
+    }
+
+    @VisibleForTesting
+    static String parseBundleResult(String result, String key) {
+        Pattern pattern = Pattern.compile(Pattern.quote(key) + "=([^,\\}]+)");
+        Matcher matcher = pattern.matcher(result);
+        if (matcher.find()) {
+            return matcher.group(1).trim();
+        }
+        return null;
     }
 
     /**
