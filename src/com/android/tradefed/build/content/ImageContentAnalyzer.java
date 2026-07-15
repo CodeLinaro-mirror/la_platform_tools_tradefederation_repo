@@ -48,7 +48,11 @@ public class ImageContentAnalyzer {
         this.mAnalysisLevel = analysisLevel;
     }
 
-    /** Remove descriptors for files that do not impact the device image functionally */
+    /**
+     * Normalizes device image file descriptors by stripping non-functional build metadata,
+     * derived compilation artifacts, and redundant partition image paths (when underlying
+     * partition source files are already present).
+     */
     public static void normalizeDeviceImage(
             List<ArtifactFileDescriptor> allDescriptors, AnalysisHeuristic analysisLevel) {
         // Remove all build.prop paths
@@ -59,11 +63,6 @@ public class ImageContentAnalyzer {
         allDescriptors.removeIf(d -> d.path.endsWith("/etc/NOTICE.xml.gz"));
         // Remove build time flags, we will catch other files that are changing
         allDescriptors.removeIf(d -> d.path.endsWith("/etc/build_flags.json"));
-        // Remove all IMAGES/ paths
-        allDescriptors.removeIf(d -> d.path.startsWith("IMAGES/"));
-        allDescriptors.removeIf(d -> d.path.startsWith("META/"));
-        allDescriptors.removeIf(d -> d.path.startsWith("PREBUILT_IMAGES/"));
-        allDescriptors.removeIf(d -> d.path.startsWith("RADIO/"));
         // Remove compilation paths, they are linked to underlying jars and apps
         allDescriptors.removeIf(
                 d ->
@@ -88,6 +87,34 @@ public class ImageContentAnalyzer {
             if (removed) {
                 InvocationMetricLogger.addInvocationMetrics(
                         InvocationMetricKey.DEVICE_IMAGE_USED_HEURISTIC, analysisLevel.name());
+            }
+        }
+
+        // Only filter out IMAGES/, META/, PREBUILT_IMAGES/, and RADIO/ if there are other
+        // functional files remaining. If removing them would make the list empty, retain them
+        // to prevent false "no change" decisions on prebuilt image or kernel updates (b/465308226).
+        boolean hasImageOrMetaPaths =
+                allDescriptors.stream()
+                        .anyMatch(
+                                d ->
+                                        d.path.startsWith("IMAGES/")
+                                                || d.path.startsWith("META/")
+                                                || d.path.startsWith("PREBUILT_IMAGES/")
+                                                || d.path.startsWith("RADIO/"));
+        if (hasImageOrMetaPaths) {
+            boolean hasOtherFiles =
+                    allDescriptors.stream()
+                            .anyMatch(
+                                    d ->
+                                            !(d.path.startsWith("IMAGES/")
+                                                    || d.path.startsWith("META/")
+                                                    || d.path.startsWith("PREBUILT_IMAGES/")
+                                                    || d.path.startsWith("RADIO/")));
+            if (hasOtherFiles) {
+                allDescriptors.removeIf(d -> d.path.startsWith("IMAGES/"));
+                allDescriptors.removeIf(d -> d.path.startsWith("META/"));
+                allDescriptors.removeIf(d -> d.path.startsWith("PREBUILT_IMAGES/"));
+                allDescriptors.removeIf(d -> d.path.startsWith("RADIO/"));
             }
         }
     }

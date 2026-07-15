@@ -32,7 +32,9 @@ import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
 
 import java.io.File;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 
 /** Unit tests for {@link ImageContentAnalyzer}. */
@@ -125,5 +127,40 @@ public class ImageContentAnalyzerTest {
         assertTrue(
                 imageFileToDigest.containsKey(
                         "BUILD_KEY_aosp-target_files-8888.zip_other_partition"));
+    }
+
+    @Test
+    public void testNormalizeDeviceImage_removesImagePathsWhenOtherFilesPresent() {
+        ArtifactDetails.ArtifactFileDescriptor f1 = new ArtifactDetails.ArtifactFileDescriptor();
+        f1.path = "SYSTEM/bin/app_process";
+        ArtifactDetails.ArtifactFileDescriptor f2 = new ArtifactDetails.ArtifactFileDescriptor();
+        f2.path = "IMAGES/system.img";
+        ArtifactDetails.ArtifactFileDescriptor f3 = new ArtifactDetails.ArtifactFileDescriptor();
+        f3.path = "SYSTEM/build.prop";
+
+        List<ArtifactDetails.ArtifactFileDescriptor> descriptors =
+                new ArrayList<>(Arrays.asList(f1, f2, f3));
+        ImageContentAnalyzer.normalizeDeviceImage(descriptors, AnalysisHeuristic.REMOVE_EXEMPTION);
+
+        assertEquals(1, descriptors.size());
+        assertEquals("SYSTEM/bin/app_process", descriptors.get(0).path);
+    }
+
+    @Test
+    public void testNormalizeDeviceImage_retainsImagePathsWhenOnlyImageFilesPresent() {
+        ArtifactDetails.ArtifactFileDescriptor f1 = new ArtifactDetails.ArtifactFileDescriptor();
+        f1.path = "IMAGES/boot.img";
+        ArtifactDetails.ArtifactFileDescriptor f2 = new ArtifactDetails.ArtifactFileDescriptor();
+        f2.path = "IMAGES/vendor_boot.img";
+        ArtifactDetails.ArtifactFileDescriptor f3 = new ArtifactDetails.ArtifactFileDescriptor();
+        f3.path = "SYSTEM/build.prop";
+
+        List<ArtifactDetails.ArtifactFileDescriptor> descriptors =
+                new ArrayList<>(Arrays.asList(f1, f2, f3));
+        ImageContentAnalyzer.normalizeDeviceImage(descriptors, AnalysisHeuristic.REMOVE_EXEMPTION);
+
+        assertEquals(2, descriptors.size());
+        assertEquals("IMAGES/boot.img", descriptors.get(0).path);
+        assertEquals("IMAGES/vendor_boot.img", descriptors.get(1).path);
     }
 }
