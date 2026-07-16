@@ -250,37 +250,43 @@ public class LogcatCrashResultForwarder extends ResultForwarder {
         if (item == null) {
             return errorMsg;
         }
+        StringBuilder crashMsgBuilder = new StringBuilder();
         List<String> javaCrashes = dedupJavaCrash(item.getJavaCrashes());
         // Invert to report the most recent one first.
         Collections.reverse(javaCrashes);
         int displayed = Math.min(javaCrashes.size(), MAX_NUMBER_CRASH);
         if (!javaCrashes.isEmpty()) {
-            errorMsg =
-                    String.format("%s\nJava Crash Messages sorted from most recent:\n", errorMsg);
+            crashMsgBuilder.append("\nJava Crash Messages sorted from most recent:\n");
             for (int i = 0; i < displayed; i++) {
-                errorMsg =
-                        String.format("%s%s\n", errorMsg, truncateLargeCrash(javaCrashes.get(i)));
+                crashMsgBuilder.append(truncateLargeCrash(javaCrashes.get(i))).append("\n");
             }
         }
 
         List<String> nativeCrashes = dedupNativeCrash(item.getNativeCrashes());
         // Invert to report the most recent one first.
         Collections.reverse(nativeCrashes);
-        displayed = Math.min(nativeCrashes.size(), MAX_NUMBER_CRASH);
+        int nativeDisplayed = Math.min(nativeCrashes.size(), MAX_NUMBER_CRASH);
         if (!nativeCrashes.isEmpty()) {
-            errorMsg =
-                    String.format("%s\nNative Crash Messages sorted from most recent:\n", errorMsg);
-            for (int i = 0; i < displayed; i++) {
-                errorMsg = String.format("%s%s\n", errorMsg, nativeCrashes.get(i));
+            crashMsgBuilder.append("\nNative Crash Messages sorted from most recent:\n");
+            for (int i = 0; i < nativeDisplayed; i++) {
+                crashMsgBuilder.append(nativeCrashes.get(i)).append("\n");
             }
         }
 
         List<MiscLogcatItem> lowMemKiller = item.getMiscEvents(LOW_MEMORY_KILLER_TAG);
         if (!lowMemKiller.isEmpty()) {
-            errorMsg =
-                    String.format(
-                            "%s\nInstrumentation was killed by lowmemorykiller: %s",
-                            errorMsg, lowMemKiller.get(0).getStack());
+            crashMsgBuilder
+                    .append("\nInstrumentation was killed by lowmemorykiller: ")
+                    .append(lowMemKiller.get(0).getStack());
+        }
+
+        if (crashMsgBuilder.length() > 0) {
+            return String.format(
+                    "%s\n"
+                            + "====== Found following crashes from logcat dump. They are not"
+                            + " necessarily related to the current failure, but surfaced as"
+                            + " auxiliary debugging info. ======%s",
+                    errorMsg, crashMsgBuilder.toString());
         }
 
         return errorMsg;

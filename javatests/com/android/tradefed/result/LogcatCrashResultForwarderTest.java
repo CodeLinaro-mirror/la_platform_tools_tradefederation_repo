@@ -120,8 +120,11 @@ public class LogcatCrashResultForwarderTest {
                         .getErrorMessage()
                         .contains(
                                 "instrumentation failed. reason: 'Process crashed.'\n"
-                                        + "Java Crash Messages sorted from most recent:\n"
-                                        + "Runtime"));
+                                    + "====== Found following crashes from logcat dump. They are"
+                                    + " not necessarily related to the current failure, but"
+                                    + " surfaced as auxiliary debugging info. ======\n"
+                                    + "Java Crash Messages sorted from most recent:\n"
+                                    + "Runtime"));
         assertTrue(
                 FailureStatus.SYSTEM_UNDER_TEST_CRASHED.equals(
                         captured_1.getValue().getFailureStatus()));
@@ -131,8 +134,11 @@ public class LogcatCrashResultForwarderTest {
                         .getErrorMessage()
                         .contains(
                                 "Something went wrong.\n"
-                                        + "Java Crash Messages sorted from most recent:\n"
-                                        + "Runtime"));
+                                    + "====== Found following crashes from logcat dump. They are"
+                                    + " not necessarily related to the current failure, but"
+                                    + " surfaced as auxiliary debugging info. ======\n"
+                                    + "Java Crash Messages sorted from most recent:\n"
+                                    + "Runtime"));
     }
 
     /**
@@ -179,8 +185,11 @@ public class LogcatCrashResultForwarderTest {
                         .getErrorMessage()
                         .contains(
                                 "instrumentation failed. reason: 'Process crashed.'\n"
-                                        + "Java Crash Messages sorted from most recent:\n"
-                                        + "Runtime"));
+                                    + "====== Found following crashes from logcat dump. They are"
+                                    + " not necessarily related to the current failure, but"
+                                    + " surfaced as auxiliary debugging info. ======\n"
+                                    + "Java Crash Messages sorted from most recent:\n"
+                                    + "Runtime"));
     }
 
     /**
@@ -226,11 +235,15 @@ public class LogcatCrashResultForwarderTest {
                 captured.getValue()
                         .getErrorMessage()
                         .contains(
-                                "instrumentation failed. reason: 'Process crashed.'"
-                                        + "\nJava Crash Messages sorted from most recent:\ntest"
-                                        + "\njava.lang.Exception: test\n"
-                                        + "\tat class.method1(Class.java:1)\n"
-                                        + "\tat class.method2(Class.java:2)"));
+                                "instrumentation failed. reason: 'Process crashed.'\n"
+                                    + "====== Found following crashes from logcat dump. They are"
+                                    + " not necessarily related to the current failure, but"
+                                    + " surfaced as auxiliary debugging info. ======\n"
+                                    + "Java Crash Messages sorted from most recent:\n"
+                                    + "test\n"
+                                    + "java.lang.Exception: test\n"
+                                    + "\tat class.method1(Class.java:1)\n"
+                                    + "\tat class.method2(Class.java:2)"));
     }
 
     /** Test that test-timeout tests have failure status TIMED_OUT. */
