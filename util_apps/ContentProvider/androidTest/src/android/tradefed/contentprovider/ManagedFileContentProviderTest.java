@@ -20,6 +20,7 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Bundle;
 import android.os.Environment;
 
 import androidx.test.InstrumentationRegistry;
@@ -289,6 +290,25 @@ public class ManagedFileContentProviderTest {
         } finally {
             cursor.close();
         }
+    }
+
+    /** Test that we can zip a directory and get the resulting zip file. */
+    @Test
+    public void testCallZip() throws Exception {
+        createTestDirectories();
+
+        Uri providerUri = Uri.parse("content://" + CONTENT_PROVIDER_AUTHORITY);
+        Bundle result = mResolver.call(providerUri, "zip", mTestDir.getAbsolutePath(), null);
+
+        assertTrue(result != null);
+        String zipPath = result.getString(ManagedFileContentProvider.COLUMN_ABSOLUTE_PATH);
+        assertTrue(zipPath != null);
+
+        File zipFile = new File(zipPath);
+        assertTrue(zipFile.exists());
+
+        // Cleanup the created zip file
+        mShouldBeCleaned.add(createContentUri(zipPath));
     }
 
     private Uri createContentUri(String path) {

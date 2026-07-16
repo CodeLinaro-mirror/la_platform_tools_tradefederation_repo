@@ -19,6 +19,7 @@ package com.android.tradefed.targetprep;
 import com.android.tradefed.config.Option;
 import com.android.tradefed.config.OptionClass;
 import com.android.tradefed.device.DeviceNotAvailableException;
+import com.android.tradefed.device.UserInfo;
 import com.android.tradefed.device.UserInfo.UserType;
 import com.android.tradefed.device.UserSwitcher;
 import com.android.tradefed.device.UserSwitcher.UserTypeMode;
@@ -63,6 +64,24 @@ public class SwitchUserTargetPreparer extends BaseSwitchUserTargetPreparer {
                         testInformation.getDevice(), mUserType, mUserTypeMode, mIsUserAdmin);
         int switchedUser = mUserSwitcher.switchUser();
         setPreparedUser(testInformation, switchedUser);
+
+        UserType resolvedType = mUserType;
+        if (UserType.CURRENT.equals(mUserType)) {
+            UserInfo userInfo = testInformation.getDevice().getUserInfos().get(switchedUser);
+            if (userInfo != null) {
+                int currentUser = testInformation.getDevice().getCurrentUser();
+                for (UserType type : UserType.values()) {
+                    if (type == UserType.CURRENT) {
+                        continue;
+                    }
+                    if (userInfo.isUserType(type, currentUser)) {
+                        resolvedType = type;
+                        break;
+                    }
+                }
+            }
+        }
+        testInformation.getDevice().setExpectedCurrentUserType(resolvedType);
     }
 
     @Override
@@ -70,6 +89,7 @@ public class SwitchUserTargetPreparer extends BaseSwitchUserTargetPreparer {
             throws DeviceNotAvailableException {
         mUserSwitcher.switchBack();
         setPreparedUser(testInformation, /* userId= */ null);
+        testInformation.getDevice().setExpectedCurrentUserType(null);
     }
 
     public void setUserType(UserType userType) {

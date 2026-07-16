@@ -227,6 +227,12 @@ public class TestDevice extends NativeDevice {
     private SnapuserdWaitPhase mWaitPhase = null;
     private long mSnapuserNotificationTimestamp = 0L;
 
+    private HsumBootStrategy mExpectedHsumBootStrategy = null;
+    // TODO(b/529319695): Consider saving all user properties (name, flags, user type, etc.) and
+    // then restore it after boot.
+    private UserInfo.UserType mExpectedCurrentUserType = null;
+    private Integer mSystemServerPid = null;
+
     /**
      * @param device
      * @param stateMonitor
@@ -2143,6 +2149,142 @@ public class TestDevice extends NativeDevice {
                     entry.getKey(), entry.getValue());
             startVisibleBackgroundUser(entry.getKey(), entry.getValue(), /* waitFlag= */ true);
         }
+        restoreHsumStateIfNeeded();
+        if (hasPostBootStateToRestore()) {
+            mSystemServerPid = getSystemServerPid();
+            CLog.d("Stored system_server PID: %s", mSystemServerPid);
+        }
+    }
+
+    @Override
+    public boolean waitForDeviceAvailable() throws DeviceNotAvailableException {
+        boolean available = super.waitForDeviceAvailable();
+        if (available && hasPostBootStateToRestore()) {
+            checkAndHandleRuntimeRestart();
+        }
+        return available;
+    }
+
+    @Override
+    public boolean waitForDeviceAvailable(long waitTime) throws DeviceNotAvailableException {
+        boolean available = super.waitForDeviceAvailable(waitTime);
+        if (available && hasPostBootStateToRestore()) {
+            checkAndHandleRuntimeRestart();
+        }
+        return available;
+    }
+
+    private boolean hasPostBootStateToRestore() {
+        return mExpectedHsumBootStrategy != null
+                || mExpectedCurrentUserType != null
+                || !mVisibleBackgroundUsers.isEmpty();
+    }
+
+    private void checkAndHandleRuntimeRestart() throws DeviceNotAvailableException {
+        Integer currentPid = getSystemServerPid();
+        if (currentPid != null) {
+            if (mSystemServerPid == null) {
+                mSystemServerPid = currentPid;
+            } else if (!currentPid.equals(mSystemServerPid)) {
+                CLog.i(
+                        "Detected system_server restart (PID changed from %s to %s). Running"
+                                + " postBootSetup.",
+                        mSystemServerPid, currentPid);
+                mSystemServerPid = currentPid;
+                postBootSetup();
+            }
+        }
+    }
+
+    private Integer getSystemServerPid() throws DeviceNotAvailableException {
+        String output = executeShellCommand("pidof system_server");
+        if (output != null) {
+            output = output.trim();
+            if (!output.isEmpty()) {
+                try {
+                    return Integer.parseInt(output);
+                } catch (NumberFormatException e) {
+                    CLog.w("Failed to parse system_server PID: '%s'", output);
+                }
+            }
+        }
+        return null;
+    }
+
+    @VisibleForTesting
+    void restoreHsumStateIfNeeded() throws DeviceNotAvailableException {
+        if ((mExpectedHsumBootStrategy == null && mExpectedCurrentUserType == null)
+                || getApiLevel() < 29
+                || !isHeadlessSystemUserMode()) {
+            return;
+        }
+        if (mExpectedHsumBootStrategy != null) {
+            HsumHelper hsumHelper = new HsumHelper(this);
+            // If we can reach inside of this if statement, then we should already have set the
+            // expected hsum boot strategy value and we should not worry about the property being
+            // empty.
+            HsumBootStrategy current = hsumHelper.getHsumBootStrategy();
+            if (current != mExpectedHsumBootStrategy) {
+                CLog.i(
+                        "Restoring HSUM boot strategy to %s after reboot",
+                        mExpectedHsumBootStrategy.name());
+                hsumHelper.setHsumBootStrategy(mExpectedHsumBootStrategy);
+            }
+        }
+        if (mExpectedCurrentUserType != null) {
+            int currentUser = getCurrentUser();
+            UserInfo currentUserInfo = getUserInfos().get(currentUser);
+            if (currentUserInfo == null
+                    || !currentUserInfo.isUserType(mExpectedCurrentUserType, currentUser)) {
+                CLog.i(
+                        "Restoring current user type to %s after reboot",
+                        mExpectedCurrentUserType.name());
+                int userIdToSwitch = UserInfo.USER_NULL;
+                for (UserInfo userInfo : getUserInfos().values()) {
+                    if (userInfo.isUserType(mExpectedCurrentUserType, currentUser)) {
+                        userIdToSwitch = userInfo.userId();
+                        break;
+                    }
+                }
+                if (userIdToSwitch != UserInfo.USER_NULL) {
+                    if (!switchUser(userIdToSwitch)) {
+                        CLog.e("Failed to restore current user to %d", userIdToSwitch);
+                    }
+                } else {
+                    CLog.i(
+                            "User type %s does not exist after reboot. Attempting to create it.",
+                            mExpectedCurrentUserType);
+                    try {
+                        int newUserId = UserInfo.USER_NULL;
+                        if (mExpectedCurrentUserType == UserInfo.UserType.SECONDARY
+                                || mExpectedCurrentUserType == UserInfo.UserType.FULL
+                                || mExpectedCurrentUserType == UserInfo.UserType.MAIN) {
+                            newUserId = createUser("TradefedSecondaryUser");
+                        } else if (mExpectedCurrentUserType == UserInfo.UserType.GUEST) {
+                            newUserId =
+                                    createUser(
+                                            "TradefedGuest",
+                                            /* guest= */ true,
+                                            /* ephemeral= */ false);
+                        } else if (mExpectedCurrentUserType == UserInfo.UserType.SYSTEM) {
+                            newUserId = UserInfo.USER_SYSTEM;
+                        }
+
+                        if (newUserId != UserInfo.USER_NULL) {
+                            if (!switchUser(newUserId)) {
+                                CLog.e("Failed to switch to restored user %d", newUserId);
+                            }
+                        } else {
+                            CLog.e("Could not recreate user type %s", mExpectedCurrentUserType);
+                        }
+                    } catch (IllegalStateException e) {
+                        CLog.e(
+                                "Failed to create user type %s: %s",
+                                mExpectedCurrentUserType, e.getMessage());
+                    }
+                }
+            }
+        }
     }
 
     @Override
@@ -3963,5 +4105,15 @@ public class TestDevice extends NativeDevice {
             }
         }
         return false;
+    }
+
+    @Override
+    public void setExpectedHsumBootStrategy(HsumBootStrategy strategy) {
+        mExpectedHsumBootStrategy = strategy;
+    }
+
+    @Override
+    public void setExpectedCurrentUserType(UserInfo.UserType userType) {
+        mExpectedCurrentUserType = userType;
     }
 }

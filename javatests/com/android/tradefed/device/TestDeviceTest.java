@@ -29,11 +29,14 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -6878,5 +6881,163 @@ public class TestDeviceTest {
                 return false;
             }
         };
+    }
+
+    @Test
+    public void testRestoreHsumStateIfNeeded_noExpectedState() throws Exception {
+        TestDevice testDevice = spy(newTestDeviceForDevelopmentApiLevel(29));
+        doReturn(true).when(testDevice).isHeadlessSystemUserMode();
+
+        testDevice.restoreHsumStateIfNeeded();
+
+        verify(testDevice, never()).setProperty(anyString(), anyString());
+        verify(testDevice, never()).switchUser(anyInt());
+    }
+
+    @Test
+    public void testRestoreHsumStateIfNeeded_nonHsumDevice() throws Exception {
+        TestDevice testDevice = spy(newTestDeviceForDevelopmentApiLevel(29));
+        doReturn(false).when(testDevice).isHeadlessSystemUserMode();
+        testDevice.setExpectedHsumBootStrategy(HsumBootStrategy.SWITCH_TO_PREVIOUS_USER);
+        testDevice.setExpectedCurrentUserType(UserInfo.UserType.SECONDARY);
+
+        testDevice.restoreHsumStateIfNeeded();
+
+        verify(testDevice, never()).setProperty(anyString(), anyString());
+        verify(testDevice, never()).switchUser(anyInt());
+    }
+
+    @Test
+    public void testRestoreHsumStateIfNeeded_unsupportedApiLevel() throws Exception {
+        TestDevice testDevice = spy(newTestDeviceForReleaseApiLevel(28));
+        testDevice.setExpectedHsumBootStrategy(HsumBootStrategy.SWITCH_TO_PREVIOUS_USER);
+        testDevice.setExpectedCurrentUserType(UserInfo.UserType.SECONDARY);
+
+        testDevice.restoreHsumStateIfNeeded();
+
+        verify(testDevice, never()).isHeadlessSystemUserMode();
+        verify(testDevice, never()).setProperty(anyString(), anyString());
+        verify(testDevice, never()).switchUser(anyInt());
+    }
+
+    @Test
+    public void testRestoreHsumStateIfNeeded_restoresNeeded() throws Exception {
+        TestDevice testDevice = spy(newTestDeviceForDevelopmentApiLevel(29));
+        doReturn(true).when(testDevice).isHeadlessSystemUserMode();
+        testDevice.setExpectedHsumBootStrategy(HsumBootStrategy.SWITCH_TO_PREVIOUS_USER);
+
+        Map<Integer, UserInfo> userInfos = new java.util.HashMap<>();
+        userInfos.put(0, new UserInfo(0, "system", UserInfo.FLAG_PRIMARY, true));
+        userInfos.put(
+                10, new UserInfo(10, "secondary", 0, true, UserInfo.USER_TYPE_FULL_SECONDARY));
+        doReturn(userInfos).when(testDevice).getUserInfos();
+        doReturn(0).when(testDevice).getCurrentUser();
+
+        testDevice.setExpectedCurrentUserType(UserInfo.UserType.SECONDARY);
+
+        // Mock device state: property is not set, current user is 0
+        doReturn(null).when(testDevice).getProperty(HsumHelper.BOOT_STRATEGY_PROPERTY);
+        doReturn(true).when(testDevice).switchUser(10);
+        doReturn(true).when(testDevice).setProperty(HsumHelper.BOOT_STRATEGY_PROPERTY, "0");
+
+        testDevice.restoreHsumStateIfNeeded();
+
+        verify(testDevice).setProperty(HsumHelper.BOOT_STRATEGY_PROPERTY, "0");
+        verify(testDevice).switchUser(10);
+    }
+
+    @Test
+    public void testRestoreHsumStateIfNeeded_noRestoreNeeded() throws Exception {
+        TestDevice testDevice = spy(newTestDeviceForDevelopmentApiLevel(29));
+        doReturn(true).when(testDevice).isHeadlessSystemUserMode();
+        testDevice.setExpectedHsumBootStrategy(HsumBootStrategy.SWITCH_TO_PREVIOUS_USER);
+
+        Map<Integer, UserInfo> userInfos = new java.util.HashMap<>();
+        userInfos.put(0, new UserInfo(0, "system", UserInfo.FLAG_PRIMARY, true));
+        userInfos.put(
+                10, new UserInfo(10, "secondary", 0, true, UserInfo.USER_TYPE_FULL_SECONDARY));
+        doReturn(userInfos).when(testDevice).getUserInfos();
+        doReturn(10).when(testDevice).getCurrentUser();
+
+        testDevice.setExpectedCurrentUserType(UserInfo.UserType.SECONDARY);
+
+        // Mock device state: property is already 0, current user is already 10
+        doReturn("0").when(testDevice).getProperty(HsumHelper.BOOT_STRATEGY_PROPERTY);
+
+        testDevice.restoreHsumStateIfNeeded();
+
+        verify(testDevice, never()).setProperty(anyString(), anyString());
+        verify(testDevice, never()).switchUser(anyInt());
+    }
+
+    @Test
+    public void testRestoreHsumStateIfNeeded_restoresCreatedUserIfMissing() throws Exception {
+        TestDevice testDevice = spy(newTestDeviceForDevelopmentApiLevel(29));
+        doReturn(true).when(testDevice).isHeadlessSystemUserMode();
+        testDevice.setExpectedHsumBootStrategy(HsumBootStrategy.SWITCH_TO_PREVIOUS_USER);
+
+        Map<Integer, UserInfo> userInfosBefore = new java.util.HashMap<>();
+        userInfosBefore.put(0, new UserInfo(0, "system", UserInfo.FLAG_PRIMARY, true));
+        userInfosBefore.put(
+                10, new UserInfo(10, "secondary", 0, true, UserInfo.USER_TYPE_FULL_SECONDARY));
+        doReturn(userInfosBefore).when(testDevice).getUserInfos();
+        doReturn(0).when(testDevice).getCurrentUser();
+
+        testDevice.setExpectedCurrentUserType(UserInfo.UserType.SECONDARY);
+
+        // Mock state after a wipe: User 10 is gone! Only User 0 exists.
+        Map<Integer, UserInfo> userInfosAfter = new java.util.HashMap<>();
+        userInfosAfter.put(0, new UserInfo(0, "system", UserInfo.FLAG_PRIMARY, true));
+        doReturn(userInfosAfter).when(testDevice).getUserInfos();
+        doReturn(0).when(testDevice).getCurrentUser();
+
+        doReturn(null).when(testDevice).getProperty(HsumHelper.BOOT_STRATEGY_PROPERTY);
+        doReturn(11).when(testDevice).createUser("TradefedSecondaryUser");
+        doReturn(true).when(testDevice).switchUser(11);
+
+        testDevice.restoreHsumStateIfNeeded();
+
+        verify(testDevice).createUser("TradefedSecondaryUser");
+        verify(testDevice).switchUser(11);
+    }
+
+    @Test
+    public void testWaitForDeviceAvailable_detectsRuntimeRestart() throws Exception {
+        TestableTestDeviceV2 testDevice = Mockito.spy(newTestDeviceForDevelopmentApiLevel(29));
+
+        doReturn(29).when(testDevice).getApiLevel();
+        doReturn(true).when(testDevice).isHeadlessSystemUserMode();
+        testDevice.setExpectedHsumBootStrategy(HsumBootStrategy.SWITCH_TO_PREVIOUS_USER);
+        doReturn("0").when(testDevice).getProperty(HsumHelper.BOOT_STRATEGY_PROPERTY);
+
+        // Mock StateMonitor to report device available
+        Mockito.doReturn(mMockIDevice)
+                .when(mMockStateMonitor)
+                .waitForDeviceAvailable(Mockito.anyLong());
+        Mockito.doReturn(mMockIDevice).when(mMockStateMonitor).waitForDeviceAvailable();
+
+        // Mock pidof system_server to return 1000 on first call, and 2000 on subsequent calls
+        Mockito.doReturn("1000")
+                .doReturn("2000")
+                .when(testDevice)
+                .executeShellCommand("pidof system_server");
+
+        // Disable reboot to make postBootSetup a no-op (except for our custom logic)
+        OptionSetter setter = new OptionSetter(testDevice.getOptions());
+        setter.setOptionValue("disable-reboot", "true");
+
+        // Trigger postBootSetup once to initialize the stored PID
+        testDevice.postBootSetup();
+
+        // Verify PID was stored by checking if pidof was called
+        Mockito.verify(testDevice, Mockito.times(1)).executeShellCommand("pidof system_server");
+
+        // Call waitForDeviceAvailable
+        boolean available = testDevice.waitForDeviceAvailable();
+
+        assertThat(available).isTrue();
+
+        // Verify postBootSetup was called again (total 2 times: 1 initial, 1 due to restart)
+        Mockito.verify(testDevice, Mockito.times(2)).postBootSetup();
     }
 }

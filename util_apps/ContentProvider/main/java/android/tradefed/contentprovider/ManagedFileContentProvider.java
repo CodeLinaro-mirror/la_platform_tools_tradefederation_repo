@@ -21,19 +21,26 @@ import android.content.ContentValues;
 import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.net.Uri;
+import android.os.Bundle;
 import android.os.Environment;
 import android.os.ParcelFileDescriptor;
 import android.util.Log;
 import android.webkit.MimeTypeMap;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileNotFoundException;
+import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.UnsupportedEncodingException;
 import java.net.URLDecoder;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.regex.Pattern;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 /**
  * Content Provider implementation to hide sd card details away from host/device interactions, and
@@ -42,6 +49,8 @@ import java.util.Map;
  *
  * <p>This implementation aims to be standard and work in all situations.
  */
+@SuppressLint("SdCardPath")
+@SuppressWarnings("HardCodedSdCardPath")
 public class ManagedFileContentProvider extends ContentProvider {
     public static final String COLUMN_NAME = "name";
     public static final String COLUMN_ABSOLUTE_PATH = "absolute_path";
@@ -83,6 +92,47 @@ public class ManagedFileContentProvider extends ContentProvider {
      *     for files and for directories it returns one row for each {@link File} returned by {@link
      *     File#listFiles()}.
      */
+    private static final String CONTENT_PROVIDER_URI = "content://android.tradefed.contentprovider";
+
+    private String getNormalizedPath(Uri uri) {
+        String path = uri.getPath();
+        try {
+            path = URLDecoder.decode(path, "UTF-8");
+        } catch (UnsupportedEncodingException e) {
+            throw new RuntimeException(e);
+        }
+        if (path.startsWith("//")) {
+            path = path.substring(1);
+        }
+        return path;
+    }
+
+    @Override
+    public Bundle call(String method, String arg, Bundle extras) {
+        if ("zip".equals(method)) {
+            if (arg == null) {
+                Log.e(TAG, "Zip method requires an argument (path)");
+                return null;
+            }
+            File file = getFileForPath(arg);
+            if (!file.exists()) {
+                Log.e(TAG, String.format("Zip call - File from path: '%s' does not exist.", arg));
+                return null;
+            }
+            try {
+                File zipFile = createZipOfDir(file);
+                mFileTracker.put(getUriForFile(zipFile), new ContentValues());
+                Bundle result = new Bundle();
+                result.putString(COLUMN_ABSOLUTE_PATH, zipFile.getAbsolutePath());
+                return result;
+            } catch (IOException e) {
+                Log.e(TAG, "Failed to create zip", e);
+                return null;
+            }
+        }
+        return super.call(method, arg, extras);
+    }
+
     @Override
     public Cursor query(
             Uri uri,
@@ -90,13 +140,15 @@ public class ManagedFileContentProvider extends ContentProvider {
             String selection,
             String[] selectionArgs,
             String sortOrder) {
-        File file = getFileForUri(uri);
+        String path = getNormalizedPath(uri);
+
+        File file = getFileForPath(path);
         if ("/".equals(file.getAbsolutePath())) {
             // Querying the root will list all the known file (inserted)
             final MatrixCursor cursor = new MatrixCursor(COLUMNS, mFileTracker.size());
-            for (Map.Entry<Uri, ContentValues> path : mFileTracker.entrySet()) {
-                String metadata = path.getValue().getAsString(COLUMN_METADATA);
-                cursor.addRow(getRow(COLUMNS, getFileForUri(path.getKey()), metadata));
+            for (Map.Entry<Uri, ContentValues> entry : mFileTracker.entrySet()) {
+                String metadata = entry.getValue().getAsString(COLUMN_METADATA);
+                cursor.addRow(getRow(COLUMNS, getFileForUri(entry.getKey()), metadata));
             }
             return cursor;
         }
@@ -226,21 +278,59 @@ public class ManagedFileContentProvider extends ContentProvider {
         return "application/octet-stream";
     }
 
-    @SuppressLint("SdCardPath")
+    private File getFileForPath(String path) {
+        if (path.startsWith("/sdcard/")) {
+            path = path.replaceFirst(
+                            "^/sdcard",
+                            Environment.getExternalStorageDirectory().getAbsolutePath());
+        }
+        return new File(path);
+    }
+
     private File getFileForUri(Uri uri) {
-        // TODO: apply the /sdcard resolution to query() too.
-        String uriPath = uri.getPath();
-        try {
-            uriPath = URLDecoder.decode(uriPath, "UTF-8");
-        } catch (UnsupportedEncodingException e) {
-            throw new RuntimeException(e);
+        String uriPath = getNormalizedPath(uri);
+        return getFileForPath(uriPath);
+    }
+
+    private Uri getUriForFile(File file) {
+        String path = file.getAbsolutePath();
+        String externalStoragePath = Environment.getExternalStorageDirectory().getAbsolutePath();
+        if (path.startsWith(externalStoragePath)) {
+            path = path.replaceFirst(Pattern.quote(externalStoragePath), "/sdcard");
         }
-        if (uriPath.startsWith("/sdcard/")) {
-            uriPath =
-                    uriPath.replaceAll(
-                            "/sdcard", Environment.getExternalStorageDirectory().getAbsolutePath());
+        return Uri.parse(CONTENT_PROVIDER_URI + path);
+    }
+
+    private File createZipOfDir(File dir) throws IOException {
+        File zipFile = File.createTempFile(dir.getName(), ".zip", getContext().getCacheDir());
+        try (ZipOutputStream out = new ZipOutputStream(new FileOutputStream(zipFile))) {
+            zipDir(dir, "", out);
         }
-        return new File(uriPath);
+        return zipFile;
+    }
+
+    private void zipDir(File dir, String baseName, ZipOutputStream out) throws IOException {
+        File[] files = dir.listFiles();
+        if (files == null) {
+            Log.w(TAG, "zipDir: " + dir.getAbsolutePath() + " returned null files list");
+            return;
+        }
+        byte[] buffer = new byte[8 * 1024];
+        for (File file : files) {
+            String nextBaseName = baseName.isEmpty() ? file.getName() : baseName + "/" + file.getName();
+            if (file.isDirectory()) {
+                zipDir(file, nextBaseName, out);
+            } else {
+                out.putNextEntry(new ZipEntry(nextBaseName));
+                try (FileInputStream in = new FileInputStream(file)) {
+                    int len;
+                    while ((len = in.read(buffer)) > 0) {
+                        out.write(buffer, 0, len);
+                    }
+                }
+                out.closeEntry();
+            }
+        }
     }
 
     /** Copied from FileProvider.java. */

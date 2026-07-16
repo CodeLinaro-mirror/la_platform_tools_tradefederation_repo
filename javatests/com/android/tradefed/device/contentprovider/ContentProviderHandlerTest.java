@@ -493,6 +493,92 @@ public class ContentProviderHandlerTest {
                 .executeShellV2Command(anyString(), any(OutputStream.class));
     }
 
+    @Test
+    public void testPullDir_zipFlowSuccess() throws Exception {
+        mProvider = new ContentProviderHandler(mMockDevice, TEST_USER_ID);
+        String deviceFilePath = "path/to/device-info-files";
+        File pullTo = FileUtil.createTempDir("content-provider-test");
+
+        // 1. Mock content call zip output
+        String mockResponse = "Bundle[{absolute_path=/sdcard/temp.zip}]";
+        when(mMockDevice.executeShellCommand(
+                        "content call --user "
+                                + TEST_USER_ID
+                                + " --uri "
+                                + ContentProviderHandler.CONTENT_PROVIDER_URI
+                                + " --method zip --arg \""
+                                + deviceFilePath
+                                + "\""))
+                .thenReturn(mockResponse);
+
+        // 2. Mock executeShellV2Command to pull the file by writing valid zip bytes to output stream
+        java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+        try (java.util.zip.ZipOutputStream zos = new java.util.zip.ZipOutputStream(baos)) {
+            zos.putNextEntry(new java.util.zip.ZipEntry("dummy.txt"));
+            zos.write("hello world".getBytes());
+            zos.closeEntry();
+        }
+        byte[] validZipBytes = baos.toByteArray();
+
+        Mockito.doAnswer(
+                        invocation -> {
+                            OutputStream os = invocation.getArgument(1);
+                            os.write(validZipBytes);
+                            return mockSuccess();
+                        })
+                .when(mMockDevice)
+                .executeShellV2Command(anyString(), any(OutputStream.class));
+
+        // 3. Mock deleteFile cleanups
+        doReturn(mockSuccess()).when(mMockDevice).executeShellV2Command(eq(
+                "content delete --user "
+                        + TEST_USER_ID
+                        + " --uri "
+                        + ContentProviderHandler.createEscapedContentUri("/sdcard/temp.zip")));
+
+        try {
+            assertTrue(mProvider.pullDir(deviceFilePath, pullTo));
+            // Verify file dummy.txt was extracted successfully
+            File extractedFile = new File(pullTo, "dummy.txt");
+            assertTrue(extractedFile.exists());
+            assertEquals(FileUtil.readStringFromFile(extractedFile).trim(), "hello world");
+        } finally {
+            FileUtil.recursiveDelete(pullTo);
+        }
+    }
+
+    @Test
+    public void testPullDir_zipFlowFallback() throws Exception {
+        mProvider = new ContentProviderHandler(mMockDevice, TEST_USER_ID);
+        String deviceFilePath = "path/to/device-info-files";
+        File pullTo = FileUtil.createTempDir("content-provider-test");
+
+        // 1. Mock content call zip output to return null or fail (forcing fallback)
+        when(mMockDevice.executeShellCommand(
+                        "content call --user "
+                                + TEST_USER_ID
+                                + " --uri "
+                                + ContentProviderHandler.CONTENT_PROVIDER_URI
+                                + " --method zip --arg \""
+                                + deviceFilePath
+                                + "\""))
+                .thenReturn(null);
+
+        // 2. Mock sequential query to return empty dir (meaning sequential mode succeeds with empty list)
+        when(mMockDevice.executeShellCommand(
+                        "content query --user "
+                                + TEST_USER_ID
+                                + " --uri "
+                                + ContentProviderHandler.createEscapedContentUri(deviceFilePath)))
+                .thenReturn("No result found.\n");
+
+        try {
+            assertTrue(mProvider.pullDir(deviceFilePath, pullTo));
+        } finally {
+            FileUtil.recursiveDelete(pullTo);
+        }
+    }
+
     private String createMockDirRow(String name, String path) {
         return String.format(
                 "Row: 1 name=%s, absolute_path=%s, is_directory=%b, mime_type=NULL, metadata=NULL",

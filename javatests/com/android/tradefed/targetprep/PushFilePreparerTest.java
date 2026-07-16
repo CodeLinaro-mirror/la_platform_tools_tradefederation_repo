@@ -40,7 +40,9 @@ import com.android.tradefed.testtype.suite.ModuleDefinition;
 import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.FileUtil;
-
+import com.android.tradefed.util.StreamUtil;
+import org.apache.commons.compress.archivers.zip.ZipArchiveEntry;
+import org.apache.commons.compress.archivers.zip.ZipFile;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -53,6 +55,9 @@ import org.mockito.MockitoAnnotations;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Set;
 
 /** Unit tests for {@link PushFilePreparer} */
@@ -1010,6 +1015,96 @@ public class PushFilePreparerTest {
         }
     }
 
+    @Test
+    public void testPushDir_remoteZip_withSymlinks() throws Exception {
+        mOptionSetter.setOptionValue("push-file", "debugger", "/data/local/tmp/debugger");
+        mOptionSetter.setOptionValue("remote-zip", "true");
+        mPreparer.setAbi(new Abi("x86", "32"));
+        IDeviceBuildInfo info = new DeviceBuildInfo();
+        File tmpFolder = FileUtil.createTempDir("push-file-tests-dir");
+        final File[] capturedZipCopy = new File[1];
+        try {
+            File debuggerDir = new File(tmpFolder, "target/testcases/debugger");
+            FileUtil.mkdirsRWX(debuggerDir);
+
+            // Create real file
+            File realFile = new File(debuggerDir, "real_file.txt");
+            FileUtil.writeToFile("hello", realFile);
+
+            // Create symlink to file
+            Path symlinkFilePath = debuggerDir.toPath().resolve("symlink_file.txt");
+            Files.createSymbolicLink(symlinkFilePath, Path.of("real_file.txt"));
+
+            // Create real dir with file
+            File realDir = new File(debuggerDir, "real_dir");
+            FileUtil.mkdirsRWX(realDir);
+            File fileInRealDir = new File(realDir, "file2.txt");
+            FileUtil.writeToFile("world", fileInRealDir);
+
+            // Create symlink to dir
+            Path symlinkDirPath = debuggerDir.toPath().resolve("symlink_dir");
+            Files.createSymbolicLink(symlinkDirPath, Path.of("real_dir"));
+
+            info.setFile(BuildInfoFileKey.TESTDIR_IMAGE, tmpFolder, "v1");
+            when(mMockDevice.doesFileExist("/data/local/tmp/debugger")).thenReturn(false);
+            when(mMockDevice.executeShellCommand("mkdir -p \"/data/local/tmp/debugger\""))
+                    .thenReturn("");
+
+            when(mMockDevice.pushFile(
+                            Mockito.any(File.class), Mockito.startsWith("/data/local/tmp/debugger/")))
+                    .thenAnswer(
+                            invocation -> {
+                                File zipFile = invocation.getArgument(0);
+                                capturedZipCopy[0] = FileUtil.createTempFile("captured_zip", ".zip");
+                                FileUtil.copyFile(zipFile, capturedZipCopy[0]);
+                                return true;
+                            });
+
+            CommandResult result = new CommandResult(CommandStatus.SUCCESS);
+            result.setExitCode(0);
+            when(mMockDevice.executeShellV2Command(Mockito.startsWith("unzip -o "))).thenReturn(result);
+
+            mTestInfo.getContext().addDeviceBuildInfo("device", info);
+
+            mPreparer.setUp(mTestInfo);
+
+            // Verify the captured zip content
+            assertTrue(capturedZipCopy[0] != null && capturedZipCopy[0].exists());
+
+            try (ZipFile zf = new ZipFile(capturedZipCopy[0])) {
+                ZipArchiveEntry realFileEntry = zf.getEntry("real_file.txt");
+                assertTrue(realFileEntry != null && !realFileEntry.isUnixSymlink());
+
+                ZipArchiveEntry symlinkFileEntry = zf.getEntry("symlink_file.txt");
+                assertTrue(
+                        "Expected file symlink to be preserved in zip",
+                        symlinkFileEntry != null && symlinkFileEntry.isUnixSymlink());
+                try (InputStream is = zf.getInputStream(symlinkFileEntry)) {
+                    String target = StreamUtil.getStringFromStream(is);
+                    assertEquals("real_file.txt", target);
+                }
+
+                ZipArchiveEntry realDirEntry = zf.getEntry("real_dir/");
+                assertTrue(
+                        realDirEntry != null
+                                && realDirEntry.isDirectory()
+                                && !realDirEntry.isUnixSymlink());
+
+                ZipArchiveEntry symlinkDirEntry = zf.getEntry("symlink_dir");
+                assertTrue(
+                        "Expected directory symlink to be preserved in zip",
+                        symlinkDirEntry != null && symlinkDirEntry.isUnixSymlink());
+                try (InputStream is = zf.getInputStream(symlinkDirEntry)) {
+                    String target = StreamUtil.getStringFromStream(is);
+                    assertEquals("real_dir", target);
+                }
+            }
+
+        } finally {
+            FileUtil.recursiveDelete(tmpFolder);
+            FileUtil.deleteFile(capturedZipCopy[0]);
+        }
+    }
     private IInvocationContext createModuleWithName(String name) {
         IInvocationContext moduleContext = new InvocationContext();
         moduleContext.addInvocationAttribute(ModuleDefinition.MODULE_NAME, name);

@@ -16,11 +16,10 @@
 
 package com.android.tradefed.targetprep;
 
-import static com.android.tradefed.device.HsumHelper.HsumBootStrategy;
-
 import com.android.tradefed.config.Option;
 import com.android.tradefed.config.OptionClass;
 import com.android.tradefed.device.DeviceNotAvailableException;
+import com.android.tradefed.device.HsumBootStrategy;
 import com.android.tradefed.device.HsumHelper;
 import com.android.tradefed.invoker.TestInformation;
 
@@ -41,12 +40,14 @@ public class HsumBootStrategyPreparer extends BaseTargetPreparer {
         mHsumHelper = new HsumHelper(testInformation.getDevice());
         mPreviousHsumBootStrategy = mHsumHelper.getHsumBootStrategy();
         mHsumHelper.setHsumBootStrategy(mTargetHsumBootStrategy);
+        testInformation.getDevice().setExpectedHsumBootStrategy(mTargetHsumBootStrategy);
     }
 
     @Override
     public void tearDown(TestInformation testInformation, Throwable e)
             throws DeviceNotAvailableException {
         mHsumHelper.setHsumBootStrategy(mPreviousHsumBootStrategy);
+        testInformation.getDevice().setExpectedHsumBootStrategy(null);
     }
 
     public void setHsumBootStrategy(HsumBootStrategy hsumBootStrategy) {

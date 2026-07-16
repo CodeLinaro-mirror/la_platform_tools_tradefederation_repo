@@ -743,10 +743,25 @@ public class CtsTestLauncher
                 // Extract llvm-profdata.zip from the build and pass it through the
                 // --llvm-profdata-path option.
                 try {
-                    File profileToolZip = mBuildInfo.getFile("llvm-profdata.zip");
-                    mLlvmProfdataTool = ZipUtil.extractZipToTemp(profileToolZip, "llvm-profdata");
-                    args.add("--llvm-profdata-path");
-                    args.add(mLlvmProfdataTool.toPath().toString());
+                    File profileToolZip = null;
+                    if (mContext != null) {
+                        for (IBuildInfo info : mContext.getBuildInfos()) {
+                            if (info.getFile("llvm-profdata.zip") != null) {
+                                profileToolZip = info.getFile("llvm-profdata.zip");
+                                break;
+                            }
+                        }
+                    }
+                    if (profileToolZip == null && mBuildInfo != null) {
+                        profileToolZip = mBuildInfo.getFile("llvm-profdata.zip");
+                    }
+                    if (profileToolZip != null) {
+                        mLlvmProfdataTool = ZipUtil.extractZipToTemp(profileToolZip, "llvm-profdata");
+                        args.add("--llvm-profdata-path");
+                        args.add(mLlvmProfdataTool.toPath().toString());
+                    } else {
+                        CLog.w("Failed to find llvm-profdata.zip in build info.");
+                    }
                 } catch (IOException e) {
                     throw new RuntimeException(e);
                 }

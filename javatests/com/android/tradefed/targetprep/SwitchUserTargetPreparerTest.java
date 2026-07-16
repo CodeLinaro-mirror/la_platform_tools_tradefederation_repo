@@ -31,6 +31,7 @@ import com.android.tradefed.config.OptionSetter;
 import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.device.UserInfo;
+import com.android.tradefed.device.UserInfo.UserType;
 import com.android.tradefed.invoker.IInvocationContext;
 import com.android.tradefed.invoker.InvocationContext;
 import com.android.tradefed.invoker.TestInformation;
@@ -247,11 +248,13 @@ public final class SwitchUserTargetPreparerTest {
         mSwitchUserTargetPreparer.setUp(mTestInformation);
         expectPreparedUserId(USER_SYSTEM);
         verify(mMockDevice).switchUser(USER_SYSTEM);
+        verify(mMockDevice).setExpectedCurrentUserType(UserType.SYSTEM);
 
         // then switches back to secondary
         mSwitchUserTargetPreparer.tearDown(mTestInformation, null);
         expectPreparedUserId(/* userId= */ null);
         verify(mMockDevice).switchUser(10);
+        verify(mMockDevice).setExpectedCurrentUserType(null);
     }
 
     @Test
