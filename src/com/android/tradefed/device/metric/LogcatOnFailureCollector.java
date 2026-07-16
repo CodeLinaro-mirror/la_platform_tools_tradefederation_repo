@@ -64,6 +64,11 @@ public class LogcatOnFailureCollector extends BaseDeviceMetricCollector {
     private static final String NAME_FORMAT = "%s-%s-logcat-on-failure";
 
     private static final String LOGCAT_COLLECT_CMD = "logcat -b all -T 150";
+    // This command will run after the initial logcat command is interrupted and device is back
+    // online. This removed the initial buffer limit, which results in printing the whole buffer
+    // when device comes back. Though it can add duplicated logs, it is there to ensure we have logs
+    // that came when the device was unavailable, likely containing any crash messages.
+    private static final String SUBSEQUENT_LOGCAT_COLLECT_CMD = "logcat -b all";
     // -t implies -d (dump) so it's a one time collection
     private static final String LOGCAT_COLLECT_CMD_LEGACY = "logcat -b all -t 5000";
     private static final int API_LIMIT = 20;
@@ -221,7 +226,8 @@ public class LogcatOnFailureCollector extends BaseDeviceMetricCollector {
     @VisibleForTesting
     ILogcatReceiver createLogcatReceiver(ITestDevice device, long maxFileSize) {
         // Use logcat -T 'count' to only print a few line before we start and not the full buffer
-        return new LogcatReceiver(device, LOGCAT_COLLECT_CMD, maxFileSize, 0);
+        return new LogcatReceiver(
+                device, LOGCAT_COLLECT_CMD, SUBSEQUENT_LOGCAT_COLLECT_CMD, maxFileSize, 0);
     }
 
     @VisibleForTesting

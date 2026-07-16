@@ -32,6 +32,32 @@ public class LogcatReceiver implements ILogcatReceiver {
     private static final String LOGCAT_DESC = "logcat";
 
     /**
+     * Creates an instance with any specified logcat command.
+     *
+     * @param device the device to start logcat on
+     * @param initialLogcatCmd the logcat command to run (including 'logcat' part), see details on
+     *     available options in logcat help message
+     * @param subsequentLogcatCmd the logcat command to use to restart the logcat session after the
+     *     initialLogcatCommand is interrupted.
+     * @param maxFileSize maximum file size, earlier lines will be discarded once size is reached
+     * @param logStartDelay the delay to wait after the device becomes online
+     */
+    public LogcatReceiver(
+            ITestDevice device,
+            String initialLogcatCmd,
+            String subsequentLogcatCmd,
+            long maxFileSize,
+            int logStartDelay) {
+        mReceiver = new LargeOutputReceiver(LOGCAT_DESC, device.getSerialNumber(), maxFileSize);
+        // FIXME: remove mLogStartDelay. Currently delay starting logcat, as starting
+        // immediately after a device comes online has caused adb instability
+        mDeviceAction =
+                new BackgroundDeviceAction(
+                        initialLogcatCmd, LOGCAT_DESC, device, mReceiver, logStartDelay);
+        mDeviceAction.setSubsequentCommand(subsequentLogcatCmd);
+    }
+
+    /**
      * Creates an instance with any specified logcat command
      * @param device the device to start logcat on
      * @param logcatCmd the logcat command to run (including 'logcat' part), see details on
@@ -41,12 +67,7 @@ public class LogcatReceiver implements ILogcatReceiver {
      */
     public LogcatReceiver(ITestDevice device, String logcatCmd,
             long maxFileSize, int logStartDelay) {
-        mReceiver = new LargeOutputReceiver(LOGCAT_DESC, device.getSerialNumber(),
-                maxFileSize);
-        // FIXME: remove mLogStartDelay. Currently delay starting logcat, as starting
-        // immediately after a device comes online has caused adb instability
-        mDeviceAction = new BackgroundDeviceAction(logcatCmd, LOGCAT_DESC, device,
-                mReceiver, logStartDelay);
+        this(device, logcatCmd, null, maxFileSize, logStartDelay);
     }
 
     /**
