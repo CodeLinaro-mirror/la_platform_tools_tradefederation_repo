@@ -979,27 +979,21 @@ public class PtsBotTest implements IRemoteTest, ITestFilterReceiver, IShardableT
     }
 
     int getInstanceOffset(ITestDevice testDevice) {
-        // 1. Try to infer from ro.serialno (or ro.boot.serialno)
-        String serial = getProperty(testDevice, "ro.serialno");
-        if (serial == null || serial.isEmpty()) {
-            serial = getProperty(testDevice, "ro.boot.serialno");
-        }
-
-        if (serial != null && !serial.isEmpty()) {
-            serial = serial.trim();
-            // Cuttlefish serial is usually CUTTLEFISHCVD{num} (e.g. CUTTLEFISHCVD01,
-            // CUTTLEFISHCVD02)
-            if (serial.startsWith("CUTTLEFISHCVD")) {
-                String numStr = serial.substring("CUTTLEFISHCVD".length());
-                try {
-                    int instanceNum = Integer.parseInt(numStr);
-                    CLog.i(
-                            "Inferred Cuttlefish instance number %d from serialno %s",
-                            instanceNum, serial);
-                    return Math.max(0, instanceNum - 1);
-                } catch (NumberFormatException e) {
-                    CLog.w("Failed to parse Cuttlefish instance number from serialno: %s", serial);
-                }
+        String wifiMacPrefix = getProperty(testDevice, "ro.boot.wifi_mac_prefix");
+        if (wifiMacPrefix != null && !wifiMacPrefix.isEmpty()) {
+            wifiMacPrefix = wifiMacPrefix.trim();
+            try {
+                int prefixVal = Integer.parseInt(wifiMacPrefix);
+                int instanceNum = prefixVal - 5554 + 1;
+                CLog.i(
+                        "Inferred Cuttlefish instance number %d from ro.boot.wifi_mac_prefix %s",
+                        instanceNum, wifiMacPrefix);
+                return Math.max(0, instanceNum - 1);
+            } catch (NumberFormatException e) {
+                CLog.w(
+                        "Failed to parse Cuttlefish instance number from ro.boot.wifi_mac_prefix:"
+                                + " %s",
+                        wifiMacPrefix);
             }
         }
 

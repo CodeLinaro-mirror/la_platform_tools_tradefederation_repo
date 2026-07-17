@@ -130,57 +130,48 @@ public class PtsBotTestTest {
     }
 
     @Test
-    public void testGetInstanceOffset_fromSerialNo_default() throws Exception {
-        CommandResult serialResult = new CommandResult(CommandStatus.SUCCESS);
-        serialResult.setStdout("CUTTLEFISHCVD01\n");
-        serialResult.setExitCode(0);
-        Mockito.when(mMockDevice.executeShellV2Command("getprop ro.serialno"))
-                .thenReturn(serialResult);
+    public void testGetInstanceOffset_fromWifiMacPrefix_default() throws Exception {
+        CommandResult prefixResult = new CommandResult(CommandStatus.SUCCESS);
+        prefixResult.setStdout("5554\n");
+        prefixResult.setExitCode(0);
+        Mockito.when(mMockDevice.executeShellV2Command("getprop ro.boot.wifi_mac_prefix"))
+                .thenReturn(prefixResult);
 
         int offset = mSpyTest.getInstanceOffset(mMockDevice);
         assertThat(offset).isEqualTo(0);
     }
 
     @Test
-    public void testGetInstanceOffset_fromSerialNo_secondInstance() throws Exception {
-        CommandResult serialResult = new CommandResult(CommandStatus.SUCCESS);
-        serialResult.setStdout("CUTTLEFISHCVD02\n");
-        serialResult.setExitCode(0);
-        Mockito.when(mMockDevice.executeShellV2Command("getprop ro.serialno"))
-                .thenReturn(serialResult);
+    public void testGetInstanceOffset_fromWifiMacPrefix_secondInstance() throws Exception {
+        CommandResult prefixResult = new CommandResult(CommandStatus.SUCCESS);
+        prefixResult.setStdout("5555\n");
+        prefixResult.setExitCode(0);
+        Mockito.when(mMockDevice.executeShellV2Command("getprop ro.boot.wifi_mac_prefix"))
+                .thenReturn(prefixResult);
 
         int offset = mSpyTest.getInstanceOffset(mMockDevice);
         assertThat(offset).isEqualTo(1);
     }
 
     @Test
-    public void testGetInstanceOffset_fromBootSerialNo() throws Exception {
-        CommandResult serialResult = new CommandResult(CommandStatus.SUCCESS);
-        serialResult.setStdout("");
-        serialResult.setExitCode(0);
-        Mockito.when(mMockDevice.executeShellV2Command("getprop ro.serialno"))
-                .thenReturn(serialResult);
-
-        CommandResult bootSerialResult = new CommandResult(CommandStatus.SUCCESS);
-        bootSerialResult.setStdout("CUTTLEFISHCVD03\n");
-        bootSerialResult.setExitCode(0);
-        Mockito.when(mMockDevice.executeShellV2Command("getprop ro.boot.serialno"))
-                .thenReturn(bootSerialResult);
+    public void testGetInstanceOffset_fromWifiMacPrefix_thirdInstance() throws Exception {
+        CommandResult prefixResult = new CommandResult(CommandStatus.SUCCESS);
+        prefixResult.setStdout("5556\n");
+        prefixResult.setExitCode(0);
+        Mockito.when(mMockDevice.executeShellV2Command("getprop ro.boot.wifi_mac_prefix"))
+                .thenReturn(prefixResult);
 
         int offset = mSpyTest.getInstanceOffset(mMockDevice);
         assertThat(offset).isEqualTo(2);
     }
 
     @Test
-    public void testGetInstanceOffset_invalidSerial_defaultTo0() throws Exception {
-        // Serial is invalid
-        CommandResult serialResult = new CommandResult(CommandStatus.SUCCESS);
-        serialResult.setStdout("invalid_serial\n");
-        serialResult.setExitCode(0);
-        Mockito.when(mMockDevice.executeShellV2Command("getprop ro.serialno"))
-                .thenReturn(serialResult);
-        Mockito.when(mMockDevice.executeShellV2Command("getprop ro.boot.serialno"))
-                .thenReturn(serialResult);
+    public void testGetInstanceOffset_invalidPrefix_defaultTo0() throws Exception {
+        CommandResult prefixResult = new CommandResult(CommandStatus.SUCCESS);
+        prefixResult.setStdout("invalid_prefix\n");
+        prefixResult.setExitCode(0);
+        Mockito.when(mMockDevice.executeShellV2Command("getprop ro.boot.wifi_mac_prefix"))
+                .thenReturn(prefixResult);
 
         int offset = mSpyTest.getInstanceOffset(mMockDevice);
         assertThat(offset).isEqualTo(0);
