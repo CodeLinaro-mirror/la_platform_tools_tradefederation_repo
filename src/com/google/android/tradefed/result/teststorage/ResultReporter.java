@@ -613,6 +613,8 @@ public class ResultReporter
                                     + " none");
                 }
 
+                setUploadVersionProperty(mWorkUnitId);
+
                 // Add early associations to the mLogAssociations for later upload.
                 LogFile log;
                 while ((log = mEarlyAssociations.poll()) != null) {
@@ -1937,7 +1939,6 @@ public class ResultReporter
         }
         MultiMap<String, String> result = new MultiMap<>();
         result.put("ants_upload_status" + propertySuffix, status);
-        result.put("ants_upload_version" + propertySuffix, mUseAnTSV4 ? "4" : "3");
 
         // The time that it took AnTS uploads to finalize after the invocation
         // ended. We do not count time spent uploading results in the background
@@ -2195,6 +2196,37 @@ public class ResultReporter
             }
         }
         return result;
+    }
+
+    /**
+     * Sets a property on the top-level work unit indicating which version of the AnTS API is used
+     * for uploads (v3 or v4). TODO(b/489257195): Delete once migration to AnTS v4 is complete
+     */
+    private void setUploadVersionProperty(String workUnitId) {
+        String propertySuffix = "";
+        if (isDelegatedChild()) {
+            propertySuffix = "_child";
+        } else if (mDelegatedMode) {
+            propertySuffix = "_parent";
+        }
+        String versionKey = "ants_upload_version" + propertySuffix;
+        String versionValue = mUseAnTSV4 ? "4" : "3";
+        try {
+            ObjectUpdater.create(mClient)
+                    .runUpdate(
+                            workUnitId,
+                            new ObjectUpdater.WorkUnitUpdate() {
+                                @Override
+                                public WorkUnit doUpdate(WorkUnit current) {
+                                    addWorkUnitProperty(
+                                            current, newProperty(versionKey, versionValue));
+                                    return current;
+                                }
+                            });
+        } catch (IOException e) {
+            CLog.w("Failed to update upload version property on work unit %s", workUnitId);
+            CLog.w(e);
+        }
     }
 
     /*

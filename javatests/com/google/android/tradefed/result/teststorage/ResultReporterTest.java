@@ -1412,6 +1412,7 @@ public class ResultReporterTest {
         WorkUnit workUnit = mReporter.mClient.getWorkUnit("work-unit-000");
         List<Property> properties = workUnit.getProperties();
         assertThat(properties).contains(newProperty("ants_upload_status", "SUCCEEDED"));
+        assertThat(properties).contains(newProperty("ants_upload_version", "3"));
     }
 
     @Test
@@ -1434,6 +1435,7 @@ public class ResultReporterTest {
         List<Property> properties = workUnit.getProperties();
         assertThat(properties).contains(newProperty("ants_upload_status", "ERRORED"));
         assertThat(properties).contains(newProperty("ants_upload_error", "finalizeUploads failed"));
+        assertThat(properties).contains(newProperty("ants_upload_version", "3"));
     }
 
     @Test
@@ -1449,6 +1451,7 @@ public class ResultReporterTest {
         WorkUnit workUnit = mReporter.mClient.getWorkUnit("work-unit-000");
         List<Property> properties = workUnit.getProperties();
         assertThat(properties).contains(newProperty("ants_upload_status_parent", "SUCCEEDED"));
+        assertThat(properties).contains(newProperty("ants_upload_version_parent", "3"));
     }
 
     @Test
@@ -1473,6 +1476,7 @@ public class ResultReporterTest {
         assertThat(properties).contains(newProperty("ants_upload_status_parent", "ERRORED"));
         assertThat(properties)
                 .contains(newProperty("ants_upload_error_parent", "finalizeUploads failed"));
+        assertThat(properties).contains(newProperty("ants_upload_version_parent", "3"));
     }
 
     @Test
@@ -1488,6 +1492,7 @@ public class ResultReporterTest {
         WorkUnit workUnit = mReporter.mClient.getWorkUnit("work-unit-000");
         List<Property> properties = workUnit.getProperties();
         assertThat(properties).contains(newProperty("ants_upload_status_child", "SUCCEEDED"));
+        assertThat(properties).contains(newProperty("ants_upload_version_child", "3"));
     }
 
     @Test
@@ -1512,6 +1517,7 @@ public class ResultReporterTest {
         assertThat(properties).contains(newProperty("ants_upload_status_child", "ERRORED"));
         assertThat(properties)
                 .contains(newProperty("ants_upload_error_child", "finalizeUploads failed"));
+        assertThat(properties).contains(newProperty("ants_upload_version_child", "3"));
     }
 
     @Test
