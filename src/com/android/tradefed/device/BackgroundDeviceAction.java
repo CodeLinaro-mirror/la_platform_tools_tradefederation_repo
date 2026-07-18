@@ -26,6 +26,8 @@ import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.RunInterruptedException;
 import com.android.tradefed.util.RunUtil;
 
+import com.google.common.base.Strings;
+
 import java.io.IOException;
 import java.util.concurrent.TimeUnit;
 
@@ -47,6 +49,9 @@ public class BackgroundDeviceAction extends Thread {
     private IShellOutputReceiver mReceiver;
     private ITestDevice mTestDevice;
     private String mCommand;
+
+    // if set, this command will be used for subsequent runs after the device comes back online.
+    private String mSubsequentCommand;
     private String mDescriptor;
     private boolean mIsCancelled;
     private int mLogStartDelay;
@@ -91,6 +96,7 @@ public class BackgroundDeviceAction extends Thread {
         try {
             getRunUtil().allowInterrupt(true);
             boolean loggedStarting = false;
+            boolean firstAttempt = true;
             String separator =
                     String.format(
                             "\n========== beginning of new [%s] output ==========\n", mDescriptor);
@@ -113,8 +119,14 @@ public class BackgroundDeviceAction extends Thread {
                         loggedStarting = true;
                     }
                     try {
-                        mTestDevice.executeShellV2CommandNoRecovery(
-                                mCommand, mReceiver, 0, TimeUnit.MILLISECONDS);
+                        if (firstAttempt || Strings.isNullOrEmpty(mSubsequentCommand)) {
+                            firstAttempt = false;
+                            mTestDevice.executeShellV2CommandNoRecovery(
+                                    mCommand, mReceiver, 0, TimeUnit.MILLISECONDS);
+                        } else {
+                            mTestDevice.executeShellV2CommandNoRecovery(
+                                    mSubsequentCommand, mReceiver, 0, TimeUnit.MILLISECONDS);
+                        }
                     } catch (IOException | TimeoutException e) {
                         waitForDeviceRecovery(e.getClass().getName());
                     } catch (DeviceNotAvailableException e) {
@@ -209,5 +221,13 @@ public class BackgroundDeviceAction extends Thread {
                 break;
             }
         }
+    }
+
+    /**
+     * Sets the command to use for subsequent runs after device is recovered, instead of using the
+     * initial mCommand.
+     */
+    public void setSubsequentCommand(String subsequentCommand) {
+        this.mSubsequentCommand = subsequentCommand;
     }
 }
