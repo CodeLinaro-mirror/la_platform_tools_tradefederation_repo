@@ -415,6 +415,14 @@ public class LaunchControlProvider
                             + " specified.")
     private Boolean mEnableStreamz = null;
 
+    @Option(
+            name = "no-cas-fallback",
+            description =
+                    "Disable fallback to original downloader when CAS download fails for reasons"
+                            + " other than artifact not found. Please check with Tradefed team"
+                            + " before using this experimental option.")
+    private Boolean mNoCasFallback = null;
+
     // Remote zip files to be downloaded partially based on test config.
     private Set<String> mRemoteZipFilters = new HashSet<>();
     private Set<String> mOptionalAdditionalFilesFilters = new HashSet<>();
@@ -1489,6 +1497,9 @@ public class LaunchControlProvider
         cas.setCasConcurrency(mCasConcurrency);
         if (mEnableStreamz != null) {
             cas.setCasEnableStreamz(mEnableStreamz);
+        }
+        if (mNoCasFallback != null) {
+            cas.setNoCasFallback(mNoCasFallback);
         }
         cas.setCasRpcTimeout(
                 mCasRpcTimeout,

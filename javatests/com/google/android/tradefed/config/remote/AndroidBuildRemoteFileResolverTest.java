@@ -339,4 +339,26 @@ public class AndroidBuildRemoteFileResolverTest {
             }
         }
     }
+
+    @Test
+    public void testGetAndroidBuildDownloader_noCasFallback() throws Exception {
+        AndroidBuildRemoteFileResolver resolver = new AndroidBuildRemoteFileResolver();
+        OptionSetter setter = new OptionSetter(resolver);
+        setter.setOptionValue("no-cas-fallback", "true");
+
+        RemoteBuildInfo info = Mockito.mock(RemoteBuildInfo.class);
+        doReturn("cas_digests.json").when(info).getAttribute(BuildAttributeKey.FILES);
+
+        AndroidBuildDownloader abDownloader = Mockito.mock(AndroidBuildDownloader.class);
+
+        IFileDownloader downloader = resolver.getAndroidBuildDownloader(abDownloader, info, true);
+        try {
+            Truth.assertThat(downloader).isInstanceOf(CasFileDownloader.class);
+            Truth.assertThat(((CasFileDownloader) downloader).getNoCasFallback()).isTrue();
+        } finally {
+            if (downloader instanceof AutoCloseable) {
+                ((AutoCloseable) downloader).close();
+            }
+        }
+    }
 }

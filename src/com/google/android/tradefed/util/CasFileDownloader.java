@@ -141,6 +141,7 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
     private long mCasGetTreeTimeout = getCasOptions().getTreeTimeoutInSeconds();
     private long mCasConcurrency = getCasOptions().getCasConcurrency();
     private boolean mCasEnableStreamz = getCasOptions().isStreamzEnabled();
+    private boolean mNoCasFallback = getCasOptions().noCasFallback();
 
     // Cas download chunks processing options
     private boolean mCanFuseMountArtifact = false; // Overrules mCasKeepChunks and mCasChunksOnly.
@@ -158,6 +159,45 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
     @VisibleForTesting
     public boolean getCasEnableStreamz() {
         return mCasEnableStreamz;
+    }
+
+    public void setNoCasFallback(boolean noCasFallback) {
+        mNoCasFallback = noCasFallback;
+    }
+
+    @VisibleForTesting
+    public boolean getNoCasFallback() {
+        return mNoCasFallback;
+    }
+
+    private boolean isArtifactNotFound(CasDownloadException e) {
+        if (e.getMessage() == null) {
+            return false;
+        }
+        return e.getMessage().contains("rpc error: code = NotFound");
+    }
+
+    private boolean handleCasDownloadFailure(
+            String remoteFilePath, CasDownloadException e, String contextMsg)
+            throws BuildRetrievalError {
+        recordFileFailCountMetric(e);
+        if (mNoCasFallback && !isArtifactNotFound(e)) {
+            CLog.w(
+                    "Failed to download file %s %s. Skipping fallback to the original downloader"
+                            + " due to \"no-cas-fallback\" option.\n"
+                            + "Error: %s",
+                    remoteFilePath, contextMsg, e.getMessage());
+            throw new BuildRetrievalError(
+                    String.format(
+                            "Failed to download file %s %s: %s. Skipping fallback to the original"
+                                    + " downloader due to \"no-cas-fallback\" option.",
+                            remoteFilePath, contextMsg, e.getMessage()),
+                    e);
+        }
+        CLog.w(
+                "Failed to download file %s %s, fallback to the original downloader.\nError: %s",
+                remoteFilePath, contextMsg, e.getMessage());
+        return e.isCasTimeout();
     }
 
     public void setCasRpcTimeout(
@@ -352,7 +392,7 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
         } catch (IOException | JSONException e) {
             throw new CasInitializationException(
                     "The CAS digest file is invalid (expected for non-REB branches and can be"
-                        + " safely ignored).",
+                            + " safely ignored).",
                     e);
         }
     }
@@ -364,15 +404,7 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
             try (CloseableTraceScope ignored = new CloseableTraceScope("cas " + remoteFilePath)) {
                 return downloadFromCas(remoteFilePath);
             } catch (CasDownloadException e) {
-                CLog.w(
-                        "Failed to download file %s from CAS, fallback to the original"
-                                + " downloader.\n"
-                                + "Error: %s",
-                        remoteFilePath, e.getMessage());
-                recordFileFailCountMetric(e);
-                if (e.isCasTimeout()) {
-                    isCasTimeout = true;
-                }
+                isCasTimeout = handleCasDownloadFailure(remoteFilePath, e, "from CAS");
             } catch (CasDigestConfigurationException e) {
                 CLog.w(
                         "Failed to download file %s from CAS, fallback to the original"
@@ -421,14 +453,7 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
                         true);
                 return;
             } catch (CasDownloadException e) {
-                CLog.w(
-                        "Failed to download file %s from CAS, fallback to the original"
-                                + " downloader. Error: %s",
-                        relativeRemotePath, e.getMessage());
-                recordFileFailCountMetric(e);
-                if (e.isCasTimeout()) {
-                    isCasTimeout = true;
-                }
+                isCasTimeout = handleCasDownloadFailure(relativeRemotePath, e, "from CAS");
             } catch (CasDigestConfigurationException e) {
                 CLog.w(
                         "Failed to download file %s from CAS, fallback to the original"
@@ -492,14 +517,9 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
                         remoteFilePath, destDir.toPath(), includeFilters, excludeFilters, false);
                 return;
             } catch (CasDownloadException e) {
-                CLog.w(
-                        "Failed to download file %s with include/exclude filters from CAS, "
-                                + "fallback to the original downloader. Error: %s",
-                        remoteFilePath, e.getMessage());
-                recordFileFailCountMetric(e);
-                if (e.isCasTimeout()) {
-                    isCasTimeout = true;
-                }
+                isCasTimeout =
+                        handleCasDownloadFailure(
+                                remoteFilePath, e, "with include/exclude filters from CAS");
             } catch (CasDigestConfigurationException e) {
                 CLog.w(
                         "Failed to download file %s with include/exclude filters from CAS, "
