@@ -1387,6 +1387,118 @@ public class InstrumentationTestTest {
         assertFalse(runMetric.containsKey("not-called"));
     }
 
+    /** Verify that when --fail-fast is enabled, failfast=true instrumentation arg is added. */
+    @Test
+    public void testRun_failFast() throws Exception {
+        OptionSetter setter = new OptionSetter(mInstrumentationTest);
+        setter.setOptionValue("fail-fast", "true");
+
+        IRemoteAndroidTestRunner mockRunner = mock(IRemoteAndroidTestRunner.class);
+        doReturn(mockRunner)
+                .when(mInstrumentationTest)
+                .createRemoteAndroidTestRunner(any(), any(), any(), any());
+
+        RunInstrumentationTestsAnswer runTests =
+                (runner, listener) -> {
+                    listener.testRunStarted(TEST_PACKAGE_VALUE, 2);
+                    listener.testStarted(TEST1);
+                    listener.testFailed(
+                            TEST1, FailureDescription.create("error", FailureStatus.TEST_FAILURE));
+                    listener.testEnded(TEST1, EMPTY_STRING_MAP);
+                    listener.testRunEnded(1, EMPTY_STRING_MAP);
+                    return true;
+                };
+        doAnswer(runTests)
+                .when(mMockTestDevice)
+                .runInstrumentationTests(
+                        any(IRemoteAndroidTestRunner.class), any(ITestLifeCycleReceiver.class));
+
+        mInstrumentationTest.run(mTestInfo, mMockListener);
+
+        verify(mockRunner).addInstrumentationArg("failfast", "true");
+        verify(mMockListener, times(1)).testFailed(eq(TEST1), any(FailureDescription.class));
+    }
+
+    /** Verify that when --fail-fast is enabled, a test failure bypasses rerunTests(). */
+    @Test
+    public void testRun_failFast_bypassesRerun() throws Exception {
+        OptionSetter setter = new OptionSetter(mInstrumentationTest);
+        setter.setOptionValue("fail-fast", "true");
+        mInstrumentationTest.setRerunMode(true);
+
+        IRemoteAndroidTestRunner mockRunner = mock(IRemoteAndroidTestRunner.class);
+        doReturn(mockRunner)
+                .when(mInstrumentationTest)
+                .createRemoteAndroidTestRunner(any(), any(), any(), any());
+
+        RunInstrumentationTestsAnswer collected =
+                (runner, listener) -> {
+                    listener.testRunStarted(TEST_PACKAGE_VALUE, 2);
+                    listener.testStarted(TEST1);
+                    listener.testEnded(TEST1, EMPTY_STRING_MAP);
+                    listener.testStarted(TEST2);
+                    listener.testEnded(TEST2, EMPTY_STRING_MAP);
+                    listener.testRunEnded(1, EMPTY_STRING_MAP);
+                    return true;
+                };
+        RunInstrumentationTestsAnswer runTests =
+                (runner, listener) -> {
+                    listener.testRunStarted(TEST_PACKAGE_VALUE, 2);
+                    listener.testStarted(TEST1);
+                    listener.testFailed(
+                            TEST1, FailureDescription.create("error", FailureStatus.TEST_FAILURE));
+                    listener.testEnded(TEST1, EMPTY_STRING_MAP);
+                    listener.testRunEnded(1, EMPTY_STRING_MAP);
+                    return true;
+                };
+        doAnswer(collected)
+                .doAnswer(runTests)
+                .when(mMockTestDevice)
+                .runInstrumentationTests(
+                        any(IRemoteAndroidTestRunner.class), any(ITestLifeCycleReceiver.class));
+
+        mInstrumentationTest.run(mTestInfo, mMockListener);
+
+        verify(mMockTestDevice, times(2))
+                .runInstrumentationTests(
+                        any(IRemoteAndroidTestRunner.class), any(ITestLifeCycleReceiver.class));
+        verify(mMockListener, times(1)).testFailed(eq(TEST1), any(FailureDescription.class));
+    }
+
+    /**
+     * Verify that when --fail-fast is disabled (default), a test failure does not pass failfast=true.
+     */
+    @Test
+    public void testRun_noFailFast() throws Exception {
+        OptionSetter setter = new OptionSetter(mInstrumentationTest);
+        setter.setOptionValue("fail-fast", "false");
+
+        IRemoteAndroidTestRunner mockRunner = mock(IRemoteAndroidTestRunner.class);
+        doReturn(mockRunner)
+                .when(mInstrumentationTest)
+                .createRemoteAndroidTestRunner(any(), any(), any(), any());
+
+        RunInstrumentationTestsAnswer runTests =
+                (runner, listener) -> {
+                    listener.testRunStarted(TEST_PACKAGE_VALUE, 2);
+                    listener.testStarted(TEST1);
+                    listener.testFailed(
+                            TEST1, FailureDescription.create("error", FailureStatus.TEST_FAILURE));
+                    listener.testEnded(TEST1, EMPTY_STRING_MAP);
+                    listener.testRunEnded(1, EMPTY_STRING_MAP);
+                    return true;
+                };
+        doAnswer(runTests)
+                .when(mMockTestDevice)
+                .runInstrumentationTests(
+                        any(IRemoteAndroidTestRunner.class), any(ITestLifeCycleReceiver.class));
+
+        mInstrumentationTest.run(mTestInfo, mMockListener);
+
+        verify(mockRunner, Mockito.never()).addInstrumentationArg("failfast", "true");
+        verify(mMockListener, times(1)).testFailed(eq(TEST1), any(FailureDescription.class));
+    }
+
     private static class FakeTestRunner extends RemoteAndroidTestRunner {
 
         private Map<String, String> mArgs = new HashMap<>();

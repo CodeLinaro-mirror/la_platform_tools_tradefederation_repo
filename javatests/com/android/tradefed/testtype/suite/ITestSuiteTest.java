@@ -2313,6 +2313,151 @@ public class ITestSuiteTest {
         verify(mMockListener, times(2)).testModuleEnded();
     }
 
+    /** Verify remaining modules are skipped when --fail-fast is enabled and a module fails. */
+    @Test
+    public void testRun_failFast() throws Exception {
+        List<ISystemStatusChecker> sysChecker = new ArrayList<>();
+        sysChecker.add(mMockSysChecker);
+        mTestSuite =
+                new TestSuiteImpl() {
+                    @Override
+                    public LinkedHashMap<String, IConfiguration> loadTests() {
+                        LinkedHashMap<String, IConfiguration> testConfig = new LinkedHashMap<>();
+                        try {
+                            IConfiguration moduleOne =
+                                    ConfigurationFactory.getInstance()
+                                            .createConfigurationFromArgs(
+                                                    new String[] {EMPTY_CONFIG});
+                            StubCollectingTest testOne = new StubCollectingTest();
+                            testOne.setFailed("module 1 failed");
+                            moduleOne.setTest(testOne);
+                            testConfig.put("MODULE_1", moduleOne);
+
+                            IConfiguration moduleTwo =
+                                    ConfigurationFactory.getInstance()
+                                            .createConfigurationFromArgs(
+                                                    new String[] {EMPTY_CONFIG});
+                            moduleTwo.setTest(new StubCollectingTest());
+                            testConfig.put("MODULE_2", moduleTwo);
+
+                            IConfiguration moduleThree =
+                                    ConfigurationFactory.getInstance()
+                                            .createConfigurationFromArgs(
+                                                    new String[] {EMPTY_CONFIG});
+                            moduleThree.setTest(new StubCollectingTest());
+                            testConfig.put("MODULE_3", moduleThree);
+                        } catch (ConfigurationException e) {
+                            CLog.e(e);
+                            throw new RuntimeException(e);
+                        }
+                        return testConfig;
+                    }
+                };
+        mTestSuite.setDevice(mMockDevice);
+        mTestSuite.setBuild(mMockBuildInfo);
+        mTestSuite.setInvocationContext(mContext);
+        mTestSuite.setSystemStatusChecker(sysChecker);
+        mTestSuite.setConfiguration(mStubMainConfiguration);
+        OptionSetter setter = new OptionSetter(mTestSuite);
+        setter.setOptionValue("skip-all-system-status-check", "true");
+        setter.setOptionValue("reboot-per-module", "true");
+        setter.setOptionValue("fail-fast", "true");
+        when(mMockDevice.getProperty("ro.build.type")).thenReturn("user");
+
+        mTestSuite.run(mTestInfo, mMockListener);
+
+        verify(mMockListener, times(1)).testModuleStarted(Mockito.any());
+        verify(mMockListener, times(1))
+                .testRunStarted(
+                        Mockito.eq("MODULE_1"), Mockito.eq(1), Mockito.eq(0), Mockito.anyLong());
+        verify(mMockListener, times(1)).testStarted(Mockito.any(), Mockito.anyLong());
+        verify(mMockListener, times(1))
+                .testFailed(Mockito.any(), Mockito.<FailureDescription>any());
+        verify(mMockListener, times(1))
+                .testEnded(
+                        Mockito.any(), Mockito.anyLong(), Mockito.<HashMap<String, Metric>>any());
+        verify(mMockListener, times(1))
+                .testRunEnded(Mockito.anyLong(), Mockito.<HashMap<String, Metric>>any());
+        verify(mMockListener, times(1)).testModuleEnded();
+    }
+
+    /**
+     * Verify remaining modules are run when --fail-fast is disabled (default) even if a module
+     * fails.
+     */
+    @Test
+    public void testRun_noFailFast() throws Exception {
+        List<ISystemStatusChecker> sysChecker = new ArrayList<>();
+        sysChecker.add(mMockSysChecker);
+        mTestSuite =
+                new TestSuiteImpl() {
+                    @Override
+                    public LinkedHashMap<String, IConfiguration> loadTests() {
+                        LinkedHashMap<String, IConfiguration> testConfig = new LinkedHashMap<>();
+                        try {
+                            IConfiguration moduleOne =
+                                    ConfigurationFactory.getInstance()
+                                            .createConfigurationFromArgs(
+                                                    new String[] {EMPTY_CONFIG});
+                            StubCollectingTest testOne = new StubCollectingTest();
+                            testOne.setFailed("module 1 failed");
+                            moduleOne.setTest(testOne);
+                            testConfig.put("MODULE_1", moduleOne);
+
+                            IConfiguration moduleTwo =
+                                    ConfigurationFactory.getInstance()
+                                            .createConfigurationFromArgs(
+                                                    new String[] {EMPTY_CONFIG});
+                            moduleTwo.setTest(new StubCollectingTest());
+                            testConfig.put("MODULE_2", moduleTwo);
+
+                            IConfiguration moduleThree =
+                                    ConfigurationFactory.getInstance()
+                                            .createConfigurationFromArgs(
+                                                    new String[] {EMPTY_CONFIG});
+                            moduleThree.setTest(new StubCollectingTest());
+                            testConfig.put("MODULE_3", moduleThree);
+                        } catch (ConfigurationException e) {
+                            CLog.e(e);
+                            throw new RuntimeException(e);
+                        }
+                        return testConfig;
+                    }
+                };
+        mTestSuite.setDevice(mMockDevice);
+        mTestSuite.setBuild(mMockBuildInfo);
+        mTestSuite.setInvocationContext(mContext);
+        mTestSuite.setSystemStatusChecker(sysChecker);
+        mTestSuite.setConfiguration(mStubMainConfiguration);
+        OptionSetter setter = new OptionSetter(mTestSuite);
+        setter.setOptionValue("skip-all-system-status-check", "true");
+        setter.setOptionValue("reboot-per-module", "true");
+        setter.setOptionValue("fail-fast", "false");
+        when(mMockDevice.getProperty("ro.build.type")).thenReturn("user");
+
+        mTestSuite.run(mTestInfo, mMockListener);
+
+        verify(mMockListener, times(3)).testModuleStarted(Mockito.any());
+        verify(mMockListener, times(1))
+                .testRunStarted(
+                        Mockito.eq("MODULE_1"), Mockito.eq(1), Mockito.eq(0), Mockito.anyLong());
+        verify(mMockListener, times(1))
+                .testRunStarted(
+                        Mockito.eq("MODULE_2"), Mockito.eq(1), Mockito.eq(0), Mockito.anyLong());
+        verify(mMockListener, times(1))
+                .testRunStarted(
+                        Mockito.eq("MODULE_3"), Mockito.eq(1), Mockito.eq(0), Mockito.anyLong());
+        verify(mMockListener, times(3)).testStarted(Mockito.any(), Mockito.anyLong());
+        verify(mMockListener, times(1))
+                .testFailed(Mockito.any(), Mockito.<FailureDescription>any());
+        verify(mMockListener, times(3))
+                .testEnded(
+                        Mockito.any(), Mockito.anyLong(), Mockito.<HashMap<String, Metric>>any());
+        verify(mMockListener, times(3))
+                .testRunEnded(Mockito.anyLong(), Mockito.<HashMap<String, Metric>>any());
+        verify(mMockListener, times(3)).testModuleEnded();
+    }
+
     public static class FakePostProcessor extends BasePostProcessor {
         private final String mKey;
 

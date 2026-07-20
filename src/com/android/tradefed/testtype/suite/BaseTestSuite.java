@@ -741,6 +741,9 @@ public class BaseTestSuite extends ITestSuite {
 
     @Override
     protected boolean shouldModuleRun(ModuleDefinition module) {
+        if (!super.shouldModuleRun(module)) {
+            return false;
+        }
         String moduleId = module.getId();
         if (mRuntimeExcludeModule.contains(moduleId)
                 || mRuntimeExcludeModule.contains(

@@ -369,7 +369,7 @@ public class GoogleAccountUtil {
      * @param accountName full name of Google account to turn sync off
      * @param syncThenOff seconds to allow sync to run before turning it off
      * @return <code>true</code> if the sync was turned off successfully
-     * @throws DeviceNotAvailableException
+     * @throws DeviceNotAvailableException if the device is unavailable.
      */
     public static boolean syncAndOff(
             ITestDevice device, int userId, String accountName, long syncThenOff)
@@ -388,7 +388,7 @@ public class GoogleAccountUtil {
      * @param userId the ID of the user to run this operation on
      * @param accountName full name of Google account to turn sync on
      * @return <code>true</code> if the sync was turned off successfully
-     * @throws DeviceNotAvailableException
+     * @throws DeviceNotAvailableException if the device is unavailable.
      */
     public static boolean syncOn(ITestDevice device, int userId, String accountName)
             throws DeviceNotAvailableException {
