@@ -921,8 +921,11 @@ public class ResultReporter
                             .setInvocationId(mInvocation.getInvocationId())
                             .setTiming(new Timing().setCreationTimestamp(currentTimeStamp))
                             .setType(WorkUnitType.TF_MODULE.name())
-                            .setState(SchedulerState.RUNNING.toString())
-                            .setModuleInfo(moduleInfo);
+                            .setState(SchedulerState.RUNNING.toString());
+
+            if (!mUseAnTSV4 || !isModuleInfoEmpty(moduleInfo)) {
+                workUnit.setModuleInfo(moduleInfo);
+            }
             workUnit.setProperties(mModuleProperties);
             AconfigFlags flagOverrides =
                     addOrUpdateFlagOverrides(
@@ -952,6 +955,17 @@ public class ResultReporter
                     InvocationMetricKey.ANTS_MODULE_START_TIME,
                     System.currentTimeMillis() - startModule);
         }
+    }
+
+    private boolean isModuleInfoEmpty(ModuleInfo moduleInfo) {
+        if (moduleInfo == null) {
+            return true;
+        }
+        boolean noName = Strings.isNullOrEmpty(moduleInfo.getName());
+        boolean noParams =
+                moduleInfo.getModuleParameters() == null
+                        || moduleInfo.getModuleParameters().isEmpty();
+        return noName && noParams;
     }
 
     @Override
@@ -1805,8 +1819,11 @@ public class ResultReporter
                             .setInvocationId(mInvocation.getInvocationId())
                             .setTiming(new Timing().setCreationTimestamp(currentTimestamp()))
                             .setType(WorkUnitType.TF_MODULE.name())
-                            .setState(SchedulerState.RUNNING.toString())
-                            .setModuleInfo(new ModuleInfo());
+                            .setState(SchedulerState.RUNNING.toString());
+
+            if (!mUseAnTSV4) {
+                workUnit.setModuleInfo(new ModuleInfo());
+            }
             try {
                 mEmptyModuleWorkUnit = mClient.createWorkUnit(workUnit);
             } catch (IOException e) {
