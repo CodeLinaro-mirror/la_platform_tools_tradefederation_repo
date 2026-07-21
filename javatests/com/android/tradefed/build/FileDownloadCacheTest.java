@@ -29,6 +29,8 @@ import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.when;
 
 import com.android.tradefed.config.GlobalConfiguration;
+import com.android.tradefed.invoker.logger.InvocationMetricLogger;
+import com.android.tradefed.invoker.logger.InvocationMetricLogger.InvocationMetricKey;
 import com.android.tradefed.result.error.InfraErrorIdentifier;
 import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
@@ -52,6 +54,7 @@ import java.io.IOException;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /** Unit tests for {@link FileDownloadCache}. */
 @RunWith(JUnit4.class)
@@ -78,6 +81,7 @@ public class FileDownloadCacheTest {
     @Before
     public void setUp() throws Exception {
         MockitoAnnotations.openMocks(this);
+        InvocationMetricLogger.clearInvocationMetrics();
 
         mCacheDir = FileUtil.createTempDir("unittest");
         mCache =
@@ -91,6 +95,7 @@ public class FileDownloadCacheTest {
 
     @After
     public void tearDown() throws Exception {
+        InvocationMetricLogger.clearInvocationMetrics();
         mCache.empty();
         FileUtil.recursiveDelete(mCacheDir);
     }
@@ -101,6 +106,53 @@ public class FileDownloadCacheTest {
         setDownloadExpectations();
 
         assertFetchRemoteFile();
+    }
+
+    /** Test AB_CACHE metric recording for cache misses, hits, and evictions. */
+    @Test
+    public void testMetrics_missAndHitAndEviction() throws Exception {
+        InvocationMetricLogger.clearInvocationMetrics();
+        setDownloadExpectations();
+
+        // 1. Cache Miss
+        assertFetchRemoteFile();
+
+        Map<String, String> metrics = InvocationMetricLogger.getInvocationMetrics();
+        assertEquals("1", metrics.get(InvocationMetricKey.AB_CACHE_MISS_COUNT.toString()));
+        assertEquals(
+                Long.toString(DOWNLOADED_CONTENTS.length()),
+                metrics.get(InvocationMetricKey.AB_CACHE_MISS_BYTES.toString()));
+        assertEquals(
+                REMOTE_PATH,
+                metrics.get(InvocationMetricKey.AB_CACHE_MISS_ARTIFACT_NAMES.toString()));
+        assertNotNull(metrics.get(InvocationMetricKey.AB_CACHE_WAIT_FOR_LOCK.toString()));
+        assertNotNull(metrics.get(InvocationMetricKey.AB_CACHE_DOWNLOAD_TIME.toString()));
+        assertNotNull(metrics.get(InvocationMetricKey.AB_CACHE_COPY_TIME.toString()));
+        assertNotNull(metrics.get(InvocationMetricKey.AB_CACHE_E2E_TIME.toString()));
+
+        // 2. Cache Hit
+        reset(mMockDownloader);
+        setFreshnessExpectations(true);
+        assertFetchRemoteFile();
+
+        metrics = InvocationMetricLogger.getInvocationMetrics();
+        assertEquals("1", metrics.get(InvocationMetricKey.AB_CACHE_HIT_COUNT.toString()));
+        assertEquals("1", metrics.get(InvocationMetricKey.CACHE_HIT_COUNT.toString()));
+        assertEquals(
+                Long.toString(DOWNLOADED_CONTENTS.length()),
+                metrics.get(InvocationMetricKey.AB_CACHE_HIT_BYTES.toString()));
+
+        // 3. Cache Eviction
+        final String remotePath2 = "anotherpath";
+        mCache.setMaxCacheSize(DOWNLOADED_CONTENTS.length() + 1);
+        setDownloadExpectations(remotePath2);
+        assertFetchRemoteFile(remotePath2, null);
+
+        metrics = InvocationMetricLogger.getInvocationMetrics();
+        assertEquals("1", metrics.get(InvocationMetricKey.AB_CACHE_EVICTION_COUNT.toString()));
+        assertEquals(
+                Long.toString(DOWNLOADED_CONTENTS.length()),
+                metrics.get(InvocationMetricKey.AB_CACHE_EVICTION_BYTES.toString()));
     }
 
     /**

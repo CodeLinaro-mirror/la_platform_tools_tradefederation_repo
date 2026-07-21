@@ -330,6 +330,17 @@ public class InvocationMetricLogger {
         // Download Cache
         CACHE_HIT_COUNT("cache_hit_count", true),
         CACHE_WAIT_FOR_LOCK("cache_wait_for_lock", true),
+        AB_CACHE_HIT_COUNT("ab_cache_hit_count", true),
+        AB_CACHE_MISS_COUNT("ab_cache_miss_count", true),
+        AB_CACHE_HIT_BYTES("ab_cache_hot_bytes", true),
+        AB_CACHE_MISS_BYTES("ab_cache_cold_bytes", true),
+        AB_CACHE_WAIT_FOR_LOCK("ab_cache_wait_for_lock", true),
+        AB_CACHE_EVICTION_COUNT("ab_cache_eviction_count", true),
+        AB_CACHE_EVICTION_BYTES("ab_cache_eviction_bytes", true),
+        AB_CACHE_E2E_TIME("ab_cache_e2e_time_ms", true),
+        AB_CACHE_COPY_TIME("ab_cache_copy_time_ms", true),
+        AB_CACHE_DOWNLOAD_TIME("ab_cache_download_time_ms", true),
+        AB_CACHE_MISS_ARTIFACT_NAMES("ab_cache_miss_artifact_names", true),
 
         // CF Cache metrics
         CF_CACHE_WAIT_TIME("cf_cache_wait_time_sec", false),

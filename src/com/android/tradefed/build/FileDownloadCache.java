@@ -353,8 +353,11 @@ public class FileDownloadCache {
                 mCacheMapLock.unlock();
             }
             scope.close();
+            long waitLockDuration = System.currentTimeMillis() - start;
             InvocationMetricLogger.addInvocationMetrics(
-                    InvocationMetricKey.CACHE_WAIT_FOR_LOCK, System.currentTimeMillis() - start);
+                    InvocationMetricKey.CACHE_WAIT_FOR_LOCK, waitLockDuration);
+            InvocationMetricLogger.addInvocationMetrics(
+                    InvocationMetricKey.AB_CACHE_WAIT_FOR_LOCK, waitLockDuration);
             try {
                 if (!download
                         && cachedFile.exists()
@@ -372,15 +375,33 @@ public class FileDownloadCache {
                     if (cachedFile.exists()) {
                         cachedFile.delete();
                     }
+                    long downloadStart = System.currentTimeMillis();
                     downloadFile(downloader, remotePath, cachedFile);
+                    long downloadDuration = System.currentTimeMillis() - downloadStart;
+                    InvocationMetricLogger.addInvocationMetrics(
+                            InvocationMetricKey.AB_CACHE_MISS_COUNT, 1);
+                    InvocationMetricLogger.addInvocationMetrics(
+                            InvocationMetricKey.AB_CACHE_MISS_BYTES, cachedFile.length());
+                    InvocationMetricLogger.addInvocationMetrics(
+                            InvocationMetricKey.AB_CACHE_DOWNLOAD_TIME, downloadDuration);
+                    InvocationMetricLogger.addInvocationMetrics(
+                            InvocationMetricKey.AB_CACHE_MISS_ARTIFACT_NAMES, remotePath);
                 } else {
                     InvocationMetricLogger.addInvocationMetrics(
                             InvocationMetricKey.CACHE_HIT_COUNT, 1);
+                    InvocationMetricLogger.addInvocationMetrics(
+                            InvocationMetricKey.AB_CACHE_HIT_COUNT, 1);
+                    InvocationMetricLogger.addInvocationMetrics(
+                            InvocationMetricKey.AB_CACHE_HIT_BYTES, cachedFile.length());
                     CLog.d(
                             "Retrieved remote file %s from cached file %s",
                             remotePath, cachedFile.getAbsolutePath());
                 }
+                long copyStart = System.currentTimeMillis();
                 copyFile = copyFile(remotePath, cachedFile, destFile);
+                long copyDuration = System.currentTimeMillis() - copyStart;
+                InvocationMetricLogger.addInvocationMetrics(
+                        InvocationMetricKey.AB_CACHE_COPY_TIME, copyDuration);
             } catch (BuildRetrievalError | RuntimeException e) {
                 // cached file is likely incomplete, delete it.
                 deleteCacheEntry(remotePath);
@@ -392,6 +413,9 @@ public class FileDownloadCache {
                incrementAndAdjustCache(cachedFile.length());
             }
         } finally {
+            long e2eDuration = System.currentTimeMillis() - start;
+            InvocationMetricLogger.addInvocationMetrics(
+                    InvocationMetricKey.AB_CACHE_E2E_TIME, e2eDuration);
             unlockFile(remotePath);
         }
         return copyFile;
@@ -468,9 +492,14 @@ public class FileDownloadCache {
                 if (tryLockFile(remotePath)) {
                     try {
                         File file = mCacheMap.get(remotePath);
-                        mCurrentCacheSize -= file.length();
+                        long fileLength = file.length();
+                        mCurrentCacheSize -= fileLength;
                         file.delete();
                         keyIterator.remove();
+                        InvocationMetricLogger.addInvocationMetrics(
+                                InvocationMetricKey.AB_CACHE_EVICTION_COUNT, 1);
+                        InvocationMetricLogger.addInvocationMetrics(
+                                InvocationMetricKey.AB_CACHE_EVICTION_BYTES, fileLength);
                     } finally {
                         unlockFile(remotePath);
                     }
