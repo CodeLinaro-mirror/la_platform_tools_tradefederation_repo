@@ -7232,6 +7232,9 @@ public class NativeDevice
         // block state changes while executing a fastboot command, since
         // device will disappear from fastboot devices while command is being executed
         mFastbootLock.lock();
+        // Suppress checking TCP fastboot state when command is being executed, as the device
+        // won't respond anyway
+        mStateMonitor.clearTcpFastbootMonitor();
         try {
             if (mOptions.getFastbootOutputTimeout() > 0) {
                 result =
@@ -7241,6 +7244,8 @@ public class NativeDevice
                 result = runUtil.runTimedCmd(timeout, fullCmd);
             }
         } finally {
+            // Restore fastboot monitor
+            mStateMonitor.setFastbootSerialNumber(getFastbootSerialNumber());
             mFastbootLock.unlock();
         }
         return result;
