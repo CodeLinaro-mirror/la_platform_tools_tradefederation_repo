@@ -27,9 +27,7 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 /**
@@ -367,7 +365,7 @@ public class TestDeviceOptions {
     @Option(
             name = "extra-oxygen-args",
             description = "Extra arguments passed to Oxygen client to lease a device.")
-    private Map<String, String> mExtraOxygenArgs = new LinkedHashMap<>();
+    private MultiMap<String, String> mExtraOxygenArgs = new MultiMap<>();
 
     @Option(
             name = "wait-gce-teardown",
@@ -1047,7 +1045,7 @@ public class TestDeviceOptions {
     }
 
     /** Returns the extra arguments to lease an Oxygen device. */
-    public Map<String, String> getExtraOxygenArgs() {
+    public MultiMap<String, String> getExtraOxygenArgs() {
         return mExtraOxygenArgs;
     }
 

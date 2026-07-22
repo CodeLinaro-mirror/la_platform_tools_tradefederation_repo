@@ -22,6 +22,7 @@ import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.IRunUtil;
+import com.android.tradefed.util.MultiMap;
 import com.android.tradefed.util.avd.OxygenClient.LHPTunnelMode;
 
 import com.google.android_cuttlefish.base.cvd.cuttlefish.host.commands.cvd.cli.parser.CvdConfig.EnvironmentSpecification;
@@ -44,7 +45,6 @@ import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Paths;
-import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeoutException;
@@ -85,12 +85,12 @@ public class HostOrchestratorUtilTest {
                     + "]}";
     private static final String OPERATION_DONE_RES = "{\"name\":\"some_id\", \"done\":true}";
     private static final String LIST_CVD_EMPTY = "{ \"cvds\": [] }";
-    private HashMap<String, String> mExtraOxygenArgs;
+    private MultiMap<String, String> mExtraOxygenArgs;
 
     @Before
     public void setUp() throws Exception {
         MockitoAnnotations.initMocks(this);
-        mExtraOxygenArgs = new HashMap<>();
+        mExtraOxygenArgs = new MultiMap<>();
         mExtraOxygenArgs.put("arg1", "value1");
         mMockClient = Mockito.mock(OxygenClient.class);
         mMockProcess = Mockito.mock(Process.class);

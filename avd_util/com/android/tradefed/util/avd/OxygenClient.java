@@ -161,7 +161,7 @@ public class OxygenClient {
      * @param accountingUser Oxygen accounting user email
      * @param leaseLength number of ms for the lease duration
      * @param gceDriverParams {@link List<String>} of gce driver params
-     * @param extraOxygenArgs {@link Map<String, String>} of extra Oxygen lease args
+     * @param extraOxygenArgs {@link MultiMap<String, String>} of extra Oxygen lease args
      * @param attributes attributes associated with current invocation
      * @param gceCmdTimeout number of ms for the command line timeout
      * @param useOxygenation whether the device is leased from OmniLab Infra or not.
@@ -175,7 +175,7 @@ public class OxygenClient {
             String accountingUser,
             long leaseLength,
             List<String> gceDriverParams,
-            Map<String, String> extraOxygenArgs,
+            MultiMap<String, String> extraOxygenArgs,
             MultiMap<String, String> attributes,
             long gceCmdTimeout,
             boolean useOxygenation) {
@@ -228,18 +228,7 @@ public class OxygenClient {
         oxygenClientArgs.add("-lease_length_secs");
         oxygenClientArgs.add(Long.toString(leaseLength / 1000));
 
-        // Check if there is a new CVD path to override
-        if (extraOxygenArgs.containsKey("override_cvd_path")) {
-            oxygenClientArgs.add("-override_cvd_path");
-            oxygenClientArgs.add(extraOxygenArgs.get("override_cvd_path"));
-        }
-
-        for (Map.Entry<String, String> arg : extraOxygenArgs.entrySet()) {
-            oxygenClientArgs.add("-" + arg.getKey());
-            if (!Strings.isNullOrEmpty(arg.getValue())) {
-                oxygenClientArgs.add(arg.getValue());
-            }
-        }
+        addExtraOxygenArgs(oxygenClientArgs, extraOxygenArgs);
 
         addInvocationAttributes(oxygenClientArgs, attributes);
 
@@ -262,7 +251,7 @@ public class OxygenClient {
      * @param accountingUser Oxygen accounting user email
      * @param leaseLength number of ms for the lease duration
      * @param gceDriverParams {@link List<String>} of gce driver params
-     * @param extraOxygenArgs {@link Map<String, String>} of extra Oxygen lease args
+     * @param extraOxygenArgs {@link MultiMap<String, String>} of extra Oxygen lease args
      * @param attributes attributes associated with current invocation
      * @param gceCmdTimeout number of ms for the command line timeout
      * @param useOxygenation whether the device is leased from OmniLab Infra or not.
@@ -275,7 +264,7 @@ public class OxygenClient {
             String targetRegion,
             String accountingUser,
             long leaseLength,
-            Map<String, String> extraOxygenArgs,
+            MultiMap<String, String> extraOxygenArgs,
             MultiMap<String, String> attributes,
             long gceCmdTimeout,
             boolean useOxygenation) {
@@ -304,12 +293,7 @@ public class OxygenClient {
         oxygenClientArgs.add("-lease_length_secs");
         oxygenClientArgs.add(Long.toString(leaseLength / 1000));
 
-        for (Map.Entry<String, String> arg : extraOxygenArgs.entrySet()) {
-            oxygenClientArgs.add("-" + arg.getKey());
-            if (!Strings.isNullOrEmpty(arg.getValue())) {
-                oxygenClientArgs.add(arg.getValue());
-            }
-        }
+        addExtraOxygenArgs(oxygenClientArgs, extraOxygenArgs);
 
         addInvocationAttributes(oxygenClientArgs, attributes);
 
@@ -329,7 +313,7 @@ public class OxygenClient {
      * @param host hostname of the Oxygen instance
      * @param targetRegion target region
      * @param accountingUser name of accounting user email
-     * @param extraOxygenArgs {@link Map<String, String>} of extra Oxygen args
+     * @param extraOxygenArgs {@link MultiMap<String, String>} of extra Oxygen args
      * @param gceCmdTimeout number of ms for the command line timeout
      * @param useOxygenation whether the device is leased from OmniLab Infra or not.
      * @return a {@link CommandResult} that Oxygen binary returned.
@@ -339,7 +323,7 @@ public class OxygenClient {
             String host,
             String targetRegion,
             String accountingUser,
-            Map<String, String> extraOxygenArgs,
+            MultiMap<String, String> extraOxygenArgs,
             long gceCmdTimeout,
             boolean useOxygenation) {
         List<String> oxygenClientArgs = Lists.newArrayList(mCmdArgs);
@@ -352,14 +336,7 @@ public class OxygenClient {
             return res;
         }
 
-        if (extraOxygenArgs != null) {
-            for (Map.Entry<String, String> arg : extraOxygenArgs.entrySet()) {
-                oxygenClientArgs.add("-" + arg.getKey());
-                if (!Strings.isNullOrEmpty(arg.getValue())) {
-                    oxygenClientArgs.add(arg.getValue());
-                }
-            }
-        }
+        addExtraOxygenArgs(oxygenClientArgs, extraOxygenArgs);
 
         oxygenClientArgs.add("-release");
         oxygenClientArgs.add("-target_region");
@@ -389,7 +366,7 @@ public class OxygenClient {
      * @param targetRegion The target region for Oxygen instance
      * @param accountingUser Oxygen accounting user email
      * @param oxygenationDeviceId The device id returned by lease method in oxygenation.
-     * @param extraOxygenArgs {@link Map<String, String>} of extra Oxygen lease args
+     * @param extraOxygenArgs {@link MultiMap<String, String>} of extra Oxygen lease args
      * @param tunnelLog {@link FileOutputStream} for storing logs.
      * @return {@link Process} of the adb over LHP tunnel.
      */
@@ -401,7 +378,7 @@ public class OxygenClient {
             String targetRegion,
             String accountingUser,
             String oxygenationDeviceId,
-            Map<String, String> extraOxygenArgs,
+            MultiMap<String, String> extraOxygenArgs,
             FileOutputStream tunnelLog) {
         Process lhpTunnel = null;
         List<String> oxygenClientArgs = Lists.newArrayList(mCmdArgs);
@@ -411,14 +388,7 @@ public class OxygenClient {
         oxygenClientArgs.add("-session_id");
         oxygenClientArgs.add(sessionId);
 
-        if (extraOxygenArgs != null) {
-            for (Map.Entry<String, String> arg : extraOxygenArgs.entrySet()) {
-                oxygenClientArgs.add("-" + arg.getKey());
-                if (!Strings.isNullOrEmpty(arg.getValue())) {
-                    oxygenClientArgs.add(arg.getValue());
-                }
-            }
-        }
+        addExtraOxygenArgs(oxygenClientArgs, extraOxygenArgs);
 
         oxygenClientArgs.add("-target_region");
         oxygenClientArgs.add(targetRegion);
@@ -493,6 +463,41 @@ public class OxygenClient {
                 }
             } catch (InterruptedException e) {
                 CLog.e("Tunnel interrupted during shutdown: %s", e.getMessage());
+            }
+        }
+    }
+
+    /**
+     * Adds extra oxygen arguments to the given list of arguments.
+     *
+     * @param oxygenClientArgs command line args to call Oxygen client
+     * @param extraOxygenArgs the multimap of extra oxygen arguments
+     */
+    private void addExtraOxygenArgs(
+            List<String> oxygenClientArgs, MultiMap<String, String> extraOxygenArgs) {
+        if (extraOxygenArgs == null) {
+            return;
+        }
+        for (String key : extraOxygenArgs.keySet()) {
+            List<String> values = extraOxygenArgs.get(key);
+            if ("extra_launch_args".equals(key)) {
+                List<String> nonEmptyValues =
+                        values.stream()
+                                .filter(v -> !Strings.isNullOrEmpty(v))
+                                .map(v -> v.replace("\\\"", "")) // trim the escaped quotes
+                                .filter(v -> !v.isEmpty())
+                                .collect(Collectors.toList());
+                if (!nonEmptyValues.isEmpty()) {
+                    oxygenClientArgs.add("-extra_launch_args");
+                    oxygenClientArgs.add("\"" + String.join(",", nonEmptyValues) + "\"");
+                }
+            } else {
+                for (String value : values) {
+                    oxygenClientArgs.add("-" + key);
+                    if (!Strings.isNullOrEmpty(value)) {
+                        oxygenClientArgs.add(value);
+                    }
+                }
             }
         }
     }
