@@ -394,52 +394,71 @@ public class GoogleTradefedSandbox extends TradefedSandbox {
                                     testDiscoveryResult.getOrDefault(
                                             TestDiscoveryInvoker.TEST_MODULES_LIST_KEY,
                                             new ArrayList<>());
-                            if (testDiscoveryResult.containsKey(
+                            if (testModuleNames.isEmpty()) {
+                                CLog.w(
+                                        "Test discovery returned an empty module list. Falling"
+                                                + " back to full staging.");
+                                isTestDiscoverySucceed = false;
+                            } else if (testDiscoveryResult.containsKey(
                                     TestDiscoveryInvoker.PARTIAL_FALLBACK_KEY)) {
+                                CLog.w(
+                                        "Test discovery indicated partial fallback required."
+                                                + " Falling back to full staging.");
+                                isTestDiscoverySucceed = false;
+                            } else {
                                 mListModules.addAll(testModuleNames);
-                            }
-                            boolean delayDownload =
-                                    options.delayDownloadAfterSharding()
-                                            && nonVersionedConfig
-                                                            .getCommandOptions()
-                                                            .getShardCount()
-                                                    != null;
-                            boolean dynamicSharding =
-                                    nonVersionedConfig
-                                            .getCommandOptions()
-                                            .shouldRemoteDynamicShard();
-                            List<String> stagedFiles = new ArrayList<>();
-                            // Stage the module artifacts
-                            for (String moduleName : testModuleNames) {
-                                if (delayDownload) {
-                                    stagedFiles.add(String.format("/%s/.*\\.jar", moduleName));
-                                    stagedFiles.add(String.format("/%s/.*\\.config", moduleName));
-                                } else {
-                                    stagedFiles.add(String.format("/%s/", moduleName));
+                                boolean delayDownload =
+                                        options.delayDownloadAfterSharding()
+                                                && nonVersionedConfig
+                                                                .getCommandOptions()
+                                                                .getShardCount()
+                                                        != null;
+                                boolean dynamicSharding =
+                                        nonVersionedConfig
+                                                .getCommandOptions()
+                                                .shouldRemoteDynamicShard();
+                                List<String> stagedFiles = new ArrayList<>();
+                                // Stage the module artifacts
+                                for (String moduleName : testModuleNames) {
+                                    if (delayDownload) {
+                                        stagedFiles.add(
+                                                String.format("/%s/.*\\.jar", moduleName));
+                                        stagedFiles.add(
+                                                String.format("/%s/.*\\.config", moduleName));
+                                    } else {
+                                        stagedFiles.add(String.format("/%s/", moduleName));
+                                    }
                                 }
-                            }
-                            stagedFiles.addAll(mExtraFilters);
-                            stagedFiles.add("host/tools/.*\\.jar");
-                            // TODO: Always stage host_required. Reevaluate when b/262397555 resolve
-                            stagedFiles.addAll(
-                                    TestDiscoveryInfo.getAlwaysDownloadFilesList(
-                                            testModuleNames, primaryBuild.getBuildBranch()));
-                            stagedFiles.addAll(options.getForcePartialDownloadFileRegexList());
-                            stageJars(primaryBuild, stagedFiles, options, originalLauncher);
-                            isTestDiscoverySucceed = true;
-                            if (delayDownload) {
-                                // For dynamic sharding move the download per-module
-                                if (dynamicSharding) {
+                                stagedFiles.addAll(mExtraFilters);
+                                stagedFiles.add("host/tools/.*\\.jar");
+                                // TODO: Always stage host_required.
+                                // Reevaluate when b/262397555 resolve
+                                stagedFiles.addAll(
+                                        TestDiscoveryInfo.getAlwaysDownloadFilesList(
+                                                testModuleNames,
+                                                primaryBuild.getBuildBranch()));
+                                stagedFiles.addAll(
+                                        options.getForcePartialDownloadFileRegexList());
+                                stageJars(
+                                        primaryBuild,
+                                        stagedFiles,
+                                        options,
+                                        originalLauncher);
+                                isTestDiscoverySucceed = true;
+                                if (delayDownload) {
+                                    // For dynamic sharding move the download per-module
+                                    if (dynamicSharding) {
+                                        primaryBuild.addBuildAttribute(
+                                                ITestSuite.SKIP_STAGING_ARTIFACTS, "true");
+                                        primaryBuild.addBuildAttribute(
+                                                ITestSuite.STAGE_MODULE_ARTIFACTS, "true");
+                                    }
+                                    // Otherwise it will stage once before suite
+                                } else {
+                                    // This ensure no staging in sandbox
                                     primaryBuild.addBuildAttribute(
                                             ITestSuite.SKIP_STAGING_ARTIFACTS, "true");
-                                    primaryBuild.addBuildAttribute(
-                                            ITestSuite.STAGE_MODULE_ARTIFACTS, "true");
                                 }
-                                // Otherwise it will stage once before suite
-                            } else {
-                                // This ensure no staging in sandbox
-                                primaryBuild.addBuildAttribute(
-                                        ITestSuite.SKIP_STAGING_ARTIFACTS, "true");
                             }
                         } catch (BuildRetrievalError bre) {
                             CLog.e("Failed to stage discovered modules.");
