@@ -540,18 +540,91 @@ public class PerfettoPullerMetricCollectorTest {
         String path = tmpFile.getAbsolutePath();
         tmpFile.delete();
 
-        Assert.assertTrue(currentMetrics.containsKey("perfetto_trace_processor_runtime"));
+        Assert.assertTrue(currentMetrics.containsKey("perfetto_trace_processor_runtime_v1"));
         Assert.assertTrue(
                 currentMetrics
-                                .get("perfetto_trace_processor_runtime")
+                                .get("perfetto_trace_processor_runtime_v1")
                                 .getMeasurements()
                                 .getSingleDouble()
                         >= 0);
-        Assert.assertTrue(currentMetrics.containsKey("perfetto_trace_processor_status"));
+        Assert.assertTrue(currentMetrics.containsKey("perfetto_trace_processor_status_v1"));
         Assert.assertEquals(
                 "1",
                 currentMetrics
-                        .get("perfetto_trace_processor_status")
+                        .get("perfetto_trace_processor_status_v1")
+                        .getMeasurements()
+                        .getSingleString());
+    }
+
+    /** Test that the trace processor shell outputs both v1 and v2 run time and status. */
+    @Test
+    public void testTraceProcessorRunTimeAndStatus_bothV1andV2() throws Exception {
+        OptionSetter setter = new OptionSetter(mPerfettoMetricCollector);
+        setter.setOptionValue("pull-pattern-keys", "perfettofile");
+        setter.setOptionValue("perfetto-v1-metrics", "true");
+        setter.setOptionValue("perfetto-v2-metrics", "true");
+        HashMap<String, Metric> currentMetrics = new HashMap<>();
+
+        currentMetrics.put("perfettofile", TfMetricProtoUtil.stringToMetric("/data/trace.pb"));
+        Mockito.when(mMockDevice.pullFile(Mockito.eq("/data/trace.pb"), Mockito.eq(0)))
+                .thenReturn(new File("trace"));
+
+        TestDescription testDesc = new TestDescription("xyz", "abc");
+        CommandResult cr = new CommandResult();
+        cr.setStatus(CommandStatus.SUCCESS);
+        cr.setStdout("sometext");
+
+        File tmpFile = File.createTempFile("trace_processor_shell", "");
+        File tmpSummarySpecFile =
+                File.createTempFile("memory_per_process-avg_rss_and_swap.textproto", "");
+
+        // Verifies the trace processor shell lookup in test artifacts file path map.
+        Mockito.doReturn(tmpFile)
+                .when(mPerfettoMetricCollector)
+                .getFileFromTestArtifacts("trace_processor_shell");
+        Mockito.doReturn(tmpSummarySpecFile)
+                .when(mPerfettoMetricCollector)
+                .getFileFromTestArtifacts("memory_per_process-avg_rss_and_swap.textproto");
+        Mockito.doReturn(cr)
+                .when(mPerfettoMetricCollector)
+                .runHostCommand(Mockito.anyLong(), Mockito.any(), Mockito.any(), Mockito.any());
+
+        mPerfettoMetricCollector.testRunStarted("runName", 1);
+        mPerfettoMetricCollector.testStarted(testDesc);
+        mPerfettoMetricCollector.testEnded(testDesc, currentMetrics);
+        mPerfettoMetricCollector.testRunEnded(100L, currentMetrics);
+
+        String path = tmpFile.getAbsolutePath();
+        tmpFile.delete();
+        tmpSummarySpecFile.delete();
+
+        Assert.assertTrue(currentMetrics.containsKey("perfetto_trace_processor_runtime_v1"));
+        Assert.assertTrue(
+                currentMetrics
+                                .get("perfetto_trace_processor_runtime_v1")
+                                .getMeasurements()
+                                .getSingleDouble()
+                        >= 0);
+        Assert.assertTrue(currentMetrics.containsKey("perfetto_trace_processor_status_v1"));
+        Assert.assertEquals(
+                "1",
+                currentMetrics
+                        .get("perfetto_trace_processor_status_v1")
+                        .getMeasurements()
+                        .getSingleString());
+
+        Assert.assertTrue(currentMetrics.containsKey("perfetto_trace_processor_runtime_v2"));
+        Assert.assertTrue(
+                currentMetrics
+                                .get("perfetto_trace_processor_runtime_v2")
+                                .getMeasurements()
+                                .getSingleDouble()
+                        >= 0);
+        Assert.assertTrue(currentMetrics.containsKey("perfetto_trace_processor_status_v2"));
+        Assert.assertEquals(
+                "1",
+                currentMetrics
+                        .get("perfetto_trace_processor_status_v2")
                         .getMeasurements()
                         .getSingleString());
     }
@@ -590,18 +663,18 @@ public class PerfettoPullerMetricCollectorTest {
         String path = tmpFile.getAbsolutePath();
         tmpFile.delete();
 
-        Assert.assertTrue(currentMetrics.containsKey("perfetto_trace_processor_runtime"));
+        Assert.assertTrue(currentMetrics.containsKey("perfetto_trace_processor_runtime_v1"));
         Assert.assertTrue(
                 currentMetrics
-                                .get("perfetto_trace_processor_runtime")
+                                .get("perfetto_trace_processor_runtime_v1")
                                 .getMeasurements()
                                 .getSingleDouble()
                         >= 0);
-        Assert.assertTrue(currentMetrics.containsKey("perfetto_trace_processor_status"));
+        Assert.assertTrue(currentMetrics.containsKey("perfetto_trace_processor_status_v1"));
         Assert.assertEquals(
                 "0",
                 currentMetrics
-                        .get("perfetto_trace_processor_status")
+                        .get("perfetto_trace_processor_status_v1")
                         .getMeasurements()
                         .getSingleString());
     }
@@ -632,18 +705,18 @@ public class PerfettoPullerMetricCollectorTest {
         mPerfettoMetricCollector.testEnded(testDesc, currentMetrics);
         mPerfettoMetricCollector.testRunEnded(100L, currentMetrics);
 
-        Assert.assertTrue(currentMetrics.containsKey("perfetto_trace_processor_runtime"));
+        Assert.assertTrue(currentMetrics.containsKey("perfetto_trace_processor_runtime_v1"));
         Assert.assertTrue(
                 currentMetrics
-                                .get("perfetto_trace_processor_runtime")
+                                .get("perfetto_trace_processor_runtime_v1")
                                 .getMeasurements()
                                 .getSingleDouble()
                         < 0);
-        Assert.assertTrue(currentMetrics.containsKey("perfetto_trace_processor_status"));
+        Assert.assertTrue(currentMetrics.containsKey("perfetto_trace_processor_status_v1"));
         Assert.assertEquals(
                 "0",
                 currentMetrics
-                        .get("perfetto_trace_processor_status")
+                        .get("perfetto_trace_processor_status_v1")
                         .getMeasurements()
                         .getSingleString());
     }

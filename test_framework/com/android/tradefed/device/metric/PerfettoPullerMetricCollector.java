@@ -16,7 +16,6 @@
 package com.android.tradefed.device.metric;
 
 import com.android.annotations.Nullable;
-import com.google.common.annotations.VisibleForTesting;
 import com.android.tradefed.build.IBuildInfo;
 import com.android.tradefed.config.Option;
 import com.android.tradefed.config.OptionClass;
@@ -36,6 +35,8 @@ import com.android.tradefed.util.Pair;
 import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.StreamUtil;
 import com.android.tradefed.util.ZipUtil;
+
+import com.google.common.annotations.VisibleForTesting;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -251,11 +252,15 @@ public class PerfettoPullerMetricCollector extends FilePullerDeviceMetricCollect
         if (mConvertToMetricFile) {
             if (mMetricV1) {
                 wrapConvertedMetricFile(
-                        convertToMetricProto(processSrcFile, METRIC_VERSION_V1), data);
+                        convertToMetricProto(processSrcFile, METRIC_VERSION_V1),
+                        data,
+                        METRIC_VERSION_V1);
             }
             if (mMetricV2) {
                 wrapConvertedMetricFile(
-                        convertToMetricProto(processSrcFile, METRIC_VERSION_V2), data);
+                        convertToMetricProto(processSrcFile, METRIC_VERSION_V2),
+                        data,
+                        METRIC_VERSION_V2);
             }
         }
 
@@ -502,9 +507,11 @@ public class PerfettoPullerMetricCollector extends FilePullerDeviceMetricCollect
      * Wraps the converted metric file into test artifacts.
      *
      * @param result TraceProcessorResult
-     * @return void.
+     * @param data DeviceMetricData
+     * @param suffix v1/v2 suffix
      */
-    private void wrapConvertedMetricFile(TraceProcessorResult result, DeviceMetricData data) {
+    private void wrapConvertedMetricFile(
+            TraceProcessorResult result, DeviceMetricData data, String suffix) {
         File convertedMetricFile = result.file;
         if (convertedMetricFile != null) {
             try (InputStreamSource source = new FileInputStreamSource(convertedMetricFile, true)) {
@@ -515,13 +522,13 @@ public class PerfettoPullerMetricCollector extends FilePullerDeviceMetricCollect
         Metric.Builder processorRuntimeBuilder = Metric.newBuilder();
         processorRuntimeBuilder.getMeasurementsBuilder().setSingleDouble((double) result.runtime);
         data.addMetric(
-                String.format("%s_%s", mMetricPrefix, PROCESSOR_RUNTIME),
+                String.format("%s_%s_%s", mMetricPrefix, PROCESSOR_RUNTIME, suffix),
                 processorRuntimeBuilder.setType(DataType.RAW));
 
         Metric.Builder processorStatusBuilder = Metric.newBuilder();
         processorStatusBuilder.getMeasurementsBuilder().setSingleString(result.status);
         data.addMetric(
-                String.format("%s_%s", mMetricPrefix, PROCESSOR_STATUS),
+                String.format("%s_%s_%s", mMetricPrefix, PROCESSOR_STATUS, suffix),
                 processorStatusBuilder.setType(DataType.RAW));
     }
 
