@@ -98,6 +98,14 @@ public class CasOptions {
     @Option(name = "enable-streamz", description = "Enable streamz in casdownloader")
     private boolean mEnableStreamz = false;
 
+    @Option(
+            name = "no-cas-fallback",
+            description =
+                    "Disable fallback to original downloader when CAS download fails for reasons"
+                            + " other than artifact not found. Please check with Tradefed team"
+                            + " before using this experimental option.")
+    private boolean mNoCasFallback = false;
+
     public boolean isForceDisabled() {
         return mForceDisable;
     }
@@ -148,5 +156,9 @@ public class CasOptions {
 
     public boolean isStreamzEnabled() {
         return mEnableStreamz;
+    }
+
+    public boolean noCasFallback() {
+        return mNoCasFallback;
     }
 }

@@ -158,6 +158,14 @@ public class AndroidBuildRemoteFileResolver implements IRemoteFileResolver {
     private Boolean mEnableStreamz = null;
 
     @Option(
+            name = "no-cas-fallback",
+            description =
+                    "Disable fallback to original downloader when CAS download fails for reasons"
+                            + " other than artifact not found. Please check with Tradefed team"
+                            + " before using this experimental option.")
+    private Boolean mNoCasFallback = null;
+
+    @Option(
             name = ENABLE_RESOLVE_SYM_LINKS,
             description = "Enable relative symlinks inside zip files on partial download")
     private boolean mEnableResolveSymlinks = true;
@@ -516,6 +524,9 @@ public class AndroidBuildRemoteFileResolver implements IRemoteFileResolver {
             cas.setCasConcurrency(mCasConcurrency);
             if (mEnableStreamz != null) {
                 cas.setCasEnableStreamz(mEnableStreamz);
+            }
+            if (mNoCasFallback != null) {
+                cas.setNoCasFallback(mNoCasFallback);
             }
             cas.setCasRpcTimeout(
                     mCasRpcTimeout,

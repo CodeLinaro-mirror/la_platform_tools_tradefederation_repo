@@ -23,7 +23,10 @@ import com.android.ddmlib.MultiLineReceiver;
 import com.android.ddmlib.testrunner.IInstrumentationResultParser;
 import com.android.ddmlib.testrunner.ITestRunListener;
 import com.android.ddmlib.testrunner.TestIdentifier;
+
+import com.android.tradefed.invoker.tracing.UsbDisconnectTracer;
 import com.android.tradefed.log.Log;
+
 
 import java.text.NumberFormat;
 import java.text.ParseException;
@@ -584,6 +587,7 @@ public class InstrumentationResultParser extends MultiLineReceiver
     @Override
     public void handleTestRunFailed(@NonNull String errorMsg) {
         Log.i(LOG_TAG, String.format("test run failed: '%1$s'", errorMsg));
+        UsbDisconnectTracer.traceIfUsbDisconnect(null);
         if (mLastTestResult != null
                 && mLastTestResult.isComplete()
                 && StatusCodes.START == mLastTestResult.mCode) {

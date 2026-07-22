@@ -87,7 +87,8 @@ public class TestMappingTest {
                             mTestMapping.getTestCollection(
                                     testMappingFile.toPath(),
                                     Paths.get(tempDir.getAbsolutePath()),
-                                    NO_MATCHED_PATTERNS),
+                                    NO_MATCHED_PATTERNS,
+                                    "presubmit"),
                             "presubmit",
                             true,
                             null,
@@ -105,7 +106,8 @@ public class TestMappingTest {
                             mTestMapping.getTestCollection(
                                     testMappingFile.toPath(),
                                     Paths.get(tempDir.getAbsolutePath()),
-                                    NO_MATCHED_PATTERNS),
+                                    NO_MATCHED_PATTERNS,
+                                    "presubmit"),
                             "presubmit",
                             false,
                             null,
@@ -123,7 +125,8 @@ public class TestMappingTest {
                             mTestMapping.getTestCollection(
                                     testMappingFile.toPath(),
                                     Paths.get(tempDir.getAbsolutePath()),
-                                    NO_MATCHED_PATTERNS),
+                                    NO_MATCHED_PATTERNS,
+                                    "postsubmit"),
                             "postsubmit",
                             false,
                             null,
@@ -149,7 +152,8 @@ public class TestMappingTest {
                             mTestMapping.getTestCollection(
                                     testMappingFile.toPath(),
                                     Paths.get(tempDir.getAbsolutePath()),
-                                    NO_MATCHED_PATTERNS),
+                                    NO_MATCHED_PATTERNS,
+                                    "othertype"),
                             "othertype",
                             false,
                             null,
@@ -185,7 +189,8 @@ public class TestMappingTest {
                     mTestMapping.getTestCollection(
                             testMappingFile.toPath(),
                             Paths.get(tempDir.getAbsolutePath()),
-                            NO_MATCHED_PATTERNS),
+                            NO_MATCHED_PATTERNS,
+                            "presubmit"),
                     "presubmit",
                     false,
                     null,
@@ -1001,7 +1006,8 @@ public class TestMappingTest {
                             testMapping.getTestCollection(
                                     path3.toPath().resolve(TEST_MAPPING),
                                     tempDir.toPath(),
-                                    NO_MATCHED_PATTERNS),
+                                    NO_MATCHED_PATTERNS,
+                                    "presubmit"),
                             "presubmit",
                             true,
                             null,
@@ -1025,7 +1031,8 @@ public class TestMappingTest {
                             testMapping.getTestCollection(
                                     path3.toPath().resolve(TEST_MAPPING),
                                     tempDir.toPath(),
-                                    NO_MATCHED_PATTERNS),
+                                    NO_MATCHED_PATTERNS,
+                                    "presubmit"),
                             "presubmit",
                             false,
                             null,
@@ -1094,7 +1101,8 @@ public class TestMappingTest {
                             mTestMapping.getTestCollection(
                                     path3.toPath().resolve(TEST_MAPPING),
                                     tempDir.toPath(),
-                                    NO_MATCHED_PATTERNS),
+                                    NO_MATCHED_PATTERNS,
+                                    "presubmit"),
                             "presubmit",
                             true,
                             null,
@@ -1108,6 +1116,129 @@ public class TestMappingTest {
             assertFalse(names.contains("import-test1"));
             assertFalse(names.contains("import-test2"));
             assertTrue(names.contains("test1"));
+        } finally {
+            FileUtil.recursiveDelete(tempDir);
+        }
+    }
+
+    /**
+     * Test for {@link TestMapping#getTestCollection()} to support group-level imports.
+     */
+    @Test
+    public void testGroupLevelImports() throws Exception {
+        // Test directory structure:
+        // ├── path1
+        // │   └── TEST_MAPPING (contains local-test1, imports path2 for presubmit, path3 for postsubmit)
+        // ├── path2
+        // │   └── TEST_MAPPING (contains imported-presubmit-test)
+        // ├── path3
+        // │   └── TEST_MAPPING (contains imported-postsubmit-test)
+        // └── test_mappings.zip
+        File tempDir = null;
+        IBuildInfo mockBuildInfo = mock(IBuildInfo.class);
+        try {
+            tempDir = FileUtil.createTempDir("test_mapping");
+            File path1 = new File(tempDir.getAbsolutePath() + "/path1");
+            path1.mkdir();
+            File testMapping1Object = new File(path1, TEST_MAPPING);
+            String jsonContent1 = "{\n"
+                    + "  \"presubmit\": [\n"
+                    + "    {\n"
+                    + "      \"name\": \"local-test1\",\n"
+                    + "      \"host\": true\n"
+                    + "    },\n"
+                    + "    {\n"
+                    + "      \"imports\": [\n"
+                    + "        {\n"
+                    + "          \"path\": \"path2\"\n"
+                    + "        }\n"
+                    + "      ]\n"
+                    + "    }\n"
+                    + "  ],\n"
+                    + "  \"postsubmit\": [\n"
+                    + "    {\n"
+                    + "      \"imports\": [\n"
+                    + "        {\n"
+                    + "          \"path\": \"path3\"\n"
+                    + "        }\n"
+                    + "      ]\n"
+                    + "    }\n"
+                    + "  ]\n"
+                    + "}\n";
+            FileUtil.writeToFile(jsonContent1, testMapping1Object);
+
+            File path2 = new File(tempDir.getAbsolutePath() + "/path2");
+            path2.mkdir();
+            File testMapping2Object = new File(path2, TEST_MAPPING);
+            String jsonContent2 = "{\n"
+                    + "  \"presubmit\": [\n"
+                    + "    {\n"
+                    + "      \"name\": \"imported-presubmit-test\",\n"
+                    + "      \"host\": true\n"
+                    + "    }\n"
+                    + "  ]\n"
+                    + "}\n";
+            FileUtil.writeToFile(jsonContent2, testMapping2Object);
+
+            File path3 = new File(tempDir.getAbsolutePath() + "/path3");
+            path3.mkdir();
+            File testMapping3Object = new File(path3, TEST_MAPPING);
+            String jsonContent3 = "{\n"
+                    + "  \"postsubmit\": [\n"
+                    + "    {\n"
+                    + "      \"name\": \"imported-postsubmit-test\",\n"
+                    + "      \"host\": true\n"
+                    + "    }\n"
+                    + "  ]\n"
+                    + "}\n";
+            FileUtil.writeToFile(jsonContent3, testMapping3Object);
+
+            List<File> filesToZip = Arrays.asList(path1, path2, path3);
+
+            File zipFile = Paths.get(tempDir.getAbsolutePath(), TEST_MAPPINGS_ZIP).toFile();
+            ZipUtil.createZip(filesToZip, zipFile);
+            when(mockBuildInfo.getFile(TEST_MAPPINGS_ZIP)).thenReturn(zipFile);
+
+            TestMapping testMapping = new TestMapping(new ArrayList<>(), false);
+
+            // 1. Verify presubmit group (should get local-test1 and imported-presubmit-test)
+            Set<TestInfo> testInfos =
+                    testMapping.getTests(
+                            testMapping.getTestCollection(
+                                    testMapping1Object.toPath(),
+                                    tempDir.toPath(),
+                                    NO_MATCHED_PATTERNS,
+                                    "presubmit"),
+                            "presubmit",
+                            true,
+                            null,
+                            new HashSet<>(),
+                            false);
+
+            assertEquals(2, testInfos.size());
+            Set<String> names = new HashSet<>();
+            for (TestInfo test : testInfos) {
+                names.add(test.getName());
+            }
+            assertTrue(names.contains("local-test1"));
+            assertTrue(names.contains("imported-presubmit-test"));
+
+            // 2. Verify postsubmit group (should get imported-postsubmit-test)
+            testInfos =
+                    testMapping.getTests(
+                            testMapping.getTestCollection(
+                                    testMapping1Object.toPath(),
+                                    tempDir.toPath(),
+                                    NO_MATCHED_PATTERNS,
+                                    "postsubmit"),
+                            "postsubmit",
+                            true,
+                            null,
+                            new HashSet<>(),
+                            false);
+            assertEquals(1, testInfos.size());
+            assertEquals("imported-postsubmit-test", testInfos.iterator().next().getName());
+
         } finally {
             FileUtil.recursiveDelete(tempDir);
         }
@@ -1437,7 +1568,8 @@ public class TestMappingTest {
                             testMapping.getTestCollection(
                                     testMappingFile.toPath(),
                                     Paths.get(tempDir.getAbsolutePath()),
-                                    matchedPatternPaths),
+                                    matchedPatternPaths,
+                                    "presubmit"),
                             "presubmit",
                             false,
                             null,
@@ -1457,7 +1589,8 @@ public class TestMappingTest {
                             testMapping.getTestCollection(
                                     testMappingFile.toPath(),
                                     Paths.get(tempDir.getAbsolutePath()),
-                                    matchedPatternPaths),
+                                    matchedPatternPaths,
+                                    "presubmit"),
                             "presubmit",
                             false,
                             null,
@@ -1473,7 +1606,8 @@ public class TestMappingTest {
                             testMapping.getTestCollection(
                                     testMappingFile.toPath(),
                                     Paths.get(tempDir.getAbsolutePath()),
-                                    matchedPatternPaths),
+                                    matchedPatternPaths,
+                                    "presubmit"),
                             "presubmit",
                             false,
                             null,
@@ -1488,13 +1622,137 @@ public class TestMappingTest {
                             testMappingWithEmptyPath.getTestCollection(
                                     testMappingFile.toPath(),
                                     Paths.get(tempDir.getAbsolutePath()),
-                                    matchedPatternPaths),
+                                    matchedPatternPaths,
+                                    "presubmit"),
                             "presubmit",
                             false,
                             null,
                             new HashSet<>(),
                             false);
             assertEquals(2, tests.size());
+        } finally {
+            FileUtil.recursiveDelete(tempDir);
+        }
+    }
+
+    /**
+     * Test for {@link TestMapping#getTests()} checking that imports specified inside
+     * test-groups themselves are traversed and tests are imported.
+     */
+    @Test
+    public void testGetTests_withGroupNestedImports() throws Exception {
+        File tempDir = null;
+        IBuildInfo mockBuildInfo = mock(IBuildInfo.class);
+        try {
+            tempDir = FileUtil.createTempDir("test_mapping_groups");
+
+            File path1 = new File(tempDir, "path1");
+            path1.mkdir();
+            File path2 = new File(tempDir, "path2");
+            path2.mkdir();
+            File path3 = new File(tempDir, "path3");
+            path3.mkdir();
+
+            String mainJson = "{\n"
+                    + "  \"presubmit\": [\n"
+                    + "    {\n"
+                    + "      \"name\": \"test1\",\n"
+                    + "      \"imports\": [\n"
+                    + "        {\n"
+                    + "          \"path\": \"path2\"\n"
+                    + "        }\n"
+                    + "      ]\n"
+                    + "    }\n"
+                    + "  ],\n"
+                    + "  \"postsubmit\": [\n"
+                    + "    {\n"
+                    + "      \"name\": \"test2\",\n"
+                    + "      \"imports\": [\n"
+                    + "        {\n"
+                    + "          \"path\": \"path3\"\n"
+                    + "        }\n"
+                    + "      ]\n"
+                    + "    }\n"
+                    + "  ]\n"
+                    + "}\n";
+
+            String importForPresubmitJson = "{\n"
+                    + "  \"presubmit\": [\n"
+                    + "    {\n"
+                    + "      \"name\": \"import-presubmit-test\"\n"
+                    + "    }\n"
+                    + "  ]\n"
+                    + "}\n";
+
+            String importForPostsubmitJson = "{\n"
+                    + "  \"postsubmit\": [\n"
+                    + "    {\n"
+                    + "      \"name\": \"import-postsubmit-test\"\n"
+                    + "    }\n"
+                    + "  ]\n"
+                    + "}\n";
+
+            FileUtil.writeToFile(mainJson, new File(path1, TEST_MAPPING));
+            FileUtil.writeToFile(importForPresubmitJson, new File(path2, TEST_MAPPING));
+            FileUtil.writeToFile(importForPostsubmitJson, new File(path3, TEST_MAPPING));
+
+            List<File> filesToZip = Arrays.asList(path1, path2, path3);
+            File zipFile = Paths.get(tempDir.getAbsolutePath(), TEST_MAPPINGS_ZIP).toFile();
+            ZipUtil.createZip(filesToZip, zipFile);
+            when(mockBuildInfo.getFile(TEST_MAPPINGS_ZIP)).thenReturn(zipFile);
+
+            TestMapping testMapping = new TestMapping(new ArrayList<>(), false);
+
+            // Case A: Query "presubmit" tests.
+            // path2 is imported within "presubmit" group element, so path2's "presubmit" tests
+            // should be merged. path3 is under "postsubmit", so it shouldn't be processed.
+            // We should get "test1" and "import-presubmit-test".
+            Set<TestInfo> presubmitTests =
+                    testMapping.getTests(
+                            testMapping.getTestCollection(
+                                    path1.toPath().resolve(TEST_MAPPING),
+                                    tempDir.toPath(),
+                                    new HashSet<>(),
+                                    "presubmit"),
+                            "presubmit",
+                            false,
+                            null,
+                            new HashSet<>(),
+                            false);
+
+            Set<String> names = new HashSet<>();
+            for (TestInfo test : presubmitTests) {
+                names.add(test.getName());
+            }
+            assertEquals(2, presubmitTests.size());
+            assertTrue(names.contains("test1"));
+            assertTrue(names.contains("import-presubmit-test"));
+
+            // Case B: Query "postsubmit" tests.
+            // path3 is imported within "postsubmit" group element, so path3's "postsubmit" tests
+            // should be merged. path2 shouldn't be processed.
+            // We should get "test2" and "import-postsubmit-test".
+            Set<TestInfo> postsubmitTests =
+                    testMapping.getTests(
+                            testMapping.getTestCollection(
+                                    path1.toPath().resolve(TEST_MAPPING),
+                                    tempDir.toPath(),
+                                    new HashSet<>(),
+                                    "postsubmit"),
+                            "postsubmit",
+                            false,
+                            null,
+                            new HashSet<>(),
+                            false);
+
+            names.clear();
+            for (TestInfo test : postsubmitTests) {
+                names.add(test.getName());
+            }
+            assertEquals(2, postsubmitTests.size());
+            assertTrue(names.contains("test2"));
+            assertTrue(names.contains("import-postsubmit-test"));
+
         } finally {
             FileUtil.recursiveDelete(tempDir);
         }

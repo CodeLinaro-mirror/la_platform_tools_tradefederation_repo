@@ -32,7 +32,10 @@ import com.android.tradefed.device.server.AndroidDebugBridge.IDeviceChangeListen
 import com.android.tradefed.device.server.DeviceImpl;
 import com.android.tradefed.host.IHostOptions;
 import com.android.tradefed.invoker.tracing.CloseableTraceScope;
+
+import com.android.tradefed.invoker.tracing.UsbDisconnectTracer;
 import com.android.tradefed.log.ILogRegistry.EventType;
+
 import com.android.tradefed.log.Log.LogLevel;
 import com.android.tradefed.log.LogRegistry;
 import com.android.tradefed.log.LogUtil.CLog;
@@ -1467,6 +1470,7 @@ public class DeviceManager implements IDeviceManager {
                         "AdbDeviceTracker reported disconnect for %s, but it was not found.",
                         serial);
             }
+            UsbDisconnectTracer.traceIfUsbDisconnect(serial);
         }
 
         private DeviceState mapAdbState(String state) {
@@ -1580,6 +1584,8 @@ public class DeviceManager implements IDeviceManager {
                 d.setDeviceState(TestDeviceState.NOT_AVAILABLE);
                 logDeviceEvent(EventType.DEVICE_DISCONNECTED, disconnectedDevice.getSerialNumber());
             }
+            UsbDisconnectTracer.traceIfUsbDisconnect(
+                    disconnectedDevice.getSerialNumber());
         }
     }
 
