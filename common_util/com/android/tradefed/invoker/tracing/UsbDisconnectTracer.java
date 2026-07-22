@@ -20,9 +20,11 @@ import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.RunUtil;
+
+import perfetto.protos.PerfettoTrace.TrackEvent.Type;
+
 import java.util.HashMap;
 import java.util.Map;
-import perfetto.protos.PerfettoTrace.TrackEvent.Type;
 
 /** Utility class to trace hardware USB faults when a device drops offline. */
 public class UsbDisconnectTracer {
@@ -58,7 +60,7 @@ public class UsbDisconnectTracer {
 
       // Wrap the async shell command in a slice so we can track its duration
       try (CloseableTraceScope scope = new CloseableTraceScope(currentTrace, "fetch_host_dmesg")) {
-        CommandResult res = runUtil.runTimedCmd(10000, "dmesg");
+                CommandResult res = runUtil.runTimedCmd(10000, "sudo", "dmesg");
         if (CommandStatus.SUCCESS.equals(res.getStatus())) {
           dmesgStatus = "success";
           dmesgOutput = res.getStdout();
