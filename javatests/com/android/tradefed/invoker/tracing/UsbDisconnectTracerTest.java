@@ -27,12 +27,15 @@ import static org.mockito.Mockito.when;
 import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.IRunUtil;
-import java.util.Map;
+
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
 import org.mockito.ArgumentCaptor;
+
 import perfetto.protos.PerfettoTrace.TrackEvent;
+
+import java.util.Map;
 
 /** Unit tests for {@link UsbDisconnectTracer}. */
 @RunWith(JUnit4.class)
@@ -46,7 +49,7 @@ public class UsbDisconnectTracerTest {
     CommandResult fakeRes = new CommandResult();
     fakeRes.setStatus(CommandStatus.SUCCESS);
     fakeRes.setStdout("fake dmesg output");
-    when(mockRunUtil.runTimedCmd(anyLong(), eq("dmesg"))).thenReturn(fakeRes);
+        when(mockRunUtil.runTimedCmd(anyLong(), eq("sudo"), eq("dmesg"))).thenReturn(fakeRes);
 
     UsbDisconnectTracer.traceUsbDisconnectInternal(mockTrace, "serial1", mockRunUtil);
 
@@ -77,7 +80,7 @@ public class UsbDisconnectTracerTest {
     CommandResult fakeRes = new CommandResult();
     fakeRes.setStatus(CommandStatus.FAILED);
     fakeRes.setStderr("dmesg: read kernel buffer failed: Operation not permitted");
-    when(mockRunUtil.runTimedCmd(anyLong(), eq("dmesg"))).thenReturn(fakeRes);
+        when(mockRunUtil.runTimedCmd(anyLong(), eq("sudo"), eq("dmesg"))).thenReturn(fakeRes);
 
     UsbDisconnectTracer.traceUsbDisconnectInternal(mockTrace, "serial2", mockRunUtil);
 
@@ -95,7 +98,9 @@ public class UsbDisconnectTracerTest {
 
     Map<String, String> args = argsCaptor.getValue();
     assertEquals("permission_denied", args.get("dmesg_status"));
-    assertEquals("dmesg: read kernel buffer failed: Operation not permitted", args.get("dmesg_error"));
+        assertEquals(
+                "dmesg: read kernel buffer failed: Operation not permitted",
+                args.get("dmesg_error"));
   }
 
   @Test
@@ -106,7 +111,7 @@ public class UsbDisconnectTracerTest {
     CommandResult fakeRes = new CommandResult();
     fakeRes.setStatus(CommandStatus.FAILED);
     fakeRes.setStderr("command not found");
-    when(mockRunUtil.runTimedCmd(anyLong(), eq("dmesg"))).thenReturn(fakeRes);
+        when(mockRunUtil.runTimedCmd(anyLong(), eq("sudo"), eq("dmesg"))).thenReturn(fakeRes);
 
     UsbDisconnectTracer.traceUsbDisconnectInternal(mockTrace, "serial3", mockRunUtil);
 

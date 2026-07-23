@@ -223,6 +223,7 @@ import com.android.tradefed.result.CountingTestResultListenerTest;
 import com.android.tradefed.result.DeviceFileReporterTest;
 import com.android.tradefed.result.FailureDescriptionTest;
 import com.android.tradefed.result.FileSystemLogSaverTest;
+import com.android.tradefed.result.GcsXmlResultReporterTest;
 import com.android.tradefed.result.InvocationToJUnitResultForwarderTest;
 import com.android.tradefed.result.JUnitToInvocationResultForwarderTest;
 import com.android.tradefed.result.JsonHttpTestResultReporterTest;
@@ -875,6 +876,7 @@ import org.junit.runners.Suite.SuiteClasses;
     DeviceFileReporterTest.class,
     FailureDescriptionTest.class,
     FileSystemLogSaverTest.class,
+    GcsXmlResultReporterTest.class,
     InvocationToJUnitResultForwarderTest.class,
     JsonHttpTestResultReporterTest.class,
     JUnitToInvocationResultForwarderTest.class,
