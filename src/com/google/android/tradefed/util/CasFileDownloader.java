@@ -1246,6 +1246,10 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
                                 "Digests don't contain the remote file %s. artifact name: %s",
                                 remoteFilePath, baseName));
             }
+            CLog.w(
+                    "Artifact variation %s is not available in digests (check"
+                            + " logs/casuploader.log)",
+                    fileName);
             fileName = fileNameIterator.next();
         }
         CLog.w("Download %s (casChunkDir: %s, casChunk: %s)", fileName, mCasChunkDir, mCasChunk);
