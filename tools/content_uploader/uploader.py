@@ -375,6 +375,7 @@ class Uploader:
                             'Skip to save the digest of file %s, the uploading may fail',
                             task.path,
                         )
+                        cas_metrics.failed_artifacts += 1
                     if result.content_details:
                         content_details.append({"artifact": task.path,
                                                 "details": result.content_details})

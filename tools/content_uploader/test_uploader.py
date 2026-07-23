@@ -87,7 +87,7 @@ done
         uploader.upload(artifacts, dist_dir, max_workers, dryrun)
         return Uploader.read_file(self.command_file)
 
-    def _upload_failed(self, artifacts, test_dir: str, dist_dir: str):
+    def _upload_failed(self, artifacts, test_dir: str, dist_dir: str) -> cas_metrics_pb2.CasMetrics:
         log_dir = os.path.join(dist_dir, 'logs')
         os.makedirs(log_dir, 0o777)
         max_workers = 1
@@ -98,7 +98,7 @@ exit 1
 """)
         cas_info = CasInfo('INSTANCE', 'SERVICE', client_path, (1, 4))
         uploader = Uploader(cas_info)
-        uploader.upload(artifacts, dist_dir, max_workers, dryrun)
+        return uploader.upload(artifacts, dist_dir, max_workers, dryrun)
 
     def _verify(self, command: str, has_flags: list[str], no_flags: list[str]):
         for flag in has_flags:
@@ -212,13 +212,14 @@ exit 1
             artifacts = [standard_image]
             self._create_fake_imagefile(dist_dir, 'oriole-img-123.zip')
             with self.assertLogs(level=logging.INFO) as cm:
-                self._upload_failed(artifacts, self.test_dir, dist_dir)
+                cas_metrics = self._upload_failed(artifacts, self.test_dir, dist_dir)
                 log_lines = '\n'.join(cm.output)
                 self.assertIn('Failed to upload', log_lines)
                 self.assertIn('Output from casuploader (failed)', log_lines)
+                self.assertEqual(cas_metrics.failed_artifacts, 1)
 
     def test_symbols_zip_ignored(self):
-        """Log and casuploader output from failed upload task are logged."""
+        """Verify that symbols zip files are ignored during globbing."""
         tests = ArtifactConfig(
             '*-tests-*zip',
             unzip = True,
