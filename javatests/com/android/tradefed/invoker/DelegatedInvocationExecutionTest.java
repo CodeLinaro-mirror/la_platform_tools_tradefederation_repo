@@ -381,7 +381,58 @@ public class DelegatedInvocationExecutionTest {
         assertTrue(idxOtherOption != -1);
         assertEquals("value", mCapturedCmdLine.get(idxOtherOption + 1));
 
-        // And verify that no namespaced serial was added
         assertFalse(mCapturedCmdLine.contains("--{device1}serial"));
+    }
+
+    @Test
+    public void testRunTests_fallbackToGlobalSerials() throws Throwable {
+        ITestDevice device1 = mock(ITestDevice.class);
+        when(device1.getSerialNumber()).thenReturn("S1");
+        when(device1.getIDevice()).thenReturn(mock(com.android.ddmlib.IDevice.class));
+        ITestDevice device2 = mock(ITestDevice.class);
+        when(device2.getSerialNumber()).thenReturn("S2");
+        when(device2.getIDevice()).thenReturn(mock(com.android.ddmlib.IDevice.class));
+
+        mContext.addAllocatedDevice("device1", device1);
+        mContext.addAllocatedDevice("device2", device2);
+
+        // Setup command line with device-config template mapping
+        String[] originalCmd =
+                new String[] {
+                    "cts",
+                    "--template:map",
+                    "device-config=three-devices",
+                    "--serial",
+                    "wrong_serial_1",
+                    "--serial",
+                    "wrong_serial_2",
+                    "--some-other-option",
+                    "value"
+                };
+        when(mDelegator.getCommandLine()).thenReturn(originalCmd);
+
+        mExecution.runTests(mTestInfo, mConfig, mMockListener);
+
+        // Verify that:
+        // - Wrong serials are removed
+        // - Global serials with correct values are added: "--serial S1" and "--serial S2"
+        // - NO namespaced serials are added
+
+        assertFalse(mCapturedCmdLine.contains("wrong_serial_1"));
+        assertFalse(mCapturedCmdLine.contains("wrong_serial_2"));
+        assertFalse(mCapturedCmdLine.contains("--{device1}serial"));
+        assertFalse(mCapturedCmdLine.contains("--{device2}serial"));
+
+        // Verify both serials are present as global serials
+        List<String> actualCopy = new ArrayList<>(mCapturedCmdLine);
+        int idx = 0;
+        List<String> serials = new ArrayList<>();
+        while ((idx = actualCopy.indexOf("--serial")) != -1) {
+            serials.add(actualCopy.remove(idx + 1));
+            actualCopy.remove(idx); // remove "--serial"
+        }
+        assertEquals(2, serials.size());
+        assertTrue(serials.contains("S1"));
+        assertTrue(serials.contains("S2"));
     }
 }
