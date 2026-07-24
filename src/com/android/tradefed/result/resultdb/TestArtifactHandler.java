@@ -99,7 +99,10 @@ class TestArtifactHandler {
                     new RecorderClient.ArtifactItem(
                             topWorkUnitId, Artifact.newBuilder().setArtifactId(resourceId).build());
         }
-        if (!storagePath.matches("^/bigstore/([^/]+)/.+$")) {
+        // TODO: Skip null or invalid bigstore path. This will cause some artifact to be
+        // missing in ResultDB. We need to find a way to fix this so that ResultDB has
+        // all the artifacts.
+        if (Strings.isNullOrEmpty(storagePath) || !storagePath.matches("^/bigstore/([^/]+)/.+$")) {
             return;
         }
         // The storage path is a valid bigstore path, set the artifact to with GCS URI.
