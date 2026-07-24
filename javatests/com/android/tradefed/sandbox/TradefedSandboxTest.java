@@ -125,22 +125,9 @@ public class TradefedSandboxTest {
         stubPrepareConfigurationMethods();
         CommandResult result = new CommandResult();
         result.setStatus(CommandStatus.SUCCESS);
-        doReturn(result)
+        Mockito.doAnswer(createDumpConfigAnswer(result))
                 .when(mMockRunUtil)
-                .runTimedCmd(
-                        Mockito.anyLong(),
-                        Mockito.endsWith("/java"),
-                        Mockito.eq("-Djdk.xml.totalEntitySizeLimit=0"),
-                        Mockito.contains("-Djava.io.tmpdir="),
-                        Mockito.eq("-cp"),
-                        Mockito.any(),
-                        Mockito.eq(SandboxConfigDump.class.getCanonicalName()),
-                        Mockito.eq("RUN_CONFIG"),
-                        Mockito.any(),
-                        Mockito.eq("empty"),
-                        Mockito.eq("--arg"),
-                        Mockito.eq("1"),
-                        Mockito.eq("--use-proto-reporter"));
+                .runTimedCmd(Mockito.anyLong(), Mockito.any());
 
         Exception res = mSandbox.prepareEnvironment(mMockContext, mMockConfig, mMockListener);
 
@@ -173,21 +160,9 @@ public class TradefedSandboxTest {
         CommandResult result = new CommandResult();
         result.setStatus(CommandStatus.FAILED);
         result.setStderr("Ouch I failed.");
-        when(mMockRunUtil.runTimedCmd(
-                        Mockito.anyLong(),
-                        Mockito.endsWith("/java"),
-                        Mockito.eq("-Djdk.xml.totalEntitySizeLimit=0"),
-                        Mockito.contains("-Djava.io.tmpdir="),
-                        Mockito.eq("-cp"),
-                        Mockito.any(),
-                        Mockito.eq(SandboxConfigDump.class.getCanonicalName()),
-                        Mockito.eq("RUN_CONFIG"),
-                        Mockito.any(),
-                        Mockito.eq("empty"),
-                        Mockito.eq("--arg"),
-                        Mockito.eq("1"),
-                        Mockito.eq("--use-proto-reporter")))
-                .thenReturn(result);
+        Mockito.doAnswer(createDumpConfigAnswer(result))
+                .when(mMockRunUtil)
+                .runTimedCmd(Mockito.anyLong(), Mockito.any());
         stubPrepareConfigurationMethods();
 
         Exception res = mSandbox.prepareEnvironment(mMockContext, mMockConfig, mMockListener);
@@ -218,21 +193,9 @@ public class TradefedSandboxTest {
         CommandResult result = new CommandResult();
         result.setStatus(CommandStatus.FAILED);
         result.setStderr("Could not find configuration 'empty'");
-        when(mMockRunUtil.runTimedCmd(
-                        Mockito.anyLong(),
-                        Mockito.endsWith("/java"),
-                        Mockito.eq("-Djdk.xml.totalEntitySizeLimit=0"),
-                        Mockito.contains("-Djava.io.tmpdir="),
-                        Mockito.eq("-cp"),
-                        Mockito.any(),
-                        Mockito.eq(SandboxConfigDump.class.getCanonicalName()),
-                        Mockito.eq("RUN_CONFIG"),
-                        Mockito.any(),
-                        Mockito.eq("empty"),
-                        Mockito.eq("--arg"),
-                        Mockito.eq("1"),
-                        Mockito.eq("--use-proto-reporter")))
-                .thenReturn(result);
+        Mockito.doAnswer(createDumpConfigAnswer(result))
+                .when(mMockRunUtil)
+                .runTimedCmd(Mockito.anyLong(), Mockito.any());
         stubPrepareConfigurationMethods();
 
         Exception res = mSandbox.prepareEnvironment(mMockContext, mMockConfig, mMockListener);
@@ -352,5 +315,91 @@ public class TradefedSandboxTest {
         } finally {
             FileUtil.recursiveDelete(tmpDir);
         }
+    }
+
+    private org.mockito.stubbing.Answer<CommandResult> createDumpConfigAnswer(
+            CommandResult result) {
+        return invocation -> {
+            Object[] arguments = invocation.getArguments();
+            String[] cmdRaw;
+            if (arguments.length > 1 && arguments[1] instanceof String[]) {
+                cmdRaw = (String[]) arguments[1];
+            } else {
+                cmdRaw = new String[arguments.length - 1];
+                for (int i = 1; i < arguments.length; i++) {
+                    cmdRaw[i - 1] = (String) arguments[i];
+                }
+            }
+
+            String[] cmd = expandArgFiles(cmdRaw);
+
+            org.junit.Assert.assertTrue(
+                    "Java path must end with java but got: " + cmd[0],
+                    cmd[0].endsWith("/java") || cmd[0].endsWith("java"));
+
+            org.junit.Assert.assertTrue(
+                    "Must contain JAXP bypass argument",
+                    java.util.Arrays.asList(cmd).contains("-Djdk.xml.totalEntitySizeLimit=0"));
+
+            org.junit.Assert.assertTrue(
+                    "Must contain temp dir argument",
+                    java.util.Arrays.asList(cmd).stream()
+                            .anyMatch(arg -> arg.contains("-Djava.io.tmpdir=")));
+
+            org.junit.Assert.assertTrue(
+                    "Must contain -cp", java.util.Arrays.asList(cmd).contains("-cp"));
+
+            org.junit.Assert.assertTrue(
+                    "Must contain SandboxConfigDump class canonical name",
+                    java.util.Arrays.asList(cmd)
+                            .contains(SandboxConfigDump.class.getCanonicalName()));
+
+            org.junit.Assert.assertTrue(
+                    "Must contain RUN_CONFIG dump command",
+                    java.util.Arrays.asList(cmd).contains("RUN_CONFIG"));
+
+            org.junit.Assert.assertTrue(
+                    "Must contain config file 'empty'",
+                    java.util.Arrays.asList(cmd).contains("empty"));
+
+            org.junit.Assert.assertTrue(
+                    "Must contain --arg", java.util.Arrays.asList(cmd).contains("--arg"));
+
+            org.junit.Assert.assertTrue(
+                    "Must contain 1", java.util.Arrays.asList(cmd).contains("1"));
+
+            org.junit.Assert.assertTrue(
+                    "Must contain --use-proto-reporter",
+                    java.util.Arrays.asList(cmd).contains("--use-proto-reporter"));
+
+            return result;
+        };
+    }
+
+    private static String[] expandArgFiles(String[] cmd) throws java.io.IOException {
+        java.util.List<String> expanded = new java.util.ArrayList<>();
+        for (String arg : cmd) {
+            if (arg.startsWith("@")) {
+                File argFile = new File(arg.substring(1));
+                if (argFile.exists()) {
+                    String content = FileUtil.readStringFromFile(argFile);
+                    String[] lines = content.split("\r?\n");
+                    for (String line : lines) {
+                        if (!line.isEmpty()) {
+                            if (line.startsWith("\"") && line.endsWith("\"")) {
+                                line = line.substring(1, line.length() - 1);
+                            }
+                            line = line.replace("\\\"", "\"").replace("\\\\", "\\");
+                            expanded.add(line);
+                        }
+                    }
+                } else {
+                    expanded.add(arg);
+                }
+            } else {
+                expanded.add(arg);
+            }
+        }
+        return expanded.toArray(new String[0]);
     }
 }

@@ -35,4 +35,5 @@ message CasMetrics {
   string client_version = 3;    // CAS uploader client version.
   string uploader_version = 4;  // Content uploader (this script) version.
   int32 max_workers = 5;        // Max workers used for uploading.
+  int32 failed_artifacts = 6;   // Number of artifacts that failed to upload.
 }

@@ -80,6 +80,7 @@ public class GkiDeviceFlashPreparer extends BaseTargetPreparer implements ILabPr
     private static final String OTATOOLS_ZIP = "otatools.zip";
     private static final String KERNEL_IMAGE = "Image.gz";
     private static final String GKI_INFO_TXT = "gki-info.txt";
+    private static final String MISC_INFO_TXT = "misc_info.txt";
     // Wait time for device state to stablize in millisecond
     private static final int STATE_STABLIZATION_WAIT_TIME = 10000;
 
@@ -236,31 +237,9 @@ public class GkiDeviceFlashPreparer extends BaseTargetPreparer implements ILabPr
     private int mBootHeaderVersion = 3;
 
     @Option(
-            name = "add-hash-footer",
-            description =
-                    "Add hash footer to GKI boot image. More info at "
-                        + "https://android.googlesource.com/platform/external/avb/+/master/README.md")
-    private boolean mAddHashFooter = false;
-
-    @Option(
-            name = "security-patch-level",
-            description =
-                    "The security patch level to sign the boot image when add-hash-footer is"
-                            + " enabled.")
-    private String mSecurityPatchLevel = null;
-
-    @Option(
             name = "boot-image-key-path",
-            description =
-                    "The key path in otatools to sign the boot image when add-hash-footer is"
-                            + " enabled.")
+            description = "The key path in otatools to sign the boot image")
     private String mBootImgKeyPath = "external/avb/test/data/testkey_rsa4096.pem";
-
-    @Option(
-            name = "boot-image-key-algorithm",
-            description =
-                    "The key algorithm to sign the boot image when add-hash-footer is enabled.")
-    private String mBootImgKeyAlgorithm = "SHA256_RSA4096";
 
     @Option(name = "support-fastbootd", description = "Whether the device supports fastbootd mode")
     private boolean mSupportFastbootd = true;
@@ -300,9 +279,7 @@ public class GkiDeviceFlashPreparer extends BaseTargetPreparer implements ILabPr
         try {
             tmpDir = FileUtil.createTempDir("gki_preparer");
             validateGkiBootImg(device, buildInfo, tmpDir);
-            if (mAddHashFooter) {
-                addHashFooter(device, buildInfo, tmpDir);
-            }
+            addHashFooter(device, buildInfo, tmpDir);
             buildGkiSystemDlkmImg(device, buildInfo, tmpDir);
             validateKernelVersion(device, buildInfo, tmpDir);
             flashGki(device, buildInfo, tmpDir);
@@ -1041,57 +1018,87 @@ public class GkiDeviceFlashPreparer extends BaseTargetPreparer implements ILabPr
     @VisibleForTesting
     protected void addHashFooter(ITestDevice device, IBuildInfo buildInfo, File tmpDir)
             throws TargetSetupError, DeviceNotAvailableException {
+        CLog.i("Adding hash footer to boot image");
+        if (buildInfo.getFile(MISC_INFO_TXT) == null) {
+            CLog.w("Will not add hash footer since %s is not found", MISC_INFO_TXT);
+            return;
+        }
         if (mBootImg == null) {
-            throw new TargetSetupError(
-                    mGkiBootImageName + " is not provided. Can not add hash footer to it.",
-                    device.getDeviceDescriptor());
+            CLog.w("%s is not provided. Can not add hash footer to it.", mGkiBootImageName);
+            return;
         }
         if (buildInfo.getFile(OTATOOLS_ZIP) == null) {
-            throw new TargetSetupError(
-                    OTATOOLS_ZIP + " is not provided. Can not add hash footer to GKI boot.img.",
-                    device.getDeviceDescriptor());
+            CLog.w("%s is not provided. Can not add hash footer to GKI boot.img.", OTATOOLS_ZIP);
+            return;
+        }
+        String hash_footer_args =
+                getValueFromFile(buildInfo.getFile(MISC_INFO_TXT), "avb_boot_add_hash_footer_args");
+        if (Strings.isNullOrEmpty(hash_footer_args)) {
+            CLog.w(
+                    "Will not add hash footer since avb_boot_add_hash_footer_args is not found in"
+                            + " %s",
+                    MISC_INFO_TXT);
+            return;
+        }
+        String partition_size = getValueFromFile(buildInfo.getFile(MISC_INFO_TXT), "boot_size");
+        if (Strings.isNullOrEmpty(partition_size)) {
+            CLog.w("Will not add hash footer since boot_size is not found in %s", MISC_INFO_TXT);
+            return;
         }
         File avbtool = getRequestedFile(device, AVBTOOL, buildInfo.getFile(OTATOOLS_ZIP), tmpDir);
         avbtool.setExecutable(true, false);
-        File boot_img_key =
-                getRequestedFile(device, mBootImgKeyPath, buildInfo.getFile(OTATOOLS_ZIP), tmpDir);
 
-        String android_version = device.getProperty("ro.build.version.release");
-        if (Strings.isNullOrEmpty(android_version)) {
-            throw new TargetSetupError(
-                    "Can not get android version from property ro.build.version.release.",
-                    device.getDeviceDescriptor());
-        }
-        if (Strings.isNullOrEmpty(mSecurityPatchLevel)) {
-            mSecurityPatchLevel = device.getProperty("ro.build.version.security_patch");
-            if (Strings.isNullOrEmpty(mSecurityPatchLevel)) {
-                throw new TargetSetupError(
-                        "--security-patch-level is not provided. Can not get security patch version"
-                                + " from property ro.build.version.security_patch.",
-                        device.getDeviceDescriptor());
-            }
-        }
-
-        String command = String.format("du -b %s", mBootImg.getAbsolutePath());
-        CommandResult cmdResult = executeHostCommand(device, command);
-        String partition_size = cmdResult.getStdout().split("\\s+")[0];
-        CLog.i("Boot image partition size: %s", partition_size);
+        String eraseCmd =
+                String.format(
+                        "%s erase_footer --image %s",
+                        avbtool.getAbsolutePath(), mBootImg.getAbsolutePath());
+        CommandResult eraseResult = getRunUtil().runTimedCmd(300000L, eraseCmd.split("\\s+"));
+        CLog.i(
+                "Command %s finished with status %s, stdout = [%s], stderr = [%s].",
+                eraseCmd,
+                eraseResult.getStatus(),
+                eraseResult.getStdout().trim(),
+                eraseResult.getStderr().trim());
         String cmd =
                 String.format(
                         "%s add_hash_footer --image %s --partition_size %s "
-                                + "--algorithm %s "
-                                + "--key %s "
                                 + "--partition_name boot "
-                                + "--prop com.android.build.boot.os_version:%s "
-                                + "--prop com.android.build.boot.security_patch:%s",
+                                + "%s",
                         avbtool.getAbsolutePath(),
                         mBootImg.getAbsolutePath(),
                         partition_size,
-                        mBootImgKeyAlgorithm,
-                        boot_img_key,
-                        android_version,
-                        mSecurityPatchLevel);
+                        hash_footer_args);
         executeHostCommand(device, cmd);
+    }
+
+    /**
+     * Helper method to retrieve a property value from a key-value file such as misc_info.txt.
+     *
+     * @param file the {@link File} to read property values from
+     * @param key the property key string to look up (e.g. "avb_boot_add_hash_footer_args")
+     * @return the property value corresponding to the key, or null if reading fails or key is not
+     *     found
+     */
+    @VisibleForTesting
+    protected String getValueFromFile(File file, String key) {
+        if (file == null || !file.exists() || Strings.isNullOrEmpty(key)) {
+            return null;
+        }
+        try {
+            List<String> lines = Files.readAllLines(file.toPath());
+            String prefix = key + "=";
+            for (String line : lines) {
+                line = line.trim();
+                if (line.startsWith(prefix)) {
+                    return line.substring(prefix.length()).trim();
+                }
+            }
+        } catch (IOException e) {
+            CLog.e(
+                    "Failed to read value for key '%s' from file %s: %s",
+                    key, file.getAbsolutePath(), e);
+        }
+        return null;
     }
 
     /**

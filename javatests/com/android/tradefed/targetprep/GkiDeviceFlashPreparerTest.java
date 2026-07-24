@@ -17,6 +17,7 @@
 package com.android.tradefed.targetprep;
 
 import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -494,24 +495,30 @@ public class GkiDeviceFlashPreparerTest {
         FileUtil.writeToFile("ddd", bootImg);
         mBuildInfo.setFile("gki_boot.img", bootImg, "0");
 
+        File miscInfo = FileUtil.createTempFile("misc_info", ".txt", mTmpDir);
+        String hashFooterArgs =
+                "--prop com.android.build.boot.os_version:13 --prop"
+                        + " com.android.build.boot.security_patch:2022-08-05";
+        FileUtil.writeToFile(
+                "avb_boot_add_hash_footer_args=" + hashFooterArgs + "\nboot_size=53477376\n",
+                miscInfo);
+        mBuildInfo.setFile("misc_info.txt", miscInfo, "0");
+
         File otaDir = FileUtil.createTempDir("otatool_folder", mTmpDir);
         File otaBinDir = FileUtil.createNamedTempDir(otaDir, "bin");
         File avbtoolFile = new File(otaBinDir, "avbtool");
         FileUtil.writeToFile("ddd", avbtoolFile);
-        File otaKeyDir = FileUtil.createNamedTempDir(otaDir, "external/avb/test/data/");
-        File keyFile = new File(otaKeyDir, "testkey_rsa4096.pem");
-        FileUtil.writeToFile("xyz", keyFile);
         File otatoolsZip = FileUtil.createTempFile("otatools", ".zip", mTmpDir);
         ZipUtil.createZip(List.of(otaDir.listFiles()), otatoolsZip);
         mBuildInfo.setFile("otatools.zip", otatoolsZip, "0");
 
-        when(mMockDevice.getProperty("ro.build.version.release")).thenReturn("13");
-        when(mMockDevice.getProperty("ro.build.version.security_patch")).thenReturn("2022-08-05");
-        CommandResult res = new CommandResult();
-        res.setStatus(CommandStatus.SUCCESS);
-        res.setStdout("53477376\n");
-        when(mMockRunUtil.runTimedCmd(anyLong(), eq("du"), eq("-b"), eq(bootImg.getAbsolutePath())))
-                .thenReturn(res);
+        when(mMockRunUtil.runTimedCmd(
+                        anyLong(),
+                        matches(".*avbtool"),
+                        eq("erase_footer"),
+                        eq("--image"),
+                        eq(bootImg.getAbsolutePath())))
+                .thenReturn(mSuccessResult);
         when(mMockRunUtil.runTimedCmd(
                         anyLong(),
                         matches(".*avbtool"),
@@ -520,10 +527,6 @@ public class GkiDeviceFlashPreparerTest {
                         eq(bootImg.getAbsolutePath()),
                         eq("--partition_size"),
                         eq("53477376"),
-                        eq("--algorithm"),
-                        eq("SHA256_RSA4096"),
-                        eq("--key"),
-                        matches(".*testkey_rsa4096.pem"),
                         eq("--partition_name"),
                         eq("boot"),
                         eq("--prop"),
@@ -1201,5 +1204,21 @@ public class GkiDeviceFlashPreparerTest {
             assertTrue(
                     e.getMessage().contains("Could not extract kernel version from gki-info.txt"));
         }
+    }
+
+    /* Test reading values from property files such as misc_info.txt */
+    @Test
+    public void testGetValueFromFile() throws Exception {
+        File miscInfo = new File(mTmpDir, "misc_info.txt");
+        String expectedValue =
+                "--prop com.android.build.boot.os_version:17 --prop"
+                    + " com.android.build.boot.fingerprint:google/raven/raven:DEV/MAIN/15928927:userdebug/dev-keys"
+                    + " --prop com.android.build.boot.security_patch:2026-09-05 --rollback_index"
+                    + " 1788566400";
+        FileUtil.writeToFile("avb_boot_add_hash_footer_args=" + expectedValue + "\n", miscInfo);
+
+        String actualValue = mPreparer.getValueFromFile(miscInfo, "avb_boot_add_hash_footer_args");
+        assertEquals(expectedValue, actualValue);
+        assertNull(mPreparer.getValueFromFile(miscInfo, "non_existent_key"));
     }
 }

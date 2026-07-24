@@ -54,6 +54,7 @@ import com.android.tradefed.util.CommandResultWith;
 import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.IRunUtil;
+import com.android.tradefed.util.MultiMap;
 import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.ZipUtil;
 import com.android.tradefed.util.avd.OxygenClient.LHPTunnelMode;
@@ -74,7 +75,6 @@ import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.TimeoutException;
 
 /** Utility to execute commands via Host Orchestrator on remote instances. */
@@ -107,7 +107,7 @@ public class HostOrchestratorUtil {
     private String mOxygenationDeviceId;
     private String mTargetRegion;
     private String mAccountingUser;
-    private Map<String, String> mExtraOxygenArgs;
+    private MultiMap<String, String> mExtraOxygenArgs;
     private OxygenClient mOxygenClient;
     private IHoHttpClient mHttpClient;
     private String mHOPortNumber = "2080";
@@ -117,7 +117,7 @@ public class HostOrchestratorUtil {
 
     public HostOrchestratorUtil(
             boolean useOxygenation,
-            Map<String, String> extraOxygenArgs,
+            MultiMap<String, String> extraOxygenArgs,
             String instanceName,
             String host,
             String oxygenationDeviceId,
@@ -138,7 +138,7 @@ public class HostOrchestratorUtil {
 
     public HostOrchestratorUtil(
             boolean useOxygenation,
-            Map<String, String> extraOxygenArgs,
+            MultiMap<String, String> extraOxygenArgs,
             String instanceName,
             String host,
             String oxygenationDeviceId,

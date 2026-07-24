@@ -741,11 +741,15 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
                 CLog.wtf(errorMessage, e);
                 setLastInvocationExitCode(ExitCode.FATAL_HOST_ERROR, e);
                 lastInvocationSet = true;
+
+                checkAndExitIfDiskSpaceError(e);
                 shutdownHard(true, errorMessage, e.getErrorId());
             } catch (Throwable e) {
                 setLastInvocationExitCode(ExitCode.THROWABLE_EXCEPTION, e);
                 lastInvocationSet = true;
                 CLog.e(e);
+
+                checkAndExitIfDiskSpaceError(e);
             } finally {
                 mExecutionTimer.cancel();
                 if (mInvocationThreadMonitor.isTriggered()) {
@@ -806,6 +810,29 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
                     LogRegistry.getLogRegistry().unregisterLogger();
                 }
                 clearTerminating(this);
+            }
+        }
+
+        private void checkAndExitIfDiskSpaceError(Throwable e) {
+            boolean isDiskFull = false;
+            if (e instanceof com.android.tradefed.error.IHarnessException) {
+                ErrorIdentifier id =
+                        ((com.android.tradefed.error.IHarnessException) e).getErrorId();
+                if (InfraErrorIdentifier.NO_DISK_SPACE.equals(id)
+                        || InfraErrorIdentifier.LAB_HOST_FILESYSTEM_FULL.equals(id)
+                        || InfraErrorIdentifier.LAB_HOST_FILESYSTEM_ERROR.equals(id)) {
+                    isDiskFull = true;
+                }
+            }
+            if (!isDiskFull
+                    && e.getMessage() != null
+                    && e.getMessage().contains("No space left on device")) {
+                isDiskFull = true;
+            }
+            if (isDiskFull) {
+                System.err.println(
+                        "Calling System.exit to forcibly shutdown directly due to no disk space.");
+                System.exit(ExitCode.FATAL_HOST_ERROR.getCodeValue());
             }
         }
 

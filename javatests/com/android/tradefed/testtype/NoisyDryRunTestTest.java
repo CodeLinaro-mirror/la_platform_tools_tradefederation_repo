@@ -20,7 +20,6 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 import com.android.tradefed.config.GlobalConfiguration;
 import com.android.tradefed.config.OptionSetter;
@@ -29,6 +28,7 @@ import com.android.tradefed.invoker.TestInformation;
 import com.android.tradefed.metrics.proto.MetricMeasurement.Metric;
 import com.android.tradefed.result.ITestInvocationListener;
 import com.android.tradefed.sandbox.SandboxConfigDump;
+import com.android.tradefed.sandbox.SandboxConfigDump.DumpCmd;
 import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.FileUtil;
@@ -47,7 +47,9 @@ import org.mockito.MockitoAnnotations;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 
 /** Unit test for {@link NoisyDryRunTest}. */
 @RunWith(JUnit4.class)
@@ -254,26 +256,8 @@ public class NoisyDryRunTestTest {
         mMockRunUtil.setEnvVariable(
                 Mockito.eq(GlobalConfiguration.GLOBAL_CONFIG_VARIABLE), Mockito.any());
         mMockRunUtil.setEnvVariablePriority(EnvPriority.SET);
-        CommandResult result = new CommandResult(CommandStatus.SUCCESS);
-        when(mMockRunUtil.runTimedCmd(
-                        Mockito.anyLong(),
-                        Mockito.endsWith("/java"),
-                        Mockito.contains("-Djava.io.tmpdir="),
-                        Mockito.eq("-cp"),
-                        Mockito.any(),
-                        Mockito.eq(SandboxConfigDump.class.getCanonicalName()),
-                        Mockito.any(),
-                        Mockito.any(),
-                        Mockito.eq("tf/fake"),
-                        Mockito.eq("--use-sandbox")))
-                .thenAnswer(
-                        invocation -> {
-                            // Fake the command dump to avoid possible timeouts
-                            String path = (String) invocation.getArguments()[7];
-                            FileUtil.writeToFile(
-                                    "<configuration></configuration>", new File(path), false);
-                            return result;
-                        });
+
+        expectSandboxDump(CommandStatus.SUCCESS, "");
 
         mMockListener.testRunStarted("com.android.tradefed.testtype.NoisyDryRunTest_parseFile", 1);
         mMockListener.testStarted(Mockito.any());
@@ -312,20 +296,8 @@ public class NoisyDryRunTestTest {
         mMockRunUtil.setEnvVariable(
                 Mockito.eq(GlobalConfiguration.GLOBAL_CONFIG_VARIABLE), Mockito.any());
         mMockRunUtil.setEnvVariablePriority(EnvPriority.SET);
-        CommandResult result = new CommandResult(CommandStatus.FAILED);
-        when(mMockRunUtil.runTimedCmd(
-                        Mockito.anyLong(),
-                        Mockito.endsWith("/java"),
-                        Mockito.contains("-Djava.io.tmpdir="),
-                        Mockito.eq("-cp"),
-                        Mockito.any(),
-                        Mockito.eq(SandboxConfigDump.class.getCanonicalName()),
-                        Mockito.any(),
-                        Mockito.any(),
-                        Mockito.eq("tf/fake"),
-                        Mockito.eq("--use-sandbox")))
-                .thenReturn(result);
-        result.setStderr("Failed to dump.");
+
+        expectSandboxDump(CommandStatus.FAILED, "Failed to dump.");
 
         mMockListener.testRunStarted("com.android.tradefed.testtype.NoisyDryRunTest_parseFile", 1);
         mMockListener.testStarted(Mockito.any());
@@ -378,6 +350,90 @@ public class NoisyDryRunTestTest {
         setter.setOptionValue("cmdfile", mFile.getAbsolutePath());
         noisyDryRunTest.run(mTestInfo, mMockListener);
         verifyMocks();
+    }
+
+    private void expectSandboxDump(CommandStatus status, String stderr) throws Exception {
+        CommandResult result = new CommandResult(status);
+        result.setStderr(stderr);
+        Mockito.doAnswer(
+                        invocation -> {
+                            Object[] arguments = invocation.getArguments();
+                            String[] cmdRaw;
+                            if (arguments[1] instanceof String[]) {
+                                cmdRaw = (String[]) arguments[1];
+                            } else {
+                                cmdRaw = new String[arguments.length - 1];
+                                for (int i = 1; i < arguments.length; i++) {
+                                    cmdRaw[i - 1] = (String) arguments[i];
+                                }
+                            }
+                            String[] cmd = expandArgFiles(cmdRaw);
+
+                            // Verify command elements
+                            org.junit.Assert.assertTrue(
+                                    "Must contain SandboxConfigDump class canonical name",
+                                    Arrays.asList(cmd)
+                                            .contains(SandboxConfigDump.class.getCanonicalName()));
+
+                            org.junit.Assert.assertTrue(
+                                    "Must contain NON_VERSIONED_CONFIG dump command",
+                                    Arrays.asList(cmd)
+                                            .contains(DumpCmd.NON_VERSIONED_CONFIG.name()));
+
+                            org.junit.Assert.assertTrue(
+                                    "Must contain original command: tf/fake",
+                                    Arrays.asList(cmd).contains("tf/fake"));
+
+                            org.junit.Assert.assertTrue(
+                                    "Must contain original command: --use-sandbox",
+                                    Arrays.asList(cmd).contains("--use-sandbox"));
+
+                            if (CommandStatus.SUCCESS.equals(status)) {
+                                int dumpIdx =
+                                        Arrays.asList(cmd)
+                                                .indexOf(DumpCmd.NON_VERSIONED_CONFIG.name());
+                                org.junit.Assert.assertTrue(
+                                        "Output container XML path must be provided after dump"
+                                                + " command",
+                                        dumpIdx >= 0 && dumpIdx + 1 < cmd.length);
+                                String outputPath = cmd[dumpIdx + 1];
+                                FileUtil.writeToFile(
+                                        "<configuration></configuration>",
+                                        new File(outputPath),
+                                        false);
+                            }
+                            return result;
+                        })
+                .when(mMockRunUtil)
+                .runTimedCmd(Mockito.anyLong(), Mockito.any());
+    }
+
+    private String[] expandArgFiles(String[] cmdRaw) throws IOException {
+        List<String> expanded = new java.util.ArrayList<>();
+        for (String arg : cmdRaw) {
+            if (arg.startsWith("@")) {
+                String filepath = arg.substring(1);
+                String content = FileUtil.readStringFromFile(new File(filepath));
+                for (String line : content.split("\n")) {
+                    line = line.trim();
+                    if (line.isEmpty()) {
+                        continue;
+                    }
+                    expanded.add(unescapeArg(line));
+                }
+            } else {
+                expanded.add(arg);
+            }
+        }
+        return expanded.toArray(new String[0]);
+    }
+
+    private String unescapeArg(String arg) {
+        if (arg.startsWith("\"") && arg.endsWith("\"")) {
+            arg = arg.substring(1, arg.length() - 1);
+            return arg.replace("\\\\", "\\").replace("\\\"", "\"");
+        }
+        return arg;
     }
 
     private void verifyMocks() {}

@@ -100,18 +100,27 @@ public class SandboxConfigUtil {
         try {
             List<String> mCmdArgs = new ArrayList<>();
             mCmdArgs.add(SystemUtil.getRunningJavaBinaryPath(skipJavaCheck).getAbsolutePath());
+            List<String> javaArgs = new ArrayList<>();
             // Disable JAXP total entity size limit to allow parsing large XML configs (like LTP)
             // under newer JDKs.
-            mCmdArgs.add("-Djdk.xml.totalEntitySizeLimit=0");
-            mCmdArgs.add(String.format("-Djava.io.tmpdir=%s", tmpDir.getAbsolutePath()));
-            mCmdArgs.add("-cp");
-            mCmdArgs.add(classpath);
-            mCmdArgs.add(SandboxConfigDump.class.getCanonicalName());
-            mCmdArgs.add(dump.toString());
-            mCmdArgs.add(destination.getAbsolutePath());
+            javaArgs.add("-Djdk.xml.totalEntitySizeLimit=0");
+            javaArgs.add(String.format("-Djava.io.tmpdir=%s", tmpDir.getAbsolutePath()));
+            javaArgs.add("-cp");
+            javaArgs.add(classpath);
+            javaArgs.add(SandboxConfigDump.class.getCanonicalName());
+            javaArgs.add(dump.toString());
+            javaArgs.add(destination.getAbsolutePath());
             for (String arg : args) {
-                mCmdArgs.add(arg);
+                javaArgs.add(arg);
             }
+            File argFile = FileUtil.createTempFile("java-args", ".txt", tmpDir);
+            StringBuilder builder = new StringBuilder();
+            for (String javaArg : javaArgs) {
+                builder.append(formatArgForArgFile(javaArg)).append("\n");
+            }
+            FileUtil.writeToFile(builder.toString(), argFile);
+            CLog.d("Java command line to run: %s", builder);
+            mCmdArgs.add("@" + argFile.getAbsolutePath());
             result = runUtil.runTimedCmd(DUMP_TIMEOUT, mCmdArgs.toArray(new String[0]));
             success = CommandStatus.SUCCESS.equals(result.getStatus());
             if (success) {
@@ -178,5 +187,13 @@ public class SandboxConfigUtil {
         return GlobalConfiguration.getInstance()
                 .cloneConfigWithFilter(
                         exclusionPatterns, new NoOpConfigOptionValueTransformer(), false);
+    }
+
+    private static String formatArgForArgFile(String arg) {
+        if (arg == null) {
+            return "";
+        }
+        String escaped = arg.replace("\\", "\\\\").replace("\"", "\\\"");
+        return "\"" + escaped + "\"";
     }
 }
