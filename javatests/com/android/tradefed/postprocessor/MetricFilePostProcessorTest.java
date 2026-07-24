@@ -64,6 +64,7 @@ public class MetricFilePostProcessorTest {
         int dimensionalFilesAggregatedCount = 0;
         Map<String, String> mMetricsInFile;
         String mTestFileSuffix;
+        Map<String, Integer> mMetricsUseForCustomDivisors;
 
         @Override
         public void storeTestMetrics(
@@ -110,6 +111,12 @@ public class MetricFilePostProcessorTest {
             } catch (IOException e) {
                 return null;
             }
+        }
+
+        @Override
+        public void setMetricsUseForCustomDivisors(
+                Map<String, Integer> metricsUseForCustomDivisors) {
+            mMetricsUseForCustomDivisors = metricsUseForCustomDivisors;
         }
 
         public Map<String, String> getMetricsInFile() {
@@ -415,5 +422,23 @@ public class MetricFilePostProcessorTest {
 
         assertTrue(mTestableMetricUtil.isMetricWrittenToFile);
         assertEquals("runName_pkg#test1", mTestableMetricUtil.mTestFileSuffix);
+    }
+
+    @Test
+    public void testCustomDivisorsOption() throws ConfigurationException {
+        OptionSetter setter = new OptionSetter(mMetricFilePostProcessor);
+        setter.setOptionValue("metrics-using-custom-divisors", "metric_regex_1", "5");
+        setter.setOptionValue("metrics-using-custom-divisors", "metric_regex_2", "10");
+
+        mMetricFilePostProcessor.setUp();
+
+        assertTrue(mTestableMetricUtil.mMetricsUseForCustomDivisors != null);
+        assertEquals(2, mTestableMetricUtil.mMetricsUseForCustomDivisors.size());
+        assertEquals(
+                Integer.valueOf(5),
+                mTestableMetricUtil.mMetricsUseForCustomDivisors.get("metric_regex_1"));
+        assertEquals(
+                Integer.valueOf(10),
+                mTestableMetricUtil.mMetricsUseForCustomDivisors.get("metric_regex_2"));
     }
 }
