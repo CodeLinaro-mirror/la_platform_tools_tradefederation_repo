@@ -613,10 +613,18 @@ public class CtsTestLauncher
             }
             // If we enabled multi-devices for subprocess and we have multiple devices we pass them
             // all
+            List<String> tokenizedParams = StringEscapeUtils.paramsToArgs(mCtsParams);
             if (mMultiDevice && mContext.getDevices().size() > 1) {
-                for (String deviceName : mContext.getDeviceConfigNames()) {
-                    args.add("--{" + deviceName + "}serial");
-                    args.add(mContext.getDevice(deviceName).getSerialNumber());
+                if (hasDeviceConfigMapping(tokenizedParams)) {
+                    for (ITestDevice device : mContext.getDevices()) {
+                        args.add("--serial");
+                        args.add(device.getSerialNumber());
+                    }
+                } else {
+                    for (String deviceName : mContext.getDeviceConfigNames()) {
+                        args.add("--{" + deviceName + "}serial");
+                        args.add(mContext.getDevice(deviceName).getSerialNumber());
+                    }
                 }
             } else {
                 if (!mLocalShardingMode) {
@@ -756,7 +764,8 @@ public class CtsTestLauncher
                         profileToolZip = mBuildInfo.getFile("llvm-profdata.zip");
                     }
                     if (profileToolZip != null) {
-                        mLlvmProfdataTool = ZipUtil.extractZipToTemp(profileToolZip, "llvm-profdata");
+                        mLlvmProfdataTool =
+                                ZipUtil.extractZipToTemp(profileToolZip, "llvm-profdata");
                         args.add("--llvm-profdata-path");
                         args.add(mLlvmProfdataTool.toPath().toString());
                     } else {
@@ -1092,5 +1101,16 @@ public class CtsTestLauncher
 
     protected String getSystemJava() {
         return SystemUtil.getRunningJavaBinaryPath().getAbsolutePath();
+    }
+
+    private boolean hasDeviceConfigMapping(List<String> args) {
+        for (int i = 0; i < args.size() - 1; i++) {
+            if ("--template:map".equals(args.get(i))) {
+                if (args.get(i + 1).startsWith("device-config=")) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 }

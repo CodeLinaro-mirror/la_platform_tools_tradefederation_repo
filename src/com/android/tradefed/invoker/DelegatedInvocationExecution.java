@@ -159,6 +159,7 @@ public class DelegatedInvocationExecution extends InvocationExecution {
         commandLine.add("com.android.tradefed.command.CommandRunner");
         // Add command line
         String[] delegatedCmd = delegator.getCommandLine();
+        boolean hasDeviceConfigMap = hasDeviceConfigMapping(delegatedCmd);
         if (info.getContext().getDeviceConfigNames() != null
                 && info.getContext().getDeviceConfigNames().size() > 1) {
             for (String deviceName : info.getContext().getDeviceConfigNames()) {
@@ -168,11 +169,21 @@ public class DelegatedInvocationExecution extends InvocationExecution {
             }
             delegatedCmd = TradefedDelegator.clearCommandlineFromOneArg(delegatedCmd, "serial");
             List<String> delegatedCmdList = new ArrayList<>(Arrays.asList(delegatedCmd));
-            for (String deviceName : info.getContext().getDeviceConfigNames()) {
-                ITestDevice device = info.getContext().getDevice(deviceName);
-                if (device != null) {
-                    delegatedCmdList.add("--{" + deviceName + "}serial");
-                    delegatedCmdList.add(device.getSerialNumber());
+            if (hasDeviceConfigMap) {
+                for (String deviceName : info.getContext().getDeviceConfigNames()) {
+                    ITestDevice device = info.getContext().getDevice(deviceName);
+                    if (device != null) {
+                        delegatedCmdList.add("--serial");
+                        delegatedCmdList.add(device.getSerialNumber());
+                    }
+                }
+            } else {
+                for (String deviceName : info.getContext().getDeviceConfigNames()) {
+                    ITestDevice device = info.getContext().getDevice(deviceName);
+                    if (device != null) {
+                        delegatedCmdList.add("--{" + deviceName + "}serial");
+                        delegatedCmdList.add(device.getSerialNumber());
+                    }
                 }
             }
             commandLine.addAll(delegatedCmdList);
@@ -318,5 +329,16 @@ public class DelegatedInvocationExecution extends InvocationExecution {
         try (FileInputStreamSource inputStream = new FileInputStreamSource(fileToExport, true)) {
             listener.testLog(fileToExport.getName(), type, inputStream);
         }
+    }
+
+    private boolean hasDeviceConfigMapping(String[] args) {
+        for (int i = 0; i < args.length - 1; i++) {
+            if ("--template:map".equals(args[i])) {
+                if (args[i + 1].startsWith("device-config=")) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 }
