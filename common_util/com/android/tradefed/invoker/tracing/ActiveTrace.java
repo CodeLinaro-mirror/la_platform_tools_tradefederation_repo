@@ -25,6 +25,8 @@ import perfetto.protos.PerfettoTrace.DebugAnnotation;
 import perfetto.protos.PerfettoTrace.ProcessDescriptor;
 import perfetto.protos.PerfettoTrace.ThreadDescriptor;
 import perfetto.protos.PerfettoTrace.Trace;
+import perfetto.protos.PerfettoTrace.ClockSnapshot;
+import perfetto.protos.PerfettoTrace.BuiltinClock;
 import perfetto.protos.PerfettoTrace.TracePacket;
 import perfetto.protos.PerfettoTrace.TrackDescriptor;
 import perfetto.protos.PerfettoTrace.TrackEvent;
@@ -233,6 +235,26 @@ public class ActiveTrace {
                         .setTrustedPid(pid)
                         .setTrackDescriptor(descriptor.build());
 
+        // Perfetto defaults trace packet timestamps to BOOTTIME (clock 6) if unspecified.
+        // We emit System.nanoTime() (host uptime), so without synchronization, Perfetto
+        // interprets these uptime nanoseconds as raw time since the UNIX epoch (Jan 1, 1970).
+        // By supplying a ClockSnapshot mapping BOOTTIME and MONOTONIC to REALTIME (calendar time),
+        // we ensure the UI displays the correct modern date instead of an arbitrary 1970 date.
+        ClockSnapshot snapshot = ClockSnapshot.newBuilder()
+            .addClocks(ClockSnapshot.Clock.newBuilder()
+                .setClockId(BuiltinClock.BUILTIN_CLOCK_REALTIME_VALUE)
+                .setTimestamp(System.currentTimeMillis() * 1000000L))
+            .addClocks(ClockSnapshot.Clock.newBuilder()
+                .setClockId(BuiltinClock.BUILTIN_CLOCK_MONOTONIC_VALUE)
+                .setTimestamp(System.nanoTime()))
+            .addClocks(ClockSnapshot.Clock.newBuilder()
+                .setClockId(BuiltinClock.BUILTIN_CLOCK_BOOTTIME_VALUE)
+                .setTimestamp(System.nanoTime()))
+            .build();
+        TracePacket.Builder snapshotPacket = TracePacket.newBuilder()
+            .setClockSnapshot(snapshot);
+
+        writeToTrace(snapshotPacket.build());
         writeToTrace(traceTrackDescriptor.build());
     }
 
