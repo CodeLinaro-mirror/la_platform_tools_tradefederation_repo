@@ -32,10 +32,8 @@ import com.android.tradefed.device.server.AndroidDebugBridge.IDeviceChangeListen
 import com.android.tradefed.device.server.DeviceImpl;
 import com.android.tradefed.host.IHostOptions;
 import com.android.tradefed.invoker.tracing.CloseableTraceScope;
-
 import com.android.tradefed.invoker.tracing.UsbDisconnectTracer;
 import com.android.tradefed.log.ILogRegistry.EventType;
-
 import com.android.tradefed.log.Log.LogLevel;
 import com.android.tradefed.log.LogRegistry;
 import com.android.tradefed.log.LogUtil.CLog;
@@ -1437,10 +1435,19 @@ public class DeviceManager implements IDeviceManager {
         /** {@inheritDoc} */
         @Override
         public void deviceConnected(String serial, String state) {
-            CLog.d("Tracker reported CONNECTED for %s", serial);
+            CLog.d("Tracker reported CONNECTED for %s with state %s", serial, state);
             DeviceState deviceState = mapAdbState(state);
             IDevice device = new DeviceImpl(serial, deviceState);
-            handleDeviceConnected(device);
+            IManagedTestDevice testDevice = mManagedDeviceList.find(serial);
+            if (testDevice != null) {
+                // If the device is already managed (e.g. placeholder for virtual devices),
+                // process connected event synchronously to avoid race conditions with
+                // subsequent deviceChanged events.
+                processDeviceConnected(testDevice, device);
+            } else {
+                // For brand new devices, process asynchronously in checkThread to avoid blocking.
+                handleDeviceConnected(device);
+            }
         }
 
         /** {@inheritDoc} */
@@ -1511,7 +1518,8 @@ public class DeviceManager implements IDeviceManager {
                 DeviceEventResponse r =
                         mManagedDeviceList.handleDeviceEvent(
                                 testDevice, DeviceEvent.STATE_CHANGE_ONLINE);
-                if (r.stateChanged
+                if (r != null
+                        && r.stateChanged
                         && r.allocationState == DeviceAllocationState.Checking_Availability) {
                     checkAndAddAvailableDevice(testDevice);
                 }
@@ -1520,6 +1528,31 @@ public class DeviceManager implements IDeviceManager {
                 // handle device changing to offline or unauthorized.
                 mManagedDeviceList.handleDeviceEvent(testDevice, DeviceEvent.STATE_CHANGE_OFFLINE);
             }
+        }
+
+        private void processDeviceConnected(IManagedTestDevice testDevice, IDevice idevice) {
+            // DDMS will allocate a new IDevice, so need
+            // to update the TestDevice record with the new device
+            CLog.d("Updating IDevice for device %s", idevice.getSerialNumber());
+            testDevice.setIDevice(idevice);
+            TestDeviceState newState = TestDeviceState.getStateByDdms(idevice.getState());
+            testDevice.setDeviceState(newState);
+            if (newState == TestDeviceState.ONLINE) {
+                DeviceEventResponse r =
+                        mManagedDeviceList.handleDeviceEvent(
+                                testDevice, DeviceEvent.CONNECTED_ONLINE);
+                if (r != null
+                        && r.stateChanged
+                        && r.allocationState == DeviceAllocationState.Checking_Availability) {
+                    checkAndAddAvailableDevice(testDevice);
+                }
+                logDeviceEvent(EventType.DEVICE_CONNECTED, idevice.getSerialNumber());
+            } else if (DeviceState.OFFLINE.equals(idevice.getState())
+                    || DeviceState.UNAUTHORIZED.equals(idevice.getState())) {
+                mManagedDeviceList.handleDeviceEvent(testDevice, DeviceEvent.CONNECTED_OFFLINE);
+                logDeviceEvent(EventType.DEVICE_CONNECTED_OFFLINE, idevice.getSerialNumber());
+            }
+            mFirstDeviceAdded.countDown();
         }
 
         private void handleDeviceConnected(IDevice idevice) {
@@ -1535,33 +1568,7 @@ public class DeviceManager implements IDeviceManager {
                             if (testDevice == null) {
                                 return;
                             }
-                            // DDMS will allocate a new IDevice, so need
-                            // to update the TestDevice record with the new device
-                            CLog.d("Updating IDevice for device %s", idevice.getSerialNumber());
-                            testDevice.setIDevice(idevice);
-                            TestDeviceState newState =
-                                    TestDeviceState.getStateByDdms(idevice.getState());
-                            testDevice.setDeviceState(newState);
-                            if (newState == TestDeviceState.ONLINE) {
-                                DeviceEventResponse r =
-                                        mManagedDeviceList.handleDeviceEvent(
-                                                testDevice, DeviceEvent.CONNECTED_ONLINE);
-                                if (r.stateChanged
-                                        && r.allocationState
-                                                == DeviceAllocationState.Checking_Availability) {
-                                    checkAndAddAvailableDevice(testDevice);
-                                }
-                                logDeviceEvent(
-                                        EventType.DEVICE_CONNECTED, testDevice.getSerialNumber());
-                            } else if (DeviceState.OFFLINE.equals(idevice.getState())
-                                    || DeviceState.UNAUTHORIZED.equals(idevice.getState())) {
-                                mManagedDeviceList.handleDeviceEvent(
-                                        testDevice, DeviceEvent.CONNECTED_OFFLINE);
-                                logDeviceEvent(
-                                        EventType.DEVICE_CONNECTED_OFFLINE,
-                                        testDevice.getSerialNumber());
-                            }
-                            mFirstDeviceAdded.countDown();
+                            processDeviceConnected(testDevice, idevice);
                         }
                     };
 
