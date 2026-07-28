@@ -24,6 +24,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.android.tradefed.command.CommandOptions;
+import com.android.tradefed.config.ConfigurationDef;
 import com.android.tradefed.config.IConfiguration;
 import com.android.tradefed.config.proxy.TradefedDelegator;
 import com.android.tradefed.device.ITestDevice;
@@ -164,6 +165,36 @@ public class DelegatedInvocationExecutionTest {
         int idxOtherOption = mCapturedCmdLine.indexOf("--some-other-option");
         assertTrue(idxOtherOption != -1);
         assertEquals("value", mCapturedCmdLine.get(idxOtherOption + 1));
+    }
+
+    @Test
+    public void testRunTests_defaultDeviceUsesGlobalSerial() throws Throwable {
+        ITestDevice defaultDevice = mock(ITestDevice.class);
+        when(defaultDevice.getSerialNumber()).thenReturn("DEFAULT_S1");
+        when(defaultDevice.getIDevice()).thenReturn(mock(com.android.ddmlib.IDevice.class));
+
+        ITestDevice device2 = mock(ITestDevice.class);
+        when(device2.getSerialNumber()).thenReturn("S2");
+        when(device2.getIDevice()).thenReturn(mock(com.android.ddmlib.IDevice.class));
+
+        mContext.addAllocatedDevice(ConfigurationDef.DEFAULT_DEVICE_NAME, defaultDevice);
+        mContext.addAllocatedDevice("device2", device2);
+
+        String[] originalCmd = new String[] {"cts", "--some-option", "val"};
+        when(mDelegator.getCommandLine()).thenReturn(originalCmd);
+
+        mExecution.runTests(mTestInfo, mConfig, mMockListener);
+
+        assertFalse(mCapturedCmdLine.contains("--{DEFAULT_DEVICE}serial"));
+        assertFalse(mCapturedCmdLine.contains("--{DEFAULT_DEVICE}:serial"));
+
+        int idxDefaultSerial = mCapturedCmdLine.indexOf("--serial");
+        assertTrue(idxDefaultSerial != -1);
+        assertEquals("DEFAULT_S1", mCapturedCmdLine.get(idxDefaultSerial + 1));
+
+        int idxDevice2Serial = mCapturedCmdLine.indexOf("--{device2}serial");
+        assertTrue(idxDevice2Serial != -1);
+        assertEquals("S2", mCapturedCmdLine.get(idxDevice2Serial + 1));
     }
 
     @Test
