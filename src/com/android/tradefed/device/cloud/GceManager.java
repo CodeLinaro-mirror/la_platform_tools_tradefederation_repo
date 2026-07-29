@@ -334,7 +334,8 @@ public class GceManager {
                             getTestDeviceOptions().getExtraOxygenArgs(),
                             attributes,
                             getTestDeviceOptions().getGceCmdTimeout(),
-                            getTestDeviceOptions().useOxygenationDevice());
+                            getTestDeviceOptions().useOxygenationDevice(),
+                            getTestDeviceOptions().getDisableExtraLaunchArgsMerge());
             gceAvdInfos = GceAvdInfo.parseGceInfoFromOxygenClientOutput(res, mDeviceOptions);
             mGceAvdInfo = gceAvdInfos.get(0);
             return gceAvdInfos;
@@ -376,7 +377,8 @@ public class GceManager {
                             getTestDeviceOptions().getExtraOxygenArgs(),
                             attributes,
                             getTestDeviceOptions().getGceCmdTimeout(),
-                            getTestDeviceOptions().useOxygenationDevice());
+                            getTestDeviceOptions().useOxygenationDevice(),
+                            getTestDeviceOptions().getDisableExtraLaunchArgsMerge());
 
             // Retry lease up to 2x if error code is in list of error codes
             int iteration = 1;
@@ -398,7 +400,8 @@ public class GceManager {
                                 getTestDeviceOptions().getExtraOxygenArgs(),
                                 attributes,
                                 getTestDeviceOptions().getGceCmdTimeout(),
-                                getTestDeviceOptions().useOxygenationDevice());
+                                getTestDeviceOptions().useOxygenationDevice(),
+                                getTestDeviceOptions().getDisableExtraLaunchArgsMerge());
                 // Update Oxygen lease attempt metrics
                 if (res.getStatus() == CommandStatus.SUCCESS) {
                     InvocationMetricLogger.addInvocationMetrics(

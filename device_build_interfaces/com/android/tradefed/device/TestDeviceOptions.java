@@ -368,6 +368,13 @@ public class TestDeviceOptions {
     private MultiMap<String, String> mExtraOxygenArgs = new MultiMap<>();
 
     @Option(
+            name = "disable-extra-launch-args-merge",
+            description =
+                    "Whether to disable merging extra launch args when leasing an Oxygenation"
+                            + " device.")
+    private boolean mDisableExtraLaunchArgsMerge = false;
+
+    @Option(
             name = "wait-gce-teardown",
             description = "Whether or not to block on gce teardown before proceeding.")
     private boolean mWaitForGceTearDown = false;
@@ -1047,6 +1054,11 @@ public class TestDeviceOptions {
     /** Returns the extra arguments to lease an Oxygen device. */
     public MultiMap<String, String> getExtraOxygenArgs() {
         return mExtraOxygenArgs;
+    }
+
+    /** Returns whether to disable merging extra launch args when leasing Oxygenation device. */
+    public boolean getDisableExtraLaunchArgsMerge() {
+        return mDisableExtraLaunchArgsMerge;
     }
 
     /** Returns whether or not to use the newer bootloader state status. */
