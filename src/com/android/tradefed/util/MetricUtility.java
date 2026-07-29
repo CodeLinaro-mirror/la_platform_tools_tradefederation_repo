@@ -90,6 +90,7 @@ public class MetricUtility {
 
     private List<Pattern> mMetricPatterns = new ArrayList<>();
     private List<Pattern> mMetricsUseForTestIterationsPatterns = new ArrayList<>();
+    private Map<Pattern, Integer> mMetricsUseForCustomDivisorsPatterns = new LinkedHashMap<>();
 
     /** Helper class to hold dimensional metric file and status for a single test iteration. */
     public static class DimensionalIterationData {
@@ -164,8 +165,6 @@ public class MetricUtility {
                 .join(className, testName)
                 .replaceFirst(Pattern.quote(separator) + "\\d+", "");
     }
-
-
 
     /**
      * Write metrics to a file.
@@ -285,34 +284,52 @@ public class MetricUtility {
                 // Scenario 3: Use passed test iterations for the matched metrics extracted from
                 // passed iterations only.
                 if (isAllDoubleValues(allRawValues)) {
-                    boolean usePassedIterationsForMean = false;
-                    // Scenario 1: If patterns are empty, do not use passed iterations for mean.
-                    if (!mMetricsUseForTestIterationsPatterns.isEmpty()) {
-                        // Scenario 2 & 3: Check if the metric key matches any pattern.
-                        for (Pattern pattern : mMetricsUseForTestIterationsPatterns) {
-                            if (pattern.matcher(metricKey).matches()) {
-                                usePassedIterationsForMean = true;
-                                break;
-                            }
+                    List<String> valuesForMean = allRawValues;
+                    int meanDivisor = 0; // Initialize meanDivisor to 0 (default: use metric count)
+
+                    // Tier 1: Check Custom Divisor Map first to allow overrides
+                    int customDivisor = 0;
+                    for (Map.Entry<Pattern, Integer> entry :
+                            mMetricsUseForCustomDivisorsPatterns.entrySet()) {
+                        if (entry.getKey().matcher(metricKey).find()) {
+                            System.out.println(
+                                    "matched custom divisor metricKey: "
+                                            + metricKey
+                                            + " pattern: "
+                                            + entry.getKey().pattern()
+                                            + " customDivisor: "
+                                            + entry.getValue());
+                            customDivisor = entry.getValue();
+                            break;
                         }
                     }
 
-                    List<String> valuesForMean = allRawValues;
-                    int meanDivisor = 0; // Initialize meanDivisor to 0 (default: use metric count)
-                    if (usePassedIterationsForMean) {
-                        if (passedIterations > 0) {
-                            // Scenario 2 & 3
-                            valuesForMean = passedRawValues;
-                            meanDivisor = (int) passedIterations;
-                        } else {
-                            // If no passed iterations, valuesForMean should be empty.
-                            // aggregations are based solely on passed iterations.
-                            // This list is empty when passedIterations is 0.
-                            valuesForMean = passedRawValues;
-                        }
+                    if (customDivisor > 0) {
+                        meanDivisor = customDivisor;
+                        valuesForMean = passedRawValues;
                     } else {
-                        // Scenario 1
-                        valuesForMean = allRawValues;
+                        // Tier 2: Check Passed Iterations pattern matches (Existing logic)
+                        boolean usePassedIterationsForMean = false;
+                        if (!mMetricsUseForTestIterationsPatterns.isEmpty()) {
+                            for (Pattern pattern : mMetricsUseForTestIterationsPatterns) {
+                                if (pattern.matcher(metricKey).find()) {
+                                    usePassedIterationsForMean = true;
+                                    break;
+                                }
+                            }
+                        }
+
+                        if (usePassedIterationsForMean) {
+                            if (passedIterations > 0) {
+                                valuesForMean = passedRawValues;
+                                meanDivisor = (int) passedIterations;
+                            } else {
+                                valuesForMean = passedRawValues;
+                            }
+                        } else {
+                            // Tier 3: Default standard average
+                            valuesForMean = allRawValues;
+                        }
                     }
                     buildStats(metricKey, valuesForMean, aggregateMetrics, meanDivisor);
                 }
@@ -533,6 +550,29 @@ public class MetricUtility {
         }
     }
 
+    /**
+     * Sets the custom regular expressions and corresponding integer divisors for stats calculation.
+     * Divisors must be greater than 0; invalid values (<= 0) are ignored with a warning.
+     *
+     * @param metricsUseForCustomDivisors A map of regex strings to integer divisors.
+     */
+    public void setMetricsUseForCustomDivisors(Map<String, Integer> metricsUseForCustomDivisors) {
+        if (metricsUseForCustomDivisors != null) {
+            mMetricsUseForCustomDivisorsPatterns.clear();
+            for (Map.Entry<String, Integer> entry : metricsUseForCustomDivisors.entrySet()) {
+                if (entry.getValue() == null || entry.getValue() <= 0) {
+                    CLog.w(
+                            "Ignoring invalid custom divisor %s for pattern '%s'. Divisors must be"
+                                    + " greater than 0.",
+                            entry.getValue(), entry.getKey());
+                    continue;
+                }
+                mMetricsUseForCustomDivisorsPatterns.put(
+                        Pattern.compile(entry.getKey()), entry.getValue());
+            }
+        }
+    }
+
     /** A type-safe key for grouping dimensional metrics for aggregation. */
     private static final class DimensionalMetricKey {
         private final String mCompositeTestId; // The cleaned "Class#Method" string
@@ -737,9 +777,14 @@ public class MetricUtility {
     private Map<String, Double> calculateAggregatedStats(
             AggregationData data, DimensionalMetricKey key, Set<Integer> percentiles) {
 
-        boolean usePassedIterationsForMean =
-                mMetricsUseForTestIterationsPatterns.stream()
-                        .anyMatch(p -> p.matcher(key.getMetricId()).matches());
+        // Tier 1: Resolve custom divisor first
+        int customDivisor = 0;
+        for (Map.Entry<Pattern, Integer> entry : mMetricsUseForCustomDivisorsPatterns.entrySet()) {
+            if (entry.getKey().matcher(key.getMetricId()).matches()) {
+                customDivisor = entry.getValue();
+                break;
+            }
+        }
 
         List<Double> flatListOfAllValues =
                 data.allValuesByIteration.values().stream()
@@ -749,6 +794,19 @@ public class MetricUtility {
                 data.passedValuesByIteration.values().stream()
                         .flatMap(List::stream)
                         .collect(Collectors.toList());
+
+        // Tier 1: Apply Custom Divisor Logic if matched
+        if (customDivisor > 0) {
+            if (flatListOfPassedValues.isEmpty()) {
+                return Collections.emptyMap();
+            }
+            return getStats(flatListOfPassedValues, percentiles, customDivisor);
+        }
+
+        // Tier 2: Check standard passed iterations regex patterns
+        boolean usePassedIterationsForMean =
+                mMetricsUseForTestIterationsPatterns.stream()
+                        .anyMatch(p -> p.matcher(key.getMetricId()).matches());
 
         if (usePassedIterationsForMean) {
             if (flatListOfPassedValues.isEmpty()) {
@@ -776,6 +834,7 @@ public class MetricUtility {
                         flatListOfPassedValues, percentiles, data.passedValuesByIteration.size());
             }
         } else {
+            // Tier 3: Fall back to standard total metric count divisor
             if (flatListOfAllValues.isEmpty()) {
                 return Collections.emptyMap();
             }

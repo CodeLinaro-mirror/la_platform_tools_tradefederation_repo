@@ -83,12 +83,13 @@ public class ConfigurationFactoryTest {
     private static final String GLOBAL_TEST_CONFIG = "global-config";
     private static final String INCLUDE_CONFIG = "include-config";
 
-    private static final List<String> JAR_TO_CHECK = new ArrayList<>();
-
-    static {
-        JAR_TO_CHECK.add("tradefed-contrib.jar");
-        JAR_TO_CHECK.add("google-tradefed-contrib.jar");
-    }
+    // Jars containing configs.
+    private static final Set<String> CONTRIB_JARS =
+            ImmutableSet.of("tradefed-contrib.jar", "google-tradefed-contrib.jar");
+    private static final Set<String> GOOGLE_TRADEFED_JARS =
+            ImmutableSet.of("google-tradefed.jar", "google-tradefed-contrib.jar");
+    private static final Set<String> TRADEFED_JARS =
+            ImmutableSet.of("tradefed.jar", "tradefed-contrib.jar", "compatibility-tradefed.jar");
 
     @Before
     public void setUp() throws Exception {
@@ -113,29 +114,48 @@ public class ConfigurationFactoryTest {
         assertTrue(spyFactory.getMapConfig().size() > 0);
         Mockito.verify(spyFactory, Mockito.times(1)).getConfigNamesFromTestCases(null);
 
-        // Verify that there is no cross-referencing between core and contrib:
-        // core configs should not use any contrib object.
+        // Verify cross-referencing between core, google and contrib:
+        // core configs should not use any contrib or google object.
         Map<String, String> configAndJar = spyFactory.getConfigSetFromClasspathFromJar(null);
-        Map<String, List<String>> classInContribJars = getClassInContribJar();
+        Set<String> jarsToCheck = new HashSet<String>(CONTRIB_JARS);
+        jarsToCheck.addAll(GOOGLE_TRADEFED_JARS);
+        Map<String, List<String>> classInJars = getClassesInJars(jarsToCheck);
 
         List<String> exceptionConfigJar = new ArrayList<>();
         for (Entry<ConfigId, ConfigurationDef> entry : spyFactory.getMapConfig().entrySet()) {
             String configName = entry.getKey().name;
             String jarName = configAndJar.get(configName);
             ConfigurationDef cDef = entry.getValue();
-            if (JAR_TO_CHECK.contains(jarName)) {
+            boolean isAospJar = TRADEFED_JARS.contains(jarName);
+            if (CONTRIB_JARS.contains(jarName)) {
                 continue;
             }
 
             for (List<ConfigObjectDef> cObjects : cDef.getObjectClassMap().values()) {
                 for (ConfigObjectDef o : cObjects) {
-                    for (String contribJar : classInContribJars.keySet()) {
-                        if (classInContribJars.get(contribJar).contains(o.mClassName)) {
+                    for (Map.Entry<String, List<String>> jarAndClasses : classInJars.entrySet()) {
+                        if (CONTRIB_JARS.contains(jarAndClasses.getKey())
+                                && jarAndClasses.getValue().contains(o.mClassName)) {
                             exceptionConfigJar.add(
                                     String.format(
                                             "%s is a core-configuration (%s). It shouldn't contain"
-                                                    + " a contrib objects '%s' from %s.",
-                                            configName, jarName, o.mClassName, contribJar));
+                                                    + " a contrib object '%s' from %s.",
+                                            configName,
+                                            jarName,
+                                            o.mClassName,
+                                            jarAndClasses.getKey()));
+                        }
+                        if (isAospJar
+                                && GOOGLE_TRADEFED_JARS.contains(jarAndClasses.getKey())
+                                && jarAndClasses.getValue().contains(o.mClassName)) {
+                            exceptionConfigJar.add(
+                                    String.format(
+                                            "%s is a core-configuration (%s). It shouldn't contain"
+                                                    + " a google object '%s' from %s.",
+                                            configName,
+                                            jarName,
+                                            o.mClassName,
+                                            jarAndClasses.getKey()));
                         }
                     }
                 }
@@ -144,7 +164,7 @@ public class ConfigurationFactoryTest {
         if (!exceptionConfigJar.isEmpty()) {
             fail(
                     String.format(
-                            "Found some dependencies of core on contrib:\n%s",
+                            "Found some dependencies of core on contrib/google:\n%s",
                             String.join("\n", exceptionConfigJar)));
         }
     }
@@ -1999,9 +2019,9 @@ public class ConfigurationFactoryTest {
         return name.substring(0, name.length() - 6).replace('/', '.');
     }
 
-    private Map<String, List<String>> getClassInContribJar() throws IOException {
+    private Map<String, List<String>> getClassesInJars(Set<String> jars) throws IOException {
         Map<String, List<String>> jarToObject = new LinkedHashMap<String, List<String>>();
-        for (File jar : getListOfBuiltJars()) {
+        for (File jar : getListOfBuiltJars(jars)) {
             List<String> objects = new ArrayList<>();
             JarFile jarFile = null;
             try {
@@ -2026,7 +2046,7 @@ public class ConfigurationFactoryTest {
         return jarToObject;
     }
 
-    private List<File> getListOfBuiltJars() {
+    private List<File> getListOfBuiltJars(Set<String> jars) {
         // testJarPath is the path of the jar file that contains this test
         // class.  We assume the other jars live in the same dir as this test
         // class' jar.
@@ -2040,7 +2060,7 @@ public class ConfigurationFactoryTest {
         String jarFileParentPath = jarFilePath.getParent();
         List<File> listOfJars = new ArrayList<File>();
         File jarToCheck;
-        for (String jar : JAR_TO_CHECK) {
+        for (String jar : jars) {
             jarToCheck = new File(jarFileParentPath, jar);
             if (jarToCheck.exists()) {
                 listOfJars.add(jarToCheck);

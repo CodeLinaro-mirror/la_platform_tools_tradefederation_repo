@@ -3,7 +3,7 @@
     "class_name": "com.android.tradefed.suite.checker.baseline.SettingsBaselineSetter",
     "namespace": "global",
     "key": "stay_on_while_plugged_in",
-    "value": "7"
+    "value": "15"
   },
   "keep_setup_complete_on": {
     "class_name": "com.android.tradefed.suite.checker.baseline.SettingsBaselineSetter",

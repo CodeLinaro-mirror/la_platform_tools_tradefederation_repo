@@ -64,8 +64,6 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import javax.annotation.Nullable;
@@ -98,6 +96,7 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
     private static final String STATS_CHUNK_RESTORE_KEY = "chunk_restore_time_ms";
     private static final String STATS_DOWNLOAD_ERROR_KEY = "download_error";
     private static final String STATS_E2E_TIME_KEY = "e2e_time_ms";
+    private static final String STATS_CACHE_LOCK_WAIT_KEY = "cache_lock_wait_time_ms";
     private static final String STATS_NOTES_KEY = "notes";
 
     // The download stats contains "download_error": "TIMED_OUT:..." when casdownloader invoked with
@@ -623,6 +622,10 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
 
         try (CloseableTraceScope syncroTime = new CloseableTraceScope("cas_wait_time")) {
             if (lock != null) {
+                if (lock.isLocked()) {
+                    InvocationMetricLogger.addInvocationMetrics(
+                            InvocationMetricKey.CAS_DOWNLOAD_DEFERRED_COUNT, fileName);
+                }
                 try {
                     shouldUseCache = lock.tryLock(lockTimeoutSecs, TimeUnit.SECONDS);
                 } catch (InterruptedException e) {
@@ -760,7 +763,6 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
             }
         }
         try (CloseableTraceScope ignored = new CloseableTraceScope("report_cas_metrics")) {
-            extractDownloaderMetricsFromStdout(result.getStdout());
             exportDownloadStats(downloadStats);
         }
         if (!includeFilters.isEmpty() || !excludeFilters.isEmpty()) {
@@ -979,28 +981,7 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
         }
     }
 
-    private void extractDownloaderMetricsFromStdout(String stdout) {
-        if (stdout == null) {
-            return;
-        }
-        // Regex pattern to extract time took for acquiring local cache lock
-        Pattern pattern = Pattern.compile("(?<=took\\s)\\d+\\.\\d+");
-        for (String line : stdout.split("\n")) {
-            if (!line.contains("local cache lock: lock obtained")) {
-                continue;
-            }
-            Matcher matcher = pattern.matcher(line);
-            if (matcher.find()) {
-                Long lockAcquiredTimeMs = Long.parseLong(matcher.group());
-                InvocationMetricLogger.addInvocationMetrics(
-                        InvocationMetricKey.CAS_DOWNLOAD_ACQUIRE_LOCAL_CACHE_LOCK_TIME,
-                        lockAcquiredTimeMs);
-            } else {
-                CLog.e("Failed to extract lock acquire time from %s", line);
-            }
-            break;
-        }
-    }
+
 
     private void exportDownloadErrors(JSONObject statsObject, String remoteFilePath) {
         if (statsObject == null) {
@@ -1063,6 +1044,9 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
         InvocationMetricLogger.addInvocationMetrics(
                 InvocationMetricKey.CAS_DOWNLOAD_E2E_TIME,
                 statsObject.optString(STATS_E2E_TIME_KEY, "0"));
+        InvocationMetricLogger.addInvocationMetrics(
+                InvocationMetricKey.CAS_DOWNLOAD_ACQUIRE_LOCAL_CACHE_LOCK_TIME,
+                statsObject.optString(STATS_CACHE_LOCK_WAIT_KEY, "0"));
         if (statsObject.has(STATS_NOTES_KEY) && !statsObject.optString(STATS_NOTES_KEY).isEmpty()) {
             InvocationMetricLogger.addInvocationMetrics(
                     InvocationMetricKey.CAS_DOWNLOAD_NOTES,

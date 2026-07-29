@@ -1679,6 +1679,99 @@ public class MetricUtilityTest {
         }
     }
 
+    @Test
+    public void testAggregateStoredTestMetrics_withCustomDivisors() throws IOException {
+        mMetricUtil.setIterationSeparator("$");
+        mMetricUtil.setPercentiles(new HashSet<>());
+
+        Map<String, Integer> customDivisors = new HashMap<>();
+        customDivisors.put("custom_metric", 10);
+        mMetricUtil.setMetricsUseForCustomDivisors(customDivisors);
+
+        // 3 iterations. Sum of values for custom_metric: 10 + 20 + 30 = 60.
+        // Custom divisor is 10. So mean should be 60.0 / 10 = 6.00.
+        Map<String, Metric> i1_metrics = new HashMap<>();
+        i1_metrics.put("custom_metric", TfMetricProtoUtil.stringToMetric("10.0"));
+        mMetricUtil.storeTestMetrics(TEST_1_ITERATION_1_ON_CLASS, i1_metrics, false);
+
+        Map<String, Metric> i2_metrics = new HashMap<>();
+        i2_metrics.put("custom_metric", TfMetricProtoUtil.stringToMetric("20.0"));
+        mMetricUtil.storeTestMetrics(TEST_1_ITERATION_2_ON_CLASS, i2_metrics, false);
+
+        Map<String, Metric> i3_metrics = new HashMap<>();
+        i3_metrics.put("custom_metric", TfMetricProtoUtil.stringToMetric("30.0"));
+        mMetricUtil.storeTestMetrics(TEST_1_ITERATION_3_ON_CLASS, i3_metrics, false);
+
+        mResultsFile = mMetricUtil.aggregateStoredTestMetricsAndWriteToFile("run_name");
+        String result = FileUtil.readStringFromFile(mResultsFile);
+
+        assertTrue(result.contains("custom_metric-mean:6.00"));
+        assertTrue(result.contains("custom_metric-metric-count:3.00"));
+    }
+
+    @Test
+    public void testAggregateDimensionalMetrics_withCustomDivisors() throws IOException {
+        TestIdentifier testId =
+                TestIdentifier.newBuilder()
+                        .setFullTestName("pkg.class#test$1")
+                        .setTestClass("pkg.class")
+                        .setMethod("test")
+                        .build();
+        File reportFile1 =
+                createDimensionalMetricReportFile("report1.pb", "metric_id_1", testId, 1.0, 3.0);
+        File reportFile2 =
+                createDimensionalMetricReportFile("report2.pb", "metric_id_1", testId, 5.0);
+
+        Map<String, Integer> customDivisors = new HashMap<>();
+        customDivisors.put("metric_id_1", 2);
+        mMetricUtil.setMetricsUseForCustomDivisors(customDivisors);
+
+        List<DimensionalIterationData> iterationData =
+                Arrays.asList(
+                        new DimensionalIterationData(
+                                new LogFile(
+                                        reportFile1.getAbsolutePath(),
+                                        "url1",
+                                        LogDataType.CB_METRICS_REPORT_FILE),
+                                true,
+                                new TestDescription("pkg.class", "test$1")),
+                        new DimensionalIterationData(
+                                new LogFile(
+                                        reportFile2.getAbsolutePath(),
+                                        "url2",
+                                        LogDataType.CB_METRICS_REPORT_FILE),
+                                true,
+                                new TestDescription("pkg.class", "test$2")));
+
+        try {
+            mResultsFile =
+                    mMetricUtil.aggregateDimensionalMetricsAndWriteToFile(
+                            iterationData, new HashSet<>(), "$");
+
+            assertNotNull(mResultsFile);
+            MetricReport aggregatedReport =
+                    MetricReport.parseFrom(new FileInputStream(mResultsFile));
+
+            assertEquals(1, aggregatedReport.getTestMetricResultsCount());
+            TestMetricResult aggregatedResult = aggregatedReport.getTestMetricResults(0);
+            Map<String, Double> stats = new HashMap<>();
+            for (MetricRecord record : aggregatedResult.getMetricRecordsList()) {
+                if (record.getMetricId().equals("metric_id_1")) {
+                    ComputedStatistics computed =
+                            record.getDimensionalMetrics(0).getComputedStatistics();
+                    Stat stat = computed.getStats(0);
+                    stats.put(stat.getKey(), stat.getValue().getDoubleValue());
+                }
+            }
+            // Sum of passed values is 1.0 + 3.0 + 5.0 = 9.0.
+            // Custom divisor is 2. Mean should be 9.0 / 2 = 4.5
+            assertEquals(4.5, stats.get("mean"), 0.01);
+        } finally {
+            FileUtil.deleteFile(reportFile1);
+            FileUtil.deleteFile(reportFile2);
+        }
+    }
+
     private String getSampleOutput(String outputType) {
         switch (outputType) {
             case OUTPUT_1:

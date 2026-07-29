@@ -22,6 +22,7 @@ import com.android.tradefed.build.VersionedFile;
 import com.android.tradefed.command.CommandOptions;
 import com.android.tradefed.command.CommandRunner;
 import com.android.tradefed.config.ConfigurationException;
+import com.android.tradefed.config.ConfigurationDef;
 import com.android.tradefed.config.GlobalConfiguration;
 import com.android.tradefed.config.IConfiguration;
 import com.android.tradefed.config.IConfigurationReceiver;
@@ -622,7 +623,11 @@ public class CtsTestLauncher
                     }
                 } else {
                     for (String deviceName : mContext.getDeviceConfigNames()) {
-                        args.add("--{" + deviceName + "}serial");
+                        if (ConfigurationDef.DEFAULT_DEVICE_NAME.equals(deviceName)) {
+                            args.add("--serial");
+                        } else {
+                            args.add("--{" + deviceName + "}serial");
+                        }
                         args.add(mContext.getDevice(deviceName).getSerialNumber());
                     }
                 }

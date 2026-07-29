@@ -16,6 +16,7 @@
 package com.android.tradefed.invoker;
 
 import com.android.tradefed.command.CommandRunner;
+import com.android.tradefed.config.ConfigurationDef;
 import com.android.tradefed.config.ConfigurationException;
 import com.android.tradefed.config.GlobalConfiguration;
 import com.android.tradefed.config.IConfiguration;
@@ -181,7 +182,11 @@ public class DelegatedInvocationExecution extends InvocationExecution {
                 for (String deviceName : info.getContext().getDeviceConfigNames()) {
                     ITestDevice device = info.getContext().getDevice(deviceName);
                     if (device != null) {
-                        delegatedCmdList.add("--{" + deviceName + "}serial");
+                        if (ConfigurationDef.DEFAULT_DEVICE_NAME.equals(deviceName)) {
+                            delegatedCmdList.add("--serial");
+                        } else {
+                            delegatedCmdList.add("--{" + deviceName + "}serial");
+                        }
                         delegatedCmdList.add(device.getSerialNumber());
                     }
                 }

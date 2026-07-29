@@ -108,6 +108,14 @@ public class MetricFilePostProcessor extends BasePostProcessor {
     private Set<String> mMetricsStatsForPassedIterations = new HashSet<>();
 
     @Option(
+            name = "metrics-using-custom-divisors",
+            description =
+                    "A map of regular expressions to custom integer divisors that should be used"
+                        + " for mean calculations. If a metric key matches a regex key in this map,"
+                        + " the associated value will override the divisor.")
+    private Map<String, Integer> mMetricsForCustomDivisors = new HashMap<>();
+
+    @Option(
             name = "aggregate-dimensional-metrics",
             description =
                     "Aggregate dimensional metrics from Crystalball metric report files into count"
@@ -258,5 +266,6 @@ public class MetricFilePostProcessor extends BasePostProcessor {
         mMetricUtil.setIterationSeparator(mTestIterationSeparator);
         mMetricUtil.buildMetricFilterPatterns(mStrictIncludeRegEx);
         mMetricUtil.setMetricsUseForTestIterations(mMetricsStatsForPassedIterations);
+        mMetricUtil.setMetricsUseForCustomDivisors(mMetricsForCustomDivisors);
     }
 }
