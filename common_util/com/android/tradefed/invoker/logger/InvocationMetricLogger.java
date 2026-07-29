@@ -541,6 +541,9 @@ public class InvocationMetricLogger {
         LAB_PREPARER_TEARDOWN_LATENCY("lab-preparer-teardown-latency", true),
         MULTI_TARGET_PREPARER_TEARDOWN_LATENCY("multi-target-preparer-teardown-latency", true),
 
+        DEVICE_ADB_BINARY_VERSION("device_adb_binary_version", false),
+        DEVICE_FASTBOOT_BINARY_VERSION("device_fastboot_binary_version", false),
+
         INCREMENTAL_FLASHING_PATCHES_SIZE("incremental-flashing-patches-size", true),
         INCREMENTAL_FLASHING_TARGET_SIZE("incremental-flashing-target-size", true);
 
