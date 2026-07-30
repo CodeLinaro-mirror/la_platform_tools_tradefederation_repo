@@ -727,7 +727,10 @@ public class PerfettoPullerMetricCollector extends FilePullerDeviceMetricCollect
      */
     @VisibleForTesting
     File getCompressedFile(File metricOutputFile) throws IOException {
-        return ZipUtil.createZip(metricOutputFile,
-                metricOutputFile.getName());
+        long startTime = System.currentTimeMillis();
+        File compressedFile = ZipUtil.createZip(metricOutputFile, metricOutputFile.getName());
+        long compressTimeMs = System.currentTimeMillis() - startTime;
+        CLog.i("Compressed metric file %s in %d ms", metricOutputFile.getName(), compressTimeMs);
+        return compressedFile;
     }
 }

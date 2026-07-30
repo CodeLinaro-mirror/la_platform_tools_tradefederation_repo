@@ -47,6 +47,7 @@ import com.android.tradefed.device.server.DeviceImpl;
 import com.android.tradefed.error.HarnessRuntimeException;
 import com.android.tradefed.host.IHostOptions;
 import com.android.tradefed.invoker.logger.InvocationMetricLogger;
+import com.android.tradefed.invoker.logger.InvocationMetricLogger.InvocationGroupMetricKey;
 import com.android.tradefed.invoker.logger.InvocationMetricLogger.InvocationMetricKey;
 import com.android.tradefed.invoker.tracing.CloseableTraceScope;
 import com.android.tradefed.log.ITestLogger;
@@ -744,6 +745,13 @@ public class NativeDevice
             } else {
                 setFastbootPath(mOptions.getFastbootBinary().getAbsolutePath());
             }
+            String fastbootVersion = getFastbootVersion();
+            if (fastbootVersion != null) {
+                InvocationMetricLogger.addInvocationMetrics(
+                        InvocationGroupMetricKey.DEVICE_FASTBOOT_BINARY_VERSION,
+                        getSerialNumber(),
+                        fastbootVersion);
+            }
         }
         if (mOptions.getAdbServerPort() != null) {
             mAdbServerPort = mOptions.getAdbServerPort();
@@ -774,6 +782,14 @@ public class NativeDevice
                 }
             } else {
                 setAdbPath(mOptions.getAdbBinary().getAbsolutePath());
+            }
+            AndroidDebugBridgeWrapper wrapper = new AndroidDebugBridgeWrapper();
+            String adbVersion = wrapper.getAdbVersion(getAdbPath());
+            if (adbVersion != null) {
+                InvocationMetricLogger.addInvocationMetrics(
+                        InvocationGroupMetricKey.DEVICE_ADB_BINARY_VERSION,
+                        getSerialNumber(),
+                        adbVersion);
             }
         }
         mStateMonitor.setDefaultOnlineTimeout(options.getOnlineTimeout());
@@ -5337,10 +5353,12 @@ public class NativeDevice
     @Override
     public String getFastbootVersion() {
         try {
-            CommandResult res = executeFastbootCommand("--version");
-            return res.getStdout().trim();
-        } catch (DeviceNotAvailableException e) {
-            // Ignored for host side request
+            CommandResult res = getRunUtil().runTimedCmd(5000, getFastbootPath(), "--version");
+            if (CommandStatus.SUCCESS.equals(res.getStatus())) {
+                return res.getStdout().trim();
+            }
+        } catch (Exception e) {
+            CLog.e(e);
         }
         return null;
     }

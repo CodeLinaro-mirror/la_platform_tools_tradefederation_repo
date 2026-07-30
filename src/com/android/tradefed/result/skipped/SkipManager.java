@@ -326,14 +326,7 @@ public class SkipManager implements IDisableable {
             // Build heuristic for skipping invocation
             if (!mNoTestsDiscovered && !mModulesDiscovered.isEmpty()) {
                 Set<String> possibleModules = new HashSet<>();
-                boolean hasAbortedAnalysis = false;
-                String abortedReason = null;
                 for (ContentAnalysisContext context : mTestArtifactsAnalysisContent) {
-                    if (context.abortAnalysis()) {
-                        hasAbortedAnalysis = true;
-                        abortedReason = context.abortReason();
-                        break;
-                    }
                     if (context.analysisMethod().equals(AnalysisMethod.SANDBOX_WORKDIR)) {
                         Set<String> modules = ContentModuleLister.buildModuleList(context);
                         if (modules == null) {
@@ -345,14 +338,7 @@ public class SkipManager implements IDisableable {
                         possibleModules.addAll(modules);
                     }
                 }
-                if (hasAbortedAnalysis) {
-                    CLog.d(
-                            "At least one test artifact analysis was aborted or invalid (reason:"
-                                    + " %s). Skipping module-based early exit check.",
-                            abortedReason);
-                    InvocationMetricLogger.addInvocationMetrics(
-                            InvocationMetricKey.ERROR_INVOCATION_SKIP, 1);
-                } else if (!possibleModules.isEmpty()) {
+                if (!possibleModules.isEmpty()) {
                     CLog.d("Module existing in the zips: %s", possibleModules);
                     Set<String> runnableModules = new HashSet<String>(mModulesDiscovered);
                     runnableModules.retainAll(possibleModules);

@@ -483,6 +483,18 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
         mFallbackDownloader.downloadFile(remoteFilePath, destFile, startOffset, size);
     }
 
+    private boolean canUseCasDownloader(String remoteFilePath, Boolean hasFilters) {
+        // File filtering is supported only if downloaded uncompressed without chunking.
+        // Device images are available as zip files or uncompressed chunked on CAS.
+        if (hasFilters) {
+            Map<String, String> attributes = LCUtil.parseAttributeLine(remoteFilePath);
+            String baseName = extractFromLCPath(attributes, remoteFilePath);
+            boolean isDeviceImage = baseName.contains("-img-");
+            return !isDeviceImage;
+        }
+        return true;
+    }
+
     @Override
     public void downloadZippedFiles(
             File destDir,
@@ -496,8 +508,9 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
         if (includeFilters == null) {
             includeFilters = new ArrayList<>();
         }
+        boolean hasFilters = includeFilters.size() + excludeFilters.size() > 0;
         boolean isCasTimeout = false;
-        if (mUseCasDownloader.get()) {
+        if (mUseCasDownloader.get() && canUseCasDownloader(remoteFilePath, hasFilters)) {
             try (CloseableTraceScope ignored = new CloseableTraceScope("cas " + remoteFilePath)) {
                 downloadFromCas(
                         remoteFilePath, destDir.toPath(), includeFilters, excludeFilters, false);
@@ -1198,10 +1211,6 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
             throws CasDigestConfigurationException {
         Map<String, String> attributes = LCUtil.parseAttributeLine(remoteFilePath);
         String baseName = extractFromLCPath(attributes, remoteFilePath);
-        // When filters are specified, only the unchunked zip artifact supports CAS filtering.
-        // We assume the unchunked format of the device image is uploaded to CAS. If a future change
-        // stops uploading this unchunked format, digest lookup will fail and fall back to the
-        // original downloader.
         Iterator<String> fileNameIterator = List.of(baseName).iterator();
         if (!hasFilters) {
             fileNameIterator = getArtifactNames(baseName).iterator();
