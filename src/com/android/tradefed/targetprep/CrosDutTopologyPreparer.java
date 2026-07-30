@@ -26,6 +26,7 @@ import com.android.tradefed.util.CipdUtil;
 import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.IRunUtil;
+import com.google.common.base.Strings;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -45,6 +46,12 @@ public class CrosDutTopologyPreparer extends BaseTargetPreparer {
             name = "inventory-service",
             description = "The address of the ChromeOS inventory service.")
     private String mInventoryService = "localhost:1485";
+
+    @Option(
+            name = "lsnexus-address",
+            description = "The address of the lsnexus service. If set, this value will be used "
+                    + "instead of reading from properties.")
+    private String mLsnexusAddress = null;
 
     protected IRunUtil getRunUtil() {
         return CipdUtil.defaultRunUtil();
@@ -81,23 +88,26 @@ public class CrosDutTopologyPreparer extends BaseTargetPreparer {
     List<String> buildCommand(
             TestInformation testInfo, ITestDevice device, String dutName, File logDir) {
         List<String> command =
-                new ArrayList<>(
-                        Arrays.asList(
-                                mDtConverterPath.getAbsolutePath(),
-                                "convert",
-                                "-unit",
-                                dutName,
-                                "-labservice",
-                                mInventoryService,
-                                "-logdir",
-                                logDir.getAbsolutePath(),
-                                "-config_name",
-                                "config_" + dutName,
-                                "-mh",
-                                "-tf"));
+                 new ArrayList<>(
+                         Arrays.asList(
+                                 mDtConverterPath.getAbsolutePath(),
+                                 "convert",
+                                 "-unit",
+                                 dutName,
+                                 "-labservice",
+                                 mInventoryService,
+                                 "-logdir",
+                                 logDir.getAbsolutePath(),
+                                 "-config_name",
+                                 "config_" + dutName,
+                                 "-mh",
+                                 "-tf"));
 
-        String lsnexusAddr = testInfo.properties().get("lsnexus_" + dutName);
-        if (lsnexusAddr != null) {
+        String lsnexusAddr = mLsnexusAddress;
+        if (Strings.isNullOrEmpty(lsnexusAddr)) {
+            lsnexusAddr = testInfo.properties().get("lsnexus_" + dutName);
+        }
+        if (!Strings.isNullOrEmpty(lsnexusAddr)) {
             command.add("-lsnexus");
             command.add(dutName + "=" + lsnexusAddr);
         }
