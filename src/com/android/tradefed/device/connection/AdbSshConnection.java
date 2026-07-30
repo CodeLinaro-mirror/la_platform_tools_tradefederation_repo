@@ -630,14 +630,18 @@ public class AdbSshConnection extends AdbTcpConnection {
                 user = getDevice().getOptions().getInstanceUser();
             }
 
-            String powerwashCommand = String.format("/home/%s/bin/powerwash_cvd", user);
+            long gceCmdTimeoutMs = Math.max(300000L, getDevice().getOptions().getGceCmdTimeout());
+            long bootTimeoutSec = gceCmdTimeoutMs / 1000;
+            String powerwashCommand =
+                    String.format(
+                            "/home/%s/bin/powerwash_cvd --boot_timeout=%d", user, bootTimeoutSec);
 
             if (offset != null) {
                 powerwashCommand =
                         String.format(
                                 "HOME=/home/%s/acloud_cf_%d acloud_cf_%d/bin/powerwash_cvd"
-                                        + " -instance_num %d",
-                                user, offset + 1, offset + 1, offset + 1);
+                                        + " -instance_num %d --boot_timeout=%d",
+                                user, offset + 1, offset + 1, offset + 1, bootTimeoutSec);
             }
 
             if (getDevice().getOptions().useOxygen()) {
@@ -656,14 +660,17 @@ public class AdbSshConnection extends AdbTcpConnection {
                 String powerwashPath = result.getStdout();
                 // Remove tailing `/bin/powerwash_cvd`
                 String tmpDir = powerwashPath.substring(0, powerwashPath.length() - 18);
-                powerwashCommand = String.format("HOME=%s %s", tmpDir, powerwashPath);
+                powerwashCommand =
+                        String.format(
+                                "HOME=%s %s --boot_timeout=%d",
+                                tmpDir, powerwashPath, bootTimeoutSec);
             }
             powerwashRes =
                     GceManager.remoteSshCommandExecution(
                             mGceAvd,
                             getDevice().getOptions(),
                             getRunUtil(),
-                            Math.max(300000L, getDevice().getOptions().getGceCmdTimeout()),
+                            gceCmdTimeoutMs,
                             powerwashCommand.split(" "));
         }
 
@@ -672,13 +679,15 @@ public class AdbSshConnection extends AdbTcpConnection {
                 InvocationMetricKey.POWERWASH_TIME,
                 Long.toString(System.currentTimeMillis() - startTime));
 
-        if (CommandStatus.SUCCESS.equals(powerwashRes.getStatus())) {
+        if (powerwashRes != null && CommandStatus.SUCCESS.equals(powerwashRes.getStatus())) {
             InvocationMetricLogger.addInvocationMetrics(
                     InvocationMetricKey.POWERWASH_SUCCESS_COUNT, 1);
         } else {
             InvocationMetricLogger.addInvocationMetrics(
                     InvocationMetricKey.POWERWASH_FAILURE_COUNT, 1);
-            CLog.e("%s", powerwashRes.getStderr());
+            if (powerwashRes != null) {
+                CLog.e("%s", powerwashRes.getStderr());
+            }
             // Log 'adb devices' to confirm device is gone
             CommandResult printAdbDevices = getRunUtil().runTimedCmd(60000L, "adb", "devices");
             CLog.e("%s\n%s", printAdbDevices.getStdout(), printAdbDevices.getStderr());
