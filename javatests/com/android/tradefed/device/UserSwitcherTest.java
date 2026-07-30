@@ -409,8 +409,8 @@ public final class UserSwitcherTest {
 
         assertSwitchUserThrows(
                 userSwitcher,
-                "Failed to switch to user of type FULL: no user of this type was found in the"
-                        + " device.");
+                "Failed to switch to admin user of type FULL: no admin user of this type was found"
+                        + " in the device.");
 
         verifySwitchUserNeverCalled();
     }

@@ -129,11 +129,12 @@ public final class UserSwitcher {
 
         int userIdToSwitch = getUserIdOfType(userType);
         if (userIdToSwitch == UserInfo.USER_NULL) {
+            String userTypeStr = mIsUserAdmin ? "admin user" : "user";
             throw new TargetSetupError(
                     String.format(
-                            "Failed to switch to user of type %s: no user of this type was "
-                                    + "found in the device.",
-                            mUserType),
+                            "Failed to switch to %s of type %s: no %s of this type was found in"
+                                    + " the device.",
+                            userTypeStr, mUserType, userTypeStr),
                     mDevice.getDeviceDescriptor());
         }
         if (userIdToSwitch == mPreviousUserId) {
@@ -185,8 +186,8 @@ public final class UserSwitcher {
     }
 
     /**
-     * Returns the ID of the first user matching the specified {@link UserInfo.UserType}. Returns
-     * {@code UserInfo.USER_NULL} if no such user is found.
+     * Returns the ID of the first user (or admin user, if required) matching the specified {@link
+     * UserInfo.UserType}. Returns {@code UserInfo.USER_NULL} if no such user is found.
      */
     private int getUserIdOfType(UserType userType) throws DeviceNotAvailableException {
         int currentUser = mDevice.getCurrentUser();
@@ -201,7 +202,11 @@ public final class UserSwitcher {
                 return userInfo.userId();
             }
         }
-        CLog.w("No user found matching the type: %s.", userType);
+        if (mIsUserAdmin) {
+            CLog.w("No admin user found matching the type: %s.", userType);
+        } else {
+            CLog.w("No user found matching the type: %s.", userType);
+        }
         return UserInfo.USER_NULL;
     }
 
