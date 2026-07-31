@@ -24,6 +24,7 @@ import com.android.tradefed.config.proxy.AutomatedReporters;
 import com.android.tradefed.config.proxy.TradefedDelegator;
 import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.ITestDevice;
+import com.android.tradefed.device.StubDevice;
 import com.android.tradefed.error.HarnessRuntimeException;
 import com.android.tradefed.invoker.TestInvocation.Stage;
 import com.android.tradefed.invoker.logger.CurrentInvocation;
@@ -170,7 +171,21 @@ public class DelegatedInvocationExecution extends InvocationExecution {
             }
             delegatedCmd = TradefedDelegator.clearCommandlineFromOneArg(delegatedCmd, "serial");
             List<String> delegatedCmdList = new ArrayList<>(Arrays.asList(delegatedCmd));
-            if (hasDeviceConfigMap) {
+            boolean useNamedSerial = !hasDeviceConfigMap;
+            if (useNamedSerial
+                    && config != null
+                    && config.getCommandOptions().shouldUseReplicateSetup()) {
+                useNamedSerial = false;
+            }
+            if (useNamedSerial) {
+                for (ITestDevice device : info.getContext().getDevices()) {
+                    if (device.getIDevice() instanceof StubDevice) {
+                        useNamedSerial = false;
+                        break;
+                    }
+                }
+            }
+            if (!useNamedSerial) {
                 for (String deviceName : info.getContext().getDeviceConfigNames()) {
                     ITestDevice device = info.getContext().getDevice(deviceName);
                     if (device != null) {
