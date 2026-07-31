@@ -42,7 +42,6 @@ import com.android.tradefed.log.Log;
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Joiner;
 import com.google.common.collect.Lists;
-import com.google.common.util.concurrent.Atomics;
 import com.google.common.util.concurrent.Futures;
 import com.google.common.util.concurrent.ListenableFuture;
 import com.google.common.util.concurrent.SettableFuture;
@@ -434,7 +433,7 @@ public final class DeviceImpl implements IDevice {
                     ShellCommandUnresponsiveException,
                     IOException {
 
-        final AtomicReference<String> ref = Atomics.newReference();
+        final AtomicReference<String> ref = new AtomicReference<>();
         executeShellCommand(
                 "echo $" + name,
                 new MultiLineReceiver() { //$NON-NLS-1$
