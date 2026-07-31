@@ -51,7 +51,7 @@ public class AdbDeviceTracker implements Runnable {
             Pattern.compile("device(?:s)?\\s*\\{\\s*([^}]+)\\}", Pattern.DOTALL);
     // Regex to extract a quoted value from a key, e.g., from 'serial: "12345"' it extracts '12345'.
     private static final Pattern SERIAL_PATTERN = Pattern.compile("serial:\\s*\"([^\"]+)\"");
-    private static final Pattern STATE_PATTERN = Pattern.compile("state:\\s*\"?([A-Z_]+)\"?");
+    private static final Pattern STATE_PATTERN = Pattern.compile("state:\\s*\"?([A-Za-z_]+)\"?");
     private final IRunUtil mRunUtil;
     private final String mAdbPath;
     private volatile boolean mIsRunning = true;

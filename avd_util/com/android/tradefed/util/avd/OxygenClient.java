@@ -178,7 +178,8 @@ public class OxygenClient {
             MultiMap<String, String> extraOxygenArgs,
             MultiMap<String, String> attributes,
             long gceCmdTimeout,
-            boolean useOxygenation) {
+            boolean useOxygenation,
+            boolean disableExtraLaunchArgsMerge) {
         List<String> oxygenClientArgs = Lists.newArrayList(mCmdArgs);
         oxygenClientArgs.add("-lease");
         // Add options from GceDriverParams
@@ -228,7 +229,7 @@ public class OxygenClient {
         oxygenClientArgs.add("-lease_length_secs");
         oxygenClientArgs.add(Long.toString(leaseLength / 1000));
 
-        addExtraOxygenArgs(oxygenClientArgs, extraOxygenArgs);
+        addExtraOxygenArgs(oxygenClientArgs, extraOxygenArgs, disableExtraLaunchArgsMerge);
 
         addInvocationAttributes(oxygenClientArgs, attributes);
 
@@ -267,7 +268,8 @@ public class OxygenClient {
             MultiMap<String, String> extraOxygenArgs,
             MultiMap<String, String> attributes,
             long gceCmdTimeout,
-            boolean useOxygenation) {
+            boolean useOxygenation,
+            boolean disableExtraLaunchArgsMerge) {
         List<String> oxygenClientArgs = Lists.newArrayList(mCmdArgs);
         oxygenClientArgs.add("-lease");
 
@@ -293,7 +295,7 @@ public class OxygenClient {
         oxygenClientArgs.add("-lease_length_secs");
         oxygenClientArgs.add(Long.toString(leaseLength / 1000));
 
-        addExtraOxygenArgs(oxygenClientArgs, extraOxygenArgs);
+        addExtraOxygenArgs(oxygenClientArgs, extraOxygenArgs, disableExtraLaunchArgsMerge);
 
         addInvocationAttributes(oxygenClientArgs, attributes);
 
@@ -336,7 +338,7 @@ public class OxygenClient {
             return res;
         }
 
-        addExtraOxygenArgs(oxygenClientArgs, extraOxygenArgs);
+        addExtraOxygenArgs(oxygenClientArgs, extraOxygenArgs, false);
 
         oxygenClientArgs.add("-release");
         oxygenClientArgs.add("-target_region");
@@ -388,7 +390,7 @@ public class OxygenClient {
         oxygenClientArgs.add("-session_id");
         oxygenClientArgs.add(sessionId);
 
-        addExtraOxygenArgs(oxygenClientArgs, extraOxygenArgs);
+        addExtraOxygenArgs(oxygenClientArgs, extraOxygenArgs, false);
 
         oxygenClientArgs.add("-target_region");
         oxygenClientArgs.add(targetRegion);
@@ -472,15 +474,18 @@ public class OxygenClient {
      *
      * @param oxygenClientArgs command line args to call Oxygen client
      * @param extraOxygenArgs the multimap of extra oxygen arguments
+     * @param disableExtraLaunchArgsMerge whether to disable merging extra launch args
      */
     private void addExtraOxygenArgs(
-            List<String> oxygenClientArgs, MultiMap<String, String> extraOxygenArgs) {
+            List<String> oxygenClientArgs,
+            MultiMap<String, String> extraOxygenArgs,
+            boolean disableExtraLaunchArgsMerge) {
         if (extraOxygenArgs == null) {
             return;
         }
         for (String key : extraOxygenArgs.keySet()) {
             List<String> values = extraOxygenArgs.get(key);
-            if ("extra_launch_args".equals(key)) {
+            if (!disableExtraLaunchArgsMerge && "extra_launch_args".equals(key)) {
                 List<String> nonEmptyValues =
                         values.stream()
                                 .filter(v -> !Strings.isNullOrEmpty(v))

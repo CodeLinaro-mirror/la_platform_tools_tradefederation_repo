@@ -352,6 +352,8 @@ public class PerfettoGenericPostProcessor extends BasePostProcessor {
         long startTime = System.currentTimeMillis();
         File uncompressedDir = null;
         for (File perfettoMetricFile : perfettoMetricFiles) {
+            long metricFileStartTime = System.currentTimeMillis();
+            String originalFileName = perfettoMetricFile.getName();
             // Text files by default are compressed before uploading. Decompress the text proto
             // file before post processing.
             try {
@@ -451,6 +453,8 @@ public class PerfettoGenericPostProcessor extends BasePostProcessor {
                 // Delete the uncompressed perfetto metric proto file directory.
                 FileUtil.recursiveDelete(uncompressedDir);
             }
+            long duration = System.currentTimeMillis() - metricFileStartTime;
+            CLog.i("Time taken to postprocess %s: %d ms", originalFileName, duration);
         }
 
         if (reportBuilder.getTestMetricResultsCount() > 0) {

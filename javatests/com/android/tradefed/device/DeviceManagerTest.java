@@ -1382,4 +1382,31 @@ public class DeviceManagerTest {
         assertEquals(CommandStatus.SUCCESS, res.getStatus());
         assertEquals("bar", res.getStdout());
     }
+
+    /** Test deviceConnected via IAdbDeviceChangeListener when device already exists. */
+    @Test
+    public void testAdbDeviceTracker_deviceConnected_existingDevice() throws Exception {
+        setCheckAvailableDeviceExpectations();
+        when(mMockTestDevice.getAllocationState()).thenReturn(DeviceAllocationState.Available);
+        when(mMockTestDevice.handleAllocationEvent(DeviceEvent.ALLOCATE_REQUEST))
+                .thenReturn(new DeviceEventResponse(DeviceAllocationState.Allocated, true));
+        when(mMockTestDevice.handleAllocationEvent(DeviceEvent.CONNECTED_ONLINE))
+                .thenReturn(new DeviceEventResponse(DeviceAllocationState.Allocated, false));
+        when(mMockTestDevice.handleAllocationEvent(DeviceEvent.CONNECTED_OFFLINE))
+                .thenReturn(new DeviceEventResponse(DeviceAllocationState.Allocated, false));
+        when(mMockTestDevice.handleAllocationEvent(DeviceEvent.STATE_CHANGE_ONLINE))
+                .thenReturn(new DeviceEventResponse(DeviceAllocationState.Allocated, false));
+
+        DeviceManager manager = createDeviceManager(null, mMockIDevice);
+        ITestDevice device = manager.allocateDevice(mDeviceSelections);
+        assertNotNull(device);
+
+        // Now trigger deviceConnected with OFFLINE for existing device serial
+        mDeviceListener.deviceConnected(DEVICE_SERIAL, "OFFLINE");
+        verify(mMockTestDevice).setDeviceState(TestDeviceState.NOT_AVAILABLE);
+
+        // Then trigger deviceChanged with DEVICE (ONLINE)
+        mDeviceListener.deviceChanged(DEVICE_SERIAL, "DEVICE");
+        verify(mMockTestDevice, times(2)).setDeviceState(TestDeviceState.ONLINE);
+    }
 }
