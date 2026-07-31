@@ -746,7 +746,7 @@ public class DeviceManager implements IDeviceManager {
             options.setSerial(serial);
         }
         ITestDevice device = mManagedDeviceList.allocate(options);
-        int maxRetry = 6;
+        int maxRetry = 60;
         while (device == null
                 && System.getenv(TradefedSandbox.SANDBOX_ENABLED) != null
                 && maxRetry != 0) {
