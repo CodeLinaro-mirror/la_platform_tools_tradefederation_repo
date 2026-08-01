@@ -75,9 +75,15 @@ public final class RootTargetPreparer extends BaseTargetPreparer {
             return;
         }
         if (!mWasRoot && mForceRoot) {
-            device.disableAdbRoot();
+            device.waitForDeviceAvailable();
+            if (!device.disableAdbRoot()) {
+                CLog.w("Failed to restore adb unroot after device became available.");
+            }
         } else if (mWasRoot && !mForceRoot) {
-            device.enableAdbRoot();
+            device.waitForDeviceAvailable();
+            if (!device.enableAdbRoot()) {
+                CLog.w("Failed to restore adb root after device became available.");
+            }
         }
     }
 

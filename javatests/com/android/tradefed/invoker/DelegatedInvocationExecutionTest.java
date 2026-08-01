@@ -466,4 +466,78 @@ public class DelegatedInvocationExecutionTest {
         assertTrue(serials.contains("S1"));
         assertTrue(serials.contains("S2"));
     }
+
+    @Test
+    public void testRunTests_replicatedSetupUsesGlobalSerials() throws Throwable {
+        ITestDevice device1 = mock(ITestDevice.class);
+        when(device1.getSerialNumber()).thenReturn("S1");
+        when(device1.getIDevice()).thenReturn(mock(com.android.ddmlib.IDevice.class));
+        ITestDevice device2 = mock(ITestDevice.class);
+        when(device2.getSerialNumber()).thenReturn("S2");
+        when(device2.getIDevice()).thenReturn(mock(com.android.ddmlib.IDevice.class));
+
+        mContext.addAllocatedDevice("device1", device1);
+        mContext.addAllocatedDevice("device2", device2);
+
+        // Enable replicated setup in command options
+        mConfig.getCommandOptions().setReplicateSetup(true);
+
+        String[] originalCmd = new String[] {"cts", "--some-option", "val"};
+        when(mDelegator.getCommandLine()).thenReturn(originalCmd);
+
+        mExecution.runTests(mTestInfo, mConfig, mMockListener);
+
+        // Should fallback to global serials because of replicated setup
+        assertFalse(mCapturedCmdLine.contains("--{device1}serial"));
+        assertFalse(mCapturedCmdLine.contains("--{device2}serial"));
+
+        // Verify both serials are present as global serials
+        List<String> actualCopy = new ArrayList<>(mCapturedCmdLine);
+        int idx = 0;
+        List<String> serials = new ArrayList<>();
+        while ((idx = actualCopy.indexOf("--serial")) != -1) {
+            serials.add(actualCopy.remove(idx + 1));
+            actualCopy.remove(idx); // remove "--serial"
+        }
+        assertEquals(2, serials.size());
+        assertTrue(serials.contains("S1"));
+        assertTrue(serials.contains("S2"));
+    }
+
+    @Test
+    public void testRunTests_fallbackToGlobalSerials_withStubDevice() throws Throwable {
+        ITestDevice device1 = mock(ITestDevice.class);
+        when(device1.getSerialNumber()).thenReturn("S1");
+        when(device1.getIDevice()).thenReturn(mock(com.android.ddmlib.IDevice.class));
+
+        ITestDevice device2 = mock(ITestDevice.class);
+        when(device2.getSerialNumber()).thenReturn("S2");
+        com.android.tradefed.device.StubDevice mockStub =
+                mock(com.android.tradefed.device.StubDevice.class);
+        when(device2.getIDevice()).thenReturn(mockStub);
+
+        mContext.addAllocatedDevice("device1", device1);
+        mContext.addAllocatedDevice("device2", device2);
+
+        String[] originalCmd = new String[] {"cts", "--some-option", "val"};
+        when(mDelegator.getCommandLine()).thenReturn(originalCmd);
+
+        mExecution.runTests(mTestInfo, mConfig, mMockListener);
+
+        // Should fallback to global serials because device2 is a stub
+        assertFalse(mCapturedCmdLine.contains("--{device1}serial"));
+        assertFalse(mCapturedCmdLine.contains("--{device2}serial"));
+
+        // Verify both serials are present as global serials
+        List<String> actualCopy = new ArrayList<>(mCapturedCmdLine);
+        int idx = 0;
+        List<String> serials = new ArrayList<>();
+        while ((idx = actualCopy.indexOf("--serial")) != -1) {
+            serials.add(actualCopy.remove(idx + 1));
+            actualCopy.remove(idx); // remove "--serial"
+        }
+        assertEquals(2, serials.size());
+        assertTrue(serials.contains("S1"));
+        assertTrue(serials.contains("S2"));
+    }
 }

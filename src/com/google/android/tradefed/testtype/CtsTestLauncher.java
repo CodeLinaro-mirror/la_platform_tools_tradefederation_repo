@@ -21,8 +21,8 @@ import com.android.tradefed.build.IFolderBuildInfo;
 import com.android.tradefed.build.VersionedFile;
 import com.android.tradefed.command.CommandOptions;
 import com.android.tradefed.command.CommandRunner;
-import com.android.tradefed.config.ConfigurationException;
 import com.android.tradefed.config.ConfigurationDef;
+import com.android.tradefed.config.ConfigurationException;
 import com.android.tradefed.config.GlobalConfiguration;
 import com.android.tradefed.config.IConfiguration;
 import com.android.tradefed.config.IConfigurationReceiver;
@@ -616,7 +616,21 @@ public class CtsTestLauncher
             // all
             List<String> tokenizedParams = StringEscapeUtils.paramsToArgs(mCtsParams);
             if (mMultiDevice && mContext.getDevices().size() > 1) {
-                if (hasDeviceConfigMapping(tokenizedParams)) {
+                boolean useNamedSerial = !hasDeviceConfigMapping(tokenizedParams);
+                if (useNamedSerial
+                        && mConfig != null
+                        && mConfig.getCommandOptions().shouldUseReplicateSetup()) {
+                    useNamedSerial = false;
+                }
+                if (useNamedSerial) {
+                    for (ITestDevice device : mContext.getDevices()) {
+                        if (device.getIDevice() instanceof StubDevice) {
+                            useNamedSerial = false;
+                            break;
+                        }
+                    }
+                }
+                if (!useNamedSerial) {
                     for (ITestDevice device : mContext.getDevices()) {
                         args.add("--serial");
                         args.add(device.getSerialNumber());
