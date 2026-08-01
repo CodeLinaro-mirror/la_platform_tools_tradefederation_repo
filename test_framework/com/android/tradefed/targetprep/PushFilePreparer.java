@@ -16,6 +16,8 @@
 
 package com.android.tradefed.targetprep;
 
+import static com.android.tradefed.targetprep.UserHelper.RUN_TESTS_AS_USER_KEY;
+
 import com.android.ddmlib.IDevice;
 import com.android.tradefed.build.BuildInfoKey.BuildInfoFileKey;
 import com.android.tradefed.build.IBuildInfo;
@@ -45,6 +47,7 @@ import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.MultiMap;
 import com.android.tradefed.util.SearchArtifactUtil;
 import com.android.tradefed.util.ZipUtil;
+
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.FileVisitResult;
@@ -168,9 +171,19 @@ public class PushFilePreparer extends BaseTargetPreparer
                             + "individual files.")
     private boolean mRemoteZip = false;
 
+    @Option(
+            name = "test-user-token",
+            description =
+                    "When set, that token will be replaced by the id of the user running the test."
+                            + " For example, if it's set as %TEST_USER%, a path that uses it could"
+                            + " be written as something like '/data/user/%TEST_USER%/some_path'.")
+    private String mTestUserToken = "";
+
     private Set<String> mFilesPushed = null;
     /** If the preparer is part of a module, we can use the test module name as a search criteria */
     private String mModuleName = null;
+
+    private String mTestUser = null;
 
     /**
      * Helper method to only throw if mAbortOnFailure is enabled. Callers should behave as if this
@@ -198,15 +211,28 @@ public class PushFilePreparer extends BaseTargetPreparer
                         InfraErrorIdentifier.OPTION_CONFIGURATION_ERROR);
                 continue;
             }
-            remoteToLocalMapping.put(pair[1], new File(pair[0]));
+            remoteToLocalMapping.put(
+                    resolveToken(pair[1], device), new File(resolveToken(pair[0], device)));
         }
         // Push the file structure
         for (File local : mPushFileSpecs.keySet()) {
             for (String remoteLocation : mPushFileSpecs.get(local)) {
-                remoteToLocalMapping.put(remoteLocation, local);
+                remoteToLocalMapping.put(
+                        resolveToken(remoteLocation, device),
+                        new File(resolveToken(local.getPath(), device)));
             }
         }
         return remoteToLocalMapping;
+    }
+
+    private String resolveToken(String str, ITestDevice device) {
+        if (str == null || mTestUserToken.isEmpty()) {
+            return str;
+        }
+        if (mTestUser == null) {
+            return str;
+        }
+        return str.replace(mTestUserToken, mTestUser);
     }
 
     /** Whether or not to abort on push failure. */
@@ -403,6 +429,13 @@ public class PushFilePreparer extends BaseTargetPreparer
             throws TargetSetupError, BuildError, DeviceNotAvailableException {
         mFilesPushed = new HashSet<>();
         ITestDevice device = testInfo.getDevice();
+        if (!mTestUserToken.isEmpty()) {
+            mTestUser = testInfo.properties().get(RUN_TESTS_AS_USER_KEY);
+            if (mTestUser == null || mTestUser.isEmpty()) {
+                mTestUser = String.valueOf(device.getCurrentUser());
+            }
+            CLog.d("Will replace '%s' by '%s' on all paths", mTestUserToken, mTestUser);
+        }
         if (mRemountSystem) {
             device.remountSystemWritable();
         }
@@ -413,7 +446,11 @@ public class PushFilePreparer extends BaseTargetPreparer
         // Backup files
         for (Map.Entry<String, String> entry : mBackupFileSpecs.entrySet()) {
             device.executeShellCommand(
-                    "mv \"" + entry.getKey() + "\" \"" + entry.getValue() + "\"");
+                    "mv \""
+                            + resolveToken(entry.getKey(), device)
+                            + "\" \""
+                            + resolveToken(entry.getValue(), device)
+                            + "\"");
         }
 
         Map<String, File> remoteToLocalMapping = getPushSpecs(device);
@@ -440,7 +477,7 @@ public class PushFilePreparer extends BaseTargetPreparer
         }
 
         for (String command : mPostPushCommands) {
-            device.executeShellCommand(command);
+            device.executeShellCommand(resolveToken(command, device));
         }
 
         if (mTriggerMediaScan) {
@@ -466,7 +503,11 @@ public class PushFilePreparer extends BaseTargetPreparer
             // Restore files
             for (Map.Entry<String, String> entry : mBackupFileSpecs.entrySet()) {
                 device.executeShellCommand(
-                        "mv \"" + entry.getValue() + "\" \"" + entry.getKey() + "\"");
+                        "mv \""
+                                + resolveToken(entry.getValue(), device)
+                                + "\" \""
+                                + resolveToken(entry.getKey(), device)
+                                + "\"");
             }
         }
     }

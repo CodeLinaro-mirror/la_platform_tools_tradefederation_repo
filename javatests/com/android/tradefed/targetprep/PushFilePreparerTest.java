@@ -16,6 +16,8 @@
 
 package com.android.tradefed.targetprep;
 
+import static com.android.tradefed.targetprep.UserHelper.RUN_TESTS_AS_USER_KEY;
+
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
@@ -41,6 +43,7 @@ import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.StreamUtil;
+
 import org.apache.commons.compress.archivers.zip.ZipArchiveEntry;
 import org.apache.commons.compress.archivers.zip.ZipFile;
 import org.junit.Before;
@@ -939,7 +942,8 @@ public class PushFilePreparerTest {
 
             // pushFile is called with the zip file
             when(mMockDevice.pushFile(
-                            Mockito.any(File.class), Mockito.startsWith("/data/local/tmp/debugger/")))
+                            Mockito.any(File.class),
+                            Mockito.startsWith("/data/local/tmp/debugger/")))
                     .thenReturn(true);
 
             CommandResult result = new CommandResult(CommandStatus.SUCCESS);
@@ -953,9 +957,11 @@ public class PushFilePreparerTest {
 
             Mockito.verify(mMockDevice)
                     .pushFile(
-                            Mockito.any(File.class), Mockito.startsWith("/data/local/tmp/debugger/"));
+                            Mockito.any(File.class),
+                            Mockito.startsWith("/data/local/tmp/debugger/"));
             Mockito.verify(mMockDevice)
-                    .executeShellV2Command(Mockito.startsWith("unzip -o \"/data/local/tmp/debugger/"));
+                    .executeShellV2Command(
+                            Mockito.startsWith("unzip -o \"/data/local/tmp/debugger/"));
             Mockito.verify(mMockDevice).deleteFile(Mockito.startsWith("/data/local/tmp/debugger/"));
         } finally {
             FileUtil.recursiveDelete(tmpFolder);
@@ -982,7 +988,8 @@ public class PushFilePreparerTest {
 
             ArgumentCaptor<File> zipFileCaptor = ArgumentCaptor.forClass(File.class);
             when(mMockDevice.pushFile(
-                            zipFileCaptor.capture(), Mockito.startsWith("/data/local/tmp/debugger/")))
+                            zipFileCaptor.capture(),
+                            Mockito.startsWith("/data/local/tmp/debugger/")))
                     .thenReturn(true);
 
             CommandResult result = new CommandResult(CommandStatus.FAILED);
@@ -1002,9 +1009,11 @@ public class PushFilePreparerTest {
 
             Mockito.verify(mMockDevice)
                     .pushFile(
-                            Mockito.any(File.class), Mockito.startsWith("/data/local/tmp/debugger/"));
+                            Mockito.any(File.class),
+                            Mockito.startsWith("/data/local/tmp/debugger/"));
             Mockito.verify(mMockDevice)
-                    .executeShellV2Command(Mockito.startsWith("unzip -o \"/data/local/tmp/debugger/"));
+                    .executeShellV2Command(
+                            Mockito.startsWith("unzip -o \"/data/local/tmp/debugger/"));
             // remote zip file is cleaned up on device in the finally blockHer
             Mockito.verify(mMockDevice).deleteFile(Mockito.startsWith("/data/local/tmp/debugger/"));
 
@@ -1051,18 +1060,21 @@ public class PushFilePreparerTest {
                     .thenReturn("");
 
             when(mMockDevice.pushFile(
-                            Mockito.any(File.class), Mockito.startsWith("/data/local/tmp/debugger/")))
+                            Mockito.any(File.class),
+                            Mockito.startsWith("/data/local/tmp/debugger/")))
                     .thenAnswer(
                             invocation -> {
                                 File zipFile = invocation.getArgument(0);
-                                capturedZipCopy[0] = FileUtil.createTempFile("captured_zip", ".zip");
+                                capturedZipCopy[0] =
+                                        FileUtil.createTempFile("captured_zip", ".zip");
                                 FileUtil.copyFile(zipFile, capturedZipCopy[0]);
                                 return true;
                             });
 
             CommandResult result = new CommandResult(CommandStatus.SUCCESS);
             result.setExitCode(0);
-            when(mMockDevice.executeShellV2Command(Mockito.startsWith("unzip -o "))).thenReturn(result);
+            when(mMockDevice.executeShellV2Command(Mockito.startsWith("unzip -o ")))
+                    .thenReturn(result);
 
             mTestInfo.getContext().addDeviceBuildInfo("device", info);
 
@@ -1105,6 +1117,107 @@ public class PushFilePreparerTest {
             FileUtil.deleteFile(capturedZipCopy[0]);
         }
     }
+
+    @Test
+    public void testPushFile_withTestUserToken() throws Exception {
+        BuildInfo info = new BuildInfo();
+        File testsDir = FileUtil.createTempDir("tests_dir");
+        try {
+            File testFile = new File(testsDir, "perf_test");
+            testFile.createNewFile();
+            info.setFile("perf_test", testFile, "v1");
+            mOptionSetter.setOptionValue("test-user-token", "%TEST_USER%");
+            mOptionSetter.setOptionValue(
+                    "push-file", "perf_test", "/data/user/%TEST_USER%/perf_test");
+            mTestInfo.properties().put(RUN_TESTS_AS_USER_KEY, "10");
+            when(mMockDevice.pushFile(Mockito.eq(testFile), Mockito.eq("/data/user/10/perf_test")))
+                    .thenReturn(Boolean.TRUE);
+            mTestInfo.getContext().addDeviceBuildInfo("device", info);
+
+            mPreparer.setUp(mTestInfo);
+        } finally {
+            FileUtil.recursiveDelete(testsDir);
+        }
+    }
+
+    @Test
+    public void testPushFile_withTestUserToken_propertyNotSet() throws Exception {
+        BuildInfo info = new BuildInfo();
+        File testsDir = FileUtil.createTempDir("tests_dir");
+        try {
+            File testFile = new File(testsDir, "perf_test");
+            testFile.createNewFile();
+            info.setFile("perf_test", testFile, "v1");
+            mOptionSetter.setOptionValue("test-user-token", "%TEST_USER%");
+            mOptionSetter.setOptionValue(
+                    "push-file", "perf_test", "/data/user/%TEST_USER%/perf_test");
+            when(mMockDevice.getCurrentUser()).thenReturn(10);
+            when(mMockDevice.pushFile(Mockito.eq(testFile), Mockito.eq("/data/user/10/perf_test")))
+                    .thenReturn(Boolean.TRUE);
+            mTestInfo.getContext().addDeviceBuildInfo("device", info);
+
+            mPreparer.setUp(mTestInfo);
+        } finally {
+            FileUtil.recursiveDelete(testsDir);
+        }
+    }
+
+    @Test
+    public void testPushFile_withTestUserToken_inPushSpec() throws Exception {
+        BuildInfo info = new BuildInfo();
+        File testsDir = FileUtil.createTempDir("tests_dir");
+        try {
+            File testFile = new File(testsDir, "perf_test");
+            testFile.createNewFile();
+            info.setFile("perf_test", testFile, "v1");
+            mOptionSetter.setOptionValue("test-user-token", "%TEST_USER%");
+            mOptionSetter.setOptionValue(
+                    "push", testFile.getAbsolutePath() + "->/data/user/%TEST_USER%/perf_test");
+            when(mMockDevice.getCurrentUser()).thenReturn(10);
+            when(mMockDevice.pushFile(Mockito.eq(testFile), Mockito.eq("/data/user/10/perf_test")))
+                    .thenReturn(Boolean.TRUE);
+            mTestInfo.getContext().addDeviceBuildInfo("device", info);
+
+            mPreparer.setUp(mTestInfo);
+        } finally {
+            FileUtil.recursiveDelete(testsDir);
+        }
+    }
+
+    @Test
+    public void testPushFile_withTestUserToken_postPushAndBackup() throws Exception {
+        BuildInfo info = new BuildInfo();
+        File testsDir = FileUtil.createTempDir("tests_dir");
+        try {
+            File testFile = new File(testsDir, "perf_test");
+            testFile.createNewFile();
+            info.setFile("perf_test", testFile, "v1");
+            mOptionSetter.setOptionValue("test-user-token", "%TEST_USER%");
+            mOptionSetter.setOptionValue(
+                    "push-file", "perf_test", "/data/user/%TEST_USER%/perf_test");
+            mOptionSetter.setOptionValue(
+                    "backup-file", "/data/user/%TEST_USER%/src", "/data/user/%TEST_USER%/dest");
+            mOptionSetter.setOptionValue("post-push", "ls /data/user/%TEST_USER%");
+            when(mMockDevice.getCurrentUser()).thenReturn(10);
+            when(mMockDevice.pushFile(Mockito.eq(testFile), Mockito.eq("/data/user/10/perf_test")))
+                    .thenReturn(Boolean.TRUE);
+            when(mMockDevice.executeShellCommand(
+                            Mockito.eq("mv \"/data/user/10/src\" \"/data/user/10/dest\"")))
+                    .thenReturn("");
+            when(mMockDevice.executeShellCommand(Mockito.eq("ls /data/user/10"))).thenReturn("");
+            mTestInfo.getContext().addDeviceBuildInfo("device", info);
+
+            mPreparer.setUp(mTestInfo);
+
+            when(mMockDevice.executeShellCommand(
+                            Mockito.eq("mv \"/data/user/10/dest\" \"/data/user/10/src\"")))
+                    .thenReturn("");
+            mPreparer.tearDown(mTestInfo, null);
+        } finally {
+            FileUtil.recursiveDelete(testsDir);
+        }
+    }
+
     private IInvocationContext createModuleWithName(String name) {
         IInvocationContext moduleContext = new InvocationContext();
         moduleContext.addInvocationAttribute(ModuleDefinition.MODULE_NAME, name);
