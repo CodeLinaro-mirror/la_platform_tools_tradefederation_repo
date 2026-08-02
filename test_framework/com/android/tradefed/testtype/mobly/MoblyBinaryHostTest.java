@@ -158,8 +158,8 @@ public class MoblyBinaryHostTest
             name = "no-double-dash",
             description =
                     "If true, skip inserting '--' to the command, which allows use of existing"
-                        + " mobly scripts as-is.")
-    private boolean mNoDoubleDash = false;
+                            + " mobly scripts as-is.")
+    protected boolean mNoDoubleDash = false;
 
     @Option(
             name = "mobly-extra-files",
@@ -173,7 +173,7 @@ public class MoblyBinaryHostTest
             description =
                     "Extra parameters to be passed to Mobly. The key is the parameter name, and the"
                             + " value is the parameter value.")
-    private Map<String, String> mExtraParams = new HashMap<>();
+    protected Map<String, String> mExtraParams = new HashMap<>();
 
     private ITestDevice mDevice;
     private IBuildInfo mBuildInfo;
@@ -249,6 +249,15 @@ public class MoblyBinaryHostTest
         mBuildInfo = buildInfo;
     }
 
+    /**
+     * Creates a new instance of this test runner for sharding. Subclasses can override this method
+     * to return an instance of their own class.
+     */
+    @VisibleForTesting
+    protected MoblyBinaryHostTest createInstance() {
+        return new MoblyBinaryHostTest();
+    }
+
     @Override
     public Collection<IRemoteTest> split(int shardCountHint) {
         if (shardCountHint <= 1) {
@@ -259,7 +268,7 @@ public class MoblyBinaryHostTest
 
         // Split tests between shards.
         for (int i = 0; i < shardCountHint; i++) {
-            MoblyBinaryHostTest shard = new MoblyBinaryHostTest();
+            MoblyBinaryHostTest shard = createInstance();
             shard.addAllIncludeFilters(getIncludeFilters());
             shard.addAllExcludeFilters(getExcludeFilters());
             // Copy all options.
@@ -477,7 +486,7 @@ public class MoblyBinaryHostTest
         long startTime = System.currentTimeMillis();
         if (mListTests) {
             String[] command = buildCommandLineForListTests(parFilePath);
-            CommandResult list_result = getRunUtil().runTimedCmd(60000, command);
+            CommandResult list_result = getRunUtil().runTimedCmd(getListTestTimeout(), command);
             if (!CommandStatus.SUCCESS.equals(list_result.getStatus())) {
                 String message;
                 if (CommandStatus.TIMED_OUT.equals(list_result.getStatus())) {
@@ -622,7 +631,7 @@ public class MoblyBinaryHostTest
         }
     }
 
-    private String updateTemplateConfigFile(File templateConfig) throws HarnessRuntimeException {
+    protected String updateTemplateConfigFile(File templateConfig) throws HarnessRuntimeException {
         InputStream inputStream = null;
         FileWriter fileWriter = null;
         File localConfigFile = new File(getLogDir(), "local_config.yaml");
@@ -924,6 +933,11 @@ public class MoblyBinaryHostTest
     @VisibleForTesting
     long getTestTimeout() {
         return mTestTimeout;
+    }
+
+    @VisibleForTesting
+    protected long getListTestTimeout() {
+        return 60_000L;
     }
 
     @VisibleForTesting
