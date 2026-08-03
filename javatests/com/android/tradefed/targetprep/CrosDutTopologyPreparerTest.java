@@ -16,6 +16,7 @@
 package com.android.tradefed.targetprep;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -28,6 +29,7 @@ import static org.mockito.Mockito.when;
 import com.android.tradefed.build.BuildInfo;
 import com.android.tradefed.build.IBuildInfo;
 import com.android.tradefed.device.ITestDevice;
+import com.android.tradefed.config.OptionSetter;
 import com.android.tradefed.invoker.ExecutionFiles;
 import com.android.tradefed.invoker.IInvocationContext;
 import com.android.tradefed.invoker.InvocationContext;
@@ -218,6 +220,53 @@ public class CrosDutTopologyPreparerTest {
 
         assertTrue(command.contains("-lsnexus"));
         assertEquals("test-device=localhost:12345", command.get(command.indexOf("-lsnexus") + 1));
+    }
+
+    @Test
+    public void testBuildCommand_WithLsNexusAddressOption() throws Exception {
+        String dutName = "test-device";
+        File logDir = new File("/tmp/logs");
+        new OptionSetter(mPreparer).setOptionValue("lsnexus-address", "localhost:54321");
+        List<String> command = mPreparer.buildCommand(mTestInfo, mMockDevice, dutName, logDir);
+
+        assertTrue(command.contains("-lsnexus"));
+        assertEquals("test-device=localhost:54321", command.get(command.indexOf("-lsnexus") + 1));
+    }
+
+    @Test
+    public void testBuildCommand_LsNexusAddressOptionOverridesProperty() throws Exception {
+        String dutName = "test-device";
+        File logDir = new File("/tmp/logs");
+        mTestInfo.properties().put("lsnexus_test-device", "localhost:12345");
+        new OptionSetter(mPreparer).setOptionValue("lsnexus-address", "localhost:54321");
+        List<String> command = mPreparer.buildCommand(mTestInfo, mMockDevice, dutName, logDir);
+
+        assertTrue(command.contains("-lsnexus"));
+        // Should use option value instead of property
+        assertEquals("test-device=localhost:54321", command.get(command.indexOf("-lsnexus") + 1));
+    }
+
+    @Test
+    public void testBuildCommand_WithEmptyLsNexusAddressOption_FallsBackToProperty() throws Exception {
+        String dutName = "test-device";
+        File logDir = new File("/tmp/logs");
+        mTestInfo.properties().put("lsnexus_test-device", "localhost:12345");
+        new OptionSetter(mPreparer).setOptionValue("lsnexus-address", "");
+        List<String> command = mPreparer.buildCommand(mTestInfo, mMockDevice, dutName, logDir);
+
+        assertTrue(command.contains("-lsnexus"));
+        assertEquals("test-device=localhost:12345", command.get(command.indexOf("-lsnexus") + 1));
+    }
+
+    @Test
+    public void testBuildCommand_WithEmptyLsNexusAddressOptionAndProperty() throws Exception {
+        String dutName = "test-device";
+        File logDir = new File("/tmp/logs");
+        mTestInfo.properties().put("lsnexus_test-device", "");
+        new OptionSetter(mPreparer).setOptionValue("lsnexus-address", "");
+        List<String> command = mPreparer.buildCommand(mTestInfo, mMockDevice, dutName, logDir);
+
+        assertFalse(command.contains("-lsnexus"));
     }
 
     @Test
