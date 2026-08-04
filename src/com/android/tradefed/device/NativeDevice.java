@@ -351,7 +351,7 @@ public class NativeDevice
                     .build();
     // Avoid caching any properties in those namespace
     private static final Set<String> NEVER_CACHE_PROPERTIES =
-            ImmutableSet.of("vendor.debug", "ro.boot");
+            ImmutableSet.of("vendor.debug", "ro.boot.");
 
     /** Interface for a generic device communication attempt. */
     abstract interface DeviceAction {
