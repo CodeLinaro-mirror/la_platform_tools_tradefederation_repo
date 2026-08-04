@@ -174,7 +174,8 @@ public class DelegatedInvocationExecution extends InvocationExecution {
             boolean useNamedSerial = !hasDeviceConfigMap;
             if (useNamedSerial
                     && config != null
-                    && config.getCommandOptions().shouldUseReplicateSetup()) {
+                    && (config.getCommandOptions().shouldUseReplicateSetup()
+                            || Arrays.asList(delegatedCmd).contains("--replicate-parent-setup"))) {
                 useNamedSerial = false;
             }
             if (useNamedSerial) {

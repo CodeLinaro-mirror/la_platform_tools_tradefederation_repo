@@ -619,7 +619,8 @@ public class CtsTestLauncher
                 boolean useNamedSerial = !hasDeviceConfigMapping(tokenizedParams);
                 if (useNamedSerial
                         && mConfig != null
-                        && mConfig.getCommandOptions().shouldUseReplicateSetup()) {
+                        && (mConfig.getCommandOptions().shouldUseReplicateSetup()
+                                || tokenizedParams.contains("--replicate-parent-setup"))) {
                     useNamedSerial = false;
                 }
                 if (useNamedSerial) {
