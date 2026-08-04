@@ -75,7 +75,7 @@ public class TradefedSandboxTest {
         mSandbox =
                 new TradefedSandbox() {
                     @Override
-                    IRunUtil createRunUtil() {
+                    protected IRunUtil createRunUtil() {
                         return mMockRunUtil;
                     }
 

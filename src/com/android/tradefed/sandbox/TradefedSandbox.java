@@ -554,7 +554,7 @@ public class TradefedSandbox implements ISandbox {
     }
 
     @VisibleForTesting
-    IRunUtil createRunUtil() {
+    protected IRunUtil createRunUtil() {
         return new RunUtil();
     }
 
