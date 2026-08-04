@@ -341,7 +341,8 @@ public class GeneralTestsConfigValidation implements IBuildReceiver {
                             "ccdec_av1_test.config",
                             "ccenc_av1_test.config",
                             "ccenc_vp9_test.config",
-                            "ccenc_h264_test.config"));
+                            "ccenc_h264_test.config",
+                            "ccenc_h265_test.config"));
 
     @Override
     public void setBuild(IBuildInfo buildInfo) {
