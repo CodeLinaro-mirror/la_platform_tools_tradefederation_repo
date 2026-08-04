@@ -318,12 +318,37 @@ public class NativeDevice
     private Integer mHostAdbMajorVersion = null;
     // If we increase the number of props, then increase the cache size of mPropertiesCache.
     private final Set<String> propsToPrefetch =
-            ImmutableSet.of(
-                    "ro.build.version.sdk",
-                    "ro.build.version.codename",
-                    "ro.build.id",
-                    DeviceProperties.HARDWARE_REVISION,
-                    DeviceProperties.HARDWARE_BOOT_REVISION);
+            ImmutableSet.<String>builder()
+                    .add(
+                            DeviceProperties.HARDWARE_BOOT_REVISION,
+                            DeviceProperties.HARDWARE_REVISION,
+                            "ro.bootimage.build.fingerprint",
+                            "ro.build.fingerprint",
+                            "ro.build.id",
+                            "ro.build.reference.fingerprint",
+                            "ro.build.tags",
+                            "ro.build.type",
+                            "ro.build.version.base_os",
+                            "ro.build.version.codename",
+                            "ro.build.version.incremental",
+                            "ro.build.version.release",
+                            "ro.build.version.sdk",
+                            "ro.build.version.sdk_full",
+                            "ro.build.version.security_patch",
+                            "ro.product.board",
+                            "ro.product.brand",
+                            "ro.product.cpu.abi",
+                            "ro.product.cpu.abi2",
+                            "ro.product.cpu.abilist",
+                            "ro.product.cpu.abilist32",
+                            "ro.product.cpu.abilist64",
+                            "ro.product.device",
+                            "ro.product.manufacturer",
+                            "ro.product.model",
+                            "ro.product.name",
+                            "ro.serialno",
+                            "ro.vendor.build.fingerprint")
+                    .build();
     // Avoid caching any properties in those namespace
     private static final Set<String> NEVER_CACHE_PROPERTIES =
             ImmutableSet.of("vendor.debug", "ro.boot");
@@ -684,7 +709,7 @@ public class NativeDevice
         // such as flashing
         mPropertiesCache =
                 CacheBuilder.newBuilder()
-                        .maximumSize(50)
+                        .maximumSize(100)
                         .expireAfterAccess(2, TimeUnit.MINUTES)
                         .build(
                                 new CacheLoader<String, String>() {
@@ -1038,6 +1063,16 @@ public class NativeDevice
                         if (propsToPrefetch.contains(propName)) {
                             mPropertiesCache.put(propName, propValue);
                         }
+                    }
+                }
+                // 'adb shell getprop' only outputs lines for properties that exist
+                // on the device. For whitelisted properties that are unset or
+                // non-existent (e.g., on older API levels), cache an empty string
+                // so subsequent calls to device.getProperty() return a cache hit ("")
+                // rather than executing sequential ADB calls over USB.
+                for (String propName : propsToPrefetch) {
+                    if (mPropertiesCache.getIfPresent(propName) == null) {
+                        mPropertiesCache.put(propName, "");
                     }
                 }
             } catch (DeviceNotAvailableException e) {
