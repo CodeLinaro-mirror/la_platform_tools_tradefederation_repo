@@ -2084,18 +2084,27 @@ public class NativeDevice
         long startTime = System.currentTimeMillis();
         InvocationMetricLogger.addInvocationMetrics(InvocationMetricKey.PULL_FILE_COUNT, 1);
 
-        try {
-            if (isSdcardOrEmulated(remoteFilePath) && userId != 0) {
-                ContentProviderHandler handler = getContentProvider(userId);
-                if (handler != null) {
-                    return handler.pullFile(remoteFilePath, localFile);
+        try (CloseableTraceScope pullScope = new CloseableTraceScope("pullFile")) {
+            // A nested try-finally block is used so that the file-pulling operation runs in the
+            // try block, while duration computation and trace arguments are added in the finally
+            // block before the outer CloseableTraceScope is closed at the end of this statement.
+            try {
+                if (isSdcardOrEmulated(remoteFilePath) && userId != 0) {
+                    ContentProviderHandler handler = getContentProvider(userId);
+                    if (handler != null) {
+                        return handler.pullFile(remoteFilePath, localFile);
+                    }
                 }
+                return pullFileWithAdbCommand(remoteFilePath, localFile, timeout);
+            } finally {
+                long totalTime = System.currentTimeMillis() - startTime;
+                InvocationMetricLogger.addInvocationMetrics(
+                        InvocationMetricKey.PULL_FILE_TIME, totalTime);
+                if (localFile != null && localFile.exists()) {
+                    pullScope.addArg("file_size_bytes", String.valueOf(localFile.length()));
+                }
+                pullScope.addArg("pull_duration_ms", String.valueOf(totalTime));
             }
-            return pullFileWithAdbCommand(remoteFilePath, localFile, timeout);
-        } finally {
-            long totalTime = System.currentTimeMillis() - startTime;
-            InvocationMetricLogger.addInvocationMetrics(
-                    InvocationMetricKey.PULL_FILE_TIME, totalTime);
         }
     }
 
