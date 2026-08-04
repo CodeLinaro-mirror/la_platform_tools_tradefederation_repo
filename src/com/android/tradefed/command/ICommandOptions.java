@@ -372,6 +372,11 @@ public interface ICommandOptions {
      */
     public boolean shouldForcePreparerFailureAsTestFailure();
 
+    /** Return the extra java arguments to pass to the subprocess. */
+    public default List<String> getExtraSubprocessJavaArgs() {
+        return new java.util.ArrayList<>();
+    }
+
     /** Returns true if we should log the full action during cache lookup/upload. */
     public default boolean shouldLogFullCacheAction() {
         return false;

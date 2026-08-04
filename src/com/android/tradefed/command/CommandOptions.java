@@ -475,6 +475,11 @@ public class CommandOptions implements ICommandOptions {
                             + " failure.")
     private boolean mForcePreparerFailureAsTestFailure = false;
 
+    @Option(
+            name = "subprocess-java-arg",
+            description = "Extra java arguments to be passed to the subprocess.")
+    private List<String> mExtraSubprocessJavaArgs = new ArrayList<>();
+
     /**
      * Set the help mode for the config.
      * <p/>
@@ -1117,5 +1122,11 @@ public class CommandOptions implements ICommandOptions {
     @Override
     public boolean shouldForcePreparerFailureAsTestFailure() {
         return mForcePreparerFailureAsTestFailure;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public List<String> getExtraSubprocessJavaArgs() {
+        return mExtraSubprocessJavaArgs;
     }
 }
