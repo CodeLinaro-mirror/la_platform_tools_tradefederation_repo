@@ -77,7 +77,7 @@ public final class TestResultUploaderTest {
 
         // Initialize TestResultUploader with a concurrency of 1 for testing.
         // This should ensure a deterministic upload order.
-        mUploader = new TestResultUploader(mMockClient, mMockLogUploader, 1);
+        mUploader = new TestResultUploader(mMockClient, mMockLogUploader, 1, 1024, 0);
     }
 
     private void enqueue(TestResult result) {
@@ -243,7 +243,8 @@ public final class TestResultUploaderTest {
             fail("Expected IOException");
         } catch (IOException e) {
             assertEquals(
-                    "TestResultsService.BatchInsert request for invocation inv-123 failed, status code: INTERNAL, reason: null",
+                    "TestResultsService.BatchInsert request for invocation inv-123 failed, status"
+                            + " code: INTERNAL, reason: null",
                     e.getMessage());
             assertTrue(e.getCause() instanceof ApiException);
         }
@@ -306,7 +307,8 @@ public final class TestResultUploaderTest {
                 captured.addAll(logAssociations);
             }
         };
-        TestResultUploader uploader = new TestResultUploader(mMockClient, mMockLogUploader, 1);
+        TestResultUploader uploader =
+                new TestResultUploader(mMockClient, mMockLogUploader, 1, 1024, 0);
 
         com.google.api.services.androidbuildinternal.v3.model.Invocation inv =
             new com.google.api.services.androidbuildinternal.v3.model.Invocation()
@@ -315,7 +317,11 @@ public final class TestResultUploaderTest {
                     .setBuildId("build-123")
                     .setBuildTarget("target-123"));
 
-        com.android.tradefed.result.LogFile log = new com.android.tradefed.result.LogFile("log1", "https://android-build.googleplex.com/builds/I123/log1", com.android.tradefed.result.LogDataType.TEXT);
+        com.android.tradefed.result.LogFile log =
+                new com.android.tradefed.result.LogFile(
+                        "log1",
+                        "https://android-build.googleplex.com/builds/I123/log1",
+                        com.android.tradefed.result.LogDataType.TEXT);
 
         TestResult successResult = new TestResult().setInvocationId("inv-123");
         LogAssociation successAssoc = new LogAssociation(inv, "wu-123", successResult, 999L, log);

@@ -51,8 +51,8 @@ import java.util.concurrent.Semaphore;
  * uploads multiple batches of results in parallel.
  */
 public final class TestResultUploader implements Runnable {
-    /* Max number of test results in a batch. */
-    private static final int MAX_BATCH_ITEMS = 1024;
+    /* Default max number of test results in a batch. */
+    private static final int DEFAULT_MAX_BATCH_ITEMS = 1024;
 
     /*
      * Max size in bytes in a single upload request, as measured by the serialised size of all
@@ -60,8 +60,8 @@ public final class TestResultUploader implements Runnable {
      */
     private static final int MAX_BATCH_BYTES = 8 * 1024 * 1024 - 4096;
 
-    /* Max number of concurrent outbound requests to AnTS. */
-    private static final int MAX_CONCURRENT_REQUESTS = 10;
+    /* Default max number of concurrent outbound requests to AnTS. */
+    private static final int DEFAULT_MAX_CONCURRENT_REQUESTS = 10;
 
     /* The AnTS test result service client. */
     private final TestResultServiceClient mTestResultServiceClient;
@@ -91,25 +91,41 @@ public final class TestResultUploader implements Runnable {
     private volatile IOException mUncaughtException = null;
 
     private final ILogAssociationUploader mLogAssociationUploader;
+    private final int mMaxBatchSize;
+    private final int mInsertBatchSize;
 
     public TestResultUploader(
             TestResultServiceClient testResultServiceClient,
             ILogAssociationUploader logAssociationUploader) {
-        this(testResultServiceClient, logAssociationUploader, MAX_CONCURRENT_REQUESTS);
+        this(
+                testResultServiceClient,
+                logAssociationUploader,
+                DEFAULT_MAX_CONCURRENT_REQUESTS,
+                DEFAULT_MAX_BATCH_ITEMS,
+                0);
     }
 
     public TestResultUploader(
             TestResultServiceClient testResultServiceClient,
             ILogAssociationUploader logAssociationUploader,
-            int maxConcurrentRequests) {
+            int maxConcurrentRequests,
+            int maxBatchSize,
+            int insertBatchSize) {
         mTestResultServiceClient = testResultServiceClient;
         mLogAssociationUploader = logAssociationUploader;
-        mConcurrentRequestsSemaphore = new Semaphore(maxConcurrentRequests);
-        mExecutorService = Executors.newFixedThreadPool(maxConcurrentRequests, r -> {
-            Thread t = new Thread(r, "AnTS V4 Test Result upload worker thread");
-            t.setDaemon(true);
-            return t;
-        });
+        int concurrentRequests =
+                maxConcurrentRequests > 0 ? maxConcurrentRequests : DEFAULT_MAX_CONCURRENT_REQUESTS;
+        mConcurrentRequestsSemaphore = new Semaphore(concurrentRequests);
+        mMaxBatchSize = maxBatchSize > 0 ? maxBatchSize : DEFAULT_MAX_BATCH_ITEMS;
+        mInsertBatchSize = insertBatchSize;
+        mExecutorService =
+                Executors.newFixedThreadPool(
+                        concurrentRequests,
+                        r -> {
+                            Thread t = new Thread(r, "AnTS V4 Test Result upload worker thread");
+                            t.setDaemon(true);
+                            return t;
+                        });
         mUploadThread = new Thread(this, "AnTS V4 test result upload thread");
         mUploadThread.setDaemon(true);
         mUploadThread.setUncaughtExceptionHandler((t, e) -> {
@@ -273,16 +289,16 @@ public final class TestResultUploader implements Runnable {
 
         /**
          * Returns true if there is complete batch ready for upload. This is when there are at least
-         * MAX_BATCH_ITEMS items in the queue, or if the sum of the size of the items in the queue
+         * mMaxBatchSize items in the queue, or if the sum of the size of the items in the queue
          * exceeds MAX_BATCH_BYTES.
          */
         private boolean hasCompleteBatch() {
-            return mQueue.size() >= MAX_BATCH_ITEMS || mTotalBytes > MAX_BATCH_BYTES;
+            return mQueue.size() >= mMaxBatchSize || mTotalBytes > MAX_BATCH_BYTES;
         }
 
         /**
          * Takes the next batch. The next batch is the largest number of items, subject to the dual
-         * limits of: - not more than MAX_BATCH_ITEMS items - not more than MAX_BATCH_BYTES bytes If
+         * limits of: - not more than mMaxBatchSize items - not more than MAX_BATCH_BYTES bytes If
          * no batch is available, returns null.
          */
         private Batch takeBatch() {
@@ -293,7 +309,7 @@ public final class TestResultUploader implements Runnable {
             List<com.google.internal.android.testresults.ants.v4.TestResult> testResults = new ArrayList<>();
             List<List<LogAssociation>> logAssociationsList = new ArrayList<>();
             long batchBytes = 0;
-            while (!mQueue.isEmpty() && v3TestResults.size() < MAX_BATCH_ITEMS) {
+            while (!mQueue.isEmpty() && v3TestResults.size() < mMaxBatchSize) {
                 QueuedResult peeked = mQueue.peek();
                 if (batchBytes + peeked.size > MAX_BATCH_BYTES && !v3TestResults.isEmpty()) {
                     break;
@@ -320,7 +336,7 @@ public final class TestResultUploader implements Runnable {
 
     /**
      * Represents a batch of test results to be uploaded. A batch is constrained in two ways: - The
-     * number of test results is between 1 and MAX_BATCH_ITEMS. - The serialized size of all v4 test
+     * number of test results is between 1 and mMaxBatchSize. - The serialized size of all v4 test
      * results is no more than MAX_BATCH_BYTES.
      */
     private class Batch {
@@ -359,9 +375,12 @@ public final class TestResultUploader implements Runnable {
             entries.add(entry);
         }
 
-        TestResultBatchInsertRequestBody body = TestResultBatchInsertRequestBody.newBuilder()
-                .addAllTestResults(entries)
-                .build();
+        TestResultBatchInsertRequestBody.Builder bodyBuilder =
+                TestResultBatchInsertRequestBody.newBuilder().addAllTestResults(entries);
+        if (mInsertBatchSize > 0) {
+            bodyBuilder.setInsertBatchSize(mInsertBatchSize);
+        }
+        TestResultBatchInsertRequestBody body = bodyBuilder.build();
         TestResultBatchInsertRequest request = TestResultBatchInsertRequest.newBuilder()
                 .setInvocationId(invocationId)
                 .setBody(body)
@@ -409,11 +428,17 @@ public final class TestResultUploader implements Runnable {
                                                 // batch insert
                                                 // fails.
 
+                                                TestResultBatchInsertRequestBody.Builder
+                                                        retryBodyBuilder =
+                                                                TestResultBatchInsertRequestBody
+                                                                        .newBuilder()
+                                                                        .addAllTestResults(toRetry);
+                                                if (mInsertBatchSize > 0) {
+                                                    retryBodyBuilder.setInsertBatchSize(
+                                                            mInsertBatchSize);
+                                                }
                                                 TestResultBatchInsertRequestBody retryBody =
-                                                        TestResultBatchInsertRequestBody
-                                                                .newBuilder()
-                                                                .addAllTestResults(toRetry)
-                                                                .build();
+                                                        retryBodyBuilder.build();
                                                 TestResultBatchInsertRequest retryRequest =
                                                         TestResultBatchInsertRequest.newBuilder()
                                                                 .setInvocationId(invocationId)

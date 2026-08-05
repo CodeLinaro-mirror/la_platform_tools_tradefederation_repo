@@ -317,6 +317,24 @@ public class ResultReporter
     private int mInsertBatchSize = 0;
 
     @Option(
+            name = "max-batch-size-v4",
+            description =
+                    "Max number of test results sent in a single BatchInsert api call for v4.")
+    private int mMaxBatchSizeV4 = 1024;
+
+    @Option(
+            name = "insert-batch-size-v4",
+            description =
+                    "How many results will be written to the database at once when using"
+                        + " BatchInsert api for v4, 0 means the server decides the value to use.")
+    private int mInsertBatchSizeV4 = 0;
+
+    @Option(
+            name = "max-concurrent-batch-inserts-v4",
+            description = "Max number of concurrent batch insert requests to AnTS for v4.")
+    private int mMaxConcurrentBatchInsertsV4 = 10;
+
+    @Option(
             name = "enable-sparse-modules-batching",
             description = "Enable uploading of sparse modules in batches, rather than individually")
     private boolean mEnableModuleBatching = true;
@@ -440,7 +458,12 @@ public class ResultReporter
         String artifactLegacyMigration = context.getAttribute(ARTIFACT_UPLOAD_KEY);
         ITestStorageClient client;
         if (mUseAnTSV4) {
-            client = ClientV4.create(buildEnvironment);
+            client =
+                    ClientV4.create(
+                            buildEnvironment,
+                            mMaxConcurrentBatchInsertsV4,
+                            mMaxBatchSizeV4,
+                            mInsertBatchSizeV4);
         } else {
             client =
                     Client.create(
