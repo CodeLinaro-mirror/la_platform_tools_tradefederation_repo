@@ -243,11 +243,48 @@ public final class TestResultUploaderTest {
             fail("Expected IOException");
         } catch (IOException e) {
             assertEquals(
-                    "TestResultsService.BatchInsert request for invocation inv-123 failed, status"
-                            + " code: INTERNAL, reason: null",
+                    "dropped 1 test results: TestResultsService.BatchInsert request for invocation"
+                            + " inv-123 failed, status code: INTERNAL, reason: null",
                     e.getMessage());
             assertTrue(e.getCause() instanceof ApiException);
         }
+    }
+
+    @Test
+    public void testGranularRetryableErrorFailedRepeatedly() throws Exception {
+        TestResult r0 = new TestResult().setInvocationId("inv-123");
+
+        mFakeStub
+                .getBatchInsertCallable()
+                .setHandler(
+                        request -> {
+                            return TestResultBatchInsertResponse.newBuilder()
+                                    .addInsertErrors(
+                                            BatchInsertError.newBuilder()
+                                                    .setToken(0)
+                                                    .setErrorCode(Code.DEADLINE_EXCEEDED_VALUE)
+                                                    .setErrorMessage("Deadline exceeded")
+                                                    .build())
+                                    .build();
+                        });
+
+        enqueue(r0);
+        try {
+            mUploader.waitForUploadsSucceeded();
+            fail("Expected IOException due to repeated retryable partial failure");
+        } catch (IOException e) {
+            assertEquals(
+                    "dropped 1 test results: Partial upload error DEADLINE_EXCEEDED: Deadline"
+                            + " exceeded",
+                    e.getMessage());
+        }
+
+        assertNull(r0.getTestResultId());
+
+        // Verify that 2 requests were made (1 original and 1 retry)
+        List<TestResultBatchInsertRequest> requests =
+                mFakeStub.getBatchInsertCallable().getRequests();
+        assertEquals(2, requests.size());
     }
 
     @Test
@@ -275,9 +312,14 @@ public final class TestResultUploaderTest {
         enqueue(r0);
         enqueue(r1);
 
-        // Should complete successfully without throwing exception because the RPC
-        // itself succeeded
-        mUploader.waitForUploadsSucceeded();
+        try {
+            mUploader.waitForUploadsSucceeded();
+            fail("Expected IOException due to non-retryable partial failure");
+        } catch (IOException e) {
+            assertEquals(
+                    "dropped 1 test results: Partial upload error INVALID_ARGUMENT: Bad argument",
+                    e.getMessage());
+        }
 
         assertEquals("id-0", r0.getTestResultId());
         assertNull(r1.getTestResultId()); // Failed and not updated
@@ -311,11 +353,13 @@ public final class TestResultUploaderTest {
                 new TestResultUploader(mMockClient, mMockLogUploader, 1, 1024, 0);
 
         com.google.api.services.androidbuildinternal.v3.model.Invocation inv =
-            new com.google.api.services.androidbuildinternal.v3.model.Invocation()
-                .setInvocationId("inv-123")
-                .setPrimaryBuild(new com.google.api.services.androidbuildinternal.v3.model.BuildDescriptor()
-                    .setBuildId("build-123")
-                    .setBuildTarget("target-123"));
+                new com.google.api.services.androidbuildinternal.v3.model.Invocation()
+                        .setInvocationId("inv-123")
+                        .setPrimaryBuild(
+                                new com.google.api.services.androidbuildinternal.v3.model
+                                                .BuildDescriptor()
+                                        .setBuildId("build-123")
+                                        .setBuildTarget("target-123"));
 
         com.android.tradefed.result.LogFile log =
                 new com.android.tradefed.result.LogFile(
@@ -325,11 +369,13 @@ public final class TestResultUploaderTest {
 
         TestResult successResult = new TestResult().setInvocationId("inv-123");
         LogAssociation successAssoc = new LogAssociation(inv, "wu-123", successResult, 999L, log);
-        TestResultUploadRequest successRequest = new TestResultUploadRequest(successResult, Collections.singletonList(successAssoc));
+        TestResultUploadRequest successRequest =
+                new TestResultUploadRequest(successResult, Collections.singletonList(successAssoc));
 
         TestResult failResult = new TestResult().setInvocationId("inv-123");
         LogAssociation failAssoc = new LogAssociation(inv, "wu-123", failResult, 999L, log);
-        TestResultUploadRequest failRequest = new TestResultUploadRequest(failResult, Collections.singletonList(failAssoc));
+        TestResultUploadRequest failRequest =
+                new TestResultUploadRequest(failResult, Collections.singletonList(failAssoc));
 
         mFakeStub.getBatchInsertCallable().setHandler(request -> {
             return TestResultBatchInsertResponse.newBuilder()
@@ -348,7 +394,14 @@ public final class TestResultUploaderTest {
 
         uploader.enqueue(successRequest);
         uploader.enqueue(failRequest);
-        uploader.waitForUploadsSucceeded();
+        try {
+            uploader.waitForUploadsSucceeded();
+            fail("Expected IOException due to non-retryable partial failure");
+        } catch (IOException e) {
+            assertEquals(
+                    "dropped 1 test results: Partial upload error INVALID_ARGUMENT: Bad argument",
+                    e.getMessage());
+        }
 
         assertEquals(2, captured.size());
 

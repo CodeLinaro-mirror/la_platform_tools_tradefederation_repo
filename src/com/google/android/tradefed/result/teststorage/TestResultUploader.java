@@ -43,6 +43,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Encapsulates a background thread that uploads test results.
@@ -89,6 +90,9 @@ public final class TestResultUploader implements Runnable {
 
     /* Stores any uncaught exception from the background thread. */
     private volatile IOException mUncaughtException = null;
+
+    /* Number of test results that failed to be uploaded. */
+    private final AtomicInteger mDroppedTestResultCount = new AtomicInteger(0);
 
     private final ILogAssociationUploader mLogAssociationUploader;
     private final int mMaxBatchSize;
@@ -193,6 +197,16 @@ public final class TestResultUploader implements Runnable {
         if (mUncaughtException != null) {
             // We couldn't upload all test results the client wanted us to.
             // Bubble up the exception.
+            int droppedCount = mDroppedTestResultCount.get();
+            if (droppedCount > 0) {
+                String message =
+                        mUncaughtException.getMessage() != null
+                                ? String.format(
+                                        "dropped %d test results: %s",
+                                        droppedCount, mUncaughtException.getMessage())
+                                : String.format("dropped %d test results", droppedCount);
+                throw new IOException(message, mUncaughtException.getCause());
+            }
             throw mUncaughtException;
         }
     }
@@ -413,7 +427,10 @@ public final class TestResultUploader implements Runnable {
                                             TestResultBatchInsertResponse response =
                                                     responseFuture.get();
                                             List<BatchInsertEntry> toRetry =
-                                                    handleResponse(response, batch);
+                                                    handleResponse(
+                                                            response,
+                                                            batch,
+                                                            /* hasFurtherRetry= */ true);
                                             if (toRetry.size() > 0) {
                                                 // The RPC produced granular failure information and
                                                 // some test
@@ -454,7 +471,10 @@ public final class TestResultUploader implements Runnable {
 
                                                 // Handle the retry response, but do not further
                                                 // retry errors.
-                                                handleResponse(retryResponse, batch);
+                                                handleResponse(
+                                                        retryResponse,
+                                                        batch,
+                                                        /* hasFurtherRetry= */ false);
                                             }
                                         } catch (Exception e) {
                                             // The first responseFuture.get() will throw an
@@ -511,6 +531,8 @@ public final class TestResultUploader implements Runnable {
                                                 // Keep only the first exception.
                                                 mUncaughtException = wrappedException;
                                             }
+                                            mDroppedTestResultCount.addAndGet(
+                                                    batch.v3TestResults.size());
                                         } finally {
                                             mConcurrentRequestsSemaphore.release();
 
@@ -552,10 +574,12 @@ public final class TestResultUploader implements Runnable {
      *
      * @param response The response from the batch insert test results request.
      * @param batch The batch of test results that was uploaded.
+     * @param hasFurtherRetry Whether there is further retry attempt for retryable insert errors in
+     *     response.insert_errors.
      * @return A list of batch insert entries that failed and can be retried.
      */
     private List<BatchInsertEntry> handleResponse(
-            TestResultBatchInsertResponse response, Batch batch) {
+            TestResultBatchInsertResponse response, Batch batch, boolean hasFurtherRetry) {
         if (response.getTestResultsCount() > 0) {
             // Iterate over successfully uploaded test results.
             for (BatchInsertEntry entry : response.getTestResultsList()) {
@@ -609,11 +633,24 @@ public final class TestResultUploader implements Runnable {
                 // Other errors are unlikely to succeed on retry. Note that the RPC
                 // as a whole may be retried if the RPC fails as a whole; this is
                 // configured elsewhere.
-                BatchInsertEntry entry = BatchInsertEntry.newBuilder()
-                        .setTestResult(batch.testResults.get(index))
-                        .setToken(index)
-                        .build();
+                BatchInsertEntry entry =
+                        BatchInsertEntry.newBuilder()
+                                .setTestResult(batch.testResults.get(index))
+                                .setToken(index)
+                                .build();
                 entriesToRetry.add(entry);
+            }
+            if (!hasFurtherRetry || errorCode != Code.DEADLINE_EXCEEDED_VALUE) {
+                mDroppedTestResultCount.incrementAndGet();
+                // For partial batch insert error that won't be retried, store it as uncaught
+                // exception. Only keep the first exception.
+                if (mUncaughtException == null) {
+                    mUncaughtException =
+                            new IOException(
+                                    String.format(
+                                            "Partial upload error %s: %s",
+                                            Code.forNumber(errorCode), error.getErrorMessage()));
+                }
             }
         }
 
