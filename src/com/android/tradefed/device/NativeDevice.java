@@ -1065,16 +1065,6 @@ public class NativeDevice
                         }
                     }
                 }
-                // 'adb shell getprop' only outputs lines for properties that exist
-                // on the device. For whitelisted properties that are unset or
-                // non-existent (e.g., on older API levels), cache an empty string
-                // so subsequent calls to device.getProperty() return a cache hit ("")
-                // rather than executing sequential ADB calls over USB.
-                for (String propName : propsToPrefetch) {
-                    if (mPropertiesCache.getIfPresent(propName) == null) {
-                        mPropertiesCache.put(propName, "");
-                    }
-                }
             } catch (DeviceNotAvailableException e) {
                 // okay to ignore, the real get property will deal with it.
             }
