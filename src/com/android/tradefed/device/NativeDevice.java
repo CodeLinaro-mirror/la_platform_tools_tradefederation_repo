@@ -232,6 +232,9 @@ public class NativeDevice
     /** The time in ms to pause after a trade-in mode reboot. */
     private long mTradeInModePause = 6000;
 
+    /** The time in ms to wait for checking shell responsiveness before recovery. */
+    private static final long CHECK_SHELL_RESPONSIVE_TIMEOUT = 5 * 1000L;
+
     /**
      * The delimiter that separates the actual shell output and the exit status.
      *
@@ -1463,7 +1466,8 @@ public class NativeDevice
             TimeUnit timeUnit)
             throws TimeoutException, IOException, DeviceNotAvailableException {
         ShellOutputReceiverStream outputReceiverStream = new ShellOutputReceiverStream(receiver);
-        boolean parseExitStatus = !isShellV2Support() && getOptions().useExitStatusWorkaround();
+        boolean parseExitStatus =
+                !isShellV2Support(false) && getOptions().useExitStatusWorkaround();
         String[] fullCmd = buildAdbShellCommand(command, parseExitStatus, true);
         AdbShellAction adbAction =
                 new AdbShellAction(
@@ -1499,7 +1503,8 @@ public class NativeDevice
     public CommandResult executeShellV2CommandNoRecovery(
             String command, long maxTimeToOutputResponse, TimeUnit timeUnit)
             throws TimeoutException, IOException, DeviceNotAvailableException {
-        boolean parseExitStatus = !isShellV2Support() && getOptions().useExitStatusWorkaround();
+        boolean parseExitStatus =
+                !isShellV2Support(false) && getOptions().useExitStatusWorkaround();
         String[] fullCmd = buildAdbShellCommand(command, parseExitStatus, true);
         AdbShellAction adbAction =
                 new AdbShellAction(
@@ -1688,14 +1693,39 @@ public class NativeDevice
     }
 
     public boolean isShellV2Support() throws DeviceNotAvailableException {
-        return getHostAdbMajorVersion() >= 29 && getDeviceSupportedFeatures().contains("shell_v2");
+        return isShellV2Support(true);
+    }
+
+    private boolean isShellV2Support(boolean allowRecovery) throws DeviceNotAvailableException {
+        return getHostAdbMajorVersion(allowRecovery) >= 29
+                && getDeviceSupportedFeatures(allowRecovery).contains("shell_v2");
     }
 
     private int getHostAdbMajorVersion() throws DeviceNotAvailableException {
+        return getHostAdbMajorVersion(true);
+    }
+
+    private int getHostAdbMajorVersion(boolean allowRecovery) throws DeviceNotAvailableException {
         if (mHostAdbMajorVersion != null) {
             return mHostAdbMajorVersion.intValue();
         }
-        CommandResult res = executeAdbV2Command("--version");
+        CommandResult res;
+        if (allowRecovery) {
+            res = executeAdbV2Command("--version");
+        } else {
+            final String[] fullCmd = buildAdbCommand("--version");
+            AdbAction adbAction =
+                    new AdbAction(getCommandTimeout(), fullCmd, false, new HashMap<>());
+            try {
+                adbAction.run();
+            } catch (TimeoutException | IOException e) {
+                CLog.e("Failed to get host version without recovery: %s", e.getMessage());
+                throw new DeviceNotAvailableException(
+                        String.format("Failed to get host version: %s", e.getMessage()),
+                        getSerialNumber());
+            }
+            res = adbAction.mResult;
+        }
         if (!CommandStatus.SUCCESS.equals(res.getStatus())) {
             CLog.e("Failed to get host version: %s", res.getStderr());
             throw new DeviceNotAvailableException(
@@ -1740,6 +1770,11 @@ public class NativeDevice
     }
 
     private Set<String> getDeviceSupportedFeatures() throws DeviceNotAvailableException {
+        return getDeviceSupportedFeatures(true);
+    }
+
+    private Set<String> getDeviceSupportedFeatures(boolean allowRecovery)
+            throws DeviceNotAvailableException {
         if (mDeviceSupportedFeatures != null) {
             return mDeviceSupportedFeatures;
         }
@@ -1748,7 +1783,22 @@ public class NativeDevice
             mDeviceSupportedFeatures = new LinkedHashSet<>();
             return mDeviceSupportedFeatures;
         }
-        CommandResult res = executeAdbV2Command("features");
+        CommandResult res;
+        if (allowRecovery) {
+            res = executeAdbV2Command("features");
+        } else {
+            final String[] fullCmd = buildAdbCommand("features");
+            AdbAction adbAction =
+                    new AdbAction(getCommandTimeout(), fullCmd, false, new HashMap<>());
+            try {
+                adbAction.run();
+            } catch (TimeoutException | IOException e) {
+                throw new DeviceNotAvailableException(
+                        String.format("Failed to get device features: %s", e.getMessage()),
+                        getSerialNumber());
+            }
+            res = adbAction.mResult;
+        }
         if (!CommandStatus.SUCCESS.equals(res.getStatus())) {
             // likely be in fastboot mode
             CLog.e("Failed to run adb features (likely be in fastboot mode): %s", res.getStderr());
@@ -1759,8 +1809,12 @@ public class NativeDevice
                         .map(String::trim)
                         .filter(line -> !line.isEmpty())
                         .collect(Collectors.toList());
-        mDeviceSupportedFeatures = new LinkedHashSet<>(lineList);
-        return mDeviceSupportedFeatures;
+        if (CommandStatus.SUCCESS.equals(res.getStatus())) {
+            // The cache should only be updated if CommandStatus.SUCCESS
+            mDeviceSupportedFeatures = new LinkedHashSet<>(lineList);
+            return mDeviceSupportedFeatures;
+        }
+        return new LinkedHashSet<>(lineList);
     }
 
     private void postProcessExitStatus(@Nonnull CommandResult result) {
@@ -3466,8 +3520,18 @@ public class NativeDevice
         mRecoveryLock.lock();
         try {
             if (getDeviceState().equals(TestDeviceState.ONLINE)) {
-                CLog.i("Device %s is already online, skipping recovery.", getSerialNumber());
-                return true;
+                if (mStateMonitor.waitForDeviceShell(CHECK_SHELL_RESPONSIVE_TIMEOUT)) {
+                    CLog.i(
+                            "Device %s is already online and shell is responsive, skipping"
+                                    + " recovery.",
+                            getSerialNumber());
+                    return true;
+                }
+                CLog.w(
+                        "Device %s state reads ONLINE but shell is unresponsive."
+                                + " Proceeding with recovery.",
+                        getSerialNumber());
+                setDeviceState(TestDeviceState.NOT_AVAILABLE);
             }
             getConnection().reconnectForRecovery(getSerialNumber());
             if (mRecoveryMode.equals(RecoveryMode.NONE)) {
