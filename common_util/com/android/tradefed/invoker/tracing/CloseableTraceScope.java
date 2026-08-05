@@ -88,6 +88,15 @@ public class CloseableTraceScope implements AutoCloseable {
                 category, name, threadId, threadName, TrackEvent.Type.TYPE_SLICE_BEGIN, args);
     }
 
+    private Map<String, String> mEndArgs = null;
+
+    public void addArg(String key, String value) {
+        if (mEndArgs == null) {
+            mEndArgs = new java.util.HashMap<>();
+        }
+        mEndArgs.put(key, value);
+    }
+
     @Override
     public void close() {
         if (this.trace == null) {
@@ -96,7 +105,7 @@ public class CloseableTraceScope implements AutoCloseable {
         int threadId = (int) Thread.currentThread().getId();
         String threadName = Thread.currentThread().getName();
         this.trace.reportTraceEvent(
-                category, name, threadId, threadName, TrackEvent.Type.TYPE_SLICE_END);
+                category, name, threadId, threadName, TrackEvent.Type.TYPE_SLICE_END, mEndArgs);
         Optional<InvocationMetricKey> optionalKey =
                 Enums.getIfPresent(InvocationMetricKey.class, name);
         if (optionalKey.isPresent()

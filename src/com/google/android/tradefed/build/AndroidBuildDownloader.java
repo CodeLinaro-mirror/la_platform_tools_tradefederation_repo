@@ -189,118 +189,133 @@ public class AndroidBuildDownloader implements IFileDownloader, AutoCloseable {
             List<String> includeFilters,
             List<String> excludeFilters)
             throws BuildRetrievalError, IOException {
-        RemoteZip remoteZip = REMOTE_ZIP_CACHE.get(remoteFilePath);
-        if (remoteZip == null) {
-            // Retrieve the information of all file entries in the remote zip file.
-            try (CloseableTraceScope ignored =
-                    new CloseableTraceScope("getMetadata:zippedFile:" + remoteFilePath)) {
-                BuildArtifactMetadata metadata = getMetadata(remoteFilePath);
-                long fileSize = metadata.getSize();
-                if (fileSize == 0L) {
-                    throw new BuildRetrievalError(
-                            String.format(
-                                    "Requested %s size is 0 and cannot be downloaded. Please verify"
-                                            + " the artifact.",
-                                    remoteFilePath),
-                            InfraErrorIdentifier.ARTIFACT_DOWNLOAD_ERROR);
-                }
-                boolean useZip64 = getHostOptions().getUseZip64InPartialDownload();
-                remoteZip =
-                        new RemoteZip(remoteFilePath, fileSize, useZip64, mUsePartialDownloadCache);
-                REMOTE_ZIP_CACHE.putIfAbsent(remoteFilePath, remoteZip);
-
-                // TODO(dshi): Find a better way to periodically clean up the cache.
-                cleanupRemoteZipCache();
-            }
-        }
-        remoteZip.setLastAccess(System.currentTimeMillis());
-        List<CentralDirectoryInfo> allEntries = remoteZip.getZipEntries(this);
-
-        // Filter entries with the given include and exclude filters.
-        List<CentralDirectoryInfo> matchedEntries = Collections.synchronizedList(new ArrayList<>());
-        List<Pattern> includePatterns = new ArrayList<>();
-        List<Pattern> excludePatterns = new ArrayList<>();
-        if (includeFilters != null) {
-            for (String filter : includeFilters) {
-                String escapedFilter = filter.replace("+", "\\+");
-                includePatterns.add(Pattern.compile(escapedFilter));
-            }
-        }
-        if (excludeFilters != null) {
-            for (String filter : excludeFilters) {
-                excludePatterns.add(Pattern.compile(filter));
-            }
-        }
-        try (CloseableTraceScope ignored = new CloseableTraceScope("filter_entries")) {
-            allEntries.parallelStream()
-                    .forEach(
-                            entry -> {
-                                boolean matched = false;
-                                for (Pattern pattern : includePatterns) {
-                                    if (pattern.matcher(entry.getFileName()).find()) {
-                                        matched = true;
-                                        break;
-                                    }
-                                }
-                                if (!matched) {
-                                    return;
-                                }
-                                for (Pattern pattern : excludePatterns) {
-                                    if (pattern.matcher(entry.getFileName()).find()) {
-                                        matched = false;
-                                        break;
-                                    }
-                                }
-                                if (matched) {
-                                    matchedEntries.add(entry);
-                                }
-                            });
-        }
-
-        List<CentralDirectoryInfo> folders =
-                matchedEntries.stream()
-                        .parallel()
-                        .filter(e -> e.getFileName().endsWith("/"))
-                        .collect(Collectors.toList());
-        List<CentralDirectoryInfo> files =
-                matchedEntries.stream()
-                        .parallel()
-                        .filter(e -> !e.getFileName().endsWith("/"))
-                        .collect(Collectors.toList());
-
-        // Create all folders first as they don't require download.
-        try (CloseableTraceScope ignored = new CloseableTraceScope("create_directories")) {
-            for (CentralDirectoryInfo entry : folders) {
-                File targetFile =
-                        new File(Paths.get(destDir.toString(), entry.getFileName()).toString());
-                // Use ZipUtil to create the folder to guarantee the folder's permission setting.
-                ZipUtil.unzipPartialZipFolder(targetFile, entry);
-            }
-        }
-
-        // Download individual files from the remote zip file.
-        if (files.size() > 0) {
-            int partialDownloadAttempt = 0;
-            while (true) {
-                try {
-                    remoteZip.downloadFiles(destDir, files, this);
-                    break;
-                } catch (BuildRetrievalError | IOException e) {
-                    // Allow partial downloading retry for PARTIAL_DOWNLOAD_MAX_RETRIES times
-                    if (++partialDownloadAttempt == PARTIAL_DOWNLOAD_MAX_RETRIES) {
-                        CLog.e(
+        try (CloseableTraceScope trace =
+                new CloseableTraceScope(
+                        "network_download",
+                        Collections.singletonMap("remote_path", remoteFilePath))) {
+            long startTime = System.currentTimeMillis();
+            RemoteZip remoteZip = REMOTE_ZIP_CACHE.get(remoteFilePath);
+            if (remoteZip == null) {
+                // Retrieve the information of all file entries in the remote zip file.
+                try (CloseableTraceScope ignored =
+                        new CloseableTraceScope("getMetadata:zippedFile:" + remoteFilePath)) {
+                    BuildArtifactMetadata metadata = getMetadata(remoteFilePath);
+                    long fileSize = metadata.getSize();
+                    if (fileSize == 0L) {
+                        throw new BuildRetrievalError(
                                 String.format(
-                                        "Partial download failed after %s attempts, aborting",
-                                        PARTIAL_DOWNLOAD_MAX_RETRIES));
-                        throw e;
+                                        "Requested %s size is 0 and cannot be downloaded. Please verify"
+                                                + " the artifact.",
+                                        remoteFilePath),
+                                InfraErrorIdentifier.ARTIFACT_DOWNLOAD_ERROR);
+                    }
+                    boolean useZip64 = getHostOptions().getUseZip64InPartialDownload();
+                    remoteZip =
+                            new RemoteZip(remoteFilePath, fileSize, useZip64, mUsePartialDownloadCache);
+                    REMOTE_ZIP_CACHE.putIfAbsent(remoteFilePath, remoteZip);
+
+                    // TODO(dshi): Find a better way to periodically clean up the cache.
+                    cleanupRemoteZipCache();
+                }
+            }
+            remoteZip.setLastAccess(System.currentTimeMillis());
+            List<CentralDirectoryInfo> allEntries = remoteZip.getZipEntries(this);
+
+            // Filter entries with the given include and exclude filters.
+            List<CentralDirectoryInfo> matchedEntries = Collections.synchronizedList(new ArrayList<>());
+            List<Pattern> includePatterns = new ArrayList<>();
+            List<Pattern> excludePatterns = new ArrayList<>();
+            if (includeFilters != null) {
+                for (String filter : includeFilters) {
+                    String escapedFilter = filter.replace("+", "\\+");
+                    includePatterns.add(Pattern.compile(escapedFilter));
+                }
+            }
+            if (excludeFilters != null) {
+                for (String filter : excludeFilters) {
+                    excludePatterns.add(Pattern.compile(filter));
+                }
+            }
+            try (CloseableTraceScope ignored = new CloseableTraceScope("filter_entries")) {
+                allEntries.parallelStream()
+                        .forEach(
+                                entry -> {
+                                    boolean matched = false;
+                                    for (Pattern pattern : includePatterns) {
+                                        if (pattern.matcher(entry.getFileName()).find()) {
+                                            matched = true;
+                                            break;
+                                        }
+                                    }
+                                    if (!matched) {
+                                        return;
+                                    }
+                                    for (Pattern pattern : excludePatterns) {
+                                        if (pattern.matcher(entry.getFileName()).find()) {
+                                            matched = false;
+                                            break;
+                                        }
+                                    }
+                                    if (matched) {
+                                        matchedEntries.add(entry);
+                                    }
+                                });
+            }
+
+            List<CentralDirectoryInfo> folders =
+                    matchedEntries.stream()
+                            .parallel()
+                            .filter(e -> e.getFileName().endsWith("/"))
+                            .collect(Collectors.toList());
+            List<CentralDirectoryInfo> files =
+                    matchedEntries.stream()
+                            .parallel()
+                            .filter(e -> !e.getFileName().endsWith("/"))
+                            .collect(Collectors.toList());
+
+            // Create all folders first as they don't require download.
+            try (CloseableTraceScope ignored = new CloseableTraceScope("create_directories")) {
+                for (CentralDirectoryInfo entry : folders) {
+                    File targetFile =
+                            new File(Paths.get(destDir.toString(), entry.getFileName()).toString());
+                    // Use ZipUtil to create the folder to guarantee the folder's permission setting.
+                    ZipUtil.unzipPartialZipFolder(targetFile, entry);
+                }
+            }
+
+            // Download individual files from the remote zip file.
+            if (files.size() > 0) {
+                int partialDownloadAttempt = 0;
+                while (true) {
+                    try {
+                        remoteZip.downloadFiles(destDir, files, this);
+                        break;
+                    } catch (BuildRetrievalError | IOException e) {
+                        // Allow partial downloading retry for PARTIAL_DOWNLOAD_MAX_RETRIES times
+                        if (++partialDownloadAttempt == PARTIAL_DOWNLOAD_MAX_RETRIES) {
+                            CLog.e(
+                                    String.format(
+                                            "Partial download failed after %s attempts, aborting",
+                                            PARTIAL_DOWNLOAD_MAX_RETRIES));
+                            throw e;
+                        }
                     }
                 }
             }
-        }
 
-        if (mResolveSymlinks) {
-            try (CloseableTraceScope ignored = new CloseableTraceScope("resolve_symlinks")) {
-                resolveSymlinks(files, destDir, remoteFilePath);
+            if (mResolveSymlinks) {
+                try (CloseableTraceScope ignored = new CloseableTraceScope("resolve_symlinks")) {
+                    resolveSymlinks(files, destDir, remoteFilePath);
+                }
+            }
+
+            long actualSize = getFileSize(destDir);
+            trace.addArg("download_type", "Build API");
+            trace.addArg("download_size_bytes", String.valueOf(actualSize));
+            long duration = System.currentTimeMillis() - startTime;
+            if (duration > 0) {
+                long bps = (actualSize * 1000) / duration;
+                trace.addArg("download_rate_bps", String.valueOf(bps));
             }
         }
     }
@@ -476,7 +491,11 @@ public class AndroidBuildDownloader implements IFileDownloader, AutoCloseable {
     @Override
     public void downloadFile(String remoteFilePath, File destFile, long startOffset, long size)
             throws BuildRetrievalError {
-        try (CloseableTraceScope ignore = new CloseableTraceScope(remoteFilePath)) {
+        try (CloseableTraceScope trace =
+                new CloseableTraceScope(
+                        "network_download",
+                        Collections.singletonMap("remote_path", remoteFilePath))) {
+            long startTime = System.currentTimeMillis();
             final Map<String, String> attribs = LCUtil.parseAttributeLine(remoteFilePath);
             if (attribs == null) {
                 throw new BuildRetrievalError(
@@ -495,6 +514,16 @@ public class AndroidBuildDownloader implements IFileDownloader, AutoCloseable {
             final String buildId = attribs.get(LCUtil.BUILD_ID);
             final String remoteFile = attribs.get(LCUtil.FILENAME);
             downloadBuildArtifact(destFile, buildId, target, remoteFile, startOffset, size);
+
+            long actualSize = (size > 0) ? size : getFileSize(destFile);
+
+            trace.addArg("download_type", "Build API");
+            trace.addArg("download_size_bytes", String.valueOf(actualSize));
+            long duration = System.currentTimeMillis() - startTime;
+            if (duration > 0) {
+                long bps = (actualSize * 1000) / duration;
+                trace.addArg("download_rate_bps", String.valueOf(bps));
+            }
         }
     }
 
@@ -518,5 +547,16 @@ public class AndroidBuildDownloader implements IFileDownloader, AutoCloseable {
         if (mBuildFetcher != null) {
             mBuildFetcher.close();
         }
+    }
+
+    private static long getFileSize(File file) {
+        if (file == null || !file.exists()) {
+            return 0L;
+        }
+        if (file.isDirectory()) {
+            Long size = FileUtil.sizeOfDirectory(file);
+            return (size != null) ? size : 0L;
+        }
+        return file.length();
     }
 }

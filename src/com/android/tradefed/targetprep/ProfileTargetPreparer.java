@@ -80,6 +80,8 @@ public abstract class ProfileTargetPreparer extends BaseTargetPreparer {
     @Override
     public void setUp(TestInformation testInfo)
             throws TargetSetupError, DeviceNotAvailableException {
+        testInfo.getDevice().waitForDeviceAvailable(); // Ensure device is fully booted.
+
         if (!checkTrueOrSkipOnDevice(
                 userTypeIsSupported(testInfo),
                 "User type is not supported " + mProfileUserType,

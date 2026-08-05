@@ -4311,6 +4311,7 @@ public class NativeDeviceTest {
                                             "\n",
                                             "[prop1]: [value1]",
                                             "[ro.product.cpu.abi]: [x86_64]",
+                                            "[ro.build.user]: [testuser]",
                                             "[ro.system.product.cpu.abilist]:"
                                                     + " [x86_64,x86,arm64-v8a,armeabi-v7a,armeabi]",
                                             "[open error",
@@ -4320,7 +4321,7 @@ public class NativeDeviceTest {
                                             "[ro.build.version.sdk]: [99]",
                                             "[ro.build.version.codename]: [CremeBrule]",
                                             "[ro.build.id]: [AOSP.MASTER.hash]"));
-                        } else if (cmd.equals("getprop ro.product.cpu.abi")) {
+                        } else if (cmd.equals("getprop ro.build.user")) {
                             result.setStdout("");
                         }
                         return result;
@@ -4331,8 +4332,9 @@ public class NativeDeviceTest {
         // from the cache if the key is there.
         device.batchPrefetchStartupBuildProps();
         assertEquals("AOSP.MASTER.hash", device.getProperty("ro.build.id"));
+        assertEquals("x86_64", device.getProperty("ro.product.cpu.abi"));
         // And getProperty will issue more calls that we stub out with "" if we haven't cached.
-        assertNull(device.getProperty("ro.product.cpu.abi"));
+        assertNull(device.getProperty("ro.build.user"));
     }
 
     @Test

@@ -387,6 +387,11 @@ public class FileDownloadCache {
                     InvocationMetricLogger.addInvocationMetrics(
                             InvocationMetricKey.AB_CACHE_MISS_ARTIFACT_NAMES, remotePath);
                 } else {
+                    try (CloseableTraceScope ignored =
+                            new CloseableTraceScope(
+                                    "cache_hit",
+                                    java.util.Collections.singletonMap(
+                                            "remote_path", remotePath))) {}
                     InvocationMetricLogger.addInvocationMetrics(
                             InvocationMetricKey.CACHE_HIT_COUNT, 1);
                     InvocationMetricLogger.addInvocationMetrics(

@@ -447,17 +447,16 @@ public class GoogleTradefedSandbox extends TradefedSandbox {
                         }
                     }
                     if (!isTestDiscoverySucceed) {
-                        // Fallback to stage all jars and sometimes config
-                        if (noDiscovery) {
-                            List<String> filters = new ArrayList<>(mExtraFilters);
-                            filters.add("[.]jar$");
-                            filters.add("[.]config$");
-                            stageJars(primaryBuild, filters, options, originalLauncher);
-                        } else {
-                            List<String> filters = new ArrayList<>(mExtraFilters);
-                            filters.add("[.]jar$");
-                            stageJars(primaryBuild, filters, options, originalLauncher);
-                        }
+                        // Fallback to stage all jars and config files.
+                        // Note: Do NOT assume .config files were already staged
+                        // during test discovery if we reach here (e.g. when
+                        // discovery returns PARTIAL_FALLBACK_KEY or fails,
+                        // module staging is bypassed/aborted). Both .jar and
+                        // .config files must be staged during fallback.
+                        List<String> filters = new ArrayList<>(mExtraFilters);
+                        filters.add("[.]jar$");
+                        filters.add("[.]config$");
+                        stageJars(primaryBuild, filters, options, originalLauncher);
                     } else {
                         InvocationMetricLogger.addInvocationMetrics(
                                 InvocationMetricKey
@@ -516,7 +515,8 @@ public class GoogleTradefedSandbox extends TradefedSandbox {
      * @param buildInfo a {@link IBuildInfo} of the build used for the invocation.
      * @throws BuildRetrievalError if failed to download remote files.
      */
-    private void stageJars(
+    @VisibleForTesting
+    void stageJars(
             IBuildInfo buildInfo,
             List<String> includeFilters,
             SandboxOptions options,

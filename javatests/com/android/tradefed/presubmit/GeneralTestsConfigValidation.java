@@ -106,6 +106,7 @@ public class GeneralTestsConfigValidation implements IBuildReceiver {
                             "com.android.tradefed.testtype.ArtTest",
                             "com.android.tradefed.testtype.mobly.MoblyBinaryHostTest",
                             "com.android.tradefed.testtype.pandora.PtsBotTest",
+                            "com.android.tradefed.testtype.pandora.PtsBotMoblyTest",
                             // VTS runners
                             "com.android.tradefed.testtype.binary.KernelTargetTest",
                             // Others

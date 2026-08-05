@@ -16,7 +16,6 @@
 
 package com.android.tradefed.targetprep;
 
-import com.google.common.annotations.VisibleForTesting;
 import com.android.tradefed.build.IDeviceBuildInfo;
 import com.android.tradefed.command.remote.DeviceDescriptor;
 import com.android.tradefed.config.GlobalConfiguration;
@@ -48,6 +47,7 @@ import com.android.tradefed.util.image.DeviceImageTracker;
 import com.android.tradefed.util.image.DeviceImageTracker.FileCacheTracker;
 import com.android.tradefed.util.image.IncrementalImageUtil;
 
+import com.google.common.annotations.VisibleForTesting;
 import com.google.common.collect.ImmutableSet;
 
 import org.apache.commons.compress.archivers.zip.ZipFile;
@@ -1184,8 +1184,11 @@ public class FastbootDeviceFlasher implements IDeviceFlasher {
     protected String executeFastbootCmd(ITestDevice device, String... cmdArgs)
             throws DeviceNotAvailableException, TargetSetupError {
         CLog.v("Executing short fastboot command %s", java.util.Arrays.toString(cmdArgs));
-        CommandResult result = device.executeFastbootCommand(cmdArgs);
-        return handleFastbootResult(device, result, cmdArgs);
+        try (CloseableTraceScope ignored =
+                new CloseableTraceScope("fastboot " + String.join(" ", cmdArgs))) {
+            CommandResult result = device.executeFastbootCommand(cmdArgs);
+            return handleFastbootResult(device, result, cmdArgs);
+        }
     }
 
     /**
@@ -1226,8 +1229,11 @@ public class FastbootDeviceFlasher implements IDeviceFlasher {
     protected String executeLongFastbootCmd(
             ITestDevice device, Map<String, String> envVarMap, String... cmdArgs)
             throws DeviceNotAvailableException, TargetSetupError {
-        CommandResult result = device.executeLongFastbootCommand(envVarMap, cmdArgs);
-        return handleFastbootResult(device, result, cmdArgs);
+        try (CloseableTraceScope ignored =
+                new CloseableTraceScope("fastboot " + String.join(" ", cmdArgs))) {
+            CommandResult result = device.executeLongFastbootCommand(envVarMap, cmdArgs);
+            return handleFastbootResult(device, result, cmdArgs);
+        }
     }
 
     /**
