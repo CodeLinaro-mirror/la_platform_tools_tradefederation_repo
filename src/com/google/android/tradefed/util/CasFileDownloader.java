@@ -494,18 +494,6 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
         mFallbackDownloader.downloadFile(remoteFilePath, destFile, startOffset, size);
     }
 
-    private boolean canUseCasDownloader(String remoteFilePath, Boolean hasFilters) {
-        // File filtering is supported only if downloaded uncompressed without chunking.
-        // Device images are available as zip files or uncompressed chunked on CAS.
-        if (hasFilters) {
-            Map<String, String> attributes = LCUtil.parseAttributeLine(remoteFilePath);
-            String baseName = extractFromLCPath(attributes, remoteFilePath);
-            boolean isDeviceImage = baseName.contains("-img-");
-            return !isDeviceImage;
-        }
-        return true;
-    }
-
     @Override
     public void downloadZippedFiles(
             File destDir,
@@ -519,9 +507,8 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
         if (includeFilters == null) {
             includeFilters = new ArrayList<>();
         }
-        boolean hasFilters = includeFilters.size() + excludeFilters.size() > 0;
         boolean isCasTimeout = false;
-        if (mUseCasDownloader.get() && canUseCasDownloader(remoteFilePath, hasFilters)) {
+        if (mUseCasDownloader.get()) {
             try (CloseableTraceScope trace =
                     new CloseableTraceScope(
                             "cas_download",
