@@ -175,6 +175,91 @@ public class TfTestLauncherTest {
                 .testRunEnded(Mockito.anyLong(), Mockito.<HashMap<String, Metric>>any());
     }
 
+    @Test
+    public void testRun_withExtraSubprocessJavaArgs() throws DeviceNotAvailableException {
+        CommandOptions options = new CommandOptions();
+        try {
+            new OptionSetter(options)
+                    .setOptionValue("subprocess-java-arg", "-Djdk.xml.entityExpansionLimit=10000");
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+        when(mMockConfig.getCommandOptions()).thenReturn(options);
+
+        CommandResult cr = new CommandResult(CommandStatus.SUCCESS);
+        when(mMockRunUtil.runTimedCmd(
+                        Mockito.anyLong(),
+                        (FileOutputStream) Mockito.any(),
+                        (FileOutputStream) Mockito.any(),
+                        Mockito.contains("java"),
+                        (String) Mockito.any(),
+                        Mockito.eq("-Djdk.xml.entityExpansionLimit=10000"),
+                        Mockito.eq("--add-opens=java.base/java.nio=ALL-UNNAMED"),
+                        Mockito.eq("--add-opens=java.base/sun.reflect.annotation=ALL-UNNAMED"),
+                        Mockito.eq("--add-opens=java.base/java.io=ALL-UNNAMED"),
+                        Mockito.eq("-cp"),
+                        (String) Mockito.any(),
+                        Mockito.eq("com.android.tradefed.command.CommandRunner"),
+                        Mockito.eq(CONFIG_NAME),
+                        Mockito.eq("-n"),
+                        Mockito.eq("--test-tag"),
+                        Mockito.eq(TEST_TAG),
+                        Mockito.eq("--build-id"),
+                        Mockito.eq(BUILD_ID),
+                        Mockito.eq("--branch"),
+                        Mockito.eq(BUILD_BRANCH),
+                        Mockito.eq("--build-flavor"),
+                        Mockito.eq(BUILD_FLAVOR),
+                        Mockito.eq("--" + CommandOptions.INVOCATION_DATA),
+                        Mockito.eq(SubprocessTfLauncher.SUBPROCESS_TAG_NAME),
+                        Mockito.eq("true"),
+                        Mockito.eq("--subprocess-report-file"),
+                        (String) Mockito.any()))
+                .thenReturn(cr);
+
+        when(mMockBuildInfo.getTestTag()).thenReturn(TEST_TAG);
+        when(mMockBuildInfo.getBuildBranch()).thenReturn(BUILD_BRANCH);
+        when(mMockBuildInfo.getBuildFlavor()).thenReturn(BUILD_FLAVOR);
+
+        when(mMockBuildInfo.getRootDir()).thenReturn(new File(""));
+        when(mMockBuildInfo.getBuildId()).thenReturn(BUILD_ID);
+
+        mTfTestLauncher.run(mTestInfo, mMockListener);
+        verify(mMockListener, times(3))
+                .testLog(
+                        (String) Mockito.any(),
+                        (LogDataType) Mockito.any(),
+                        (FileInputStreamSource) Mockito.any());
+        verify(mMockBuildInfo, times(3)).getBuildBranch();
+        verify(mMockBuildInfo, times(2)).getBuildFlavor();
+        verify(mMockBuildInfo, times(3)).getBuildId();
+        verify(mMockRunUtil).unsetEnvVariable(GlobalConfiguration.GLOBAL_CONFIG_VARIABLE);
+        verify(mMockRunUtil)
+                .unsetEnvVariable(GlobalConfiguration.GLOBAL_CONFIG_SERVER_CONFIG_VARIABLE);
+        verify(mMockRunUtil).unsetEnvVariable(SubprocessTfLauncher.ANDROID_SERIAL_VAR);
+        for (String variable : AutomatedReporters.REPORTER_MAPPING) {
+            verify(mMockRunUtil).unsetEnvVariable(variable);
+        }
+        verify(mMockRunUtil).unsetEnvVariable(EnvVariable.ANDROID_HOST_OUT_TESTCASES.name());
+        verify(mMockRunUtil).unsetEnvVariable(EnvVariable.ANDROID_TARGET_OUT_TESTCASES.name());
+        verify(mMockRunUtil).setEnvVariablePriority(EnvPriority.SET);
+        verify(mMockRunUtil)
+                .setEnvVariable(GlobalConfiguration.GLOBAL_CONFIG_VARIABLE, SUB_GLOBAL_CONFIG);
+        verify(mMockBuildInfo).addBuildAttribute(SubprocessTfLauncher.PARENT_PROC_TAG_NAME, "true");
+        verify(mMockListener).testRunStarted("temporaryFiles", 1);
+        verify(mMockListener).testRunStarted("StdErr", 1);
+        verify(mMockListener, times(3)).testStarted((TestDescription) Mockito.any());
+        verify(mMockListener, times(2))
+                .testEnded(
+                        (TestDescription) Mockito.any(), Mockito.eq(new HashMap<String, Metric>()));
+        verify(mMockListener, times(2)).testRunEnded(0, new HashMap<String, Metric>());
+        verify(mMockListener).testRunStarted("elapsed-time", 1);
+        verify(mMockListener, times(3))
+                .testEnded(Mockito.any(), Mockito.<HashMap<String, Metric>>any());
+        verify(mMockListener, times(3))
+                .testRunEnded(Mockito.anyLong(), Mockito.<HashMap<String, Metric>>any());
+    }
+
     /** Test {@link TfTestLauncher#testTmpDirClean(File, ITestInvocationListener)} */
     @Test
     public void testTestTmpDirClean_success() {

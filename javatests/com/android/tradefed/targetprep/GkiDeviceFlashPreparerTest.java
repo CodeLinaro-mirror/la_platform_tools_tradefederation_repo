@@ -539,6 +539,68 @@ public class GkiDeviceFlashPreparerTest {
         mPreparer.addHashFooter(mMockDevice, mBuildInfo, mTmpDir);
     }
 
+    /* Test add hash footer to GKI boot.img with signing algorithm and key */
+    @Test
+    public void testAddHashFooter_withSigningKey() throws Exception {
+        File bootImg = FileUtil.createTempFile("boot", ".img", mTmpDir);
+        bootImg.renameTo(new File(mTmpDir, "boot.img"));
+        FileUtil.writeToFile("ddd", bootImg);
+        mBuildInfo.setFile("gki_boot.img", bootImg, "0");
+
+        File miscInfo = FileUtil.createTempFile("misc_info", ".txt", mTmpDir);
+        String hashFooterArgs =
+                "--prop com.android.build.boot.os_version:13 --prop"
+                        + " com.android.build.boot.security_patch:2022-08-05";
+        FileUtil.writeToFile(
+                "avb_boot_add_hash_footer_args="
+                        + hashFooterArgs
+                        + "\nboot_size=53477376"
+                        + "\navb_boot_algorithm=SHA256_RSA2048"
+                        + "\navb_boot_key_path=boot_key.pem\n",
+                miscInfo);
+        mBuildInfo.setFile("misc_info.txt", miscInfo, "0");
+
+        File otaDir = FileUtil.createTempDir("otatool_folder", mTmpDir);
+        File otaBinDir = FileUtil.createNamedTempDir(otaDir, "bin");
+        File avbtoolFile = new File(otaBinDir, "avbtool");
+        FileUtil.writeToFile("ddd", avbtoolFile);
+        File bootKeyFile = new File(otaDir, "boot_key.pem");
+        FileUtil.writeToFile("key_data", bootKeyFile);
+        File otatoolsZip = FileUtil.createTempFile("otatools", ".zip", mTmpDir);
+        ZipUtil.createZip(List.of(otaDir.listFiles()), otatoolsZip);
+        mBuildInfo.setFile("otatools.zip", otatoolsZip, "0");
+
+        when(mMockRunUtil.runTimedCmd(
+                        anyLong(),
+                        matches(".*avbtool"),
+                        eq("erase_footer"),
+                        eq("--image"),
+                        eq(bootImg.getAbsolutePath())))
+                .thenReturn(mSuccessResult);
+        when(mMockRunUtil.runTimedCmd(
+                        anyLong(),
+                        matches(".*avbtool"),
+                        eq("add_hash_footer"),
+                        eq("--image"),
+                        eq(bootImg.getAbsolutePath()),
+                        eq("--partition_size"),
+                        eq("53477376"),
+                        eq("--partition_name"),
+                        eq("boot"),
+                        eq("--prop"),
+                        eq("com.android.build.boot.os_version:13"),
+                        eq("--prop"),
+                        eq("com.android.build.boot.security_patch:2022-08-05"),
+                        eq("--algorithm"),
+                        eq("SHA256_RSA2048"),
+                        eq("--key"),
+                        anyString()))
+                .thenReturn(mSuccessResult);
+
+        mPreparer.validateGkiBootImg(mMockDevice, mBuildInfo, mTmpDir);
+        mPreparer.addHashFooter(mMockDevice, mBuildInfo, mTmpDir);
+    }
+
     /* Verifies that setUp will throw TargetSetupError if there is no gki boot.img */
     @Test
     public void testSetUp_NoGkiBootImg() throws Exception {

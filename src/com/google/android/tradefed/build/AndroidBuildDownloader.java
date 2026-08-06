@@ -204,14 +204,16 @@ public class AndroidBuildDownloader implements IFileDownloader, AutoCloseable {
                     if (fileSize == 0L) {
                         throw new BuildRetrievalError(
                                 String.format(
-                                        "Requested %s size is 0 and cannot be downloaded. Please verify"
-                                                + " the artifact.",
+                                        "Requested %s size is 0 and cannot be"
+                                                + " downloaded. Please verify the"
+                                                + " artifact.",
                                         remoteFilePath),
                                 InfraErrorIdentifier.ARTIFACT_DOWNLOAD_ERROR);
                     }
                     boolean useZip64 = getHostOptions().getUseZip64InPartialDownload();
                     remoteZip =
-                            new RemoteZip(remoteFilePath, fileSize, useZip64, mUsePartialDownloadCache);
+                            new RemoteZip(
+                                    remoteFilePath, fileSize, useZip64, mUsePartialDownloadCache);
                     REMOTE_ZIP_CACHE.putIfAbsent(remoteFilePath, remoteZip);
 
                     // TODO(dshi): Find a better way to periodically clean up the cache.
@@ -222,7 +224,8 @@ public class AndroidBuildDownloader implements IFileDownloader, AutoCloseable {
             List<CentralDirectoryInfo> allEntries = remoteZip.getZipEntries(this);
 
             // Filter entries with the given include and exclude filters.
-            List<CentralDirectoryInfo> matchedEntries = Collections.synchronizedList(new ArrayList<>());
+            List<CentralDirectoryInfo> matchedEntries =
+                    Collections.synchronizedList(new ArrayList<>());
             List<Pattern> includePatterns = new ArrayList<>();
             List<Pattern> excludePatterns = new ArrayList<>();
             if (includeFilters != null) {
@@ -278,7 +281,8 @@ public class AndroidBuildDownloader implements IFileDownloader, AutoCloseable {
                 for (CentralDirectoryInfo entry : folders) {
                     File targetFile =
                             new File(Paths.get(destDir.toString(), entry.getFileName()).toString());
-                    // Use ZipUtil to create the folder to guarantee the folder's permission setting.
+                    // Use ZipUtil to create the folder to guarantee the folder's permission
+                    // setting.
                     ZipUtil.unzipPartialZipFolder(targetFile, entry);
                 }
             }

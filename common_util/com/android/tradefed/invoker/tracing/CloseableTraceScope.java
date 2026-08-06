@@ -23,6 +23,7 @@ import com.google.common.base.Optional;
 
 import perfetto.protos.PerfettoTrace.TrackEvent;
 
+import java.util.HashMap;
 import java.util.Map;
 
 import javax.annotation.Nullable;
@@ -34,6 +35,7 @@ public class CloseableTraceScope implements AutoCloseable {
     private final String category;
     private final String name;
     private final long startTime;
+    private final Map<String, String> mEndArgs = new HashMap<>();
 
     @Nullable private final ActiveTrace trace;
 
@@ -88,13 +90,26 @@ public class CloseableTraceScope implements AutoCloseable {
                 category, name, threadId, threadName, TrackEvent.Type.TYPE_SLICE_BEGIN, args);
     }
 
-    private Map<String, String> mEndArgs = null;
-
+    /**
+     * Add an argument to be reported when the trace scope closes.
+     *
+     * @param key The argument key
+     * @param value The argument value
+     */
     public void addArg(String key, String value) {
-        if (mEndArgs == null) {
-            mEndArgs = new java.util.HashMap<>();
-        }
         mEndArgs.put(key, value);
+    }
+
+    /**
+     * Add multiple arguments to be reported when the trace scope closes.
+     *
+     * @param args The map of argument key-value pairs
+     */
+    public void addArg(Map<String, String> args) {
+        if (args == null || args.isEmpty()) {
+            return;
+        }
+        mEndArgs.putAll(args);
     }
 
     @Override
@@ -105,7 +120,12 @@ public class CloseableTraceScope implements AutoCloseable {
         int threadId = (int) Thread.currentThread().getId();
         String threadName = Thread.currentThread().getName();
         this.trace.reportTraceEvent(
-                category, name, threadId, threadName, TrackEvent.Type.TYPE_SLICE_END, mEndArgs);
+                category,
+                name,
+                threadId,
+                threadName,
+                TrackEvent.Type.TYPE_SLICE_END,
+                mEndArgs.isEmpty() ? null : mEndArgs);
         Optional<InvocationMetricKey> optionalKey =
                 Enums.getIfPresent(InvocationMetricKey.class, name);
         if (optionalKey.isPresent()

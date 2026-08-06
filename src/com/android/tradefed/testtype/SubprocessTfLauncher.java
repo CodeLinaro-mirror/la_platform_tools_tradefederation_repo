@@ -330,7 +330,11 @@ public abstract class SubprocessTfLauncher
      *
      * @param args the current list of arguments to which we need to add the extra ones.
      */
-    protected void addJavaArguments(List<String> args) {}
+    protected void addJavaArguments(List<String> args) {
+        if (mConfig != null && mConfig.getCommandOptions() != null) {
+            args.addAll(mConfig.getCommandOptions().getExtraSubprocessJavaArgs());
+        }
+    }
 
     /**
      * Actions to take after the TF test is finished.

@@ -3430,12 +3430,8 @@ public class TestDevice extends NativeDevice {
                     "Unable to force allocate the microdroid device",
                     InfraErrorIdentifier.RUNNER_ALLOCATION_ERROR);
         }
-        TestDeviceOptions options = microdroid.getOptions();
-        // microdroid can be slow to become unavailable after root (b/259208275).
-        options.setAdbRootUnavailableTimeout(options.getAdbRootUnavailableTimeout() * 2);
-        // ditto for becoming available after root.
-        options.setOnlineTimeout(options.getOnlineTimeout() * 2);
-
+        // microdroid can be slow to become unavailable after root. (b/259208275)
+        microdroid.getOptions().setAdbRootUnavailableTimeout(4 * 1000);
         builder.mTestDeviceOptions.put("enable-device-connection", "true");
         builder.mTestDeviceOptions.put(
                 TestDeviceOptions.INSTANCE_TYPE_OPTION, getOptions().getInstanceType().toString());

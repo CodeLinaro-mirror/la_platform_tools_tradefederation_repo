@@ -1048,6 +1048,17 @@ public class GkiDeviceFlashPreparer extends BaseTargetPreparer implements ILabPr
         File avbtool = getRequestedFile(device, AVBTOOL, buildInfo.getFile(OTATOOLS_ZIP), tmpDir);
         avbtool.setExecutable(true, false);
 
+        String algorithm = getValueFromFile(buildInfo.getFile(MISC_INFO_TXT), "avb_boot_algorithm");
+        String key_path = getValueFromFile(buildInfo.getFile(MISC_INFO_TXT), "avb_boot_key_path");
+        String signing_args = "";
+        if (!Strings.isNullOrEmpty(algorithm) && !Strings.isNullOrEmpty(key_path)) {
+            File boot_img_key =
+                    getRequestedFile(device, key_path, buildInfo.getFile(OTATOOLS_ZIP), tmpDir);
+            signing_args =
+                    String.format(
+                            " --algorithm %s --key %s", algorithm, boot_img_key.getAbsolutePath());
+        }
+
         String eraseCmd =
                 String.format(
                         "%s erase_footer --image %s",
@@ -1063,11 +1074,12 @@ public class GkiDeviceFlashPreparer extends BaseTargetPreparer implements ILabPr
                 String.format(
                         "%s add_hash_footer --image %s --partition_size %s "
                                 + "--partition_name boot "
-                                + "%s",
+                                + "%s%s",
                         avbtool.getAbsolutePath(),
                         mBootImg.getAbsolutePath(),
                         partition_size,
-                        hash_footer_args);
+                        hash_footer_args,
+                        signing_args);
         executeHostCommand(device, cmd);
     }
 
