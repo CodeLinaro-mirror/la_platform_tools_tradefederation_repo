@@ -50,11 +50,11 @@ import java.util.List;
 /**
  * Client for interacting with Test Storage V4 API.
  *
- * <p>This class implements {@link AutoCloseable}. It is important to call {@link #close()} when
- * this client is no longer needed to ensure that underlying resources (like gRPC channels) are
- * properly released.
+ * <p>This class implements {@link ITestStorageClient} (which extends {@link AutoCloseable}). It is
+ * important to call {@link #close()} when this client is no longer needed to ensure that
+ * underlying resources (like gRPC channels) are properly released.
  */
-public class ClientV4 implements ITestStorageClient, AutoCloseable {
+public class ClientV4 implements ITestStorageClient {
     private final InvocationServiceClient mInvocationServiceClient;
     private final WorkUnitServiceClient mWorkUnitServiceClient;
     private final TestResultServiceClient mTestResultServiceClient;

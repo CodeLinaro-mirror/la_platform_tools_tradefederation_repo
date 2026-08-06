@@ -527,22 +527,42 @@ public class AndroidBuildApiLogSaver implements ILogSaver {
                 }
             }
 
-            synchronized (this) {
-                if (--mShardingLock == 0) {
-                    List<String> remainingPaths = listStagedFiles(getLogStagingDir());
-                    if (mRemoveStagedFiles
-                            && remainingPaths != null
-                            && remainingPaths.size() == 0) {
-                        FileUtil.recursiveDelete(getLogStagingDir());
+            boolean isLastShard = false;
+            try {
+                synchronized (this) {
+                    if (--mShardingLock == 0) {
+                        isLastShard = true;
+                        List<String> remainingPaths = listStagedFiles(getLogStagingDir());
+                        if (mRemoveStagedFiles
+                                && remainingPaths != null
+                                && remainingPaths.size() == 0) {
+                            FileUtil.recursiveDelete(getLogStagingDir());
+                        }
+                    }
+                    if (mShardingLock < 0) {
+                        CLog.w(
+                                "Sharding lock exited more times than entered, possible "
+                                        + "unbalanced invocationStarted/Ended calls");
                     }
                 }
-                if (mShardingLock < 0) {
-                    CLog.w(
-                            "Sharding lock exited more times than entered, possible "
-                                    + "unbalanced invocationStarted/Ended calls");
+                if (isLastShard) {
+                    reportAntsUploadStatus();
+                }
+            } finally {
+                if (isLastShard) {
+                    synchronized (this) {
+                        if (mClientV4 != null) {
+                            try {
+                                mClientV4.close();
+                            } catch (Exception e) {
+                                CLog.e(e);
+                            } finally {
+                                mClientV4 = null;
+                            }
+                        }
+                    }
                 }
             }
-            reportAntsUploadStatus();
             CLog.d("Done uploading with AndroidBuildApiLogSaver");
         }
     }

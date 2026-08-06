@@ -34,7 +34,10 @@ import java.util.List;
  * update work units or test results, they must belong to an invocation that was either created by
  * this client or the invocation must be added using addInvocation method.
  */
-public interface ITestStorageClient {
+public interface ITestStorageClient extends AutoCloseable {
+
+    @Override
+    public default void close() {}
 
     /**
      * Creates an invocation in Test Storage using the data in the provided invocation.

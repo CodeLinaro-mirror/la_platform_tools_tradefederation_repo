@@ -662,6 +662,13 @@ public class ResultReporter
                         // an exception.
                         CLog.e(ex);
                     }
+                    try {
+                        mClient.close();
+                    } catch (Exception ex) {
+                        CLog.e(ex);
+                    } finally {
+                        mClient = null;
+                    }
                 }
                 throw new RuntimeException(e);
             }
@@ -906,6 +913,16 @@ public class ResultReporter
                 }
             } catch (IOException e) {
                 throw new RuntimeException(e);
+            } finally {
+                if (mClient != null) {
+                    try {
+                        mClient.close();
+                    } catch (Exception e) {
+                        CLog.e(e);
+                    } finally {
+                        mClient = null;
+                    }
+                }
             }
             CLog.d("Done with AnTs ResultReporter");
         }
