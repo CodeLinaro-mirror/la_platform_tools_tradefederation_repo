@@ -206,8 +206,7 @@ public class AdbSshConnectionTest {
                         Mockito.eq("-i"),
                         Mockito.any(),
                         Mockito.eq(avdConnectHost),
-                        Mockito.eq(powerwashCommand),
-                        Mockito.eq("--boot_timeout=1800")))
+                        Mockito.eq(powerwashCommand)))
                 .thenReturn(powerwashCmdResult);
         when(mMockMonitor.waitForDeviceAvailable(Mockito.anyLong())).thenReturn(mMockIDevice);
         when(mMockIDevice.getState()).thenReturn(DeviceState.ONLINE);
@@ -260,8 +259,65 @@ public class AdbSshConnectionTest {
                         Mockito.eq("-i"),
                         Mockito.any(),
                         Mockito.eq(avdConnectHost),
+                        Mockito.eq(powerwashCommand)))
+                .thenReturn(powerwashCmdResult);
+        when(mMockMonitor.waitForDeviceAvailable(Mockito.anyLong())).thenReturn(mMockIDevice);
+        when(mMockIDevice.getState()).thenReturn(DeviceState.ONLINE);
+
+        // Launch GCE before powerwash.
+        mConnection.initializeConnection();
+        mConnection.powerwashGce(instanceUser, null);
+    }
+
+    @Test
+    public void testPowerwashOxygenationDevice() throws Exception {
+        String instanceUser = "user1";
+        TestDeviceOptions options = Mockito.spy(new TestDeviceOptions());
+        OptionSetter setter = new OptionSetter(options);
+        setter.setOptionValue("instance-user", instanceUser);
+        doReturn(true).when(options).useOxygenationDevice();
+        doReturn(false).when(options).useHO();
+        when(mMockDevice.getOptions()).thenReturn(options);
+
+        String powerwashCommand = String.format("/home/%s/bin/powerwash_cvd", instanceUser);
+        String avdConnectHost = String.format("%s@localhost", instanceUser);
+        GceAvdInfo gceAvd =
+                new GceAvdInfo(
+                        instanceUser,
+                        HostAndPort.fromHost("127.0.0.1"),
+                        null,
+                        null,
+                        GceStatus.SUCCESS);
+        doReturn(gceAvd)
+                .when(mGceHandler)
+                .startGce(
+                        Mockito.isNull(),
+                        Mockito.isNull(),
+                        Mockito.eq(0),
+                        Mockito.anyInt(),
+                        Mockito.any(),
+                        Mockito.eq(mMockLogger));
+        OutputStream stdout = null;
+        OutputStream stderr = null;
+        CommandResult powerwashCmdResult = new CommandResult(CommandStatus.SUCCESS);
+        when(mMockRunUtil.runTimedCmd(
+                        Mockito.anyLong(),
+                        Mockito.eq(stdout),
+                        Mockito.eq(stderr),
+                        Mockito.eq("ssh"),
+                        Mockito.eq("-o"),
+                        Mockito.eq("LogLevel=ERROR"),
+                        Mockito.eq("-o"),
+                        Mockito.eq("UserKnownHostsFile=/dev/null"),
+                        Mockito.eq("-o"),
+                        Mockito.eq("StrictHostKeyChecking=no"),
+                        Mockito.eq("-o"),
+                        Mockito.eq("ServerAliveInterval=10"),
+                        Mockito.eq("-i"),
+                        Mockito.any(),
+                        Mockito.eq(avdConnectHost),
                         Mockito.eq(powerwashCommand),
-                        Mockito.eq("--boot_timeout=300")))
+                        Mockito.eq("--boot_timeout=1800")))
                 .thenReturn(powerwashCmdResult);
         when(mMockMonitor.waitForDeviceAvailable(Mockito.anyLong())).thenReturn(mMockIDevice);
         when(mMockIDevice.getState()).thenReturn(DeviceState.ONLINE);
@@ -394,8 +450,7 @@ public class AdbSshConnectionTest {
                         Mockito.any(),
                         Mockito.eq(avdConnectHost),
                         Mockito.eq("HOME=/tmp/cf_dir"),
-                        Mockito.eq("/tmp/cf_dir/bin/powerwash_cvd"),
-                        Mockito.eq("--boot_timeout=1800")))
+                        Mockito.eq("/tmp/cf_dir/bin/powerwash_cvd")))
                 .thenReturn(powerwashCmdResult);
         when(mMockMonitor.waitForDeviceAvailable(Mockito.anyLong())).thenReturn(mMockIDevice);
         when(mMockIDevice.getState()).thenReturn(DeviceState.ONLINE);
@@ -467,8 +522,7 @@ public class AdbSshConnectionTest {
                         Mockito.eq(cvdHomeDir),
                         Mockito.eq(powerwashCvdBinaryPath),
                         Mockito.eq("-instance_num"),
-                        Mockito.eq("3"),
-                        Mockito.eq("--boot_timeout=1800")))
+                        Mockito.eq("3")))
                 .thenReturn(powerwashCmdResult);
         when(mMockMonitor.waitForDeviceAvailable(Mockito.anyLong())).thenReturn(mMockIDevice);
         when(mMockIDevice.getState()).thenReturn(DeviceState.ONLINE);
