@@ -43,8 +43,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class StreamProtoReceiver implements Closeable {
 
     private static final int DEFAULT_AVAILABLE_PORT = 0;
-    private static final long PER_MODULE_EXTRA_WAIT_TIME_MS = 30000L;
-    private static final long PER_TESTRUN_EXTRA_WAIT_TIME_MS = 30000L;
+    private static final long PER_MODULE_EXTRA_WAIT_TIME_MS = 5000L;
+    private static final long PER_TESTRUN_EXTRA_WAIT_TIME_MS = 2000L;
 
     private EventReceiverThread mEventReceiver;
     private ITestInvocationListener mListener;
