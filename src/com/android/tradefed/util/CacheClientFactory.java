@@ -32,10 +32,12 @@ import java.io.IOException;
 import java.security.GeneralSecurityException;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
-/** A factory that creates a singleton instance of {@link ICacheClient}. */
+/** A factory that creates and manages {@link ICacheClient} instances per invocation. */
 public final class CacheClientFactory {
-    private static ICacheClient sCacheClient = null;
+    private static final Map<ThreadGroup, ICacheClient> sClients = new ConcurrentHashMap<>();
 
     /** A list of default Google Cloud authentication scopes. */
     private static final Collection<String> GOOGLE_AUTH_SCOPES =
@@ -50,54 +52,83 @@ public final class CacheClientFactory {
     private static final String REMOTE_API_URI = "remotebuildexecution.googleapis.com";
 
     /**
-     * Creates a singleton instance of {@link ICacheClient}.
-     *
-     * <p>Only one singleton instance will be created and shared everywhere in this invocation. This
-     * method is thread-safe.
+     * Creates or retrieves an {@link ICacheClient} for the current invocation.
      *
      * @param workFolder The work folder where the client creates temporary files.
      * @param instanceName The instance name of the remote execution API.
      * @return An instance of {@link ICacheClient}.
      */
     public static ICacheClient createCacheClient(File workFolder, String instanceName) {
-        if (sCacheClient == null) {
-            synchronized (RemoteCacheClient.class) {
-                if (sCacheClient == null) {
-                    CallCredentials callCredentials;
-                    try {
-                        callCredentials =
-                                MoreCallCredentials.from(
-                                        GoogleApiClientUtil.createCredential(
-                                                GOOGLE_AUTH_SCOPES,
-                                                true,
-                                                null,
-                                                REMOTE_CACHE_JSON_KEY));
-                    } catch (IOException | GeneralSecurityException e) {
-                        CLog.e("Exception occurred when creating call credentials!");
-                        CLog.e(e);
-                        return null;
-                    }
-                    ManagedChannel channel =
-                            ManagedChannelBuilder.forTarget(REMOTE_API_URI).build();
-                    sCacheClient =
-                            new RemoteCacheClient(
-                                    workFolder,
-                                    instanceName,
-                                    channel,
-                                    callCredentials,
-                                    new ByteStreamDownloader(
-                                            instanceName,
-                                            channel,
-                                            callCredentials,
-                                            RemoteCacheClient.REMOTE_TIMEOUT),
-                                    new ByteStreamUploader(
-                                            instanceName,
-                                            channel,
-                                            callCredentials,
-                                            RemoteCacheClient.REMOTE_TIMEOUT));
-                }
+        ThreadGroup group = Thread.currentThread().getThreadGroup();
+        ThreadGroup invocationGroup = findInvocationThreadGroup(group);
+        if (invocationGroup == null) {
+            CLog.w("Could not find invocation ThreadGroup, using current group: %s",
+                    group != null ? group.getName() : "null");
+            invocationGroup = group;
+        }
+        if (invocationGroup == null) {
+            CLog.w("ThreadGroup is null, returning unmanaged client. This client will leak!");
+            return createNewClient(workFolder, instanceName);
+        }
+        return sClients.computeIfAbsent(
+                invocationGroup, g -> createNewClient(workFolder, instanceName));
+    }
+
+    private static ThreadGroup findInvocationThreadGroup(ThreadGroup group) {
+        while (group != null) {
+            if (group.getName().startsWith("Invocation-")) {
+                return group;
+            }
+            group = group.getParent();
+        }
+        return null;
+    }
+
+    private static ICacheClient createNewClient(File workFolder, String instanceName) {
+        CallCredentials callCredentials;
+        try {
+            callCredentials =
+                    MoreCallCredentials.from(
+                            GoogleApiClientUtil.createCredential(
+                                    GOOGLE_AUTH_SCOPES,
+                                    true,
+                                    null,
+                                    REMOTE_CACHE_JSON_KEY));
+        } catch (IOException | GeneralSecurityException e) {
+            CLog.e("Exception occurred when creating call credentials!");
+            CLog.e(e);
+            return null;
+        }
+        ManagedChannel channel =
+                ManagedChannelBuilder.forTarget(REMOTE_API_URI).build();
+        return new RemoteCacheClient(
+                workFolder,
+                instanceName,
+                channel,
+                callCredentials,
+                new ByteStreamDownloader(
+                        instanceName,
+                        channel,
+                        callCredentials,
+                        RemoteCacheClient.REMOTE_TIMEOUT),
+                new ByteStreamUploader(
+                        instanceName,
+                        channel,
+                        callCredentials,
+                        RemoteCacheClient.REMOTE_TIMEOUT));
+    }
+
+    /** Shutdown the cache client for the given thread group if it exists. */
+    public static void shutdown(ThreadGroup group) {
+        ThreadGroup invocationGroup = findInvocationThreadGroup(group);
+        if (invocationGroup == null) {
+            invocationGroup = group;
+        }
+        if (invocationGroup != null) {
+            ICacheClient client = sClients.remove(invocationGroup);
+            if (client != null) {
+                client.close();
             }
         }
-        return sCacheClient;
     }
 }

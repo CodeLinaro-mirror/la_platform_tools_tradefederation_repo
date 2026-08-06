@@ -23,6 +23,8 @@ import com.android.tradefed.invoker.tracing.CloseableTraceScope;
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.util.StreamUtil;
 
+import java.util.concurrent.TimeUnit;
+
 import com.proto.tradefed.feature.ErrorInfo;
 import com.proto.tradefed.feature.FeatureRequest;
 import com.proto.tradefed.feature.FeatureResponse;
@@ -142,6 +144,15 @@ public class TradefedFeatureClient implements AutoCloseable {
     public void close() {
         if (mChannel != null) {
             mChannel.shutdown();
+            try {
+                if (!mChannel.awaitTermination(5, TimeUnit.SECONDS)) {
+                    CLog.w("TradefedFeatureClient channel did not terminate gracefully.");
+                    mChannel.shutdownNow();
+                }
+            } catch (InterruptedException e) {
+                mChannel.shutdownNow();
+                Thread.currentThread().interrupt();
+            }
         }
     }
 }
