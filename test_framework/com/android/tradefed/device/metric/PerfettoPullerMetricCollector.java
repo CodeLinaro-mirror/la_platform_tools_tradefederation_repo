@@ -444,7 +444,12 @@ public class PerfettoPullerMetricCollector extends FilePullerDeviceMetricCollect
         }
 
         // Metric file output format.
-        commandArgsList.add("--metrics-output=" + mTraceProcessorOutputFormat);
+        if (metricVersion.contains(METRIC_VERSION_V1)) {
+            commandArgsList.add("--metrics-output=" + mTraceProcessorOutputFormat);
+        }
+        if (metricVersion.contains(METRIC_VERSION_V2)) {
+            commandArgsList.add("--summary-format=" + mTraceProcessorOutputFormat);
+        }
         commandArgsList.add(perfettoRawTraceFile.getAbsolutePath());
 
         try {
