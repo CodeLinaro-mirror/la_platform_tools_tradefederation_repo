@@ -15,7 +15,6 @@
  */
 package com.android.tradefed.sandbox;
 
-import com.google.common.annotations.VisibleForTesting;
 import com.android.tradefed.command.CommandOptions;
 import com.android.tradefed.config.ArgsOptionParser;
 import com.android.tradefed.config.Configuration;
@@ -66,6 +65,7 @@ import com.android.tradefed.util.SystemUtil;
 import com.android.tradefed.util.keystore.IKeyStoreClient;
 import com.android.tradefed.util.keystore.KeyStoreException;
 
+import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Joiner;
 
 import java.io.File;
@@ -742,6 +742,11 @@ public class TradefedSandbox implements ISandbox {
             commandArray =
                     TradefedDelegator.clearCommandlineFromOneArg(
                             commandArray, "report-cache-invocation-results-presubmit", true);
+            // The option is only applicable to the virtual device launch, which is done in parent
+            // process
+            commandArray =
+                    TradefedDelegator.clearCommandlineFromOneArg(
+                            commandArray, "disable-extra-launch-args-merge", true);
             return commandArray;
         } catch (ConfigurationException e) {
             throw new RuntimeException(e);
