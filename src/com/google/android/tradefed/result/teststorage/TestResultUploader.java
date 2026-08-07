@@ -43,6 +43,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Encapsulates a background thread that uploads test results.
@@ -51,8 +52,8 @@ import java.util.concurrent.Semaphore;
  * uploads multiple batches of results in parallel.
  */
 public final class TestResultUploader implements Runnable {
-    /* Max number of test results in a batch. */
-    private static final int MAX_BATCH_ITEMS = 1024;
+    /* Default max number of test results in a batch. */
+    private static final int DEFAULT_MAX_BATCH_ITEMS = 1024;
 
     /*
      * Max size in bytes in a single upload request, as measured by the serialised size of all
@@ -60,8 +61,8 @@ public final class TestResultUploader implements Runnable {
      */
     private static final int MAX_BATCH_BYTES = 8 * 1024 * 1024 - 4096;
 
-    /* Max number of concurrent outbound requests to AnTS. */
-    private static final int MAX_CONCURRENT_REQUESTS = 10;
+    /* Default max number of concurrent outbound requests to AnTS. */
+    private static final int DEFAULT_MAX_CONCURRENT_REQUESTS = 10;
 
     /* The AnTS test result service client. */
     private final TestResultServiceClient mTestResultServiceClient;
@@ -90,26 +91,45 @@ public final class TestResultUploader implements Runnable {
     /* Stores any uncaught exception from the background thread. */
     private volatile IOException mUncaughtException = null;
 
+    /* Number of test results that failed to be uploaded. */
+    private final AtomicInteger mDroppedTestResultCount = new AtomicInteger(0);
+
     private final ILogAssociationUploader mLogAssociationUploader;
+    private final int mMaxBatchSize;
+    private final int mInsertBatchSize;
 
     public TestResultUploader(
             TestResultServiceClient testResultServiceClient,
             ILogAssociationUploader logAssociationUploader) {
-        this(testResultServiceClient, logAssociationUploader, MAX_CONCURRENT_REQUESTS);
+        this(
+                testResultServiceClient,
+                logAssociationUploader,
+                DEFAULT_MAX_CONCURRENT_REQUESTS,
+                DEFAULT_MAX_BATCH_ITEMS,
+                0);
     }
 
     public TestResultUploader(
             TestResultServiceClient testResultServiceClient,
             ILogAssociationUploader logAssociationUploader,
-            int maxConcurrentRequests) {
+            int maxConcurrentRequests,
+            int maxBatchSize,
+            int insertBatchSize) {
         mTestResultServiceClient = testResultServiceClient;
         mLogAssociationUploader = logAssociationUploader;
-        mConcurrentRequestsSemaphore = new Semaphore(maxConcurrentRequests);
-        mExecutorService = Executors.newFixedThreadPool(maxConcurrentRequests, r -> {
-            Thread t = new Thread(r, "AnTS V4 Test Result upload worker thread");
-            t.setDaemon(true);
-            return t;
-        });
+        int concurrentRequests =
+                maxConcurrentRequests > 0 ? maxConcurrentRequests : DEFAULT_MAX_CONCURRENT_REQUESTS;
+        mConcurrentRequestsSemaphore = new Semaphore(concurrentRequests);
+        mMaxBatchSize = maxBatchSize > 0 ? maxBatchSize : DEFAULT_MAX_BATCH_ITEMS;
+        mInsertBatchSize = insertBatchSize;
+        mExecutorService =
+                Executors.newFixedThreadPool(
+                        concurrentRequests,
+                        r -> {
+                            Thread t = new Thread(r, "AnTS V4 Test Result upload worker thread");
+                            t.setDaemon(true);
+                            return t;
+                        });
         mUploadThread = new Thread(this, "AnTS V4 test result upload thread");
         mUploadThread.setDaemon(true);
         mUploadThread.setUncaughtExceptionHandler((t, e) -> {
@@ -177,6 +197,16 @@ public final class TestResultUploader implements Runnable {
         if (mUncaughtException != null) {
             // We couldn't upload all test results the client wanted us to.
             // Bubble up the exception.
+            int droppedCount = mDroppedTestResultCount.get();
+            if (droppedCount > 0) {
+                String message =
+                        mUncaughtException.getMessage() != null
+                                ? String.format(
+                                        "dropped %d test results: %s",
+                                        droppedCount, mUncaughtException.getMessage())
+                                : String.format("dropped %d test results", droppedCount);
+                throw new IOException(message, mUncaughtException.getCause());
+            }
             throw mUncaughtException;
         }
     }
@@ -273,16 +303,16 @@ public final class TestResultUploader implements Runnable {
 
         /**
          * Returns true if there is complete batch ready for upload. This is when there are at least
-         * MAX_BATCH_ITEMS items in the queue, or if the sum of the size of the items in the queue
+         * mMaxBatchSize items in the queue, or if the sum of the size of the items in the queue
          * exceeds MAX_BATCH_BYTES.
          */
         private boolean hasCompleteBatch() {
-            return mQueue.size() >= MAX_BATCH_ITEMS || mTotalBytes > MAX_BATCH_BYTES;
+            return mQueue.size() >= mMaxBatchSize || mTotalBytes > MAX_BATCH_BYTES;
         }
 
         /**
          * Takes the next batch. The next batch is the largest number of items, subject to the dual
-         * limits of: - not more than MAX_BATCH_ITEMS items - not more than MAX_BATCH_BYTES bytes If
+         * limits of: - not more than mMaxBatchSize items - not more than MAX_BATCH_BYTES bytes If
          * no batch is available, returns null.
          */
         private Batch takeBatch() {
@@ -293,7 +323,7 @@ public final class TestResultUploader implements Runnable {
             List<com.google.internal.android.testresults.ants.v4.TestResult> testResults = new ArrayList<>();
             List<List<LogAssociation>> logAssociationsList = new ArrayList<>();
             long batchBytes = 0;
-            while (!mQueue.isEmpty() && v3TestResults.size() < MAX_BATCH_ITEMS) {
+            while (!mQueue.isEmpty() && v3TestResults.size() < mMaxBatchSize) {
                 QueuedResult peeked = mQueue.peek();
                 if (batchBytes + peeked.size > MAX_BATCH_BYTES && !v3TestResults.isEmpty()) {
                     break;
@@ -320,7 +350,7 @@ public final class TestResultUploader implements Runnable {
 
     /**
      * Represents a batch of test results to be uploaded. A batch is constrained in two ways: - The
-     * number of test results is between 1 and MAX_BATCH_ITEMS. - The serialized size of all v4 test
+     * number of test results is between 1 and mMaxBatchSize. - The serialized size of all v4 test
      * results is no more than MAX_BATCH_BYTES.
      */
     private class Batch {
@@ -359,9 +389,12 @@ public final class TestResultUploader implements Runnable {
             entries.add(entry);
         }
 
-        TestResultBatchInsertRequestBody body = TestResultBatchInsertRequestBody.newBuilder()
-                .addAllTestResults(entries)
-                .build();
+        TestResultBatchInsertRequestBody.Builder bodyBuilder =
+                TestResultBatchInsertRequestBody.newBuilder().addAllTestResults(entries);
+        if (mInsertBatchSize > 0) {
+            bodyBuilder.setInsertBatchSize(mInsertBatchSize);
+        }
+        TestResultBatchInsertRequestBody body = bodyBuilder.build();
         TestResultBatchInsertRequest request = TestResultBatchInsertRequest.newBuilder()
                 .setInvocationId(invocationId)
                 .setBody(body)
@@ -394,7 +427,10 @@ public final class TestResultUploader implements Runnable {
                                             TestResultBatchInsertResponse response =
                                                     responseFuture.get();
                                             List<BatchInsertEntry> toRetry =
-                                                    handleResponse(response, batch);
+                                                    handleResponse(
+                                                            response,
+                                                            batch,
+                                                            /* hasFurtherRetry= */ true);
                                             if (toRetry.size() > 0) {
                                                 // The RPC produced granular failure information and
                                                 // some test
@@ -409,11 +445,17 @@ public final class TestResultUploader implements Runnable {
                                                 // batch insert
                                                 // fails.
 
+                                                TestResultBatchInsertRequestBody.Builder
+                                                        retryBodyBuilder =
+                                                                TestResultBatchInsertRequestBody
+                                                                        .newBuilder()
+                                                                        .addAllTestResults(toRetry);
+                                                if (mInsertBatchSize > 0) {
+                                                    retryBodyBuilder.setInsertBatchSize(
+                                                            mInsertBatchSize);
+                                                }
                                                 TestResultBatchInsertRequestBody retryBody =
-                                                        TestResultBatchInsertRequestBody
-                                                                .newBuilder()
-                                                                .addAllTestResults(toRetry)
-                                                                .build();
+                                                        retryBodyBuilder.build();
                                                 TestResultBatchInsertRequest retryRequest =
                                                         TestResultBatchInsertRequest.newBuilder()
                                                                 .setInvocationId(invocationId)
@@ -429,7 +471,10 @@ public final class TestResultUploader implements Runnable {
 
                                                 // Handle the retry response, but do not further
                                                 // retry errors.
-                                                handleResponse(retryResponse, batch);
+                                                handleResponse(
+                                                        retryResponse,
+                                                        batch,
+                                                        /* hasFurtherRetry= */ false);
                                             }
                                         } catch (Exception e) {
                                             // The first responseFuture.get() will throw an
@@ -486,6 +531,8 @@ public final class TestResultUploader implements Runnable {
                                                 // Keep only the first exception.
                                                 mUncaughtException = wrappedException;
                                             }
+                                            mDroppedTestResultCount.addAndGet(
+                                                    batch.v3TestResults.size());
                                         } finally {
                                             mConcurrentRequestsSemaphore.release();
 
@@ -527,10 +574,12 @@ public final class TestResultUploader implements Runnable {
      *
      * @param response The response from the batch insert test results request.
      * @param batch The batch of test results that was uploaded.
+     * @param hasFurtherRetry Whether there is further retry attempt for retryable insert errors in
+     *     response.insert_errors.
      * @return A list of batch insert entries that failed and can be retried.
      */
     private List<BatchInsertEntry> handleResponse(
-            TestResultBatchInsertResponse response, Batch batch) {
+            TestResultBatchInsertResponse response, Batch batch, boolean hasFurtherRetry) {
         if (response.getTestResultsCount() > 0) {
             // Iterate over successfully uploaded test results.
             for (BatchInsertEntry entry : response.getTestResultsList()) {
@@ -584,11 +633,24 @@ public final class TestResultUploader implements Runnable {
                 // Other errors are unlikely to succeed on retry. Note that the RPC
                 // as a whole may be retried if the RPC fails as a whole; this is
                 // configured elsewhere.
-                BatchInsertEntry entry = BatchInsertEntry.newBuilder()
-                        .setTestResult(batch.testResults.get(index))
-                        .setToken(index)
-                        .build();
+                BatchInsertEntry entry =
+                        BatchInsertEntry.newBuilder()
+                                .setTestResult(batch.testResults.get(index))
+                                .setToken(index)
+                                .build();
                 entriesToRetry.add(entry);
+            }
+            if (!hasFurtherRetry || errorCode != Code.DEADLINE_EXCEEDED_VALUE) {
+                mDroppedTestResultCount.incrementAndGet();
+                // For partial batch insert error that won't be retried, store it as uncaught
+                // exception. Only keep the first exception.
+                if (mUncaughtException == null) {
+                    mUncaughtException =
+                            new IOException(
+                                    String.format(
+                                            "Partial upload error %s: %s",
+                                            Code.forNumber(errorCode), error.getErrorMessage()));
+                }
             }
         }
 

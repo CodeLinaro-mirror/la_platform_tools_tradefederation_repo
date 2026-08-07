@@ -86,6 +86,33 @@ public class ClientV4 implements ITestStorageClient, AutoCloseable {
         mGCSFileUploader = createGCSFileUploader();
     }
 
+    public ClientV4(
+            InvocationServiceClient invocationService,
+            WorkUnitServiceClient workUnitService,
+            TestResultServiceClient testResultService,
+            TestArtifactServiceClient testArtifactService,
+            GoogleCredentials gcsCredentials,
+            IHttpHelper httpHelper,
+            int maxConcurrentBatchInserts,
+            int maxBatchSize,
+            int insertBatchSize) {
+        mInvocationServiceClient = invocationService;
+        mWorkUnitServiceClient = workUnitService;
+        mTestResultServiceClient = testResultService;
+        mTestArtifactServiceClient = testArtifactService;
+        mHttpHelper = httpHelper;
+        mLogAssociationUploader = new LogAssociationUploader(testArtifactService);
+        mResultUploader =
+                new TestResultUploader(
+                        testResultService,
+                        mLogAssociationUploader,
+                        maxConcurrentBatchInserts,
+                        maxBatchSize,
+                        insertBatchSize);
+        mWorkUnitsCreator = new WorkUnitsCreator(workUnitService);
+        mGCSFileUploader = createGCSFileUploader();
+    }
+
     public static ITestStorageClient create(String buildEnvironment) throws IOException {
         return new ClientV4(
                 AndroidBuildAPIHelper.getV4InvocationClient(buildEnvironment),
@@ -94,6 +121,24 @@ public class ClientV4 implements ITestStorageClient, AutoCloseable {
                 AndroidBuildAPIHelper.getV4TestArtifactClient(buildEnvironment),
                 AndroidBuildAPIHelper.createAnTSV4Credential(),
                 new HttpHelper());
+    }
+
+    public static ITestStorageClient create(
+            String buildEnvironment,
+            int maxConcurrentBatchInserts,
+            int maxBatchSize,
+            int insertBatchSize)
+            throws IOException {
+        return new ClientV4(
+                AndroidBuildAPIHelper.getV4InvocationClient(buildEnvironment),
+                AndroidBuildAPIHelper.getV4WorkUnitClient(buildEnvironment),
+                AndroidBuildAPIHelper.getV4TestResultClient(buildEnvironment),
+                AndroidBuildAPIHelper.getV4TestArtifactClient(buildEnvironment),
+                AndroidBuildAPIHelper.createAnTSV4Credential(),
+                new HttpHelper(),
+                maxConcurrentBatchInserts,
+                maxBatchSize,
+                insertBatchSize);
     }
 
     @Override
