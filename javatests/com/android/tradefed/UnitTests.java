@@ -563,6 +563,7 @@ import com.google.android.tradefed.build.content.LastBuildInfoTest;
 import com.google.android.tradefed.config.remote.AndroidBuildRemoteFileResolverTest;
 import com.google.android.tradefed.result.AndroidBuildApiLogSaverTest;
 import com.google.android.tradefed.result.CoverageMetadataCollectorTest;
+import com.google.android.tradefed.result.teststorage.ClientTest;
 import com.google.android.tradefed.result.teststorage.ClientV4Test;
 import com.google.android.tradefed.result.teststorage.ConverterV3V4Test;
 import com.google.android.tradefed.result.teststorage.LogAssociationTest;
@@ -929,6 +930,7 @@ import org.junit.runners.Suite.SuiteClasses;
     // result.teststorage
     ConverterV3V4Test.class,
     ClientV4Test.class,
+    ClientTest.class,
     LogAssociationTest.class,
     LogAssociationUploaderTest.class,
     MetricFileUtilTest.class,

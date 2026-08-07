@@ -56,6 +56,7 @@ import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** Android Test storage client that uploads test results to the Test Storage service. */
 public final class Client implements ITestStorageClient {
@@ -128,7 +129,7 @@ public final class Client implements ITestStorageClient {
         return new Client(client);
     }
 
-    private Client(
+    Client(
             Androidbuildinternal client,
             com.google.api.services.androidbuildinternal.Androidbuildinternal legacyClient,
             boolean unusedLegacyMigration,
@@ -174,13 +175,14 @@ public final class Client implements ITestStorageClient {
     }
 
     @Override
-    public void finalizeUploads() {
+    public void finalizeUploads() throws IOException {
         mUploader.cancel();
         try {
             mUploadThread.join();
         } catch (InterruptedException e) {
             // ignore
         }
+        mUploader.finalizeUploads();
     }
 
     @Override
@@ -450,6 +452,8 @@ public final class Client implements ITestStorageClient {
 
         private final List<TestResult> mResultQueue = new ArrayList<TestResult>();
         private volatile boolean mCanceled = false;
+        private volatile IOException mUncaughtException = null;
+        private final AtomicInteger mDroppedTestResultCount = new AtomicInteger(0);
 
         public void enqueue(TestResult result) {
             if (mCanceled) {
@@ -488,6 +492,22 @@ public final class Client implements ITestStorageClient {
             CLog.i("Canceling ants uploader");
             mCanceled = true;
             this.notifyAll();
+        }
+
+        public void finalizeUploads() throws IOException {
+            if (mUncaughtException != null) {
+                int droppedCount = mDroppedTestResultCount.get();
+                if (droppedCount > 0) {
+                    String message =
+                            mUncaughtException.getMessage() != null
+                                    ? String.format(
+                                            "dropped %d test results: %s",
+                                            droppedCount, mUncaughtException.getMessage())
+                                    : String.format("dropped %d test results", droppedCount);
+                    throw new IOException(message, mUncaughtException.getCause());
+                }
+                throw mUncaughtException;
+            }
         }
 
         @Override
@@ -665,7 +685,7 @@ public final class Client implements ITestStorageClient {
                                     mAndroidbuildClient.getRequestFactory().getInitializer());
                     size = length;
                 }
-                AtomicBoolean printedError = new AtomicBoolean(false);
+                AtomicBoolean failureHandled = new AtomicBoolean(false);
                 batch.queue(
                         insert,
                         TestResult.class,
@@ -675,9 +695,18 @@ public final class Client implements ITestStorageClient {
                             public void onFailure(
                                     GoogleJsonErrorContainer error, HttpHeaders headers)
                                     throws IOException {
-                                if (!printedError.get()) {
+                                if (!failureHandled.get()) {
                                     CLog.e(error.getError().getMessage());
-                                    printedError.set(true);
+                                    mDroppedTestResultCount.incrementAndGet();
+                                    if (mUncaughtException == null) {
+                                        mUncaughtException =
+                                                new IOException(
+                                                        String.format(
+                                                                "Single test result upload error"
+                                                                        + " %s",
+                                                                error.getError().getMessage()));
+                                    }
+                                    failureHandled.set(true);
                                 }
                             }
 
@@ -695,7 +724,18 @@ public final class Client implements ITestStorageClient {
 
         private void executeUploadBatch(BatchRequest batch) throws IOException {
             CLog.i("Executing batch of size %d to %s", batch.size(), batch.getBatchUrl());
-            batch.execute();
+            try {
+                batch.execute();
+            } catch (IOException e) {
+                mDroppedTestResultCount.addAndGet(batch.size());
+                if (mUncaughtException == null) {
+                    mUncaughtException =
+                            new IOException(
+                                    String.format("Http batch upload error %s", e.getMessage()));
+                }
+                // Re-throw the error.
+                throw e;
+            }
         }
     }
 }
