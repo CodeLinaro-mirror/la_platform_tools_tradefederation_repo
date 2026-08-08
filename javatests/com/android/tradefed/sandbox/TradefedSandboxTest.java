@@ -317,6 +317,27 @@ public class TradefedSandboxTest {
         }
     }
 
+    @Test
+    public void testRemoveIncompatibleFlags() {
+        String[] args =
+                new String[] {
+                    "empty",
+                    "--disable-extra-launch-args-merge",
+                    "--arg",
+                    "1",
+                    "--rollout-flags",
+                    "flag1",
+                    "--rollout-flags-files",
+                    "file1",
+                    "--report-cache-invocation-results-postsubmit",
+                    "--report-cache-invocation-results-presubmit",
+                    "--other-flag"
+                };
+        String[] filteredArgs = TradefedSandbox.removeIncompatibleFlags(args);
+        org.junit.Assert.assertArrayEquals(
+                new String[] {"empty", "--arg", "1", "--other-flag"}, filteredArgs);
+    }
+
     private org.mockito.stubbing.Answer<CommandResult> createDumpConfigAnswer(
             CommandResult result) {
         return invocation -> {

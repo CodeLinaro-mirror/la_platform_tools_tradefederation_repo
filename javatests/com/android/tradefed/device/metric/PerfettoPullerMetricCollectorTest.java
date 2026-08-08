@@ -435,6 +435,8 @@ public class PerfettoPullerMetricCollectorTest {
         Assert.assertTrue(args.contains("memory_per_process-avg_rss_and_swap"));
         Assert.assertTrue(args.contains("--summary-spec"));
         Assert.assertTrue(args.contains(summarySpecPath));
+        Assert.assertTrue(args.contains("--summary-format=text"));
+        Assert.assertFalse(args.contains("--metrics-output=text"));
         Assert.assertFalse(args.contains("--run-metrics"));
     }
 
@@ -504,6 +506,7 @@ public class PerfettoPullerMetricCollectorTest {
         Assert.assertEquals(args.get(1)[3], "memory_per_process-avg_rss_and_swap");
         Assert.assertEquals(args.get(1)[4], "--summary-spec");
         Assert.assertEquals(args.get(1)[5], summarySpecPath);
+        Assert.assertEquals(args.get(1)[6], "--summary-format=text");
     }
 
     /** Test that the trace processor shell outputs run time and status. */

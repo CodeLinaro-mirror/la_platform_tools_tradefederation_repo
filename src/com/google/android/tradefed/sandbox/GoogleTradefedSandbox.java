@@ -487,6 +487,14 @@ public class GoogleTradefedSandbox extends TradefedSandbox {
                 ((LaunchControlProvider) primaryNonVersionedProvider)
                         .setAdditionalFilesFilters(new ArrayList<>());
             }
+            // Link newly staged files to testsDir before config serialization.
+            // This ensures that the configuration dumper (prepareConfiguration)
+            // can resolve local config includes successfully.
+            if (!context.getBuildInfos().isEmpty()) {
+                File testsDir = getOrCreateTestsDir(context);
+                CLog.d("Linking working dir to tests dir before config serialization");
+                linkWorkingDirToTestsDir(mWorkingDir, testsDir);
+            }
         } catch (RuntimeException | IOException | BuildRetrievalError e) {
             FileUtil.recursiveDelete(mWorkingDir);
             FileUtil.recursiveDelete(mInProgressWorkingDir);
@@ -673,7 +681,9 @@ public class GoogleTradefedSandbox extends TradefedSandbox {
         IBuildInfo primaryBuild = context.getBuildInfos().get(0);
         if (primaryBuild instanceof IDeviceBuildInfo) {
             File testsDir = getOrCreateTestsDir(context);
-            FileUtil.recursiveHardlink(mWorkingDir, testsDir, true);
+            // Ensure any late-generated files in workingDir (e.g. during prepareConfiguration)
+            // are synced to testsDir before module filtering and context preparation.
+            linkWorkingDirToTestsDir(mWorkingDir, testsDir);
             if (!mListModules.isEmpty()) {
                 Set<File> allConfigs = FileUtil.findFilesObject(testsDir, ".*\\.config");
                 for (File f : allConfigs) {
@@ -824,5 +834,33 @@ public class GoogleTradefedSandbox extends TradefedSandbox {
                     .put(ExecutionFiles.FilesKey.TESTS_DIRECTORY, testsDir);
         }
         return testsDir;
+    }
+
+    /**
+     * Helper to recursively hardlink files from working directory to tests directory.
+     *
+     * <p>This avoids the infinite recursion/self-nesting loop that would occur if we used
+     * FileUtil.recursiveHardlink directly, since the testsDir is a subdirectory of workingDir.
+     *
+     * @param workingDir The source working directory.
+     * @param testsDir The destination tests directory.
+     * @throws IOException If the hardlink fails.
+     */
+    private void linkWorkingDirToTestsDir(File workingDir, File testsDir) throws IOException {
+        if (!testsDir.exists() && !testsDir.mkdirs()) {
+            throw new IOException("Could not create directory " + testsDir.getAbsolutePath());
+        }
+        for (File childFile : workingDir.listFiles()) {
+            // Skip the testsDir itself to avoid self-nesting recursion loop.
+            if (childFile.getAbsolutePath().equals(testsDir.getAbsolutePath())) {
+                continue;
+            }
+            File destChild = new File(testsDir, childFile.getName());
+            if (childFile.isDirectory()) {
+                FileUtil.recursiveHardlink(childFile, destChild, true);
+            } else if (childFile.isFile()) {
+                FileUtil.hardlinkFile(childFile, destChild, true);
+            }
+        }
     }
 }
