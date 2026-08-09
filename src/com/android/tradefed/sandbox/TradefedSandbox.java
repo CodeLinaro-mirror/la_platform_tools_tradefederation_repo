@@ -747,6 +747,9 @@ public class TradefedSandbox implements ISandbox {
             commandArray =
                     TradefedDelegator.clearCommandlineFromOneArg(
                             commandArray, "disable-extra-launch-args-merge", true);
+            commandArray =
+                    TradefedDelegator.clearCommandlineFromOneArg(
+                            commandArray, "subprocess-java-arg");
             return commandArray;
         } catch (ConfigurationException e) {
             throw new RuntimeException(e);

@@ -323,6 +323,8 @@ public class TradefedSandboxTest {
                 new String[] {
                     "empty",
                     "--disable-extra-launch-args-merge",
+                    "--subprocess-java-arg",
+                    "-Djdk.xml.entityExpansionLimit=10000",
                     "--arg",
                     "1",
                     "--rollout-flags",
