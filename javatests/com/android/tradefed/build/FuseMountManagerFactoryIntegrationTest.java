@@ -119,6 +119,28 @@ public class FuseMountManagerFactoryIntegrationTest {
         assertTrue("Recent mount point should not have been deleted.", recebtMountPoint.exists());
     }
 
+    @Test
+    public void cleanupThreadFactory_createsThreadInRootThreadGroup() throws Exception {
+        ThreadGroup testGroup = new ThreadGroup("TestInvocationGroup");
+        Thread[] createdThread = new Thread[1];
+        Thread runner =
+                new Thread(
+                        testGroup,
+                        () -> {
+                            FuseMountManagerFactory.CleanupThreadFactory factory =
+                                    new FuseMountManagerFactory.CleanupThreadFactory();
+                            createdThread[0] = factory.newThread(() -> {});
+                        });
+        runner.start();
+        runner.join();
+
+        assertNotNull(createdThread[0]);
+        assertTrue(createdThread[0].isDaemon());
+        assertTrue(
+                createdThread[0].getName().startsWith("FuseMountManagerFactory-CleanupManager-"));
+        assertFalse(createdThread[0].getThreadGroup().equals(testGroup));
+    }
+
     private String getFilePermissions(File file) {
         try {
             Set<PosixFilePermission> perms = Files.getPosixFilePermissions(file.toPath());

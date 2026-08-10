@@ -24,7 +24,6 @@ import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.RunUtil;
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Strings;
-import com.google.common.util.concurrent.ThreadFactoryBuilder;
 import java.io.File;
 import java.io.IOException;
 import java.lang.ref.WeakReference;
@@ -37,8 +36,10 @@ import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -54,12 +55,40 @@ public class FuseMountManagerFactory {
     // considered stale and can be removed.
     private static final long STALE_MOUNT_POINT_THRESHOLD_MS = TimeUnit.HOURS.toMillis(24);
     private static final long HEALTH_CHECK_INTERVAL_MS = TimeUnit.MINUTES.toMillis(10);
+
+    /**
+     * A {@link ThreadFactory} used by {@code cleanupExecutor} in order to segregate cleanup
+     * threads from invocation thread groups and avoid tripping stray thread detection in {@link
+     * com.android.tradefed.command.CommandScheduler}.
+     */
+    @VisibleForTesting
+    static class CleanupThreadFactory implements ThreadFactory {
+        private static final ThreadGroup CLEANUP_GROUP;
+        private final AtomicInteger mCount = new AtomicInteger(0);
+
+        static {
+            // Fetch root thread group as this class may be initialized by an invocation thread
+            ThreadGroup tg = Thread.currentThread().getThreadGroup();
+            while (tg.getParent() != null) {
+                tg = tg.getParent();
+            }
+            CLEANUP_GROUP = new ThreadGroup(tg, "FuseMountManagerFactory.cleanup");
+        }
+
+        @Override
+        public Thread newThread(Runnable r) {
+            Thread thread =
+                    new Thread(
+                            CLEANUP_GROUP,
+                            r,
+                            "FuseMountManagerFactory-CleanupManager-" + mCount.getAndIncrement());
+            thread.setDaemon(true);
+            return thread;
+        }
+    }
+
     private static final ExecutorService cleanupExecutor =
-            Executors.newSingleThreadExecutor(
-                    new ThreadFactoryBuilder()
-                            .setNameFormat("FuseMountManagerFactory-CleanupManager-%d")
-                            .setDaemon(true) // Daemon threads won't block JVM exit
-                            .build());
+            Executors.newSingleThreadExecutor(new CleanupThreadFactory());
     private static final AtomicBoolean cleanupTaskRunning = new AtomicBoolean(false);
     private static long lastCheckTime = 0;
 
