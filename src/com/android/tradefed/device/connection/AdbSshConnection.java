@@ -192,9 +192,16 @@ public class AdbSshConnection extends AdbTcpConnection {
                     break;
                 }
                 waitForTunnelOnline(WAIT_FOR_TUNNEL_ONLINE);
-                waitForAdbConnect(
-                        getDevice().getSerialNumber(),
-                        getDevice().getOptions().getAdbConnectWaitTime());
+                try {
+                    waitForAdbConnect(
+                            getDevice().getSerialNumber(),
+                            getDevice().getOptions().getAdbConnectWaitTime());
+                } catch (DeviceNotAvailableException e) {
+                    if (i == WAIT_TIME_DIVISION - 1) {
+                        throw e;
+                    }
+                    CLog.w("Failed to adb connect during wait: %s", e.getMessage());
+                }
             }
         } finally {
             getDevice().setRecoveryMode(previousMode);

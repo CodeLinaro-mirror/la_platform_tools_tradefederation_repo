@@ -45,6 +45,7 @@ import com.android.tradefed.device.cloud.GceManager;
 import com.android.tradefed.device.cloud.GceSshTunnelMonitor;
 import com.android.tradefed.device.connection.DefaultConnection.ConnectionBuilder;
 import com.android.tradefed.log.ITestLogger;
+import com.android.tradefed.result.error.DeviceErrorIdentifier;
 import com.android.tradefed.targetprep.TargetSetupError;
 import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
@@ -1284,5 +1285,108 @@ public class AdbSshConnectionTest {
         assertTrue(captor.getValue() instanceof RemoteAvdIDevice);
         RemoteAvdIDevice restoredDevice = (RemoteAvdIDevice) captor.getValue();
         assertEquals(Integer.valueOf(17000), restoredDevice.getHostOrchestratorPort());
+    }
+
+    @Test
+    public void testInitializeConnection_adbConnectRetrySuccess() throws Exception {
+        GceAvdInfo mockGceAvdInfo = Mockito.mock(GceAvdInfo.class);
+        ConnectionBuilder builder =
+                new ConnectionBuilder(mMockRunUtil, mMockDevice, mMockBuildInfo, mMockLogger);
+        builder.setExistingAvdInfo(mockGceAvdInfo);
+        when(mockGceAvdInfo.getStatus()).thenReturn(GceStatus.SUCCESS);
+        final int[] adbConnectAttempts = new int[] {0};
+        mConnection =
+                new AdbSshConnection(builder) {
+                    @Override
+                    GceManager getGceHandler() {
+                        return mGceHandler;
+                    }
+
+                    @Override
+                    public AbstractTunnelMonitor getGceTunnelMonitor() {
+                        return mGceSshMonitor;
+                    }
+
+                    @Override
+                    void createGceTunnelMonitor(
+                            ITestDevice device,
+                            IBuildInfo buildInfo,
+                            GceAvdInfo gceAvdInfo,
+                            TestDeviceOptions deviceOptions) {
+                        // Ignore
+                    }
+
+                    @Override
+                    protected void waitForAdbConnect(String serial, long waitTime)
+                            throws DeviceNotAvailableException {
+                        adbConnectAttempts[0]++;
+                        if (adbConnectAttempts[0] == 1) {
+                            throw new DeviceNotAvailableException(
+                                    "No adb connection after 120000ms.",
+                                    serial,
+                                    DeviceErrorIdentifier.FAILED_TO_CONNECT_TO_TCP_DEVICE);
+                        }
+                    }
+                };
+        doReturn(true).when(mGceSshMonitor).isTunnelAlive();
+        // First wait fails (returns null), second wait succeeds (returns mMockIDevice).
+        when(mMockMonitor.waitForDeviceAvailable(Mockito.anyLong()))
+                .thenReturn(null)
+                .thenReturn(mMockIDevice);
+        when(mMockIDevice.getState()).thenReturn(DeviceState.ONLINE);
+
+        mConnection.initializeConnection();
+        assertEquals(1, adbConnectAttempts[0]);
+    }
+
+    @Test
+    public void testInitializeConnection_adbConnectRetryExhausted() throws Exception {
+        GceAvdInfo mockGceAvdInfo = Mockito.mock(GceAvdInfo.class);
+        ConnectionBuilder builder =
+                new ConnectionBuilder(mMockRunUtil, mMockDevice, mMockBuildInfo, mMockLogger);
+        builder.setExistingAvdInfo(mockGceAvdInfo);
+        when(mockGceAvdInfo.getStatus()).thenReturn(GceStatus.SUCCESS);
+        final int[] adbConnectAttempts = new int[] {0};
+        mConnection =
+                new AdbSshConnection(builder) {
+                    @Override
+                    GceManager getGceHandler() {
+                        return mGceHandler;
+                    }
+
+                    @Override
+                    public AbstractTunnelMonitor getGceTunnelMonitor() {
+                        return mGceSshMonitor;
+                    }
+
+                    @Override
+                    void createGceTunnelMonitor(
+                            ITestDevice device,
+                            IBuildInfo buildInfo,
+                            GceAvdInfo gceAvdInfo,
+                            TestDeviceOptions deviceOptions) {
+                        // Ignore
+                    }
+
+                    @Override
+                    protected void waitForAdbConnect(String serial, long waitTime)
+                            throws DeviceNotAvailableException {
+                        adbConnectAttempts[0]++;
+                        throw new DeviceNotAvailableException(
+                                "No adb connection after 120000ms.",
+                                serial,
+                                DeviceErrorIdentifier.FAILED_TO_CONNECT_TO_TCP_DEVICE);
+                    }
+                };
+        doReturn(true).when(mGceSshMonitor).isTunnelAlive();
+        when(mMockMonitor.waitForDeviceAvailable(Mockito.anyLong())).thenReturn(null);
+
+        try {
+            mConnection.initializeConnection();
+            fail("Should have thrown DeviceNotAvailableException");
+        } catch (DeviceNotAvailableException e) {
+            assertEquals("No adb connection after 120000ms.", e.getMessage());
+            assertEquals(4, adbConnectAttempts[0]);
+        }
     }
 }
