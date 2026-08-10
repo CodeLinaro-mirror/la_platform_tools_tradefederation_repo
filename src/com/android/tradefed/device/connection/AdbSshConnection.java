@@ -632,19 +632,16 @@ public class AdbSshConnection extends AdbTcpConnection {
 
             long gceCmdTimeoutMs = Math.max(300000L, getDevice().getOptions().getGceCmdTimeout());
             long bootTimeoutSec = gceCmdTimeoutMs / 1000;
-            String bootTimeoutOption =
-                    getDevice().getOptions().useOxygenationDevice()
-                            ? String.format(" --boot_timeout=%d", bootTimeoutSec)
-                            : "";
             String powerwashCommand =
-                    String.format("/home/%s/bin/powerwash_cvd%s", user, bootTimeoutOption);
+                    String.format(
+                            "/home/%s/bin/powerwash_cvd --boot_timeout=%d", user, bootTimeoutSec);
 
             if (offset != null) {
                 powerwashCommand =
                         String.format(
                                 "HOME=/home/%s/acloud_cf_%d acloud_cf_%d/bin/powerwash_cvd"
-                                        + " -instance_num %d%s",
-                                user, offset + 1, offset + 1, offset + 1, bootTimeoutOption);
+                                        + " -instance_num %d --boot_timeout=%d",
+                                user, offset + 1, offset + 1, offset + 1, bootTimeoutSec);
             }
 
             if (getDevice().getOptions().useOxygen()) {
@@ -664,7 +661,9 @@ public class AdbSshConnection extends AdbTcpConnection {
                 // Remove tailing `/bin/powerwash_cvd`
                 String tmpDir = powerwashPath.substring(0, powerwashPath.length() - 18);
                 powerwashCommand =
-                        String.format("HOME=%s %s%s", tmpDir, powerwashPath, bootTimeoutOption);
+                        String.format(
+                                "HOME=%s %s --boot_timeout=%d",
+                                tmpDir, powerwashPath, bootTimeoutSec);
             }
             powerwashRes =
                     GceManager.remoteSshCommandExecution(
