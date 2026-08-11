@@ -15,7 +15,6 @@
  */
 package com.android.tradefed.testtype.suite;
 
-import com.google.common.annotations.VisibleForTesting;
 import com.android.tradefed.config.ConfigurationDescriptor;
 import com.android.tradefed.config.ConfigurationException;
 import com.android.tradefed.config.ConfigurationFactory;
@@ -49,6 +48,7 @@ import com.android.tradefed.util.AbiUtils;
 import com.android.tradefed.util.ArgUtil;
 import com.android.tradefed.util.FileUtil;
 
+import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Strings;
 import com.google.common.net.UrlEscapers;
 
@@ -322,7 +322,10 @@ public class SuiteModuleLoader {
             Set<IAbi> abis,
             String suiteTag) {
         LinkedHashMap<String, IConfiguration> toRun = new LinkedHashMap<>();
-        final String name = configName.replace(CONFIG_EXT, "");
+        final String name =
+                configName.endsWith(CONFIG_EXT)
+                        ? configName.substring(0, configName.length() - CONFIG_EXT.length())
+                        : configName;
         final String[] pathArg = new String[] {configFullName};
         try {
             boolean primaryAbi = true;

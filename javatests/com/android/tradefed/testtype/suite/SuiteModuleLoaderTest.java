@@ -747,6 +747,29 @@ public class SuiteModuleLoaderTest {
         assertNotNull(res.get("armeabi-v7a module1"));
     }
 
+    /**
+     * Test that a module name containing ".config" in its name (e.g. "nas.smarts.config.impl-Test")
+     * is loaded correctly without having the internal ".config" stripped.
+     */
+    @Test
+    public void testLoadConfigsFromSpecifiedPaths_ModuleWithConfigInName() throws Exception {
+        createModuleConfig("nas.smarts.config.impl-Test");
+        File module =
+                new File(mTestsDir, "nas.smarts.config.impl-Test" + SuiteModuleLoader.CONFIG_EXT);
+
+        mRepo =
+                new SuiteModuleLoader(
+                        new LinkedHashMap<String, LinkedHashSet<SuiteTestFilter>>(),
+                        new LinkedHashMap<String, LinkedHashSet<SuiteTestFilter>>(),
+                        new ArrayList<>(),
+                        new ArrayList<>());
+
+        LinkedHashMap<String, IConfiguration> res =
+                mRepo.loadConfigsFromSpecifiedPaths(Arrays.asList(module), mAbis, null);
+        assertEquals(1, res.size());
+        assertNotNull(res.get("armeabi-v7a nas.smarts.config.impl-Test"));
+    }
+
     /** Test that multiple configurations can be found if specifying specific paths. */
     @Test
     public void testLoadConfigsFromSpecifiedPaths_MultipleModules() throws Exception {
