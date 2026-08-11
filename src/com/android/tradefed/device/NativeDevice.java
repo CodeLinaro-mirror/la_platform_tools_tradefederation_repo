@@ -5394,7 +5394,9 @@ public class NativeDevice
         try {
             boolean adbRoot = isAdbRoot();
             if (!adbRoot) {
-                enableAdbRoot();
+                if (!enableAdbRoot()) {
+                    return null;
+                }
             }
             macEui48Bytes = getEUI48MacAddressInBytes(ETHERNET_MAC_ADDRESS_COMMAND);
             if (!adbRoot) {

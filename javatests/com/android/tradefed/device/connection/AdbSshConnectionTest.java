@@ -45,6 +45,7 @@ import com.android.tradefed.device.cloud.GceManager;
 import com.android.tradefed.device.cloud.GceSshTunnelMonitor;
 import com.android.tradefed.device.connection.DefaultConnection.ConnectionBuilder;
 import com.android.tradefed.log.ITestLogger;
+import com.android.tradefed.result.error.DeviceErrorIdentifier;
 import com.android.tradefed.targetprep.TargetSetupError;
 import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
@@ -137,6 +138,15 @@ public class AdbSshConnectionTest {
                     public AbstractTunnelMonitor getGceTunnelMonitor() {
                         return mGceSshMonitor;
                     }
+
+                    @Override
+                    void createGceTunnelMonitor(
+                            ITestDevice device,
+                            IBuildInfo buildInfo,
+                            GceAvdInfo gceAvdInfo,
+                            TestDeviceOptions deviceOptions) {
+                        // Ignore
+                    }
                 };
     }
 
@@ -206,8 +216,7 @@ public class AdbSshConnectionTest {
                         Mockito.eq("-i"),
                         Mockito.any(),
                         Mockito.eq(avdConnectHost),
-                        Mockito.eq(powerwashCommand),
-                        Mockito.eq("--boot_timeout=1800")))
+                        Mockito.eq(powerwashCommand)))
                 .thenReturn(powerwashCmdResult);
         when(mMockMonitor.waitForDeviceAvailable(Mockito.anyLong())).thenReturn(mMockIDevice);
         when(mMockIDevice.getState()).thenReturn(DeviceState.ONLINE);
@@ -260,8 +269,65 @@ public class AdbSshConnectionTest {
                         Mockito.eq("-i"),
                         Mockito.any(),
                         Mockito.eq(avdConnectHost),
+                        Mockito.eq(powerwashCommand)))
+                .thenReturn(powerwashCmdResult);
+        when(mMockMonitor.waitForDeviceAvailable(Mockito.anyLong())).thenReturn(mMockIDevice);
+        when(mMockIDevice.getState()).thenReturn(DeviceState.ONLINE);
+
+        // Launch GCE before powerwash.
+        mConnection.initializeConnection();
+        mConnection.powerwashGce(instanceUser, null);
+    }
+
+    @Test
+    public void testPowerwashOxygenationDevice() throws Exception {
+        String instanceUser = "user1";
+        TestDeviceOptions options = Mockito.spy(new TestDeviceOptions());
+        OptionSetter setter = new OptionSetter(options);
+        setter.setOptionValue("instance-user", instanceUser);
+        doReturn(true).when(options).useOxygenationDevice();
+        doReturn(false).when(options).useHO();
+        when(mMockDevice.getOptions()).thenReturn(options);
+
+        String powerwashCommand = String.format("/home/%s/bin/powerwash_cvd", instanceUser);
+        String avdConnectHost = String.format("%s@localhost", instanceUser);
+        GceAvdInfo gceAvd =
+                new GceAvdInfo(
+                        instanceUser,
+                        HostAndPort.fromHost("127.0.0.1"),
+                        null,
+                        null,
+                        GceStatus.SUCCESS);
+        doReturn(gceAvd)
+                .when(mGceHandler)
+                .startGce(
+                        Mockito.isNull(),
+                        Mockito.isNull(),
+                        Mockito.eq(0),
+                        Mockito.anyInt(),
+                        Mockito.any(),
+                        Mockito.eq(mMockLogger));
+        OutputStream stdout = null;
+        OutputStream stderr = null;
+        CommandResult powerwashCmdResult = new CommandResult(CommandStatus.SUCCESS);
+        when(mMockRunUtil.runTimedCmd(
+                        Mockito.anyLong(),
+                        Mockito.eq(stdout),
+                        Mockito.eq(stderr),
+                        Mockito.eq("ssh"),
+                        Mockito.eq("-o"),
+                        Mockito.eq("LogLevel=ERROR"),
+                        Mockito.eq("-o"),
+                        Mockito.eq("UserKnownHostsFile=/dev/null"),
+                        Mockito.eq("-o"),
+                        Mockito.eq("StrictHostKeyChecking=no"),
+                        Mockito.eq("-o"),
+                        Mockito.eq("ServerAliveInterval=10"),
+                        Mockito.eq("-i"),
+                        Mockito.any(),
+                        Mockito.eq(avdConnectHost),
                         Mockito.eq(powerwashCommand),
-                        Mockito.eq("--boot_timeout=300")))
+                        Mockito.eq("--boot_timeout=1800")))
                 .thenReturn(powerwashCmdResult);
         when(mMockMonitor.waitForDeviceAvailable(Mockito.anyLong())).thenReturn(mMockIDevice);
         when(mMockIDevice.getState()).thenReturn(DeviceState.ONLINE);
@@ -394,8 +460,7 @@ public class AdbSshConnectionTest {
                         Mockito.any(),
                         Mockito.eq(avdConnectHost),
                         Mockito.eq("HOME=/tmp/cf_dir"),
-                        Mockito.eq("/tmp/cf_dir/bin/powerwash_cvd"),
-                        Mockito.eq("--boot_timeout=1800")))
+                        Mockito.eq("/tmp/cf_dir/bin/powerwash_cvd")))
                 .thenReturn(powerwashCmdResult);
         when(mMockMonitor.waitForDeviceAvailable(Mockito.anyLong())).thenReturn(mMockIDevice);
         when(mMockIDevice.getState()).thenReturn(DeviceState.ONLINE);
@@ -467,8 +532,7 @@ public class AdbSshConnectionTest {
                         Mockito.eq(cvdHomeDir),
                         Mockito.eq(powerwashCvdBinaryPath),
                         Mockito.eq("-instance_num"),
-                        Mockito.eq("3"),
-                        Mockito.eq("--boot_timeout=1800")))
+                        Mockito.eq("3")))
                 .thenReturn(powerwashCmdResult);
         when(mMockMonitor.waitForDeviceAvailable(Mockito.anyLong())).thenReturn(mMockIDevice);
         when(mMockIDevice.getState()).thenReturn(DeviceState.ONLINE);
@@ -1221,5 +1285,108 @@ public class AdbSshConnectionTest {
         assertTrue(captor.getValue() instanceof RemoteAvdIDevice);
         RemoteAvdIDevice restoredDevice = (RemoteAvdIDevice) captor.getValue();
         assertEquals(Integer.valueOf(17000), restoredDevice.getHostOrchestratorPort());
+    }
+
+    @Test
+    public void testInitializeConnection_adbConnectRetrySuccess() throws Exception {
+        GceAvdInfo mockGceAvdInfo = Mockito.mock(GceAvdInfo.class);
+        ConnectionBuilder builder =
+                new ConnectionBuilder(mMockRunUtil, mMockDevice, mMockBuildInfo, mMockLogger);
+        builder.setExistingAvdInfo(mockGceAvdInfo);
+        when(mockGceAvdInfo.getStatus()).thenReturn(GceStatus.SUCCESS);
+        final int[] adbConnectAttempts = new int[] {0};
+        mConnection =
+                new AdbSshConnection(builder) {
+                    @Override
+                    GceManager getGceHandler() {
+                        return mGceHandler;
+                    }
+
+                    @Override
+                    public AbstractTunnelMonitor getGceTunnelMonitor() {
+                        return mGceSshMonitor;
+                    }
+
+                    @Override
+                    void createGceTunnelMonitor(
+                            ITestDevice device,
+                            IBuildInfo buildInfo,
+                            GceAvdInfo gceAvdInfo,
+                            TestDeviceOptions deviceOptions) {
+                        // Ignore
+                    }
+
+                    @Override
+                    protected void waitForAdbConnect(String serial, long waitTime)
+                            throws DeviceNotAvailableException {
+                        adbConnectAttempts[0]++;
+                        if (adbConnectAttempts[0] == 1) {
+                            throw new DeviceNotAvailableException(
+                                    "No adb connection after 120000ms.",
+                                    serial,
+                                    DeviceErrorIdentifier.FAILED_TO_CONNECT_TO_TCP_DEVICE);
+                        }
+                    }
+                };
+        doReturn(true).when(mGceSshMonitor).isTunnelAlive();
+        // First wait fails (returns null), second wait succeeds (returns mMockIDevice).
+        when(mMockMonitor.waitForDeviceAvailable(Mockito.anyLong()))
+                .thenReturn(null)
+                .thenReturn(mMockIDevice);
+        when(mMockIDevice.getState()).thenReturn(DeviceState.ONLINE);
+
+        mConnection.initializeConnection();
+        assertEquals(1, adbConnectAttempts[0]);
+    }
+
+    @Test
+    public void testInitializeConnection_adbConnectRetryExhausted() throws Exception {
+        GceAvdInfo mockGceAvdInfo = Mockito.mock(GceAvdInfo.class);
+        ConnectionBuilder builder =
+                new ConnectionBuilder(mMockRunUtil, mMockDevice, mMockBuildInfo, mMockLogger);
+        builder.setExistingAvdInfo(mockGceAvdInfo);
+        when(mockGceAvdInfo.getStatus()).thenReturn(GceStatus.SUCCESS);
+        final int[] adbConnectAttempts = new int[] {0};
+        mConnection =
+                new AdbSshConnection(builder) {
+                    @Override
+                    GceManager getGceHandler() {
+                        return mGceHandler;
+                    }
+
+                    @Override
+                    public AbstractTunnelMonitor getGceTunnelMonitor() {
+                        return mGceSshMonitor;
+                    }
+
+                    @Override
+                    void createGceTunnelMonitor(
+                            ITestDevice device,
+                            IBuildInfo buildInfo,
+                            GceAvdInfo gceAvdInfo,
+                            TestDeviceOptions deviceOptions) {
+                        // Ignore
+                    }
+
+                    @Override
+                    protected void waitForAdbConnect(String serial, long waitTime)
+                            throws DeviceNotAvailableException {
+                        adbConnectAttempts[0]++;
+                        throw new DeviceNotAvailableException(
+                                "No adb connection after 120000ms.",
+                                serial,
+                                DeviceErrorIdentifier.FAILED_TO_CONNECT_TO_TCP_DEVICE);
+                    }
+                };
+        doReturn(true).when(mGceSshMonitor).isTunnelAlive();
+        when(mMockMonitor.waitForDeviceAvailable(Mockito.anyLong())).thenReturn(null);
+
+        try {
+            mConnection.initializeConnection();
+            fail("Should have thrown DeviceNotAvailableException");
+        } catch (DeviceNotAvailableException e) {
+            assertEquals("No adb connection after 120000ms.", e.getMessage());
+            assertEquals(4, adbConnectAttempts[0]);
+        }
     }
 }
