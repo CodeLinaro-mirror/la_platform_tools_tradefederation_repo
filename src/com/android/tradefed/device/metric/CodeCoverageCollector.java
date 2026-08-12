@@ -51,13 +51,20 @@ import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Splitter;
 import com.google.common.base.Strings;
 
-import org.jacoco.core.tools.ExecFileLoader;
+import org.jacoco.core.data.ExecutionData;
+import org.jacoco.core.data.ExecutionDataReader;
+import org.jacoco.core.data.ExecutionDataWriter;
+import org.jacoco.core.data.SessionInfoStore;
 
+import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -89,7 +96,8 @@ public final class CodeCoverageCollector extends BaseDeviceMetricCollector
     private static final String DELETE_COVERAGE_FILES_COMMAND_FORMAT =
             "find %s -name '*.profraw' -delete";
 
-    private ExecFileLoader mExecFileLoader;
+    private Map<Long, ExecutionData> mJavaExecutionDataMap;
+    private SessionInfoStore mJavaSessionInfoStore;
 
     private JavaCodeCoverageFlusher mJavaFlusher;
 
@@ -170,17 +178,27 @@ public final class CodeCoverageCollector extends BaseDeviceMetricCollector
         }
 
         // Log the merged coverage data file if the flag is set.
-        if (shouldMergeCoverage() && (mExecFileLoader != null)) {
+        if (shouldMergeCoverage() && (mJavaExecutionDataMap != null)) {
             File mergedCoverage = null;
             try {
                 mergedCoverage = FileUtil.createTempFile("merged_java_coverage", ".ec");
-                mExecFileLoader.save(mergedCoverage, false);
+                try (OutputStream out =
+                        new BufferedOutputStream(new FileOutputStream(mergedCoverage))) {
+                    ExecutionDataWriter writer = new ExecutionDataWriter(out);
+                    for (ExecutionData data : mJavaExecutionDataMap.values()) {
+                        writer.visitClassExecution(data);
+                    }
+                    if (mJavaSessionInfoStore != null) {
+                        mJavaSessionInfoStore.accept(writer);
+                    }
+                }
                 logJavaCoverageMeasurement(mergedCoverage);
             } catch (IOException e) {
                 CLog.e("Failed to save merged coverage data.");
                 CLog.e(e);
             } finally {
-                mExecFileLoader = null;
+                mJavaExecutionDataMap = null;
+                mJavaSessionInfoStore = null;
                 FileUtil.deleteFile(mergedCoverage);
             }
         }
@@ -315,11 +333,12 @@ public final class CodeCoverageCollector extends BaseDeviceMetricCollector
     /** Saves Java coverage file data. */
     private void saveJavaCoverageMeasurement(File coverageFile) {
         if (shouldMergeCoverage()) {
-            if (mExecFileLoader == null) {
-                mExecFileLoader = new ExecFileLoader();
+            if (mJavaExecutionDataMap == null) {
+                mJavaExecutionDataMap = new HashMap<>();
+                mJavaSessionInfoStore = new SessionInfoStore();
             }
-            try {
-                mExecFileLoader.load(coverageFile);
+            try (InputStream in = new BufferedInputStream(new FileInputStream(coverageFile))) {
+                loadJavaExecutionData(in, mJavaExecutionDataMap, mJavaSessionInfoStore);
             } catch (Exception e) {
                 CLog.w(
                         "Failed to load coverage measurement %s. Uploading to AnTS anyway to"
@@ -332,6 +351,83 @@ public final class CodeCoverageCollector extends BaseDeviceMetricCollector
         } else {
             logJavaCoverageMeasurement(coverageFile);
         }
+    }
+
+    private void loadJavaExecutionData(
+            InputStream inputStream,
+            Map<Long, ExecutionData> executionDataMap,
+            SessionInfoStore sessionInfoStore)
+            throws IOException {
+        ExecutionDataReader reader = new ExecutionDataReader(inputStream);
+        reader.setSessionInfoVisitor(
+                sessionInfoStore != null ? sessionInfoStore : new SessionInfoStore());
+        boolean resolveConflicts = shouldResolveJacocoNameConflicts();
+        reader.setExecutionDataVisitor(
+                data ->
+                        executionDataMap.merge(
+                                data.getId(),
+                                (ExecutionData) data,
+                                (existingData, newData) ->
+                                        mergeExecutionData(
+                                                existingData, newData, resolveConflicts)));
+        reader.read();
+    }
+
+    private static ExecutionData mergeExecutionData(
+            ExecutionData existingData, ExecutionData newData, boolean resolveConflicts) {
+        // Happy path: names match, or name conflict resolution is disabled.
+        if (!resolveConflicts || existingData.getName().equals(newData.getName())) {
+            existingData.merge(newData);
+            return existingData;
+        }
+
+        // Collision path: names differ due to class name mismatch or NUL corruption.
+        if (isValidName(existingData.getName())) {
+            // Keep existing valid name, fix newData to match so merge() won't throw on name.
+            newData =
+                    new ExecutionData(
+                            existingData.getId(), existingData.getName(), getProbes(newData));
+        } else {
+            // Existing name is invalid, promote the new one.
+            existingData =
+                    new ExecutionData(
+                            existingData.getId(), newData.getName(), getProbes(existingData));
+        }
+        existingData.merge(newData);
+        return existingData;
+    }
+
+    private static Method sProbesMethod;
+
+    private static synchronized Method getProbesMethod() {
+        if (sProbesMethod == null) {
+            try {
+                sProbesMethod = ExecutionData.class.getMethod("getProbesCopy");
+            } catch (NoSuchMethodException e) {
+                try {
+                    sProbesMethod = ExecutionData.class.getMethod("getProbes");
+                } catch (NoSuchMethodException ex) {
+                    throw new IllegalStateException(
+                            "Neither getProbesCopy nor getProbes found on ExecutionData", ex);
+                }
+            }
+        }
+        return sProbesMethod;
+    }
+
+    private static boolean[] getProbes(ExecutionData data) {
+        try {
+            return (boolean[]) getProbesMethod().invoke(data);
+        } catch (ReflectiveOperationException e) {
+            throw new RuntimeException("Failed to get probes from ExecutionData", e);
+        }
+    }
+
+    private static boolean isValidName(String name) {
+        if (Strings.isNullOrEmpty(name)) {
+            return false;
+        }
+        return !name.chars().allMatch(c -> c == '\u0000');
     }
 
     /** Logs files as Java coverage measurements. */
@@ -605,6 +701,11 @@ public final class CodeCoverageCollector extends BaseDeviceMetricCollector
 
     private boolean shouldMergeCoverage() {
         return mConfiguration != null && mConfiguration.getCoverageOptions().shouldMergeCoverage();
+    }
+
+    private boolean shouldResolveJacocoNameConflicts() {
+        return mConfiguration != null
+                && mConfiguration.getCoverageOptions().shouldResolveJacocoNameConflicts();
     }
 
     private void setCoverageOptions(CoverageOptions coverageOptions) {

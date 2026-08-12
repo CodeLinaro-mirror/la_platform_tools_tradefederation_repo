@@ -66,6 +66,7 @@ import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
 import org.jacoco.core.data.ExecutionData;
 import org.jacoco.core.data.ExecutionDataStore;
 import org.jacoco.core.data.ExecutionDataWriter;
+import org.jacoco.core.data.SessionInfo;
 import org.jacoco.core.internal.data.CRC64;
 import org.jacoco.core.tools.ExecFileLoader;
 import org.junit.After;
@@ -637,6 +638,139 @@ public class CodeCoverageCollectorTest {
     }
 
     @Test
+    public void testMergeMultipleMeasurements_withClassNameConflict_mergesSuccessfully()
+            throws Exception {
+        enableJavaCoverage();
+        mCoverageOptionsSetter.setOptionValue("merge-coverage", "true");
+        mCoverageOptionsSetter.setOptionValue("jacoco-resolve-name-conflicts", "true");
+
+        doReturn("").when(mMockDevice).executeShellCommand(anyString());
+
+        ByteString measurement1 = measurement(partiallyCovered(CodeCoverageCollector.class));
+        ByteString measurement2 = measurement(invalidNameFullyCovered(CodeCoverageCollector.class));
+        File tarGz =
+                createTarGz(
+                        ImmutableMap.of(
+                                "measurement1.ec", measurement1,
+                                "measurement2.ec", measurement2));
+        returnFileContentsOnShellCommand(mMockDevice, tarGz);
+
+        // Simulate a test run.
+        mCodeCoverageCollector.init(mMockContext, mFakeListener);
+        mCodeCoverageCollector.testRunStarted(RUN_NAME, TEST_COUNT);
+        mCodeCoverageCollector.testRunEnded(ELAPSED_TIME, new HashMap<String, Metric>());
+
+        // Validate the logged coverage data.
+        ArgumentCaptor<ByteString> stream = ArgumentCaptor.forClass(ByteString.class);
+        verify(mFakeListener).testLog(anyString(), eq(LogDataType.COVERAGE), stream.capture());
+
+        ExecFileLoader execFileLoader = new ExecFileLoader();
+        execFileLoader.load(stream.getValue().newInput());
+
+        ExecutionDataStore execData = execFileLoader.getExecutionDataStore();
+
+        // Check coverage data for CodeCoverageCollector. All probes should be true if the data
+        // merged successfully.
+        boolean[] fullyCovered = new boolean[PROBE_COUNT];
+        Arrays.fill(fullyCovered, Boolean.TRUE);
+
+        assertThat(execData.contains(vmName(CodeCoverageCollector.class))).isTrue();
+        assertThat(getProbes(CodeCoverageCollector.class, execData)).isEqualTo(fullyCovered);
+    }
+
+    @Test
+    public void
+            testMergeMultipleMeasurements_withClassNameConflict_flagDisabled_doesNotResolveConflict()
+                    throws Exception {
+        // Verifies that when the flag is disabled (default), conflicting measurements are not
+        // reconciled, so full valid merged coverage for the class is not produced.
+        enableJavaCoverage();
+        mCoverageOptionsSetter.setOptionValue("merge-coverage", "true");
+
+        doReturn("").when(mMockDevice).executeShellCommand(anyString());
+
+        ByteString measurement1 = measurement(partiallyCovered(CodeCoverageCollector.class));
+        ByteString measurement2 = measurement(invalidNameFullyCovered(CodeCoverageCollector.class));
+        File tarGz =
+                createTarGz(
+                        ImmutableMap.of(
+                                "measurement1.ec", measurement1,
+                                "measurement2.ec", measurement2));
+        returnFileContentsOnShellCommand(mMockDevice, tarGz);
+
+        // Simulate a test run.
+        mCodeCoverageCollector.init(mMockContext, mFakeListener);
+        mCodeCoverageCollector.testRunStarted(RUN_NAME, TEST_COUNT);
+        mCodeCoverageCollector.testRunEnded(ELAPSED_TIME, new HashMap<String, Metric>());
+
+        // Validate the logged coverage data.
+        ArgumentCaptor<ByteString> stream = ArgumentCaptor.forClass(ByteString.class);
+        verify(mFakeListener, times(2))
+                .testLog(anyString(), eq(LogDataType.COVERAGE), stream.capture());
+
+        List<ByteString> streams = stream.getAllValues();
+        ByteString mergedStream = streams.get(0);
+
+        ExecFileLoader execFileLoader = new ExecFileLoader();
+        execFileLoader.load(mergedStream.newInput());
+
+        ExecutionDataStore execData = execFileLoader.getExecutionDataStore();
+
+        // Check that without the flag, the valid class name did not merge with the conflict.
+        boolean[] fullyCovered = new boolean[PROBE_COUNT];
+        Arrays.fill(fullyCovered, Boolean.TRUE);
+
+        boolean hasFullValidCoverage =
+                execData.contains(vmName(CodeCoverageCollector.class))
+                        && Arrays.equals(
+                                getProbes(CodeCoverageCollector.class, execData), fullyCovered);
+        assertThat(hasFullValidCoverage).isFalse();
+    }
+
+    @Test
+    public void testMergeMultipleMeasurements_withSessionInfo_mergesSuccessfully()
+            throws Exception {
+        enableJavaCoverage();
+        mCoverageOptionsSetter.setOptionValue("merge-coverage", "true");
+
+        doReturn("").when(mMockDevice).executeShellCommand(anyString());
+
+        ByteString measurement1 =
+                measurement(
+                        new SessionInfo("session-1", 1000L, 2000L),
+                        firstHalfCovered(JavaCodeCoverageCollector.class));
+        ByteString measurement2 =
+                measurement(
+                        new SessionInfo("session-2", 3000L, 4000L),
+                        secondHalfCovered(JavaCodeCoverageCollector.class));
+
+        returnFileContentsOnShellCommand(
+                mMockDevice,
+                createTarGz(
+                        ImmutableMap.of(
+                                "coverage1.ec", measurement1,
+                                "coverage2.ec", measurement2)));
+
+        // Simulate a test run.
+        mCodeCoverageCollector.init(mMockContext, mFakeListener);
+        mCodeCoverageCollector.testRunStarted(RUN_NAME, TEST_COUNT);
+        mCodeCoverageCollector.testRunEnded(ELAPSED_TIME, createEmptyMetrics());
+
+        // Verify that a single, merged file is logged.
+        ArgumentCaptor<ByteString> stream = ArgumentCaptor.forClass(ByteString.class);
+        verify(mFakeListener).testLog(anyString(), eq(LogDataType.COVERAGE), stream.capture());
+
+        ExecFileLoader execFileLoader = new ExecFileLoader();
+        execFileLoader.load(stream.getValue().newInput());
+
+        boolean[] fullyCovered = new boolean[PROBE_COUNT];
+        Arrays.fill(fullyCovered, Boolean.TRUE);
+
+        ExecutionDataStore execData = execFileLoader.getExecutionDataStore();
+        assertThat(getProbes(JavaCodeCoverageCollector.class, execData)).isEqualTo(fullyCovered);
+    }
+
+    @Test
     public void testMergeMultipleMeasurementsWithInvalidFiles_logContainsAllData()
             throws Exception {
         enableJavaCoverage();
@@ -921,6 +1055,12 @@ public class CodeCoverageCollectorTest {
         return new ExecutionData(classId(clazz), vmName(clazz), probes);
     }
 
+    private static <T> ExecutionData invalidNameFullyCovered(Class<T> clazz) throws IOException {
+        boolean[] probes = new boolean[PROBE_COUNT];
+        Arrays.fill(probes, Boolean.TRUE);
+        return new ExecutionData(classId(clazz), "\u0000\u0000\u0000\u0000", probes);
+    }
+
     private static <T> long classId(Class<T> clazz) throws IOException {
         return Long.valueOf(CRC64.classId(classBytes(clazz).toByteArray()));
     }
@@ -931,11 +1071,19 @@ public class CodeCoverageCollectorTest {
     }
 
     private static ByteString measurement(ExecutionData... data) throws IOException {
-        ExecutionDataStore dataStore = new ExecutionDataStore();
-        Arrays.stream(data).forEach(dataStore::put);
+        return measurement(null, data);
+    }
 
+    private static ByteString measurement(SessionInfo sessionInfo, ExecutionData... data)
+            throws IOException {
         try (ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
-            dataStore.accept(new ExecutionDataWriter(bytes));
+            ExecutionDataWriter writer = new ExecutionDataWriter(bytes);
+            if (sessionInfo != null) {
+                writer.visitSessionInfo(sessionInfo);
+            }
+            for (ExecutionData d : data) {
+                writer.visitClassExecution(d);
+            }
             return ByteString.copyFrom(bytes.toByteArray());
         }
     }
