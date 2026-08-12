@@ -189,4 +189,65 @@ public class BackgroundDeviceActionTest {
         mBackgroundAction.join(JOIN_WAIT_TIME_MS);
         assertFalse(mBackgroundAction.isAlive());
     }
+
+    /** Test that createSeparator includes started at timestamp on first attempt. */
+    @Test
+    public void testCreateSeparator_firstAttempt() {
+        mBackgroundAction =
+                new BackgroundDeviceAction("logcat", "logcat", mMockTestDevice, mMockReceiver, 0);
+        String separator = mBackgroundAction.createSeparator(true);
+        assertTrue(
+                "Separator should contain 'started at'",
+                separator.contains("========== beginning of new [logcat] output (started at "));
+    }
+
+    /** Test that createSeparator includes interruption timestamp, resume timestamp, and gap duration. */
+    @Test
+    public void testCreateSeparator_resumedWithInterruption() {
+        mBackgroundAction =
+                new BackgroundDeviceAction("logcat", "logcat", mMockTestDevice, mMockReceiver, 0);
+        long now = System.currentTimeMillis();
+        mBackgroundAction.setLastInterruptionTime(now - 5000);
+        String separator = mBackgroundAction.createSeparator(false);
+        assertTrue(
+                "Separator should contain 'interrupted at'",
+                separator.contains("interrupted at "));
+        assertTrue(
+                "Separator should contain 'resumed at'",
+                separator.contains(", resumed at "));
+        assertTrue(
+                "Separator should contain 'gap: 5s'",
+                separator.contains(", gap: 5s)"));
+        assertEquals(
+                "Interruption timestamp should be reset to 0 after consumption",
+                0,
+                mBackgroundAction.getLastInterruptionTime());
+    }
+
+    /** Test that waitForDeviceRecovery records the interruption timestamp. */
+    @Test
+    public void testWaitForDeviceRecovery_recordsTimestamp() {
+        when(mMockTestDevice.getDeviceState()).thenReturn(TestDeviceState.ONLINE);
+        mBackgroundAction =
+                new BackgroundDeviceAction("logcat", "logcat", mMockTestDevice, mMockReceiver, 0);
+        assertEquals(0, mBackgroundAction.getLastInterruptionTime());
+        mBackgroundAction.waitForDeviceRecovery("IOException");
+        assertTrue(
+                "Interruption time should be recorded",
+                mBackgroundAction.getLastInterruptionTime() > 0);
+    }
+
+    /** Test that createSeparator shows only resumed timestamp when no interruption was recorded. */
+    @Test
+    public void testCreateSeparator_resumedWithoutInterruption() {
+        mBackgroundAction =
+                new BackgroundDeviceAction("logcat", "logcat", mMockTestDevice, mMockReceiver, 0);
+        String separator = mBackgroundAction.createSeparator(false);
+        assertTrue(
+                "Separator should contain 'resumed at'",
+                separator.contains("resumed at "));
+        assertFalse(
+                "Separator should NOT contain 'interrupted at'",
+                separator.contains("interrupted at"));
+    }
 }
