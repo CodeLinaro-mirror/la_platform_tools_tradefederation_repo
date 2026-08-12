@@ -93,6 +93,7 @@ import com.android.tradefed.testtype.IRemoteTest;
 import com.android.tradefed.testtype.SubprocessTfLauncher;
 import com.android.tradefed.testtype.suite.retry.RetryRescheduler;
 import com.android.tradefed.util.ArrayUtil;
+import com.android.tradefed.util.CacheClientFactory;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.MultiMap;
 import com.android.tradefed.util.Pair;
@@ -765,6 +766,7 @@ public class CommandScheduler extends Thread implements ICommandScheduler, IComm
                     // remove invocation thread first so another invocation can be started on device
                     // when freed
                     removeInvocationThread(this);
+                    CacheClientFactory.shutdown(this.getThreadGroup());
 
                     checkStrayThreads();
 

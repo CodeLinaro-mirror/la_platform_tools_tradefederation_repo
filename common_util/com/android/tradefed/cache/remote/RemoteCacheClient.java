@@ -25,6 +25,7 @@ import com.android.tradefed.cache.ICacheClient;
 import com.android.tradefed.cache.MerkleTree;
 import com.android.tradefed.cache.UploadManifest;
 import com.android.tradefed.invoker.tracing.CloseableTraceScope;
+import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.util.FileUtil;
 
 import build.bazel.remote.execution.v2.ActionCacheGrpc;
@@ -363,6 +364,22 @@ public class RemoteCacheClient implements ICacheClient {
         }
         if (interruptedException != null) {
             throw interruptedException;
+        }
+    }
+
+    @Override
+    public void close() {
+        if (mChannel != null) {
+            mChannel.shutdown();
+            try {
+                if (!mChannel.awaitTermination(5, TimeUnit.SECONDS)) {
+                    CLog.w("RemoteCacheClient channel did not terminate gracefully.");
+                    mChannel.shutdownNow();
+                }
+            } catch (InterruptedException e) {
+                mChannel.shutdownNow();
+                Thread.currentThread().interrupt();
+            }
         }
     }
 }

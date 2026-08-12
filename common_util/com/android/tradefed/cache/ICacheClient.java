@@ -19,7 +19,10 @@ package com.android.tradefed.cache;
 import java.io.IOException;
 
 /** An interface for a cache client. */
-public interface ICacheClient {
+public interface ICacheClient extends AutoCloseable {
+
+    @Override
+    public void close();
 
     /**
      * Uploads the results for the {@link ExecutableAction}.

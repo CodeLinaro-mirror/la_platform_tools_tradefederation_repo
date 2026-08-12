@@ -38,6 +38,6 @@
         android:targetPackage="com.google.android.tradefed.account.tests"
         android:label="Tests for GoogleAccountUtil" />
 
-    <uses-sdk android:minSdkVersion="23" />
+    <uses-sdk android:minSdkVersion="24" />
 
 </manifest>
