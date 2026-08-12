@@ -104,6 +104,17 @@ public class SandboxConfigurationFactoryTest {
                                             .contains("-Djdk.xml.totalEntitySizeLimit=0"));
 
                             org.junit.Assert.assertTrue(
+                                    "Must contain entityExpansionLimit argument",
+                                    Arrays.asList(cmd)
+                                            .contains("-Djdk.xml.entityExpansionLimit=10000"));
+
+                            org.junit.Assert.assertTrue(
+                                    "Must contain disableZip64ExtraFieldValidation argument",
+                                    Arrays.asList(cmd)
+                                            .contains(
+                                                    "-Djdk.util.zip.disableZip64ExtraFieldValidation=true"));
+
+                            org.junit.Assert.assertTrue(
                                     "Must contain temp dir argument",
                                     Arrays.asList(cmd).stream()
                                             .anyMatch(arg -> arg.contains("-Djava.io.tmpdir=")));

@@ -365,6 +365,15 @@ public class TradefedSandboxTest {
                     java.util.Arrays.asList(cmd).contains("-Djdk.xml.totalEntitySizeLimit=0"));
 
             org.junit.Assert.assertTrue(
+                    "Must contain entityExpansionLimit argument",
+                    java.util.Arrays.asList(cmd).contains("-Djdk.xml.entityExpansionLimit=10000"));
+
+            org.junit.Assert.assertTrue(
+                    "Must contain disableZip64ExtraFieldValidation argument",
+                    java.util.Arrays.asList(cmd)
+                            .contains("-Djdk.util.zip.disableZip64ExtraFieldValidation=true"));
+
+            org.junit.Assert.assertTrue(
                     "Must contain temp dir argument",
                     java.util.Arrays.asList(cmd).stream()
                             .anyMatch(arg -> arg.contains("-Djava.io.tmpdir=")));
