@@ -4383,4 +4383,36 @@ public class NativeDeviceTest {
         assertEquals("rev1", mTestDevice.getHardwareRevision());
         assertEquals(1, callCount[0]);
     }
+
+    @Test
+    public void testBatchPrefetch_emptyProperty() throws Exception {
+        final int[] getPropValCallCount = new int[1];
+        NativeDevice device =
+                new TestableAndroidNativeDevice() {
+                    @Override
+                    public CommandResult executeShellV2Command(
+                            String cmd,
+                            final long maxTimeoutForCommand,
+                            final TimeUnit timeUnit,
+                            int retryAttempts)
+                            throws DeviceNotAvailableException {
+                        CommandResult result = new CommandResult(CommandStatus.SUCCESS);
+                        if (cmd.equals("getprop")) {
+                            result.setStdout(
+                                    String.join(
+                                            "\n",
+                                            "[ro.build.id]: []"
+                                    ));
+                        } else if (cmd.equals("getprop ro.build.id")) {
+                            getPropValCallCount[0]++;
+                            result.setStdout("");
+                        }
+                        return result;
+                    }
+                };
+
+        device.batchPrefetchStartupBuildProps();
+        assertNull(device.getProperty("ro.build.id"));
+        assertEquals(1, getPropValCallCount[0]);
+    }
 }

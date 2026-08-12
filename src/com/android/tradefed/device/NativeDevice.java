@@ -1059,10 +1059,8 @@ public class NativeDevice
                     }
                     String propName = parts[0].substring(1).trim();
                     String propValue = parts[1].substring(0, parts[1].length() - 1).trim();
-                    if (propValue != null) {
-                        if (propsToPrefetch.contains(propName)) {
-                            mPropertiesCache.put(propName, propValue);
-                        }
+                    if (!Strings.isNullOrEmpty(propValue) && propsToPrefetch.contains(propName)) {
+                        mPropertiesCache.put(propName, propValue);
                     }
                 }
             } catch (DeviceNotAvailableException e) {
