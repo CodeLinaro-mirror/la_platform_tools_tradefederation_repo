@@ -16,6 +16,7 @@
 package com.android.tradefed.testtype.suite;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
@@ -1444,5 +1445,149 @@ public class TestMappingSuiteRunnerTest {
         File moduleConfig = new File(tempTestsDir, "test" + SuiteModuleLoader.CONFIG_EXT);
         FileUtil.writeToFile(TEST_MAINLINE_CONFIG, moduleConfig);
         return moduleConfig;
+    }
+
+    /** Test that an untagged test (no device_hint) is skipped under strict device hint routing. */
+    @Test
+    public void testMatchesDeviceHint_untaggedTest_skipped() throws Exception {
+        mOptionSetter.setOptionValue("device-hint-type", "virtual");
+        mOptionSetter.setOptionValue("device-hint-form-factor", "phone");
+        mOptionSetter.setOptionValue("device-hint-flavor", "google");
+        mOptionSetter.setOptionValue("device-hint-arch", "x86_64");
+
+        TestInfo untaggedTest = new TestInfo("untaggedModule", "folder1", false);
+        assertFalse(mRunner.matchesDeviceHint(untaggedTest));
+    }
+
+    /** Test that a test with matching 4D device_hint succeeds. */
+    @Test
+    public void testMatchesDeviceHint_matchingTarget_matches() throws Exception {
+        mOptionSetter.setOptionValue("device-hint-type", "virtual");
+        mOptionSetter.setOptionValue("device-hint-form-factor", "phone");
+        mOptionSetter.setOptionValue("device-hint-flavor", "google");
+        mOptionSetter.setOptionValue("device-hint-arch", "x86_64");
+
+        TestInfo test = new TestInfo("module1", "folder1", false);
+        Map<String, String> hint = new HashMap<>();
+        hint.put("device_type", "virtual");
+        hint.put("form_factor", "phone");
+        hint.put("flavor", "google");
+        hint.put("arch", "x86_64");
+        test.setDeviceHint(hint);
+
+        assertTrue(mRunner.matchesDeviceHint(test));
+    }
+
+    /** Test that a test with mismatched form_factor fails matching. */
+    @Test
+    public void testMatchesDeviceHint_mismatchedFormFactor_fails() throws Exception {
+        mOptionSetter.setOptionValue("device-hint-type", "virtual");
+        mOptionSetter.setOptionValue("device-hint-form-factor", "desktop");
+        mOptionSetter.setOptionValue("device-hint-flavor", "google");
+        mOptionSetter.setOptionValue("device-hint-arch", "x86_64");
+
+        TestInfo test = new TestInfo("module1", "folder1", false);
+        Map<String, String> hint = new HashMap<>();
+        hint.put("form_factor", "phone");
+        test.setDeviceHint(hint);
+
+        assertFalse(mRunner.matchesDeviceHint(test));
+    }
+
+    /** Test that a test with flavor "any" matches regardless of target flavor. */
+    @Test
+    public void testMatchesDeviceHint_flavorAny_matches() throws Exception {
+        mOptionSetter.setOptionValue("device-hint-type", "virtual");
+        mOptionSetter.setOptionValue("device-hint-form-factor", "phone");
+        mOptionSetter.setOptionValue("device-hint-flavor", "google");
+
+        TestInfo test = new TestInfo("module1", "folder1", false);
+        Map<String, String> hint = new HashMap<>();
+        hint.put("form_factor", "phone");
+        hint.put("flavor", "any");
+        test.setDeviceHint(hint);
+
+        assertTrue(mRunner.matchesDeviceHint(test));
+    }
+
+    /** Test dynamic custom parameter matching via device-hint-param without TF code changes. */
+    @Test
+    public void testMatchesDeviceHint_customParam_matches() throws Exception {
+        mOptionSetter.setOptionValue("device-hint-type", "physical");
+        mOptionSetter.setOptionValue("device-hint-param", "soc", "tensor");
+
+        TestInfo test = new TestInfo("module1", "folder1", false);
+        Map<String, String> hint = new HashMap<>();
+        hint.put("device_type", "physical");
+        hint.put("soc", "tensor");
+        test.setDeviceHint(hint);
+
+        assertTrue(mRunner.matchesDeviceHint(test));
+
+        // When custom param mismatches
+        TestInfo testMismatch = new TestInfo("module2", "folder1", false);
+        Map<String, String> hintMismatch = new HashMap<>();
+        hintMismatch.put("device_type", "physical");
+        hintMismatch.put("soc", "snapdragon");
+        testMismatch.setDeviceHint(hintMismatch);
+
+        assertFalse(mRunner.matchesDeviceHint(testMismatch));
+    }
+
+    /** Test composite shorthand option matching. */
+    @Test
+    public void testMatchesDeviceHint_compositeHint_matches() throws Exception {
+        mOptionSetter.setOptionValue("device-hint", "virtual:phone:google:x86_64");
+
+        TestInfo test = new TestInfo("module1", "folder1", false);
+        Map<String, String> hint = new HashMap<>();
+        hint.put("device_type", "virtual");
+        hint.put("form_factor", "phone");
+        hint.put("flavor", "google");
+        hint.put("arch", "x86_64");
+        test.setDeviceHint(hint);
+
+        assertTrue(mRunner.matchesDeviceHint(test));
+
+        TestInfo desktopTest = new TestInfo("moduleDesktop", "folder1", false);
+        Map<String, String> hintDesktop = new HashMap<>();
+        hintDesktop.put("form_factor", "desktop");
+        desktopTest.setDeviceHint(hintDesktop);
+
+        assertFalse(mRunner.matchesDeviceHint(desktopTest));
+    }
+
+    /** Test filterByDeviceHint correctly filters mixed test sets strictly. */
+    @Test
+    public void testFilterByDeviceHint_mixedSet() throws Exception {
+        mOptionSetter.setOptionValue("device-hint-type", "virtual");
+        mOptionSetter.setOptionValue("device-hint-form-factor", "phone");
+        mOptionSetter.setOptionValue("device-hint-arch", "x86_64");
+
+        TestInfo test1 = new TestInfo("testPhone", "folder1", false);
+        Map<String, String> hint1 = new HashMap<>();
+        hint1.put("form_factor", "phone");
+        test1.setDeviceHint(hint1);
+
+        TestInfo test2 = new TestInfo("testDesktop", "folder1", false);
+        Map<String, String> hint2 = new HashMap<>();
+        hint2.put("form_factor", "desktop");
+        test2.setDeviceHint(hint2);
+
+        TestInfo test3 = new TestInfo("testUntagged", "folder1", false);
+
+        Set<TestInfo> candidateTests = new HashSet<>(Arrays.asList(test1, test2, test3));
+        Set<TestInfo> filtered = mRunner.filterByDeviceHint(candidateTests);
+
+        assertEquals(1, filtered.size());
+        assertTrue(filtered.contains(test1));
+        assertFalse(filtered.contains(test2));
+        assertFalse(filtered.contains(test3));
+    }
+
+    /** Test that opt-out (enable-device-hint-routing=false and no hint options) preserves legacy behavior. */
+    @Test
+    public void testDeviceHintRouting_optOut_disabled() throws Exception {
+        assertFalse(mRunner.isDeviceHintRoutingEnabled());
     }
 }
