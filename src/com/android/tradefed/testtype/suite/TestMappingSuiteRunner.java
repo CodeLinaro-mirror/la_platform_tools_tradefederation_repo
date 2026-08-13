@@ -289,6 +289,14 @@ public class TestMappingSuiteRunner extends BaseTestSuite {
                     CLog.i(
                             "[DeviceHints] Candidate tests: %d, Matched tests: %d for target [%s]",
                             candidateCount, matchedCount, getTargetDeviceHintsSummary());
+                    if (testInfosToRun.isEmpty()) {
+                        CLog.i(
+                                "[DeviceHints] No tests to be run: no device hint match found for"
+                                        + " target [%s]. Triggering Early No-Op.",
+                                getTargetDeviceHintsSummary());
+                        recordEarlyNoOpMetrics(candidateCount);
+                        mAllowEmptyTests = true;
+                    }
                 }
                 if (testInfosToRun.isEmpty() && !mAllowEmptyTests) {
                     throw new HarnessRuntimeException(
@@ -842,5 +850,15 @@ public class TestMappingSuiteRunner extends BaseTestSuite {
             hints.add(entry.getKey() + "=" + entry.getValue());
         }
         return hints.isEmpty() ? "unspecified" : String.join(", ", hints);
+    }
+
+    /**
+     * Record invocation metrics for Early No-Op executions.
+     */
+    private void recordEarlyNoOpMetrics(int candidateCount) {
+        InvocationMetricLogger.addInvocationMetrics(
+                InvocationMetricKey.DEVICE_HINT_NO_OP, "true");
+        InvocationMetricLogger.addInvocationMetrics(
+                InvocationMetricKey.DEVICE_HINT_NO_OP_DUT_TIME, 0);
     }
 }

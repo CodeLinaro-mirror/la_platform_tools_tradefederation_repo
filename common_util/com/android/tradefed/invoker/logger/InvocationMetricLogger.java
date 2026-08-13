@@ -70,6 +70,9 @@ public class InvocationMetricLogger {
         SANDBOX_JAR_STAGING_PARTIAL_DOWNLOAD_SUCCESS_COUNT(
                 "sandbox_jar_staging_partial_download_SUCCESS_count", true),
         TEST_DISCOVERY_MODULE_COUNT("test_discovery_module_count", true),
+        // Device hints routing metrics
+        DEVICE_HINT_NO_OP("device_hint_no_op", false),
+        DEVICE_HINT_NO_OP_DUT_TIME("device_hint_no_op_dut_time_ms", true),
         // -- Disk memory usage --
         // Approximate peak disk space usage of the invocation
         // Represent files that would usually live for the full invocation (min usage)
