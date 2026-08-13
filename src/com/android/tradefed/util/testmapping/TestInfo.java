@@ -21,9 +21,11 @@ import com.android.tradefed.log.LogUtil.CLog;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -42,6 +44,8 @@ public class TestInfo {
     private boolean mHostOnly = false;
     // A Set of keywords to be matched when filtering tests to run in a Test Mapping suite.
     private Set<String> mKeywords = null;
+    // A Map of device hint key-value pairs parsed from TEST_MAPPING.
+    private Map<String, String> mDeviceHint = null;
 
     public TestInfo(String name, String source, boolean hostOnly) {
         this(name, source, hostOnly, new HashSet<String>());
@@ -88,6 +92,24 @@ public class TestInfo {
     }
 
     /**
+     * Get the device hint key-value map for this test.
+     *
+     * @return A {@link Map} of device hint properties, or null if no hint is set.
+     */
+    public Map<String, String> getDeviceHint() {
+        return mDeviceHint;
+    }
+
+    /**
+     * Set the device hint key-value map for this test.
+     *
+     * @param deviceHint A {@link Map} of device hint properties.
+     */
+    public void setDeviceHint(Map<String, String> deviceHint) {
+        mDeviceHint = deviceHint != null ? new HashMap<>(deviceHint) : null;
+    }
+
+    /**
      * Get a {@link String} represent the test name and its host setting. This allows TestInfos to
      * be grouped by name the requirement on device.
      */
@@ -95,9 +117,13 @@ public class TestInfo {
         return String.format("%s - %s", mName, mHostOnly);
     }
 
-    /** Get a {@link String} represent the test name and its options. */
+    /** Get a {@link String} represent the test name, its options, and device hint. */
     public String getNameOption() {
-        return String.format("%s%s", mName, mOptions.toString());
+        return String.format(
+                "%s%s%s",
+                mName,
+                mOptions.toString(),
+                mDeviceHint != null && !mDeviceHint.isEmpty() ? mDeviceHint.toString() : "");
     }
 
     /** Get a {@link Set} of the keywords supported by the test. */
@@ -138,6 +164,19 @@ public class TestInfo {
 
         List<TestOption> mergedOptions = new ArrayList<>();
 
+        this.addSources(test.getSources());
+        if (test.getDeviceHint() != null && !test.getDeviceHint().isEmpty()) {
+            if (this.mDeviceHint == null) {
+                this.mDeviceHint = new HashMap<>(test.getDeviceHint());
+            } else {
+                Map<String, String> merged = new HashMap<>(this.mDeviceHint);
+                for (Map.Entry<String, String> entry : test.getDeviceHint().entrySet()) {
+                    merged.putIfAbsent(entry.getKey(), entry.getValue());
+                }
+                this.mDeviceHint = merged;
+            }
+        }
+
         // If any test only has exclusive options or no option, only keep the common exclusive
         // option in the merged test. For example:
         // this.mOptions: include-filter=value1, exclude-annotation=flaky
@@ -156,7 +195,6 @@ public class TestInfo {
             Set<TestOption> commonOptions = new HashSet<TestOption>(test.getOptions());
             commonOptions.retainAll(new HashSet<TestOption>(mOptions));
             mOptions = new ArrayList<TestOption>(commonOptions);
-            this.addSources(test.getSources());
             CLog.d("Options are merged, updated test: %s.", this);
             return;
         }
@@ -266,7 +304,6 @@ public class TestInfo {
             mergedOptions.add(option);
         }
         this.mOptions = mergedOptions;
-        this.addSources(test.getSources());
         CLog.d("Options are merged, updated test: %s.", this);
     }
 
@@ -324,6 +361,9 @@ public class TestInfo {
                             String.join(
                                     ",", mSources.stream().sorted().collect(Collectors.toList())));
             string.append("\n\t").append(sources);
+        }
+        if (mDeviceHint != null && !mDeviceHint.isEmpty()) {
+            string.append("\n\tDevice Hint: ").append(mDeviceHint.toString());
         }
         string.append("\n\tHost: ").append(mHostOnly);
         return string.toString();

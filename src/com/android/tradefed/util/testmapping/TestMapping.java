@@ -74,6 +74,7 @@ public class TestMapping {
     private static final String KEY_FILE_PATTERNS = "file_patterns";
     private static final String KEY_NAME = "name";
     private static final String KEY_OPTIONS = "options";
+    private static final String KEY_DEVICE_HINT = "device_hint";
     private static final String TEST_MAPPING = "TEST_MAPPING";
     public static final String TEST_MAPPINGS_ZIP = "test_mappings.zip";
     // Pattern used to identify comments start with "//" or "#" in TEST_MAPPING.
@@ -183,6 +184,18 @@ public class TestMapping {
                                 test.addOption(option);
                             }
                         }
+                    }
+                    if (testObject.has(KEY_DEVICE_HINT)) {
+                        JSONObject deviceHintObject = testObject.getJSONObject(KEY_DEVICE_HINT);
+                        Map<String, String> deviceHint = new HashMap<>();
+                        Iterator<String> keys = deviceHintObject.keys();
+                        while (keys.hasNext()) {
+                            String key = keys.next();
+                            deviceHint.put(
+                                    key.toLowerCase(),
+                                    deviceHintObject.getString(key).toLowerCase());
+                        }
+                        test.setDeviceHint(deviceHint);
                     }
                     for (Path filePath : filePaths) {
                         Path importPath = testMappingsDir.relativize(filePath).getParent();

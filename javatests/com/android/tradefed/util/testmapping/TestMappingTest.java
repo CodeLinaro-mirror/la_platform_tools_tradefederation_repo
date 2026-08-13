@@ -17,6 +17,7 @@ package com.android.tradefed.util.testmapping;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.mockito.Mockito.mock;
@@ -46,6 +47,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
@@ -1753,6 +1755,90 @@ public class TestMappingTest {
             assertTrue(names.contains("test2"));
             assertTrue(names.contains("import-postsubmit-test"));
 
+        } finally {
+            FileUtil.recursiveDelete(tempDir);
+        }
+    }
+
+    /** Test for parsing device_hint in TEST_MAPPING file. */
+    @Test
+    public void testParseDeviceHint() throws Exception {
+        File tempDir = null;
+        try {
+            tempDir = FileUtil.createTempDir("test_mapping_hint");
+            String jsonContent =
+                    "{\n"
+                            + "  \"presubmit\": [\n"
+                            + "    {\n"
+                            + "      \"name\": \"testWithFullHint\",\n"
+                            + "      \"device_hint\": {\n"
+                            + "        \"device_type\": \"virtual\",\n"
+                            + "        \"form_factor\": \"phone\",\n"
+                            + "        \"flavor\": \"google\",\n"
+                            + "        \"arch\": \"x86_64\"\n"
+                            + "      }\n"
+                            + "    },\n"
+                            + "    {\n"
+                            + "      \"name\": \"testWithPartialHint\",\n"
+                            + "      \"device_hint\": {\n"
+                            + "        \"form_factor\": \"desktop\"\n"
+                            + "      }\n"
+                            + "    },\n"
+                            + "    {\n"
+                            + "      \"name\": \"testWithCustomHint\",\n"
+                            + "      \"device_hint\": {\n"
+                            + "        \"soc\": \"tensor\"\n"
+                            + "      }\n"
+                            + "    },\n"
+                            + "    {\n"
+                            + "      \"name\": \"testWithoutHint\"\n"
+                            + "    }\n"
+                            + "  ]\n"
+                            + "}";
+            File testMappingFile = Paths.get(tempDir.getAbsolutePath(), TEST_MAPPING).toFile();
+            FileUtil.writeToFile(jsonContent, testMappingFile);
+
+            Set<TestInfo> tests =
+                    mTestMapping.getTests(
+                            mTestMapping.getTestCollection(
+                                    testMappingFile.toPath(),
+                                    Paths.get(tempDir.getAbsolutePath()),
+                                    NO_MATCHED_PATTERNS,
+                                    "presubmit"),
+                            "presubmit",
+                            false,
+                            null,
+                            new HashSet<>(),
+                            false);
+
+            assertEquals(4, tests.size());
+            Map<String, TestInfo> testMap = new HashMap<>();
+            for (TestInfo t : tests) {
+                testMap.put(t.getName(), t);
+            }
+
+            TestInfo fullHintTest = testMap.get("testWithFullHint");
+            assertNotNull(fullHintTest);
+            assertNotNull(fullHintTest.getDeviceHint());
+            assertEquals("virtual", fullHintTest.getDeviceHint().get("device_type"));
+            assertEquals("phone", fullHintTest.getDeviceHint().get("form_factor"));
+            assertEquals("google", fullHintTest.getDeviceHint().get("flavor"));
+            assertEquals("x86_64", fullHintTest.getDeviceHint().get("arch"));
+
+            TestInfo partialHintTest = testMap.get("testWithPartialHint");
+            assertNotNull(partialHintTest);
+            assertNotNull(partialHintTest.getDeviceHint());
+            assertEquals("desktop", partialHintTest.getDeviceHint().get("form_factor"));
+            assertEquals(1, partialHintTest.getDeviceHint().size());
+
+            TestInfo customHintTest = testMap.get("testWithCustomHint");
+            assertNotNull(customHintTest);
+            assertNotNull(customHintTest.getDeviceHint());
+            assertEquals("tensor", customHintTest.getDeviceHint().get("soc"));
+
+            TestInfo noHintTest = testMap.get("testWithoutHint");
+            assertNotNull(noHintTest);
+            assertTrue(noHintTest.getDeviceHint() == null || noHintTest.getDeviceHint().isEmpty());
         } finally {
             FileUtil.recursiveDelete(tempDir);
         }
