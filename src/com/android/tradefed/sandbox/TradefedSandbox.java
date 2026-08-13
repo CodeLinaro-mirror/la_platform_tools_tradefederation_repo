@@ -136,6 +136,8 @@ public class TradefedSandbox implements ISandbox {
         // Disable JAXP total entity size limit to allow parsing large XML configs (like LTP) under
         // newer JDKs.
         mCmdArgs.add("-Djdk.xml.totalEntitySizeLimit=0");
+        mCmdArgs.add("-Djdk.xml.entityExpansionLimit=10000");
+        mCmdArgs.add("-Djdk.util.zip.disableZip64ExtraFieldValidation=true");
         mCmdArgs.add(String.format("-Djava.io.tmpdir=%s", mSandboxTmpFolder.getAbsolutePath()));
         mCmdArgs.add(String.format("-DTF_JAR_DIR=%s", mRootFolder.getAbsolutePath()));
         // Setup heap dump collection

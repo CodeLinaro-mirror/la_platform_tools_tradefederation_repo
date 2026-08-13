@@ -104,6 +104,8 @@ public class SandboxConfigUtil {
             // Disable JAXP total entity size limit to allow parsing large XML configs (like LTP)
             // under newer JDKs.
             javaArgs.add("-Djdk.xml.totalEntitySizeLimit=0");
+            javaArgs.add("-Djdk.xml.entityExpansionLimit=10000");
+            javaArgs.add("-Djdk.util.zip.disableZip64ExtraFieldValidation=true");
             javaArgs.add(String.format("-Djava.io.tmpdir=%s", tmpDir.getAbsolutePath()));
             javaArgs.add("-cp");
             javaArgs.add(classpath);
