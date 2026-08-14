@@ -158,6 +158,8 @@ public class DelegatedInvocationExecution extends InvocationExecution {
         // Carry the updated TF_JAR_DIR to delegate, this will simulate tradefed.sh environment.
         commandLine.add(
                 String.format("-DTF_JAR_DIR=%s", delegator.getTfRootDir().getAbsolutePath()));
+        commandLine.add("-Djdk.util.zip.disableZip64ExtraFieldValidation=true");
+        commandLine.add("-Djdk.xml.entityExpansionLimit=10000");
         commandLine.add("com.android.tradefed.command.CommandRunner");
         // Add command line
         String[] delegatedCmd = delegator.getCommandLine();

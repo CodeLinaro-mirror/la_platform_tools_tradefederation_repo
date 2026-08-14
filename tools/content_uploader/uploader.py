@@ -98,9 +98,10 @@ CHUNKED_DIR_ARTIFACT_NAME_PREFIX = "_chunked_dir_"
 
 class Uploader:
     """Uploader for uploading artifacts to CAS remote."""
-    def __init__(self, cas_info: CasInfo):
+    def __init__(self, cas_info: CasInfo, avg_chunk_size: int = 128):
         """Initialize the Uploader with CAS info."""
         self._cas_info = cas_info
+        self._avg_chunk_size = avg_chunk_size
 
     @staticmethod
     def setup_task_logger(working_dir: str) -> Tuple[logging.Logger, str]:
@@ -189,7 +190,7 @@ class Uploader:
             cmd = cmd + Uploader._path_flag_for_artifact(artifact)
 
             if artifact.chunk or artifact.chunk_dir:
-                cmd = cmd + ['-chunk', '-avg-chunk-size', str(AVG_CHUNK_SIZE_IN_KB)]
+                cmd = cmd + ['-chunk', '-avg-chunk-size', str(self._avg_chunk_size)]
 
             for exclude_filter in artifact.exclude_filters:
                 cmd = cmd + ['-exclude-filters', exclude_filter]

@@ -32,7 +32,7 @@ from uploader import CasInfo
 from uploader import Uploader
 
 
-VERSION = '1.10'
+VERSION = '1.11'
 
 CAS_UPLOADER_PREBUILT_PATH = 'tools/tradefederation/prebuilts/'
 CAS_UPLOADER_PATH = 'tools/content_addressed_storage/prebuilts/'
@@ -100,9 +100,43 @@ def _get_env_var(key: str, default=None, check=False):
     return value
 
 
+def _detect_branch() -> str:
+    """Detects the branch name from environment variables."""
+    # Try RBE_invocation_id (Format: BRANCH:TARGET:BUILD_ID)
+    invocation_id = os.environ.get('RBE_invocation_id')
+    if invocation_id:
+        parts = invocation_id.split(':')
+        if parts and parts[0]:
+            return parts[0]
+
+    # Try RBE_metrics_labels as fallback (Format: branch=BRANCH_NAME,target=TARGET_NAME)
+    metrics_labels = os.environ.get('RBE_metrics_labels')
+    if metrics_labels:
+        match = re.search(r'branch=([^,]+)', metrics_labels)
+        if match:
+            return match.group(1)
+
+    return None
+
+
+def _get_avg_chunk_size(branch: str) -> int:
+    """Maps branch name to target average chunk size for canary."""
+    if branch == 'git_main-throttled-nightly':
+        return 256
+    elif branch == 'git_main-swcar-dev':
+        return 512
+    return 128  # Default baseline
+
+
 def main():
     """Uploads the specified artifacts to CAS."""
     parser = argparse.ArgumentParser()
+    parser.add_argument(
+        '--avg-chunk-size',
+        type=int,
+        default=None,
+        help='Average chunk size in KB for FastCDC chunking. If not set, auto-detected from environment.',
+    )
     parser.add_argument(
         '--artifacts',
         required=False,
@@ -141,8 +175,17 @@ def main():
             for name, artifact in artifacts.items():
                 print(f"{name:<30}={artifact}")
 
+        avg_chunk_size = args.avg_chunk_size
+        if avg_chunk_size is None:
+            branch = _detect_branch()
+            logging.info('Detected branch: %s', branch)
+            avg_chunk_size = _get_avg_chunk_size(branch)
+            logging.info('Auto-detected average chunk size: %d KB', avg_chunk_size)
+        else:
+            logging.info('Using user-specified average chunk size: %d KB', avg_chunk_size)
+
         cas_info = _init_cas_info()
-        cas_metrics = Uploader(cas_info).upload(list(artifacts.values()),
+        cas_metrics = Uploader(cas_info, avg_chunk_size).upload(list(artifacts.values()),
                 dist_dir, MAX_WORKERS, args.dryrun)
 
         elapsed = time.time() - start

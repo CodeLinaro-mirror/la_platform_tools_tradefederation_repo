@@ -58,7 +58,7 @@ class ContentUploaderTest(unittest.TestCase):
         except Exception as e:
             self.fail(f"Error creating image file: {e}")
 
-    def _upload(self, artifacts, test_dir: str, dist_dir: str) -> str:
+    def _upload(self, artifacts, test_dir: str, dist_dir: str, avg_chunk_size: int = 128) -> str:
         log_dir = os.path.join(dist_dir, 'logs')
         os.makedirs(log_dir, 0o777)
         max_workers = 1
@@ -83,7 +83,7 @@ done
 
 """)
         cas_info = CasInfo('INSTANCE', 'SERVICE', client_path, (1, 4))
-        uploader = Uploader(cas_info)
+        uploader = Uploader(cas_info, avg_chunk_size)
         uploader.upload(artifacts, dist_dir, max_workers, dryrun)
         return Uploader.read_file(self.command_file)
 
@@ -167,6 +167,21 @@ exit 1
             self._create_fake_imagefile(dist_dir, 'oriole-img-123.zip')
             command = self._upload(artifacts, self.test_dir, dist_dir)
             self._verify(command, ['-zip-path', '-chunk'], ['-file-path'])
+
+    def test_chunk_version_flags_custom_size(self):
+        """chunk version has '-file-path', '-chunk' and custom '-avg-chunk-size'."""
+        standard_image = ArtifactConfig(
+            '*-img-*zip',
+            unzip = False,
+            standard = False,
+            chunk = True,
+            chunk_dir = False,
+        )
+        with tempfile.TemporaryDirectory() as dist_dir:
+            artifacts = [standard_image]
+            self._create_fake_imagefile(dist_dir, 'oriole-img-123.zip')
+            command = self._upload(artifacts, self.test_dir, dist_dir, avg_chunk_size=256)
+            self._verify(command, ['-file-path', '-chunk', '-avg-chunk-size', '256'], ['-zip-path'])
 
     def test_glob_pattern_regular(self):
         """Regular glob patterns find all matches."""
