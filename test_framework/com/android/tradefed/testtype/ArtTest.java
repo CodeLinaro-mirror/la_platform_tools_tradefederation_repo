@@ -339,7 +339,6 @@ public class ArtTest implements IShardableTest, IAbiReceiver, ITestFilterReceive
         CLog.i("Is root: %s", mIsRoot);
         List<Test> tests =
                 allTests.values().stream()
-                        .filter(t -> Math.floorMod(t.mName.hashCode(), mShardCount) == mShardIndex)
                         .filter(test -> shouldIncludeTest(test.mName))
                         .filter(test -> test.mTags.containsAll(mIncludeTags))
                         .filter(test -> mAbi == null || test.mTags.contains(mAbi.getName()))
@@ -349,6 +348,13 @@ public class ArtTest implements IShardableTest, IAbiReceiver, ITestFilterReceive
         if (tests.isEmpty()) {
             throw new RuntimeException("No tests found that match filters");
         }
+
+        // Apply sharding after verifying that the filtered test list is not empty.
+        // Individual shards may receive 0 tests when filtering to a small subset (e.g. on retry).
+        tests =
+                tests.stream()
+                        .filter(t -> Math.floorMod(t.mName.hashCode(), mShardCount) == mShardIndex)
+                        .collect(Collectors.toList());
         CLog.i("Collected %s tests", tests.size());
 
         // Shuffle tests in a deterministic and well-distributed way.
