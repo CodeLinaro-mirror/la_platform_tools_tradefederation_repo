@@ -36,6 +36,8 @@ import com.android.tradefed.util.ZipUtil;
 import com.google.gson.Gson;
 import com.google.gson.annotations.SerializedName;
 
+import org.apache.commons.compress.archivers.zip.ZipFile;
+
 import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
@@ -62,7 +64,6 @@ import java.util.function.ToIntFunction;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
-import java.util.zip.ZipFile;
 
 /* Generic test runner for ART.
  *  - It receives all needed data as one tarball(produced as build step of ART).
@@ -300,10 +301,12 @@ public class ArtTest implements IShardableTest, IAbiReceiver, ITestFilterReceive
         return new File(dst_dir, "runner");
     }
 
-    void extractZipApex(File dst_dir) throws IOException {
+    void extractZipApex(File dstDir) throws IOException {
         File archive = SearchArtifactUtil.searchFile("art-test-target-apex.zip", false);
         if (archive != null) {
-            ZipUtil.extractZip(new ZipFile(archive), dst_dir);
+            try (ZipFile zipFile = new ZipFile(archive)) {
+                ZipUtil.extractZip(zipFile, dstDir);
+            }
         }
     }
 
