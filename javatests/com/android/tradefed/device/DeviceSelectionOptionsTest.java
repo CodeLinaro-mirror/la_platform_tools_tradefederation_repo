@@ -459,6 +459,54 @@ public class DeviceSelectionOptionsTest {
         assertTrue(options.matches(mMockDevice));
     }
 
+    /** Test that battery health checking works */
+    @Test
+    public void testMatches_batteryHealthPass() throws Exception {
+        DeviceSelectionOptions options =
+                new DeviceSelectionOptions() {
+                    @Override
+                    public Integer getBatteryHealth(IDevice device) {
+                        return 2;
+                    }
+                };
+        options.setBatteryHealth(2);
+        options.setRequireBatteryHealthCheck(true);
+
+        assertTrue(options.matches(mMockDevice));
+    }
+
+    /** Test that battery health checking works when health does not match */
+    @Test
+    public void testMatches_batteryHealthFail() throws Exception {
+        DeviceSelectionOptions options =
+                new DeviceSelectionOptions() {
+                    @Override
+                    public Integer getBatteryHealth(IDevice device) {
+                        return 1;
+                    }
+                };
+        options.setBatteryHealth(2);
+        options.setRequireBatteryHealthCheck(true);
+
+        assertFalse(options.matches(mMockDevice));
+    }
+
+    /** Test that battery health check can be disabled */
+    @Test
+    public void testMatches_forceBatteryHealthCheckFalse() throws Exception {
+        DeviceSelectionOptions options =
+                new DeviceSelectionOptions() {
+                    @Override
+                    public Integer getBatteryHealth(IDevice device) {
+                        return 1;
+                    }
+                };
+        options.setBatteryHealth(2);
+        options.setRequireBatteryHealthCheck(false);
+
+        assertTrue(options.matches(mMockDevice));
+    }
+
     /** Test that min sdk checking works for negative case */
     @Test
     public void testMatches_minSdkFail() throws Exception {

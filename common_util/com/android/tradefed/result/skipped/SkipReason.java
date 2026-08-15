@@ -32,7 +32,8 @@ public class SkipReason {
         LATENCY, // Test is out of SLO on latency
         ERROR_RATE, // Test is out of SLO on error rate
         FLAKINESS, // Test is out of SLO on flakiness score
-        SMART_TEST_SELECTION; // Test is removed by smart test selection
+        SMART_TEST_SELECTION, // Test is removed by smart test selection
+        VALUE_ORIENTED_POSTSUBMIT_DOWNSAMPLING; // Test is skipped by go/value-oriented-postsubmit
     }
 
     public SkipReason(String message, String trigger) {

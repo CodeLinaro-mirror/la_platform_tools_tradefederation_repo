@@ -36,6 +36,8 @@ import com.android.tradefed.util.ZipUtil;
 import com.google.gson.Gson;
 import com.google.gson.annotations.SerializedName;
 
+import org.apache.commons.compress.archivers.zip.ZipFile;
+
 import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
@@ -62,7 +64,6 @@ import java.util.function.ToIntFunction;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
-import java.util.zip.ZipFile;
 
 /* Generic test runner for ART.
  *  - It receives all needed data as one tarball(produced as build step of ART).
@@ -300,10 +301,12 @@ public class ArtTest implements IShardableTest, IAbiReceiver, ITestFilterReceive
         return new File(dst_dir, "runner");
     }
 
-    void extractZipApex(File dst_dir) throws IOException {
+    void extractZipApex(File dstDir) throws IOException {
         File archive = SearchArtifactUtil.searchFile("art-test-target-apex.zip", false);
         if (archive != null) {
-            ZipUtil.extractZip(new ZipFile(archive), dst_dir);
+            try (ZipFile zipFile = new ZipFile(archive)) {
+                ZipUtil.extractZip(zipFile, dstDir);
+            }
         }
     }
 
@@ -336,7 +339,6 @@ public class ArtTest implements IShardableTest, IAbiReceiver, ITestFilterReceive
         CLog.i("Is root: %s", mIsRoot);
         List<Test> tests =
                 allTests.values().stream()
-                        .filter(t -> Math.floorMod(t.mName.hashCode(), mShardCount) == mShardIndex)
                         .filter(test -> shouldIncludeTest(test.mName))
                         .filter(test -> test.mTags.containsAll(mIncludeTags))
                         .filter(test -> mAbi == null || test.mTags.contains(mAbi.getName()))
@@ -346,6 +348,13 @@ public class ArtTest implements IShardableTest, IAbiReceiver, ITestFilterReceive
         if (tests.isEmpty()) {
             throw new RuntimeException("No tests found that match filters");
         }
+
+        // Apply sharding after verifying that the filtered test list is not empty.
+        // Individual shards may receive 0 tests when filtering to a small subset (e.g. on retry).
+        tests =
+                tests.stream()
+                        .filter(t -> Math.floorMod(t.mName.hashCode(), mShardCount) == mShardIndex)
+                        .collect(Collectors.toList());
         CLog.i("Collected %s tests", tests.size());
 
         // Shuffle tests in a deterministic and well-distributed way.

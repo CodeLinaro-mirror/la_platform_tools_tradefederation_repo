@@ -15,7 +15,6 @@
  */
 package com.android.tradefed.device;
 
-import com.google.common.annotations.VisibleForTesting;
 import com.android.ddmlib.IDevice;
 import com.android.tradefed.config.Option;
 import com.android.tradefed.config.OptionUpdateRule;
@@ -23,6 +22,7 @@ import com.android.tradefed.device.DeviceManager.FastbootDevice;
 import com.android.tradefed.device.cloud.VmRemoteDevice;
 import com.android.tradefed.log.LogUtil.CLog;
 
+import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Strings;
 
 import java.util.ArrayList;
@@ -36,6 +36,8 @@ import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Container for for device selection criteria.
@@ -162,6 +164,21 @@ public class DeviceSelectionOptions implements IDeviceSelection {
                         + "require-battery-temp-check=false, then no temperature check will occur."
     )
     private boolean mRequireBatteryTemperatureCheck = true;
+
+    @Option(
+            name = "battery-health",
+            description =
+                    "only run this test on a device whose battery health matches the given value"
+                            + " (e.g. 2 for BATTERY_HEALTH_GOOD).")
+    private Integer mBatteryHealth = null;
+
+    @Option(
+            name = "require-battery-health-check",
+            description =
+                    "_If_ --battery-health is specified, enforce the check. If"
+                        + " require-battery-health-check=false, then no battery health check will"
+                        + " occur.")
+    private boolean mRequireBatteryHealthCheck = true;
 
     @Option(name = "min-sdk-level", description = "Only run this test on devices that support " +
             "this Android SDK/API level")
@@ -432,6 +449,50 @@ public class DeviceSelectionOptions implements IDeviceSelection {
         return mRequireBatteryTemperatureCheck;
     }
 
+    /** Sets the requested battery health */
+    public void setBatteryHealth(Integer batteryHealth) {
+        mBatteryHealth = batteryHealth;
+    }
+
+    /** Gets the requested battery health */
+    public Integer getBatteryHealth() {
+        return mBatteryHealth;
+    }
+
+    /**
+     * Retrieves the battery health for the given device
+     *
+     * @param device the {@link IDevice}
+     * @return the device battery health code (e.g. 2 for BATTERY_HEALTH_GOOD) or <code>null</code>
+     *     if unknown
+     */
+    public Integer getBatteryHealth(IDevice device) {
+        try {
+            CollectingOutputReceiver receiver = new CollectingOutputReceiver();
+            device.executeShellCommand("dumpsys battery", receiver, 500, TimeUnit.MILLISECONDS);
+            String output = receiver.getOutput();
+            Matcher matcher = Pattern.compile(" health: (\\d+)").matcher(output);
+            if (matcher.find()) {
+                return Integer.parseInt(matcher.group(1));
+            }
+        } catch (Exception e) {
+            CLog.w(
+                    "Failed to query battery health for %s: %s",
+                    device.getSerialNumber(), e.toString());
+        }
+        return null;
+    }
+
+    /** Sets whether battery health check is required */
+    public void setRequireBatteryHealthCheck(boolean requireBatteryHealthCheck) {
+        mRequireBatteryHealthCheck = requireBatteryHealthCheck;
+    }
+
+    /** Gets whether battery health check is required */
+    public boolean getRequireBatteryHealthCheck() {
+        return mRequireBatteryHealthCheck;
+    }
+
     /**
      * {@inheritDoc}
      */
@@ -615,6 +676,31 @@ public class DeviceSelectionOptions implements IDeviceSelection {
                     // mMaxBatteryTemperature <= deviceBatteryTemp
                     return false;
                 }
+            }
+        }
+        // If battery health check is required and we have a battery health requested.
+        if (mRequireBatteryHealthCheck && mBatteryHealth != null) {
+            if (device instanceof StubDevice || device instanceof FastbootDevice) {
+                addNoMatchReason(
+                        deviceSerial,
+                        String.format(
+                                "device type is (%s) which cannot have a battery health required.",
+                                device.getClass()));
+                return false;
+            }
+            Integer deviceHealth = getBatteryHealth(device);
+            if (deviceHealth == null) {
+                addNoMatchReason(deviceSerial, "device failed to return a battery health reading.");
+                return false;
+            }
+            if (!mBatteryHealth.equals(deviceHealth)) {
+                addNoMatchReason(
+                        deviceSerial,
+                        String.format(
+                                "device battery health (%s) does not match requested battery health"
+                                        + " (%s)",
+                                deviceHealth, mBatteryHealth));
+                return false;
             }
         }
 
