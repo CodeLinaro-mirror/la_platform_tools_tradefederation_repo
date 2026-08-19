@@ -147,10 +147,6 @@ public final class JavaCodeCoverageCollector extends BaseDeviceMetricCollector
 
         for (ITestDevice device : getRealDevices()) {
             try (AdbRootElevator adbRoot = new AdbRootElevator(device)) {
-                if (mConfiguration.getCoverageOptions().isCoverageFlushEnabled()) {
-                    getCoverageFlusher(device).forceCoverageFlush();
-                }
-
                 // Pull and log the test coverage file.
                 if (testCoveragePath != null) {
                     if (!new File(testCoveragePath).isAbsolute()) {

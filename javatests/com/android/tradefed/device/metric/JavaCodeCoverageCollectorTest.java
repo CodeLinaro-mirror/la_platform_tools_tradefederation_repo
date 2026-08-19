@@ -334,6 +334,7 @@ public class JavaCodeCoverageCollectorTest {
         for (ByteString contents : coverageData.values()) {
             verify(mFakeListener).testLog(anyString(), eq(LogDataType.COVERAGE), eq(contents));
         }
+        verify(mMockFlusher, never()).forceCoverageFlush();
     }
 
     @Test
