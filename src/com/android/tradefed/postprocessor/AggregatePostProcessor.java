@@ -55,6 +55,11 @@ public class AggregatePostProcessor extends BasePostProcessor {
                             + "range. Can be repeated.")
     private Set<Integer> mPercentiles = new HashSet<>();
 
+    @Option(
+            name = "report-mad",
+            description = "Whether to report Median Absolute Deviation (MAD) and its coefficient.")
+    private boolean mIncludeMad = false;
+
     // Separator for final upload
     private static final String STATS_KEY_SEPARATOR = "-";
 
@@ -143,7 +148,8 @@ public class AggregatePostProcessor extends BasePostProcessor {
             Map<String, Metric.Builder> aggregateMetrics) {
         List<Double> doubleValues = values.stream().map(Double::parseDouble)
                 .collect(Collectors.toList());
-        Map<String, Double> stats = MetricUtility.getStats(doubleValues, mPercentiles, 0);
+        Map<String, Double> stats =
+                MetricUtility.getStats(doubleValues, mPercentiles, 0, mIncludeMad);
         for (String statKey : stats.keySet()) {
             Metric.Builder metricBuilder = Metric.newBuilder();
             metricBuilder

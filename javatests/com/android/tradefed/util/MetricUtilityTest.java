@@ -96,6 +96,7 @@ public class MetricUtilityTest {
     @Before
     public void setUp() {
         mMetricUtil = new MetricUtility();
+        mMetricUtil.setIncludeMad(true);
     }
 
     @After
@@ -664,7 +665,7 @@ public class MetricUtilityTest {
     @Test
     public void testGetStats_medianIsZero() {
         List<Double> values = Arrays.asList(-1.0, 0.0, 1.0);
-        Map<String, Double> stats = MetricUtility.getStats(values, new HashSet<>(), 0);
+        Map<String, Double> stats = MetricUtility.getStats(values, new HashSet<>(), 0, true);
         // mad is median of absolute deviations from median.
         // median is 0.0.
         // absolute deviations: [1.0, 0.0, 1.0] -> sorted [0.0, 1.0, 1.0] -> median is 1.0

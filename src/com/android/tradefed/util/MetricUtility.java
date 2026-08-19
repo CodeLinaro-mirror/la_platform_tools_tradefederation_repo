@@ -91,6 +91,7 @@ public class MetricUtility {
     private List<Pattern> mMetricPatterns = new ArrayList<>();
     private List<Pattern> mMetricsUseForTestIterationsPatterns = new ArrayList<>();
     private Map<Pattern, Integer> mMetricsUseForCustomDivisorsPatterns = new LinkedHashMap<>();
+    private boolean mIncludeMad = false;
 
     /** Helper class to hold dimensional metric file and status for a single test iteration. */
     public static class DimensionalIterationData {
@@ -354,6 +355,10 @@ public class MetricUtility {
         mTestIterationSeparator = separator;
     }
 
+    public void setIncludeMad(boolean includeMad) {
+        mIncludeMad = includeMad;
+    }
+
     @VisibleForTesting
     public Map<String, List<IterationData>> getTestIterations() {
         return mTestIterations;
@@ -388,7 +393,7 @@ public class MetricUtility {
      * @return aggregated values.
      */
     public static Map<String, Double> getStats(
-            List<Double> values, Set<Integer> percentiles, int testIterations) {
+            List<Double> values, Set<Integer> percentiles, int testIterations, boolean includeMad) {
         Map<String, Double> stats = new LinkedHashMap<>();
         if (values.isEmpty()) {
             return stats;
@@ -419,11 +424,6 @@ public class MetricUtility {
                 (values.size() > 1)
                         ? (values.get(values.size() - 1) - values.get(0))
                         : values.get(0);
-        // Calculate median absolute deviation
-        List<Double> absoluteDeviations =
-                values.stream().map(v -> Math.abs(v - median)).collect(Collectors.toList());
-        double mad = Quantiles.median().compute(absoluteDeviations);
-        double madCoefficient = (median == 0) ? 0 : (mad / median) * 100;
 
         stats.put(STATS_KEY_MIN, Collections.min(values));
         stats.put(STATS_KEY_MAX, Collections.max(values));
@@ -434,8 +434,16 @@ public class MetricUtility {
         stats.put(STATS_KEY_TOTAL, sum);
         stats.put(STATS_KEY_COUNT, count);
         stats.put(STATS_KEY_DIFF, diff);
-        stats.put(STATS_KEY_MAD, mad);
-        stats.put(STATS_KEY_MAD_COEFF, madCoefficient);
+
+        if (includeMad) {
+            // Calculate median absolute deviation
+            List<Double> absoluteDeviations =
+                    values.stream().map(v -> Math.abs(v - median)).collect(Collectors.toList());
+            double mad = Quantiles.median().compute(absoluteDeviations);
+            double madCoefficient = (median == 0) ? 0 : (mad / median) * 100;
+            stats.put(STATS_KEY_MAD, mad);
+            stats.put(STATS_KEY_MAD_COEFF, madCoefficient);
+        }
         percentileStat.entrySet().stream()
                 .forEach(
                         e -> {
@@ -470,7 +478,8 @@ public class MetricUtility {
         }
         List<Double> doubleValues =
                 values.stream().map(Double::parseDouble).collect(Collectors.toList());
-        Map<String, Double> stats = getStats(doubleValues, mActualPercentiles, testIterations);
+        Map<String, Double> stats =
+                getStats(doubleValues, mActualPercentiles, testIterations, mIncludeMad);
         for (String statKey : stats.keySet()) {
             Metric.Builder metricBuilder = Metric.newBuilder();
             metricBuilder
@@ -800,7 +809,7 @@ public class MetricUtility {
             if (flatListOfPassedValues.isEmpty()) {
                 return Collections.emptyMap();
             }
-            return getStats(flatListOfPassedValues, percentiles, customDivisor);
+            return getStats(flatListOfPassedValues, percentiles, customDivisor, mIncludeMad);
         }
 
         // Tier 2: Check standard passed iterations regex patterns
@@ -819,7 +828,8 @@ public class MetricUtility {
                 // Use 'mean of means' across passed iterations. This correctly weights each
                 // iteration, as the total value count can exceed the number of passed iterations.
                 List<Double> iterationMeans = getIterationMeans(data.passedValuesByIteration);
-                Map<String, Double> stats = getStats(flatListOfPassedValues, percentiles, 0);
+                Map<String, Double> stats =
+                        getStats(flatListOfPassedValues, percentiles, 0, mIncludeMad);
                 if (!iterationMeans.isEmpty()) {
                     double meanOfMeans =
                             iterationMeans.stream()
@@ -831,14 +841,17 @@ public class MetricUtility {
                 return stats;
             } else {
                 return getStats(
-                        flatListOfPassedValues, percentiles, data.passedValuesByIteration.size());
+                        flatListOfPassedValues,
+                        percentiles,
+                        data.passedValuesByIteration.size(),
+                        mIncludeMad);
             }
         } else {
             // Tier 3: Fall back to standard total metric count divisor
             if (flatListOfAllValues.isEmpty()) {
                 return Collections.emptyMap();
             }
-            return getStats(flatListOfAllValues, percentiles, 0);
+            return getStats(flatListOfAllValues, percentiles, 0, mIncludeMad);
         }
     }
 

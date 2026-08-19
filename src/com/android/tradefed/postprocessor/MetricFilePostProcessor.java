@@ -93,6 +93,11 @@ public class MetricFilePostProcessor extends BasePostProcessor {
     private Set<Integer> mPercentiles = new HashSet<>();
 
     @Option(
+            name = "report-mad",
+            description = "Whether to report Median Absolute Deviation (MAD) and its coefficient.")
+    private boolean mIncludeMad = false;
+
+    @Option(
             name = "strict-include-metric-filter",
             description =
                     "Regular expression that will be used for filtering the metrics from individual"
@@ -267,5 +272,6 @@ public class MetricFilePostProcessor extends BasePostProcessor {
         mMetricUtil.buildMetricFilterPatterns(mStrictIncludeRegEx);
         mMetricUtil.setMetricsUseForTestIterations(mMetricsStatsForPassedIterations);
         mMetricUtil.setMetricsUseForCustomDivisors(mMetricsForCustomDivisors);
+        mMetricUtil.setIncludeMad(mIncludeMad);
     }
 }
