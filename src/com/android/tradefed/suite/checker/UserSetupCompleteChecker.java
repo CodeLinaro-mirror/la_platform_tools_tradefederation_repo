@@ -31,6 +31,7 @@ public class UserSetupCompleteChecker implements ISystemStatusChecker {
                 new StatusCheckerResult(StatusCheckerResult.CheckStatus.SUCCESS);
         try {
             device.executeShellCommand("settings put secure user_setup_complete 1");
+            CLog.i("UserSetupCompleteChecker: set user_setup_complete=1 on device.");
         } catch (DeviceNotAvailableException e) {
             throw e;
         } catch (Exception e) {
@@ -58,6 +59,7 @@ public class UserSetupCompleteChecker implements ISystemStatusChecker {
                 result.setErrorMessage("user_setup_complete was changed to: " + output.trim());
                 return result;
             }
+            CLog.i("UserSetupCompleteChecker: verified user_setup_complete=1 on device.");
         } catch (DeviceNotAvailableException e) {
             throw e;
         } catch (Exception e) {

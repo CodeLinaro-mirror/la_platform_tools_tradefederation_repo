@@ -36,6 +36,7 @@ public class CloseNotificationShadeChecker implements ISystemStatusChecker {
                 new StatusCheckerResult(StatusCheckerResult.CheckStatus.SUCCESS);
         try {
             device.executeShellCommand("cmd statusbar collapse");
+            CLog.i("CloseNotificationShadeChecker: successfully collapsed notification shade.");
         } catch (DeviceNotAvailableException e) {
             throw e;
         } catch (Exception e) {
