@@ -65,6 +65,13 @@ public final class FastbootCommandPreparer extends BaseTargetPreparer {
     private List<String> mFastbootCommands = new ArrayList<String>();
 
     @Option(
+            name = "exclude-command",
+            description =
+                    "Fastboot commands to exclude in setup. Values starting with '/' are processed"
+                            + " as regular expressions, otherwise literal strings.")
+    private List<String> mFastbootExcludeCommands = new ArrayList<String>();
+
+    @Option(
             name = "teardown-command",
             description =
                     "Fastboot commands to run in teardown. Device will be rebooted after the"
@@ -74,6 +81,13 @@ public final class FastbootCommandPreparer extends BaseTargetPreparer {
     @Override
     public void setUp(TestInformation testInformation)
             throws TargetSetupError, BuildError, DeviceNotAvailableException {
+        for (String exclude : mFastbootExcludeCommands) {
+            String regex = exclude.startsWith("/") ? exclude.substring(1) : Pattern.quote(exclude);
+            Pattern pattern = Pattern.compile(regex);
+            if (mFastbootCommands.removeIf(cmd -> pattern.matcher(cmd).find())) {
+                CLog.i("'%s' excluded some preparation commands", exclude);
+            }
+        }
         if (!mFastbootCommands.isEmpty()) {
             final IBuildInfo buildInfo = testInformation.getBuildInfo();
             final ITestDevice device = testInformation.getDevice();

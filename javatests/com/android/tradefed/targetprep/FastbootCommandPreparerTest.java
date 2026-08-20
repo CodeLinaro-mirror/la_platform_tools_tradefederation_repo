@@ -194,4 +194,52 @@ public final class FastbootCommandPreparerTest {
             mPreparer.setUp(mMockTestInfo);
         });
     }
+
+    @Test
+    public void testSetUp_excludeCommand_literal() throws Exception {
+        OptionSetter optionSetter = new OptionSetter(mPreparer);
+        optionSetter.setOptionValue("command", "flash boot");
+        optionSetter.setOptionValue("command", "flash recovery");
+        optionSetter.setOptionValue("command", "reboot");
+        optionSetter.setOptionValue("exclude-command", "flash boot");
+
+        mPreparer.setUp(mMockTestInfo);
+
+        verify(mMockDevice, never()).executeFastbootCommand(eq("flash"), eq("boot"));
+        verify(mMockDevice).executeFastbootCommand(eq("flash"), eq("recovery"));
+        verify(mMockDevice).executeFastbootCommand(eq("reboot"));
+    }
+
+    @Test
+    public void testSetUp_excludeCommand_regex() throws Exception {
+        OptionSetter optionSetter = new OptionSetter(mPreparer);
+        optionSetter.setOptionValue("command", "flash boot");
+        optionSetter.setOptionValue("command", "flash recovery");
+        optionSetter.setOptionValue("command", "reboot");
+        optionSetter.setOptionValue("exclude-command", "/flash .*");
+
+        mPreparer.setUp(mMockTestInfo);
+
+        verify(mMockDevice, never()).executeFastbootCommand(eq("flash"), eq("boot"));
+        verify(mMockDevice, never()).executeFastbootCommand(eq("flash"), eq("recovery"));
+        verify(mMockDevice).executeFastbootCommand(eq("reboot"));
+    }
+
+    @Test
+    public void testSetUp_excludeCommand_multiple() throws Exception {
+        OptionSetter optionSetter = new OptionSetter(mPreparer);
+        optionSetter.setOptionValue("command", "flash boot");
+        optionSetter.setOptionValue("command", "flash recovery");
+        optionSetter.setOptionValue("command", "erase userdata");
+        optionSetter.setOptionValue("command", "reboot");
+        optionSetter.setOptionValue("exclude-command", "flash boot");
+        optionSetter.setOptionValue("exclude-command", "/erase .*");
+
+        mPreparer.setUp(mMockTestInfo);
+
+        verify(mMockDevice, never()).executeFastbootCommand(eq("flash"), eq("boot"));
+        verify(mMockDevice, never()).executeFastbootCommand(eq("erase"), eq("userdata"));
+        verify(mMockDevice).executeFastbootCommand(eq("flash"), eq("recovery"));
+        verify(mMockDevice).executeFastbootCommand(eq("reboot"));
+    }
 }
