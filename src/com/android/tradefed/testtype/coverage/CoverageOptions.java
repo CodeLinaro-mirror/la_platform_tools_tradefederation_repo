@@ -129,6 +129,16 @@ public final class CoverageOptions {
     }
 
     /**
+     * Sets whether coverage measurements should be flushed from running processes after the test
+     * has completed.
+     *
+     * @param coverageFlush whether to flush processes for coverage measurements after the test
+     */
+    public void setCoverageFlush(boolean coverageFlush) {
+        mCoverageFlush = coverageFlush;
+    }
+
+    /**
      * Returns the name of processes to flush coverage from after the test has completed.
      *
      * @return a {@link List} of process names to flush coverage from after the test
