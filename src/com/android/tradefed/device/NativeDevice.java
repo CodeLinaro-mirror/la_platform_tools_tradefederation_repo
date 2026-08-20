@@ -5797,6 +5797,14 @@ public class NativeDevice
         }
         String codeName = getPropertyWithRecovery(DeviceProperties.BUILD_CODENAME, true);
         if (codeName == null) {
+            if (!TestDeviceState.ONLINE.equals(getDeviceState())) {
+                throw new DeviceNotAvailableException(
+                        String.format(
+                                "Device %s is not online when querying '%s'",
+                                getSerialNumber(), DeviceProperties.BUILD_CODENAME),
+                        getSerialNumber(),
+                        DeviceErrorIdentifier.DEVICE_UNAVAILABLE);
+            }
             throw new DeviceRuntimeException(
                     String.format(
                             "Failed to query property '%s'. device returned null.",

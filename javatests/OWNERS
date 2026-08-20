@@ -3,3 +3,5 @@
 per-file *.java, *.xml = *
 
 per-file com/android/tradefed/targetprep/*User* = file:/MULTIUSER_OWNERS
+
+per-file com/android/tradefed/testtype/suite/*TestMapping* = file:/src/com/android/tradefed/util/testmapping/OWNERS

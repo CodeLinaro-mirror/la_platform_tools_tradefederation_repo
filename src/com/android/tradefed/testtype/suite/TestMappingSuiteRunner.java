@@ -44,6 +44,7 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -173,6 +174,50 @@ public class TestMappingSuiteRunner extends BaseTestSuite {
                             + "Note that this shouldn't be set True by default or GCL.")
     private boolean mSkipOptionCheckInChildProc = false;
 
+    @Option(
+            name = "enable-device-hint-routing",
+            description =
+                    "Whether to enable device hint matching and early no-op handling.")
+    private boolean mEnableDeviceHintRouting = false;
+
+    @Option(
+            name = "device-hint-type",
+            description = "Target device type (e.g. virtual or physical).")
+    private String mTargetDeviceType = null;
+
+    @Option(
+            name = "device-hint-form-factor",
+            description = "Target form factor (e.g. phone, tablet, foldable, desktop).")
+    private String mTargetFormFactor = null;
+
+    @Option(
+            name = "device-hint-flavor",
+            description = "Target OS flavor (e.g. aosp or google).")
+    private String mTargetFlavor = null;
+
+    @Option(
+            name = "device-hint-arch",
+            description = "Target CPU architecture (e.g. x86_64 or arm64).")
+    private String mTargetArch = null;
+
+    // Dynamic parameter option (Future-Proofing / Prototyping / Zero-Touch Extensibility)
+    // Rationale: Dynamic parameter option added to make future hint type prototyping easy
+    // and decouple early test onboarding from TradeFed release cycles.
+    @Option(
+            name = "device-hint-param",
+            description =
+                    "Key-value pair for custom/future hint matching (e.g. soc=tensor). "
+                            + "Used for prototyping new hint types without requiring a TradeFed release.")
+    private Map<String, String> mCustomDeviceHints = new HashMap<>();
+
+    @Option(
+            name = "device-hint",
+            description =
+                    "The composite device hint shorthand (e.g. virtual:phone:google:x86_64) for "
+                            + "prototyping and local testing. If specified, only tests with matching "
+                            + "device_hint will be run.")
+    private String mDeviceHint = null;
+
     /** Special definition in the test mapping structure. */
     private static final String TEST_MAPPING_INCLUDE_FILTER = "include-filter";
 
@@ -208,7 +253,7 @@ public class TestMappingSuiteRunner extends BaseTestSuite {
                 if (mForceFullRun) {
                     CLog.d(
                             "--force-full-run is specified, all tests in test group %s will be"
-                                    + " ran.",
+                                     + " ran.",
                             mTestGroup);
                     mTestMappingPaths.clear();
                 }
@@ -236,6 +281,14 @@ public class TestMappingSuiteRunner extends BaseTestSuite {
                 if (!mAllowedTestLists.isEmpty()) {
                     CLog.i("Filtering tests from allowed test lists: %s", mAllowedTestLists);
                     testInfosToRun = filterByAllowedTestLists(mBuildInfo, testInfosToRun);
+                }
+                if (isDeviceHintRoutingEnabled()) {
+                    int candidateCount = testInfosToRun.size();
+                    testInfosToRun = filterByDeviceHint(testInfosToRun);
+                    int matchedCount = testInfosToRun.size();
+                    CLog.i(
+                            "[DeviceHints] Candidate tests: %d, Matched tests: %d for target [%s]",
+                            candidateCount, matchedCount, getTargetDeviceHintsSummary());
                 }
                 if (testInfosToRun.isEmpty() && !mAllowEmptyTests) {
                     throw new HarnessRuntimeException(
@@ -660,5 +713,134 @@ public class TestMappingSuiteRunner extends BaseTestSuite {
         }
         CLog.i("Options check is done, set skip-option-check-in-child-proc to true.");
         mSkipOptionCheckInChildProc = true;
+    }
+
+    /**
+     * Check whether device hint routing is enabled for this runner.
+     *
+     * @return true if device hint routing is explicitly enabled or target hint options are set.
+     */
+    @VisibleForTesting
+    boolean isDeviceHintRoutingEnabled() {
+        return mEnableDeviceHintRouting
+                || mDeviceHint != null
+                || mTargetDeviceType != null
+                || mTargetFormFactor != null
+                || mTargetFlavor != null
+                || mTargetArch != null
+                || !mCustomDeviceHints.isEmpty();
+    }
+
+    /**
+     * Filter a set of {@link TestInfo} by device hints matching target device capabilities.
+     *
+     * @param testInfos The set of candidate {@link TestInfo} to filter.
+     * @return A filtered set of {@link TestInfo} that match the target device hints.
+     */
+    @VisibleForTesting
+    Set<TestInfo> filterByDeviceHint(Set<TestInfo> testInfos) {
+        return testInfos.stream()
+                .filter(this::matchesDeviceHint)
+                .collect(Collectors.toSet());
+    }
+
+    /**
+     * Check if a single {@link TestInfo} matches the runner's target device hints.
+     *
+     * @param test The {@link TestInfo} to check.
+     * @return true if the test matches the target device hints, false otherwise.
+     */
+    @VisibleForTesting
+    boolean matchesDeviceHint(TestInfo test) {
+        Map<String, String> hint = test.getDeviceHint();
+        if (hint == null || hint.isEmpty()) {
+            // Strict mode: untagged tests are not matched when device hint routing is active.
+            return false;
+        }
+
+        // 1. Check composite shorthand if specified
+        if (mDeviceHint != null && !matchesCompositeHint(hint, mDeviceHint)) {
+            return false;
+        }
+
+        // 2. Check granular target dimensions (case-insensitive)
+        if (mTargetDeviceType != null && hint.containsKey("device_type")) {
+            if (!hint.get("device_type").equalsIgnoreCase(mTargetDeviceType)) {
+                return false;
+            }
+        }
+        if (mTargetFormFactor != null && hint.containsKey("form_factor")) {
+            if (!hint.get("form_factor").equalsIgnoreCase(mTargetFormFactor)) {
+                return false;
+            }
+        }
+        if (mTargetArch != null && hint.containsKey("arch")) {
+            if (!hint.get("arch").equalsIgnoreCase(mTargetArch)) {
+                return false;
+            }
+        }
+        if (mTargetFlavor != null && hint.containsKey("flavor")) {
+            String reqFlavor = hint.get("flavor");
+            if (!"any".equalsIgnoreCase(reqFlavor)
+                    && !reqFlavor.equalsIgnoreCase(mTargetFlavor)) {
+                return false;
+            }
+        }
+
+        // 3. Check custom dynamic parameter hints for prototyping (future-proofing)
+        for (Map.Entry<String, String> custom : mCustomDeviceHints.entrySet()) {
+            String key = custom.getKey().toLowerCase();
+            if (hint.containsKey(key)) {
+                if (!hint.get(key).equalsIgnoreCase(custom.getValue())) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Check if a device hint matches a composite device hint string (e.g. virtual:phone:google:x86_64).
+     */
+    private boolean matchesCompositeHint(Map<String, String> hint, String compositeHint) {
+        String type = hint.get("device_type");
+        if (type != null && !compositeHint.toLowerCase().contains(type.toLowerCase())) {
+            return false;
+        }
+        String ff = hint.get("form_factor");
+        if (ff != null && !compositeHint.toLowerCase().contains(ff.toLowerCase())) {
+            return false;
+        }
+        String arch = hint.get("arch");
+        if (arch != null && !compositeHint.toLowerCase().contains(arch.toLowerCase())) {
+            return false;
+        }
+        String flavor = hint.get("flavor");
+        if (flavor != null) {
+            if (!"any".equalsIgnoreCase(flavor)
+                    && !compositeHint.toLowerCase().contains(flavor.toLowerCase())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Build a human-readable summary of target device hints for logging.
+     */
+    private String getTargetDeviceHintsSummary() {
+        if (mDeviceHint != null) {
+            return mDeviceHint;
+        }
+        List<String> hints = new ArrayList<>();
+        if (mTargetDeviceType != null) hints.add("type=" + mTargetDeviceType);
+        if (mTargetFormFactor != null) hints.add("form_factor=" + mTargetFormFactor);
+        if (mTargetFlavor != null) hints.add("flavor=" + mTargetFlavor);
+        if (mTargetArch != null) hints.add("arch=" + mTargetArch);
+        for (Map.Entry<String, String> entry : mCustomDeviceHints.entrySet()) {
+            hints.add(entry.getKey() + "=" + entry.getValue());
+        }
+        return hints.isEmpty() ? "unspecified" : String.join(", ", hints);
     }
 }

@@ -4,3 +4,6 @@ per-file com/android/tradefed/device/metric/*CoverageCollector* = file:/COVERAGE
 per-file com/android/tradefed/util/*Coverage* = file:/COVERAGE_OWNERS
 # CoverageOptions.java
 per-file com/android/tradefed/testtype/coverage/* = file:/COVERAGE_OWNERS
+
+# Test Mapping Suite Runner
+per-file com/android/tradefed/testtype/suite/*TestMapping* = file:/src/com/android/tradefed/util/testmapping/OWNERS
