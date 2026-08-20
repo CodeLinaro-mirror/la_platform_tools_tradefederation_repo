@@ -240,4 +240,55 @@ public class DeviceSettingCheckerTest {
         verify(mMockDevice, times(2)).getAllSettings(Mockito.eq("secure"));
         verify(mMockDevice, times(2)).getAllSettings(Mockito.eq("system"));
     }
+
+    /** Test that setting from missing to String "null" is acceptable. */
+    @Test
+    public void testSettingsMissingToStringNull() throws Exception {
+        Map<String, String> mapPreGlobal = new HashMap<>();
+        mapPreGlobal.put("wifi_on", "1");
+        Map<String, String> mapPreSecure = new HashMap<>();
+        mapPreSecure.put("bluetooth_on", "1");
+        Map<String, String> mapPreSystem = new HashMap<>();
+        mapPreSystem.put("alarm_alert", "1");
+        when(mMockDevice.getAllSettings(Mockito.eq("secure"))).thenReturn(mapPreSecure);
+        when(mMockDevice.getAllSettings(Mockito.eq("system"))).thenReturn(mapPreSystem);
+
+        Map<String, String> mapPostGlobal = new HashMap<>();
+        mapPostGlobal.put("wifi_on", "1");
+        mapPostGlobal.put("test_hidden_setting", "null"); // String "null" from adb shell
+        when(mMockDevice.getAllSettings(Mockito.eq("global")))
+                .thenReturn(mapPreGlobal)
+                .thenReturn(mapPostGlobal);
+
+        assertEquals(CheckStatus.SUCCESS, mChecker.preExecutionCheck(mMockDevice).getStatus());
+        assertEquals(CheckStatus.SUCCESS, mChecker.postExecutionCheck(mMockDevice).getStatus());
+        verify(mMockDevice, times(2)).getAllSettings(Mockito.eq("secure"));
+        verify(mMockDevice, times(2)).getAllSettings(Mockito.eq("system"));
+    }
+
+    /** Test that setting from String "null" to missing is acceptable. */
+    @Test
+    public void testSettingsStringNullToMissing() throws Exception {
+        Map<String, String> mapPreGlobal = new HashMap<>();
+        mapPreGlobal.put("wifi_on", "1");
+        mapPreGlobal.put("test_hidden_setting", "null");
+        Map<String, String> mapPreSecure = new HashMap<>();
+        mapPreSecure.put("bluetooth_on", "1");
+        Map<String, String> mapPreSystem = new HashMap<>();
+        mapPreSystem.put("alarm_alert", "1");
+        when(mMockDevice.getAllSettings(Mockito.eq("secure"))).thenReturn(mapPreSecure);
+        when(mMockDevice.getAllSettings(Mockito.eq("system"))).thenReturn(mapPreSystem);
+
+        Map<String, String> mapPostGlobal = new HashMap<>();
+        mapPostGlobal.put("wifi_on", "1");
+        // "test_hidden_setting" is missing here
+        when(mMockDevice.getAllSettings(Mockito.eq("global")))
+                .thenReturn(mapPreGlobal)
+                .thenReturn(mapPostGlobal);
+
+        assertEquals(CheckStatus.SUCCESS, mChecker.preExecutionCheck(mMockDevice).getStatus());
+        assertEquals(CheckStatus.SUCCESS, mChecker.postExecutionCheck(mMockDevice).getStatus());
+        verify(mMockDevice, times(2)).getAllSettings(Mockito.eq("secure"));
+        verify(mMockDevice, times(2)).getAllSettings(Mockito.eq("system"));
+    }
 }

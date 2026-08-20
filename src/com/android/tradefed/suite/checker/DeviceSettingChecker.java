@@ -186,7 +186,7 @@ public class DeviceSettingChecker implements ISystemStatusChecker {
         for (String ignoredSetting : ignoredSettings) {
             settingsPair.remove(ignoredSetting);
         }
-        settingsPair.values().removeIf(val -> val == null);
+        settingsPair.values().removeIf(val -> val == null || "null".equalsIgnoreCase(val.trim()));
         return settingsPair;
     }
 }
