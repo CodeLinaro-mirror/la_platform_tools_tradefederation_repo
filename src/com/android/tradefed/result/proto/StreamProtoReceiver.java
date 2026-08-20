@@ -358,4 +358,8 @@ public class StreamProtoReceiver implements Closeable {
             throw e;
         }
     }
+
+    public void setFilterSubprocessHostLog(boolean filter) {
+        mParser.setFilterSubprocessHostLog(filter);
+    }
 }

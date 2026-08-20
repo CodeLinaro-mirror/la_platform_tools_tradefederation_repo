@@ -399,4 +399,13 @@ public interface ICommandOptions {
 
     /** Sets the interval at which to log device sync info in ms. */
     public void setDeviceSyncInfoInterval(long interval);
+
+    /**
+     * Whether to filter out redundant subprocess host_log artifacts in favor of parent-captured
+     * stdout.
+     */
+    public boolean shouldFilterSubprocessHostLog();
+
+    /** Sets whether to filter out redundant subprocess host_log artifacts. */
+    public void setFilterSubprocessHostLog(boolean filter);
 }

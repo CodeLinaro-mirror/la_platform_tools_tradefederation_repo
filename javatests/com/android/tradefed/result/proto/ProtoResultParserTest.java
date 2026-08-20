@@ -636,7 +636,7 @@ public class ProtoResultParserTest {
             inOrder.verify(mMockListener).testModuleEnded();
             inOrder.verify(mMockListener)
                     .logAssociation(Mockito.eq("subprocess-invocation_log1"), Mockito.any());
-            inOrder.verify(mMockListener)
+            inOrder.verify(mMockListener, Mockito.never())
                     .testLog(
                             Mockito.eq("subprocess-host_log"),
                             Mockito.eq(LogDataType.TEXT),

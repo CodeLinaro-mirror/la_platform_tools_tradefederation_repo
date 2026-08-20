@@ -385,7 +385,15 @@ public abstract class SubprocessTfLauncher
         long startTime = 0L;
         long elapsedTime = -1L;
         try {
-            stdoutFile = FileUtil.createTempFile("stdout_subprocess_", ".log");
+            boolean shouldFilterHostLog =
+                    mConfig != null
+                            ? mConfig.getCommandOptions().shouldFilterSubprocessHostLog()
+                            : true;
+            if (shouldFilterHostLog) {
+                stdoutFile = FileUtil.createTempFile("subprocess-host_log_", ".log");
+            } else {
+                stdoutFile = FileUtil.createTempFile("stdout_subprocess_", ".log");
+            }
             stderrFile = FileUtil.createTempFile("stderr_subprocess_", ".log");
             stderr = new FileOutputStream(stderrFile);
             stdout = new FileOutputStream(stdoutFile);
@@ -394,10 +402,12 @@ public abstract class SubprocessTfLauncher
                 protoReceiver =
                         new StreamProtoReceiver(
                                 listener, mContext, false, false, true, "subprocess-", false);
+                protoReceiver.setFilterSubprocessHostLog(shouldFilterHostLog);
                 mCmdArgs.add("--" + StreamProtoResultReporter.PROTO_REPORT_PORT_OPTION);
                 mCmdArgs.add(Integer.toString(protoReceiver.getSocketServerPort()));
             } else {
                 eventParser = new SubprocessTestResultsParser(listener, mEventStreaming, mContext);
+                eventParser.setFilterSubprocessHostLog(shouldFilterHostLog);
                 if (mEventStreaming) {
                     mCmdArgs.add("--subprocess-report-port");
                     mCmdArgs.add(Integer.toString(eventParser.getSocketServerPort()));
@@ -466,17 +476,17 @@ public abstract class SubprocessTfLauncher
         } finally {
             StreamUtil.close(stdout);
             StreamUtil.close(stderr);
-            logAndCleanFile(stdoutFile, listener);
-            logAndCleanFile(stderrFile, listener);
+            logAndCleanFile(stdoutFile, listener, LogDataType.HOST_LOG);
+            logAndCleanFile(stderrFile, listener, LogDataType.TEXT);
             if (eventFile != null) {
                 eventParser.parseFile(eventFile);
-                logAndCleanFile(eventFile, listener);
+                logAndCleanFile(eventFile, listener, LogDataType.TEXT);
             }
             StreamUtil.close(eventParser);
             StreamUtil.close(protoReceiver);
 
             if (mGlobalConfig != null && new File(mGlobalConfig).exists()) {
-                logAndCleanFile(new File(mGlobalConfig), listener);
+                logAndCleanFile(new File(mGlobalConfig), listener, LogDataType.TEXT);
             }
 
             postRun(listener, exception, elapsedTime);
@@ -497,13 +507,14 @@ public abstract class SubprocessTfLauncher
      * @param fileToExport the {@link File} pointing to the file to log.
      * @param listener the {@link ITestInvocationListener} where to report the test.
      */
-    private void logAndCleanFile(File fileToExport, ITestInvocationListener listener) {
+    private void logAndCleanFile(
+            File fileToExport, ITestInvocationListener listener, LogDataType dataType) {
         if (fileToExport == null) {
             return;
         }
 
         try (FileInputStreamSource inputStream = new FileInputStreamSource(fileToExport, true)) {
-            listener.testLog(fileToExport.getName(), LogDataType.TEXT, inputStream);
+            listener.testLog(fileToExport.getName(), dataType, inputStream);
         } catch (RuntimeException e) {
             CLog.e(e);
         }
