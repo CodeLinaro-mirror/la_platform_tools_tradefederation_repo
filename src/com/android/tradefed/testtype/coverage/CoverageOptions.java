@@ -66,6 +66,11 @@ public final class CoverageOptions {
     private boolean mMergeCoverage = false;
 
     @Option(
+            name = "jacoco-resolve-name-conflicts",
+            description = "Reconcile class name collisions during JaCoCo coverage merging.")
+    private boolean mJacocoResolveNameConflicts = false;
+
+    @Option(
             name = "reset-coverage-before-test",
             description = "Reset coverage before running each test.")
     private boolean mResetCoverageBeforeTest = true;
@@ -124,6 +129,16 @@ public final class CoverageOptions {
     }
 
     /**
+     * Sets whether coverage measurements should be flushed from running processes after the test
+     * has completed.
+     *
+     * @param coverageFlush whether to flush processes for coverage measurements after the test
+     */
+    public void setCoverageFlush(boolean coverageFlush) {
+        mCoverageFlush = coverageFlush;
+    }
+
+    /**
      * Returns the name of processes to flush coverage from after the test has completed.
      *
      * @return a {@link List} of process names to flush coverage from after the test
@@ -135,6 +150,11 @@ public final class CoverageOptions {
     /** Returns whether to merge coverage measurements together before logging. */
     public boolean shouldMergeCoverage() {
         return mMergeCoverage;
+    }
+
+    /** Returns whether class name conflicts should be resolved during JaCoCo merging. */
+    public boolean shouldResolveJacocoNameConflicts() {
+        return mJacocoResolveNameConflicts;
     }
 
     /**

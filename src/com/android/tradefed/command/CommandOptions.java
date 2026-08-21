@@ -480,6 +480,18 @@ public class CommandOptions implements ICommandOptions {
             description = "Extra java arguments to be passed to the subprocess.")
     private List<String> mExtraSubprocessJavaArgs = new ArrayList<>();
 
+    @Option(
+            name = "log-device-sync-info",
+            description =
+                    "Periodically log device sync info for non-stub devices during invocation.")
+    private boolean mLogDeviceSyncInfo = true;
+
+    @Option(
+            name = "log-device-sync-info-interval",
+            isTimeVal = true,
+            description = "Interval to log device sync info.")
+    private long mLogDeviceSyncInfoInterval = 2 * 60 * 1000L;
+
     /**
      * Set the help mode for the config.
      * <p/>
@@ -1128,5 +1140,29 @@ public class CommandOptions implements ICommandOptions {
     @Override
     public List<String> getExtraSubprocessJavaArgs() {
         return mExtraSubprocessJavaArgs;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public boolean shouldLogDeviceSyncInfo() {
+        return mLogDeviceSyncInfo;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void setLogDeviceSyncInfo(boolean logDeviceSyncInfo) {
+        mLogDeviceSyncInfo = logDeviceSyncInfo;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public long getDeviceSyncInfoInterval() {
+        return mLogDeviceSyncInfoInterval;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void setDeviceSyncInfoInterval(long interval) {
+        mLogDeviceSyncInfoInterval = interval;
     }
 }

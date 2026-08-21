@@ -1259,6 +1259,11 @@ public class TestInvocation implements ITestInvocation {
             allListeners.addAll(Arrays.asList(extraListeners));
             allListeners.add(mUnavailableMonitor);
             allListeners.add(mConditionalFailureMonitor);
+            if (config.getCommandOptions().shouldLogDeviceSyncInfo()) {
+                allListeners.add(
+                        new DeviceSyncInfoLogger(
+                                config.getCommandOptions().getDeviceSyncInfoInterval()));
+            }
             if (config.getCommandOptions().shouldUploadInvocationCacheResults()) {
                 mInvocationProtoResultReporter =
                         new InvocationProtoResultReporter(info.getContext(), false);

@@ -381,4 +381,16 @@ public interface ICommandOptions {
     public default boolean shouldLogFullCacheAction() {
         return false;
     }
+
+    /** Return whether to periodically log device sync info for non-stub devices. */
+    public boolean shouldLogDeviceSyncInfo();
+
+    /** Sets whether to periodically log device sync info for non-stub devices. */
+    public void setLogDeviceSyncInfo(boolean logDeviceSyncInfo);
+
+    /** Return the interval at which to log device sync info in ms. */
+    public long getDeviceSyncInfoInterval();
+
+    /** Sets the interval at which to log device sync info in ms. */
+    public void setDeviceSyncInfoInterval(long interval);
 }
