@@ -106,6 +106,9 @@ public class CasOptions {
                             + " before using this experimental option.")
     private boolean mNoCasFallback = false;
 
+    @Option(name = "cas-proxy-addr", description = "CAS proxy address to use for downloads.")
+    private String mCasProxyAddr = null;
+
     public boolean isForceDisabled() {
         return mForceDisable;
     }
@@ -160,5 +163,9 @@ public class CasOptions {
 
     public boolean noCasFallback() {
         return mNoCasFallback;
+    }
+
+    public String getCasProxyAddr() {
+        return mCasProxyAddr;
     }
 }

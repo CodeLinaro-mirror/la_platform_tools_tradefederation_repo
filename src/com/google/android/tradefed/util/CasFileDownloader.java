@@ -56,8 +56,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Iterator;
 import java.util.Collections;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -142,6 +142,7 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
     private long mCasConcurrency = getCasOptions().getCasConcurrency();
     private boolean mCasEnableStreamz = getCasOptions().isStreamzEnabled();
     private boolean mNoCasFallback = getCasOptions().noCasFallback();
+    private String mCasProxyAddr = getCasOptions().getCasProxyAddr();
 
     // Cas download chunks processing options
     private boolean mCanFuseMountArtifact = false; // Overrules mCasKeepChunks and mCasChunksOnly.
@@ -151,6 +152,16 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
     private static final String ADC_CREDENTIALS_RES = "/util/adc_credentials.sh";
     private boolean mAdcCredentialsLogged = false;
     boolean mUseCasDownloaderTimeout = false;
+    boolean mUseCasDownloaderProxyAddr = false;
+
+    public void setCasProxyAddr(String casProxyAddr) {
+        mCasProxyAddr = casProxyAddr;
+    }
+
+    @VisibleForTesting
+    public String getCasProxyAddr() {
+        return mCasProxyAddr;
+    }
 
     public void setCasEnableStreamz(boolean enableStreamz) {
         mCasEnableStreamz = enableStreamz;
@@ -995,6 +1006,10 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
         if (mCasEnableStreamz) {
             commandArgs.add("-enable-streamz");
         }
+        if (mUseCasDownloaderProxyAddr && !Strings.isNullOrEmpty(mCasProxyAddr)) {
+            commandArgs.add("-cas-proxy-addr");
+            commandArgs.add(mCasProxyAddr);
+        }
     }
 
 
@@ -1103,6 +1118,9 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
                         flags -> {
                             if (flags.contains("download-timeout")) {
                                 mUseCasDownloaderTimeout = true;
+                            }
+                            if (flags.contains("cas-proxy-addr")) {
+                                mUseCasDownloaderProxyAddr = true;
                             }
                         });
                 return client;
