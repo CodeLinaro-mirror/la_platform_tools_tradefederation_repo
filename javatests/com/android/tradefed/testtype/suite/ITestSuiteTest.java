@@ -20,7 +20,6 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.mockito.Mockito.doReturn;
@@ -1807,10 +1806,107 @@ public class ITestSuiteTest {
         verify(mMockListener)
                 .testRunEnded(Mockito.anyLong(), Mockito.<HashMap<String, Metric>>any());
         verify(mMockListener).testModuleEnded();
-        // Check that CoverageOptions was copied to the module.
-        assertSame(
-                mStubMainConfiguration.getCoverageOptions(),
-                test.getConfiguration().getCoverageOptions());
+        // Check that CoverageOptions was copied to the module with main config values.
+        CoverageOptions mainOptions = mStubMainConfiguration.getCoverageOptions();
+        CoverageOptions moduleOptions = test.getConfiguration().getCoverageOptions();
+        assertNotNull(moduleOptions);
+        assertEquals(mainOptions.isCoverageEnabled(), moduleOptions.isCoverageEnabled());
+        assertEquals(mainOptions.isCoverageFlushEnabled(), moduleOptions.isCoverageFlushEnabled());
+        assertEquals(mainOptions.getDeviceCoveragePaths(), moduleOptions.getDeviceCoveragePaths());
+    }
+
+    /** Test that an explicit module-level override disabling coverage-flush is preserved. */
+    @Test
+    public void testRun_coverageOptionsCopied_preserveModuleExplicitCoverageFlushFalse()
+            throws Exception {
+        StubCollectingTest test = new StubCollectingTest();
+        mTestSuite =
+                new TestSuiteImpl() {
+                    @Override
+                    public LinkedHashMap<String, IConfiguration> loadTests() {
+                        LinkedHashMap<String, IConfiguration> testConfig = new LinkedHashMap<>();
+                        try {
+                            IConfiguration fake =
+                                    ConfigurationFactory.getInstance()
+                                            .createConfigurationFromArgs(
+                                                    new String[] {EMPTY_CONFIG});
+                            fake.setTest(test);
+                            fake.getCoverageOptions().setCoverageFlush(false);
+                            testConfig.put(TEST_CONFIG_NAME, fake);
+                        } catch (ConfigurationException e) {
+                            CLog.e(e);
+                            throw new RuntimeException(e);
+                        }
+                        return testConfig;
+                    }
+                };
+        mTestSuite.setDevice(mMockDevice);
+        mTestSuite.setBuild(mMockBuildInfo);
+        mTestSuite.setConfiguration(mStubMainConfiguration);
+        mTestSuite.setInvocationContext(mContext);
+
+        List<ISystemStatusChecker> sysChecker = new ArrayList<ISystemStatusChecker>();
+        sysChecker.add(mMockSysChecker);
+        mTestSuite.setSystemStatusChecker(sysChecker);
+        when(mMockSysChecker.preExecutionCheck(Mockito.eq(mMockDevice)))
+                .thenReturn(new StatusCheckerResult(CheckStatus.SUCCESS));
+        when(mMockSysChecker.postExecutionCheck(Mockito.eq(mMockDevice)))
+                .thenReturn(new StatusCheckerResult(CheckStatus.SUCCESS));
+
+        mTestSuite.run(mTestInfo, mMockListener);
+
+        CoverageOptions moduleOptions = test.getConfiguration().getCoverageOptions();
+        assertNotNull(moduleOptions);
+        assertFalse(moduleOptions.isCoverageFlushEnabled());
+    }
+
+    /**
+     * Test that an explicit module-level override enabling coverage-flush is preserved even if the
+     * main configuration has coverage-flush disabled.
+     */
+    @Test
+    public void testRun_coverageOptionsCopied_preserveModuleExplicitCoverageFlushTrue()
+            throws Exception {
+        StubCollectingTest test = new StubCollectingTest();
+        mStubMainConfiguration.getCoverageOptions().setCoverageFlush(false);
+        mTestSuite =
+                new TestSuiteImpl() {
+                    @Override
+                    public LinkedHashMap<String, IConfiguration> loadTests() {
+                        LinkedHashMap<String, IConfiguration> testConfig = new LinkedHashMap<>();
+                        try {
+                            IConfiguration fake =
+                                    ConfigurationFactory.getInstance()
+                                            .createConfigurationFromArgs(
+                                                    new String[] {EMPTY_CONFIG});
+                            fake.setTest(test);
+                            fake.getCoverageOptions().setCoverageFlush(true);
+                            testConfig.put(TEST_CONFIG_NAME, fake);
+                        } catch (ConfigurationException e) {
+                            CLog.e(e);
+                            throw new RuntimeException(e);
+                        }
+                        return testConfig;
+                    }
+                };
+        mTestSuite.setDevice(mMockDevice);
+        mTestSuite.setBuild(mMockBuildInfo);
+        mTestSuite.setConfiguration(mStubMainConfiguration);
+        mTestSuite.setInvocationContext(mContext);
+
+        List<ISystemStatusChecker> sysChecker = new ArrayList<ISystemStatusChecker>();
+        sysChecker.add(mMockSysChecker);
+        mTestSuite.setSystemStatusChecker(sysChecker);
+        when(mMockSysChecker.preExecutionCheck(Mockito.eq(mMockDevice)))
+                .thenReturn(new StatusCheckerResult(CheckStatus.SUCCESS));
+        when(mMockSysChecker.postExecutionCheck(Mockito.eq(mMockDevice)))
+                .thenReturn(new StatusCheckerResult(CheckStatus.SUCCESS));
+
+        mTestSuite.run(mTestInfo, mMockListener);
+
+        CoverageOptions moduleOptions = test.getConfiguration().getCoverageOptions();
+        assertNotNull(moduleOptions);
+        assertTrue(moduleOptions.isCoverageFlushEnabled());
     }
 
     /**

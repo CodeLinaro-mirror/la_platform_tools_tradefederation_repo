@@ -26,6 +26,7 @@ import com.android.tradefed.config.IConfigurationReceiver;
 import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.invoker.IInvocationContext;
+import com.android.tradefed.invoker.logger.CurrentInvocation;
 import com.android.tradefed.invoker.tracing.CloseableTraceScope;
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.metrics.proto.MetricMeasurement.Metric;
@@ -52,6 +53,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
@@ -143,8 +145,16 @@ public final class ClangCodeCoverageCollector extends BaseDeviceMetricCollector
         for (ITestDevice device : getRealDevices()) {
             try (AdbRootElevator adbRoot = new AdbRootElevator(device)) {
                 try (CloseableTraceScope ignored = new CloseableTraceScope("forceCoverageFlush")) {
-                    if (mConfiguration.getCoverageOptions().isCoverageFlushEnabled()) {
+                    if (isCoverageFlushEnabled()) {
+                        CLog.i(
+                                "Flushing Clang coverage for module '%s' on device %s",
+                                getModuleName(), device.getSerialNumber());
                         getCoverageFlusher(device).forceCoverageFlush();
+                    } else {
+                        CLog.i(
+                                "Coverage flush is disabled for module '%s', skipping flush on"
+                                        + " device %s",
+                                getModuleName(), device.getSerialNumber());
                     }
                 }
                 logCoverageMeasurement(device, generateMeasurementFileName());
@@ -152,6 +162,17 @@ public final class ClangCodeCoverageCollector extends BaseDeviceMetricCollector
                 throw new RuntimeException(e);
             }
         }
+    }
+
+    private boolean isCoverageFlushEnabled() {
+        IInvocationContext moduleContext = CurrentInvocation.getModuleContext();
+        if (moduleContext != null && moduleContext.getAttributes() != null) {
+            List<String> values = moduleContext.getAttributes().get("coverage-flush");
+            if (values != null && !values.isEmpty()) {
+                return Boolean.parseBoolean(values.get(0));
+            }
+        }
+        return mConfiguration.getCoverageOptions().isCoverageFlushEnabled();
     }
 
     /** Generate the .profdata file prefix in format "$moduleName_MODULE_$runName". */
