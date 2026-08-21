@@ -20,6 +20,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.mockito.Mockito.doReturn;
@@ -1792,61 +1793,24 @@ public class ITestSuiteTest {
 
         TestDescription testDescription = new TestDescription(EMPTY_CONFIG, EMPTY_CONFIG);
 
+        mTestSuite.run(mTestInfo, mMockListener);
+
+        verify(mMockListener).testModuleStarted(Mockito.any());
+        verify(mMockListener)
+                .testRunStarted(
+                        Mockito.eq(TEST_CONFIG_NAME),
+                        Mockito.eq(1),
+                        Mockito.eq(0),
+                        Mockito.anyLong());
+        verify(mMockListener).testStarted(testDescription, 0);
+        verify(mMockListener).testEnded(testDescription, 5, new HashMap<String, Metric>());
+        verify(mMockListener)
+                .testRunEnded(Mockito.anyLong(), Mockito.<HashMap<String, Metric>>any());
+        verify(mMockListener).testModuleEnded();
         // Check that CoverageOptions was copied to the module.
-        OptionSetter setter = new OptionSetter(mStubMainConfiguration.getCoverageOptions());
-        setter.setOptionValue("coverage", "true");
-        mTestSuite.run(mTestInfo, mMockListener);
-        assertTrue(test.getConfiguration().getCoverageOptions().isCoverageEnabled());
-        assertTrue(test.getConfiguration().getCoverageOptions().isCoverageFlushEnabled());
-    }
-
-    /**
-     * Test that {@link CoverageOptions} copied from main configuration preserves module-level
-     * override for coverage-flush.
-     */
-    @Test
-    public void testRun_coverageOptionsCopied_preserveModuleOverride() throws Exception {
-        StubCollectingTest test = new StubCollectingTest();
-        mTestSuite =
-                new TestSuiteImpl() {
-                    @Override
-                    public LinkedHashMap<String, IConfiguration> loadTests() {
-                        LinkedHashMap<String, IConfiguration> testConfig = new LinkedHashMap<>();
-                        try {
-                            IConfiguration fake =
-                                    ConfigurationFactory.getInstance()
-                                            .createConfigurationFromArgs(
-                                                    new String[] {EMPTY_CONFIG});
-                            fake.setTest(test);
-                            fake.getCoverageOptions().setCoverageFlush(false);
-                            testConfig.put(TEST_CONFIG_NAME, fake);
-                        } catch (ConfigurationException e) {
-                            CLog.e(e);
-                            throw new RuntimeException(e);
-                        }
-                        return testConfig;
-                    }
-                };
-        mTestSuite.setDevice(mMockDevice);
-        mTestSuite.setBuild(mMockBuildInfo);
-        mTestSuite.setConfiguration(mStubMainConfiguration);
-        mTestSuite.setInvocationContext(mContext);
-
-        List<ISystemStatusChecker> sysChecker = new ArrayList<ISystemStatusChecker>();
-        sysChecker.add(mMockSysChecker);
-        mTestSuite.setSystemStatusChecker(sysChecker);
-        when(mMockSysChecker.preExecutionCheck(Mockito.eq(mMockDevice)))
-                .thenReturn(new StatusCheckerResult(CheckStatus.SUCCESS));
-        when(mMockSysChecker.postExecutionCheck(Mockito.eq(mMockDevice)))
-                .thenReturn(new StatusCheckerResult(CheckStatus.SUCCESS));
-
-        OptionSetter setter = new OptionSetter(mStubMainConfiguration.getCoverageOptions());
-        setter.setOptionValue("coverage", "true");
-
-        mTestSuite.run(mTestInfo, mMockListener);
-
-        assertTrue(test.getConfiguration().getCoverageOptions().isCoverageEnabled());
-        assertFalse(test.getConfiguration().getCoverageOptions().isCoverageFlushEnabled());
+        assertSame(
+                mStubMainConfiguration.getCoverageOptions(),
+                test.getConfiguration().getCoverageOptions());
     }
 
     /**
