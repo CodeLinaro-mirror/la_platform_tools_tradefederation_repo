@@ -108,6 +108,13 @@ public final class CodeCoverageCollector extends BaseDeviceMetricCollector
     private IConfiguration mConfiguration;
     // Timeout for pulling cross-process coverage files from the device, in milliseconds.
     private long mTimeoutMilli = 20 * 60 * 1000;
+    private int mTestCount = 0;
+
+    @Override
+    public void onTestRunStart(DeviceMetricData runData, int testCount) {
+        // Capture the test count at the start of the run
+        mTestCount = testCount;
+    }
 
     @Override
     public void extraInit(IInvocationContext context, ITestInvocationListener listener)
@@ -154,6 +161,11 @@ public final class CodeCoverageCollector extends BaseDeviceMetricCollector
     @Override
     public void onTestRunEnd(DeviceMetricData runData, final Map<String, Metric> runMetrics)
             throws DeviceNotAvailableException {
+        // Return early if no tests were expected in this run
+        if (mTestCount == 0) {
+            return;
+        }
+
         if (!isJavaCoverageEnabled() && !isClangCoverageEnabled()) {
             return;
         }
