@@ -27,6 +27,7 @@ import com.android.tradefed.config.IConfigurationReceiver;
 import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.invoker.IInvocationContext;
+import com.android.tradefed.invoker.tracing.CloseableTraceScope;
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.metrics.proto.MetricMeasurement.Metric;
 import com.android.tradefed.result.FileInputStreamSource;
@@ -235,9 +236,11 @@ public final class CodeCoverageCollector extends BaseDeviceMetricCollector
             getJavaCoverageFlusher(device).forceCoverageFlushSystemServer();
         }
 
-        if (mConfiguration.getCoverageOptions().isCoverageFlushEnabled()) {
-            if (isClangCoverageEnabled()) {
-                getNativeCoverageFlusher(device).forceCoverageFlush();
+        try (CloseableTraceScope ignored = new CloseableTraceScope("forceCoverageFlush")) {
+            if (mConfiguration.getCoverageOptions().isCoverageFlushEnabled()) {
+                if (isClangCoverageEnabled()) {
+                    getNativeCoverageFlusher(device).forceCoverageFlush();
+                }
             }
         }
     }
@@ -293,9 +296,11 @@ public final class CodeCoverageCollector extends BaseDeviceMetricCollector
             }
 
             // Decompress the files and log the measurements.
-            untarDir = TarUtil.extractTarGzipToTemp(coverageTarGz, "java_coverage");
-            for (String coveragePath : FileUtil.findFiles(untarDir, ".*\\.ec")) {
-                saveJavaCoverageMeasurement(new File(coveragePath));
+            try (CloseableTraceScope ignored = new CloseableTraceScope("extractTarGzipToTemp")) {
+                untarDir = TarUtil.extractTarGzipToTemp(coverageTarGz, "java_coverage");
+                for (String coveragePath : FileUtil.findFiles(untarDir, ".*\\.ec")) {
+                    saveJavaCoverageMeasurement(new File(coveragePath));
+                }
             }
         } catch (IOException e) {
             CLog.e("Failed to stream coverage data from the device");
@@ -634,12 +639,16 @@ public final class CodeCoverageCollector extends BaseDeviceMetricCollector
                                 1); // Retry count
                     }
 
-                    File untarDir = TarUtil.extractTarGzipToTemp(coverageTarGz, "clang_coverage");
-                    untarDirs.put(devicePath, untarDir);
-                    rawProfileFiles.addAll(
-                            FileUtil.findFiles(
-                                    untarDir,
-                                    mConfiguration.getCoverageOptions().getProfrawFilter()));
+                    try (CloseableTraceScope ignored =
+                            new CloseableTraceScope("extractTarGzipToTemp")) {
+                        File untarDir =
+                                TarUtil.extractTarGzipToTemp(coverageTarGz, "clang_coverage");
+                        untarDirs.put(devicePath, untarDir);
+                        rawProfileFiles.addAll(
+                                FileUtil.findFiles(
+                                        untarDir,
+                                        mConfiguration.getCoverageOptions().getProfrawFilter()));
+                    }
                 } catch (IOException e) {
                     CLog.e("Failed to pull Clang coverage data from %s", devicePath);
                     CLog.e(e);
@@ -658,9 +667,11 @@ public final class CodeCoverageCollector extends BaseDeviceMetricCollector
             ClangProfileIndexer indexer = new ClangProfileIndexer(getProfileTool(), mRunUtil);
 
             // Create the output file.
-            indexedProfileFile =
-                    FileUtil.createTempFile(runName + "_clang_runtime_coverage", ".profdata");
-            indexer.index(rawProfileFiles, indexedProfileFile);
+            try (CloseableTraceScope ignored = new CloseableTraceScope("indexProfileFiles")) {
+                indexedProfileFile =
+                        FileUtil.createTempFile(runName + "_clang_runtime_coverage", ".profdata");
+                indexer.index(rawProfileFiles, indexedProfileFile);
+            }
 
             try (FileInputStreamSource source =
                     new FileInputStreamSource(indexedProfileFile, true)) {
