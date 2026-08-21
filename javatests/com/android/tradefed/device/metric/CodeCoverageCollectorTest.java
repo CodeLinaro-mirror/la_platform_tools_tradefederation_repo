@@ -430,7 +430,7 @@ public class CodeCoverageCollectorTest {
             verify(mFakeListener).testLog(anyString(), eq(LogDataType.COVERAGE), eq(contents));
         }
         verify(mMockFlusher, never()).forceCoverageFlush();
-        verify(mMockFlusher, never()).forceCoverageFlushSystemServer();
+        verify(mMockFlusher).forceCoverageFlushSystemServer();
     }
 
     @Test
