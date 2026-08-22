@@ -32,11 +32,23 @@ import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.MultiMap;
 
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
 /**
  * Default connection representation of a device, assumed to be a standard adb connection of the
  * device.
  */
 public class DefaultConnection extends AbstractConnection {
+
+    private static final Pattern GCE_DEVICE_SERIAL_PATTERN_FULL =
+            Pattern.compile(
+                    "^gce-device-([0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+|[a-zA-Z0-9.-]+?)-(\\d+)-(.*)$");
+    private static final Pattern GCE_DEVICE_SERIAL_PATTERN_OFFSET =
+            Pattern.compile(
+                    "^gce-device-([0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+|[a-zA-Z0-9.-]+?)-(\\d+)$");
+    private static final Pattern GCE_DEVICE_SERIAL_PATTERN_IP =
+            Pattern.compile("^gce-device-([0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+)$");
 
     private final IRunUtil mRunUtil;
     private final ITestDevice mDevice;
@@ -155,9 +167,38 @@ public class DefaultConnection extends AbstractConnection {
             mInitialHostOrchestratorPort =
                     ((IConfigurableVirtualDevice) idevice).getHostOrchestratorPort();
         } else {
-            mInitialIpDevice = null;
-            mInitialUser = null;
-            mInitialDeviceNumOffset = null;
+            String initialIp = null;
+            String initialUser = null;
+            Integer initialDeviceNumOffset = null;
+            if (mInitialSerial != null && mInitialSerial.startsWith("gce-device-")) {
+                Matcher fullMatcher = GCE_DEVICE_SERIAL_PATTERN_FULL.matcher(mInitialSerial);
+                if (fullMatcher.matches() && !fullMatcher.group(1).matches("^\\d+$")) {
+                    initialIp = fullMatcher.group(1);
+                    try {
+                        initialDeviceNumOffset = Integer.parseInt(fullMatcher.group(2));
+                    } catch (NumberFormatException ignored) {
+                    }
+                    initialUser = fullMatcher.group(3);
+                } else {
+                    Matcher offsetMatcher =
+                            GCE_DEVICE_SERIAL_PATTERN_OFFSET.matcher(mInitialSerial);
+                    if (offsetMatcher.matches() && !offsetMatcher.group(1).matches("^\\d+$")) {
+                        initialIp = offsetMatcher.group(1);
+                        try {
+                            initialDeviceNumOffset = Integer.parseInt(offsetMatcher.group(2));
+                        } catch (NumberFormatException ignored) {
+                        }
+                    } else {
+                        Matcher ipMatcher = GCE_DEVICE_SERIAL_PATTERN_IP.matcher(mInitialSerial);
+                        if (ipMatcher.matches()) {
+                            initialIp = ipMatcher.group(1);
+                        }
+                    }
+                }
+            }
+            mInitialIpDevice = initialIp;
+            mInitialUser = initialUser;
+            mInitialDeviceNumOffset = initialDeviceNumOffset;
             mInitialHostOrchestratorPort = null;
         }
         if (idevice instanceof ITemporaryDevice) {

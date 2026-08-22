@@ -450,7 +450,7 @@ public class LaunchControlProvider
 
     /** Standard platforms */
     private static final Set<String> STANDARD_PLATFORMS =
-            ImmutableSet.of("linux", "mac", "mac_arm64");
+            ImmutableSet.of("linux", "linux_arm64", "mac", "mac_arm64");
 
     @Override
     public void setTestLogger(ITestLogger testLogger) {

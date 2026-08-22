@@ -61,6 +61,7 @@ public class AndroidBuildDownloader implements IFileDownloader, AutoCloseable {
 
     static {
         STANDARD_PLATFORMS.add("linux");
+        STANDARD_PLATFORMS.add("linux_arm64");
         STANDARD_PLATFORMS.add("mac");
         STANDARD_PLATFORMS.add("mac_arm64");
     }

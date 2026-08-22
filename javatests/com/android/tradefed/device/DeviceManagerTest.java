@@ -1409,4 +1409,19 @@ public class DeviceManagerTest {
         mDeviceListener.deviceChanged(DEVICE_SERIAL, "DEVICE");
         verify(mMockTestDevice, times(2)).setDeviceState(TestDeviceState.ONLINE);
     }
+
+    @Test
+    public void testCreateAdbBridge_noAdb() throws Exception {
+        DeviceManager manager =
+                new DeviceManager() {
+                    @Override
+                    boolean isNoAdb() {
+                        return true;
+                    }
+                };
+        IAndroidDebugBridge bridge = manager.createAdbBridge();
+        assertTrue(bridge instanceof DeviceManager.StubAndroidDebugBridgeWrapper);
+        bridge.init("adb");
+        assertEquals(0, bridge.getDevices().length);
+    }
 }

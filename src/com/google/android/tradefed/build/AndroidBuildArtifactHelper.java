@@ -81,12 +81,13 @@ public class AndroidBuildArtifactHelper implements AutoCloseable {
     private static final int HTTP_POLL_TIME_MS = 5 * 1000;
 
     protected static final String PLATFORM_LINUX = "linux";
+    protected static final String PLATFORM_LINUX_ARM64 = "linux_arm64";
     protected static final String PLATFORM_MAC = "mac";
     protected static final String PLATFORM_MAC_ARM64 = "mac_arm64";
 
     // A set of platforms that do not need the OS appended to their build flavor.
     private static final ImmutableSet<String> STANDARD_PLATFORMS =
-            ImmutableSet.of(PLATFORM_LINUX, PLATFORM_MAC, PLATFORM_MAC_ARM64);
+            ImmutableSet.of(PLATFORM_LINUX, PLATFORM_LINUX_ARM64, PLATFORM_MAC, PLATFORM_MAC_ARM64);
 
     private static final long PAGE_SIZE = 100;
     private Androidbuildinternal mClient;

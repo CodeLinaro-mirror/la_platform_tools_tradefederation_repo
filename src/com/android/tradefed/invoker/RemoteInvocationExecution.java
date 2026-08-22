@@ -33,11 +33,11 @@ import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.DeviceSelectionOptions;
 import com.android.tradefed.device.DeviceSelectionOptions.DeviceRequestedType;
 import com.android.tradefed.device.ITestDevice;
+import com.android.tradefed.device.TestDevice;
 import com.android.tradefed.device.TestDeviceOptions;
 import com.android.tradefed.device.TestDeviceOptions.InstanceType;
 import com.android.tradefed.device.cloud.GceAvdInfo;
 import com.android.tradefed.device.cloud.GceManager;
-import com.android.tradefed.device.cloud.ManagedRemoteDevice;
 import com.android.tradefed.device.cloud.OxygenUtil;
 import com.android.tradefed.device.connection.AdbSshConnection;
 import com.android.tradefed.error.IHarnessException;
@@ -58,7 +58,9 @@ import com.android.tradefed.result.proto.TestRecordProto.FailureStatus;
 import com.android.tradefed.service.TradefedFeatureServer;
 import com.android.tradefed.targetprep.BuildError;
 import com.android.tradefed.targetprep.TargetSetupError;
+import com.android.tradefed.testtype.IRemoteTest;
 import com.android.tradefed.testtype.SubprocessTfLauncher;
+import com.android.tradefed.testtype.suite.ITestSuite;
 import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.FileUtil;
@@ -173,12 +175,23 @@ public class RemoteInvocationExecution extends InvocationExecution {
     public void runTests(
             TestInformation info, IConfiguration config, ITestInvocationListener listener)
             throws Throwable {
-        ManagedRemoteDevice device = (ManagedRemoteDevice) info.getDevice();
-        GceAvdInfo gceInfo = ((AdbSshConnection) device.getConnection()).getAvdInfo();
+        ITestDevice device = info.getDevice();
+        GceAvdInfo gceInfo = null;
+        if (device instanceof TestDevice
+                && ((TestDevice) device).getConnection() instanceof AdbSshConnection) {
+            gceInfo = ((AdbSshConnection) ((TestDevice) device).getConnection()).getAvdInfo();
+        }
+        if (gceInfo == null || gceInfo.hostAndPort() == null) {
+            listener.invocationFailed(
+                    createInvocationFailure(
+                            "Failed to get remote device connection information (GceAvdInfo).",
+                            FailureStatus.INFRA_FAILURE));
+            return;
+        }
 
         TestDeviceOptions options = device.getOptions();
         mRemoteAdbPath = String.format("/home/%s/bin/adb", options.getInstanceUser());
-        if (options.useOxygenationDevice()) {
+        if (options.useOxygenationDevice() || isArm64Abi(config)) {
             mRemoteAdbPath = "/usr/lib/cuttlefish-common/bin/adb";
         }
         // Select the TF version that should be pushed to the remote VM
@@ -246,8 +259,12 @@ public class RemoteInvocationExecution extends InvocationExecution {
     private void runTestsInternal(
             TestInformation info, IConfiguration config, ITestInvocationListener listener)
             throws Throwable {
-        ManagedRemoteDevice device = (ManagedRemoteDevice) info.getDevice();
-        GceAvdInfo gceInfo = ((AdbSshConnection) device.getConnection()).getAvdInfo();
+        ITestDevice device = info.getDevice();
+        GceAvdInfo gceInfo = null;
+        if (device instanceof TestDevice
+                && ((TestDevice) device).getConnection() instanceof AdbSshConnection) {
+            gceInfo = ((AdbSshConnection) ((TestDevice) device).getConnection()).getAvdInfo();
+        }
         String mainRemoteDir = getRemoteMainDir(device.getOptions());
         TestDeviceOptions options = device.getOptions();
 
@@ -487,13 +504,25 @@ public class RemoteInvocationExecution extends InvocationExecution {
         remoteTfCommand.add(mSshPortNumber);
         remoteTfCommand.add("pushd");
         remoteTfCommand.add(mRemoteTradefedDir + ";");
-        remoteTfCommand.add(String.format("PATH=%s:$PATH", new File(mRemoteAdbPath).getParent()));
-        remoteTfCommand.add("screen -dmSU tradefed sh -c");
+        String adbPath = mRemoteAdbPath;
+        if (isArm64Abi(config)) {
+            adbPath = "/usr/lib/cuttlefish-common/bin/adb";
+        }
+        remoteTfCommand.add(
+                String.format(
+                        "mkdir -p %1$stmp; export PATH=%2$s:$PATH;",
+                        mRemoteTradefedDir, new File(adbPath).getParent()));
 
         StringBuilder tfCmdBuilder =
                 new StringBuilder("TF_GLOBAL_CONFIG=" + globalConfig.getName());
         // Set an env variable to notify that this a remote environment.
         tfCmdBuilder.append(" " + SystemUtil.REMOTE_VM_VARIABLE + "=1");
+        if (config.getCommandOptions().isRemoteInvocationDeviceless()) {
+            tfCmdBuilder.append(" NO_ADB=1");
+            tfCmdBuilder.append(
+                    String.format(
+                            " TF_JVM_OPTIONS=\"-Djava.io.tmpdir=%stmp\"", mRemoteTradefedDir));
+        }
         // Disable clearcut in the remote
         tfCmdBuilder.append(" " + ClearcutClient.DISABLE_CLEARCUT_KEY + "=1");
         tfCmdBuilder.append(" " + START_FEATURE_SERVER + "=1");
@@ -502,8 +531,17 @@ public class RemoteInvocationExecution extends InvocationExecution {
         if (config.getCommandOptions().shouldUseRemoteSandboxMode()) {
             tfCmdBuilder.append(" --" + CommandOptions.USE_SANDBOX);
         }
+        if (config.getCommandOptions().isRemoteInvocationDeviceless()) {
+            tfCmdBuilder.append(" --null-device");
+        }
         tfCmdBuilder.append(" > " + STDOUT_FILE + " 2> " + STDERR_FILE);
-        remoteTfCommand.add("\"" + tfCmdBuilder.toString() + "\"");
+
+        String tfCmd = tfCmdBuilder.toString();
+        remoteTfCommand.add(
+                String.format(
+                        "if command -v screen >/dev/null 2>&1; then screen -dmSU tradefed sh -c"
+                            + " \"%s\"; else (nohup sh -c \"%s\" </dev/null >/dev/null 2>&1 &); fi",
+                        tfCmd, tfCmd));
         // Kick off the actual remote run
         CommandResult resultRemoteExecution =
                 GceManager.remoteSshCommandExecution(
@@ -886,8 +924,8 @@ public class RemoteInvocationExecution extends InvocationExecution {
         }
 
         // Lower the remote invocation timeout to trigger an interrupt
-        long invocationTimeout =
-                Math.max(config.getCommandOptions().getInvocationTimeout() - 120000L, 0L);
+        long originalInvocationTimeout = config.getCommandOptions().getInvocationTimeout();
+        long invocationTimeout = Math.max(originalInvocationTimeout - 120000L, 0L);
         config.getCommandOptions().setInvocationTimeout(invocationTimeout);
 
         // Mark the remote invocation as subprocess
@@ -917,13 +955,33 @@ public class RemoteInvocationExecution extends InvocationExecution {
                 new OptionSetter(config.getDeviceConfig().get(0).getDeviceOptions());
         deviceOptions.setOptionValue(TestDeviceOptions.REMOTE_TF_VERSION_OPTION, "");
 
+        // Temporarily reset options not recognized or inappropriate for remote/sandbox TF
+        boolean deviceless = config.getCommandOptions().isRemoteInvocationDeviceless();
+        boolean useRemoteSandbox = config.getCommandOptions().shouldUseRemoteSandboxMode();
+        if (deviceless) {
+            config.getCommandOptions().setRemoteInvocationDeviceless(false);
+        }
+        if (useRemoteSandbox) {
+            config.getCommandOptions().setUseRemoteSandboxMode(false);
+        }
+
         // Dump and log the configuration
         File configFile = FileUtil.createTempFile(config.getName(), ".xml");
-        config.dumpXml(
-                new PrintWriter(configFile),
-                new ArrayList<String>(),
-                /* print deprecated */ true,
-                /* print unchanged*/ false);
+        try {
+            config.dumpXml(
+                    new PrintWriter(configFile),
+                    new ArrayList<String>(),
+                    /* print deprecated */ true,
+                    /* print unchanged*/ false);
+        } finally {
+            config.getCommandOptions().setInvocationTimeout(originalInvocationTimeout);
+            if (deviceless) {
+                config.getCommandOptions().setRemoteInvocationDeviceless(true);
+            }
+            if (useRemoteSandbox) {
+                config.getCommandOptions().setUseRemoteSandboxMode(true);
+            }
+        }
         try (InputStreamSource source = new FileInputStreamSource(configFile)) {
             logger.testLog(REMOTE_CONFIG, LogDataType.HARNESS_CONFIG, source);
         }
@@ -958,12 +1016,7 @@ public class RemoteInvocationExecution extends InvocationExecution {
             IRunUtil runUtil,
             String resultDirPath)
             throws InvalidProtocolBufferException, IOException {
-        File resultFile = null;
-        if (wasStillRunning) {
-            CLog.d("Remote invocation was still running. No result can be pulled.");
-            return;
-        }
-        resultFile =
+        File resultFile =
                 RemoteFileUtil.fetchRemoteFile(
                         mHostname,
                         options.getInstanceUser(),
@@ -973,6 +1026,10 @@ public class RemoteInvocationExecution extends InvocationExecution {
                         PULL_RESULT_TIMEOUT,
                         resultDirPath + PROTO_RESULT_NAME);
         if (resultFile == null) {
+            if (wasStillRunning) {
+                CLog.d("Remote invocation was still running. No result can be pulled.");
+                return;
+            }
             invocationListener.invocationFailed(
                     createInvocationFailure(
                             String.format(
@@ -1083,5 +1140,17 @@ public class RemoteInvocationExecution extends InvocationExecution {
             }
             return fieldValue;
         }
+    }
+
+    private boolean isArm64Abi(IConfiguration config) {
+        for (IRemoteTest test : config.getTests()) {
+            if (test instanceof ITestSuite) {
+                String abi = ((ITestSuite) test).getRequestedAbi();
+                if (abi != null && abi.contains("arm64")) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 }

@@ -179,8 +179,14 @@ public interface ICommandOptions {
     /** Whether or not to use sandbox mode in remote invocation. */
     public boolean shouldUseRemoteSandboxMode();
 
+    /** Sets whether or not to use sandbox mode in remote invocation. */
+    public void setUseRemoteSandboxMode(boolean useRemoteSandbox);
+
     /** Whether or not to trigger a deviceless remote invocation. */
     public boolean isRemoteInvocationDeviceless();
+
+    /** Sets whether or not to trigger a deviceless remote invocation. */
+    public void setRemoteInvocationDeviceless(boolean deviceless);
 
     /** Returns the set of auto log collectors to be added for an invocation */
     public Set<AutoLogCollector> getAutoLogCollectors();

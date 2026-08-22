@@ -775,13 +775,53 @@ public class DeviceManager implements IDeviceManager {
         return null;
     }
 
+    @VisibleForTesting
+    boolean isNoAdb() {
+        return "1".equals(System.getenv("NO_ADB"));
+    }
+
+    /**
+     * A mock {@link IAndroidDebugBridge} implementation used for deviceless remote execution where
+     * no physical or virtual Android devices are connected via ADB.
+     */
+    static class StubAndroidDebugBridgeWrapper implements IAndroidDebugBridge {
+        @Override
+        public IDevice[] getDevices() {
+            return new IDevice[0];
+        }
+
+        @Override
+        public void addDeviceChangeListener(IDeviceChangeListener listener) {}
+
+        @Override
+        public void removeDeviceChangeListener(IDeviceChangeListener listener) {}
+
+        @Override
+        public void init(String adbOsLocation) {}
+
+        @Override
+        public String getAdbVersion(String adbOsLocation) {
+            return null;
+        }
+
+        @Override
+        public void terminate() {}
+
+        @Override
+        public void disconnectBridge() {}
+    }
+
     /**
      * Creates the {@link IAndroidDebugBridge} to use.
-     * <p/>
-     * Exposed so tests can mock this.
+     *
+     * <p>Exposed so tests can mock this.
+     *
      * @return the {@link IAndroidDebugBridge}
      */
     synchronized IAndroidDebugBridge createAdbBridge() {
+        if (isNoAdb()) {
+            return new StubAndroidDebugBridgeWrapper();
+        }
         return new AndroidDebugBridgeWrapper();
     }
 

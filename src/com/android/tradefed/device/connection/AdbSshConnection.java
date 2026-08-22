@@ -18,8 +18,10 @@ package com.android.tradefed.device.connection;
 import com.android.ddmlib.IDevice.DeviceState;
 import com.android.tradefed.build.IBuildInfo;
 import com.android.tradefed.config.GlobalConfiguration;
+import com.android.tradefed.config.IConfiguration;
 import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.DeviceUnresponsiveException;
+import com.android.tradefed.device.IConfigurableVirtualDevice;
 import com.android.tradefed.device.IManagedTestDevice;
 import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.device.ITestDevice.RecoveryMode;
@@ -65,6 +67,7 @@ import com.android.tradefed.util.avd.OxygenClient;
 
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Strings;
+import com.google.common.net.HostAndPort;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -116,6 +119,45 @@ public class AdbSshConnection extends AdbTcpConnection {
         if (getDevice().getIDevice() instanceof VmRemoteDevice) {
             mIsRemote = true;
             mKnownIp = ((VmRemoteDevice) getDevice().getIDevice()).getKnownDeviceIp();
+        }
+
+        if (isDevicelessExecution()) {
+            CLog.i("Skipping device lease as requested.");
+            String ip = getInitialIp();
+            if (ip == null && getDevice().getIDevice() instanceof IConfigurableVirtualDevice) {
+                ip = ((IConfigurableVirtualDevice) getDevice().getIDevice()).getKnownDeviceIp();
+            }
+            String user = getInitialUser();
+            if (user == null && getDevice().getIDevice() instanceof IConfigurableVirtualDevice) {
+                user = ((IConfigurableVirtualDevice) getDevice().getIDevice()).getKnownUser();
+            }
+            if (user != null) {
+                getDevice().getOptions().setInstanceUser(user);
+            } else {
+                user = getDevice().getOptions().getInstanceUser();
+            }
+            Integer offset = getInitialDeviceNumOffset();
+            if (offset == null && getDevice().getIDevice() instanceof IConfigurableVirtualDevice) {
+                offset =
+                        ((IConfigurableVirtualDevice) getDevice().getIDevice())
+                                .getDeviceNumOffset();
+            }
+            mGceAvd =
+                    new GceAvdInfo(
+                            getDevice().getSerialNumber(),
+                            ip != null
+                                    ? HostAndPort.fromString(ip)
+                                            .withDefaultPort(
+                                                    getDevice().getOptions().getRemoteAdbPort())
+                                    : null,
+                            null,
+                            null,
+                            GceStatus.SUCCESS);
+            mGceAvd.setIpPreconfigured(ip != null);
+            mGceAvd.setDeviceOffset(offset);
+            mGceAvd.setInstanceUser(user);
+            mGceAvd.setSkipDeviceLogCollection(true);
+            return;
         }
 
         long remainingTime = getDevice().getOptions().getGceCmdTimeout();
@@ -359,7 +401,9 @@ public class AdbSshConnection extends AdbTcpConnection {
             }
 
             // Cleanup GCE first to make sure ssh tunnel has nowhere to go.
-            if (!getDevice().getOptions().shouldSkipTearDown() && getGceHandler() != null) {
+            if (!getDevice().getOptions().shouldSkipTearDown()
+                    && !isDevicelessExecution()
+                    && getGceHandler() != null) {
                 getGceHandler().shutdownGce();
             }
             // We are done with the gce related information, clean it to prevent re-entry.
@@ -403,6 +447,18 @@ public class AdbSshConnection extends AdbTcpConnection {
             }
             super.tearDownConnection();
         }
+    }
+
+    private boolean isDevicelessExecution() {
+        if (getDevice() instanceof NativeDevice) {
+            IConfiguration config = ((NativeDevice) getDevice()).getConfiguration();
+            if (config != null && config.getCommandOptions() != null) {
+                if (config.getCommandOptions().isRemoteInvocationDeviceless()) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** Launch the actual gce device based on the build info. */

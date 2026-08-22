@@ -852,6 +852,11 @@ public class NativeDevice
         mConfiguration = configuration;
     }
 
+    /** Returns the {@link IConfiguration} associated with the device. */
+    public IConfiguration getConfiguration() {
+        return mConfiguration;
+    }
+
     /**
      * {@inheritDoc}
      */
