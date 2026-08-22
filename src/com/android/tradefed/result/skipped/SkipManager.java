@@ -183,12 +183,20 @@ public class SkipManager implements IDisableable {
             // Information is going to flow through GlobalFilters mechanism
             return;
         }
+        setupDemotionFilters(context);
+    }
+
+    private void setupDemotionFilters(IInvocationContext context) {
         for (Entry<String, String> filterReason : mDemotionFilterOption.entrySet()) {
             mDemotionFilters.put(
                     filterReason.getKey(),
                     new SkipReason(filterReason.getValue(), DemotionTrigger.UNKNOWN_TRIGGER));
         }
         fetchDemotionInformation(context);
+        fetchPostsubmitDownsamplingInformation(context);
+        if (!mDemotionFilters.isEmpty()) {
+            CLog.d("Demotion filters size '%s': %s", mDemotionFilters.size(), mDemotionFilters);
+        }
     }
 
     /** Returns the demoted tests and the reason for demotion */
@@ -391,6 +399,7 @@ public class SkipManager implements IDisableable {
         if (isDisabled()) {
             return;
         }
+        int receivedFiltersCount = 0;
         if (InvocationContext.isPresubmit(context)) {
             try (TradefedFeatureClient client = new TradefedFeatureClient()) {
                 Map<String, String> args = new HashMap<>();
@@ -403,14 +412,48 @@ public class SkipManager implements IDisableable {
                             response.getMultiPartResponse().getResponsePartList()) {
                         String filter = part.getKey();
                         mDemotionFilters.put(filter, SkipReason.fromString(part.getValue()));
+                        receivedFiltersCount++;
                     }
                 }
             }
         }
-        if (!mDemotionFilters.isEmpty()) {
-            CLog.d("Demotion filters size '%s': %s", mDemotionFilters.size(), mDemotionFilters);
+        if (receivedFiltersCount > 0) {
             InvocationMetricLogger.addInvocationMetrics(
-                    InvocationMetricKey.DEMOTION_FILTERS_RECEIVED_COUNT, mDemotionFilters.size());
+                    InvocationMetricKey.DEMOTION_FILTERS_RECEIVED_COUNT, receivedFiltersCount);
+        }
+    }
+
+    /**
+     * Request to fetch the postsubmit downsampling information for the invocation. This should only
+     * be done once in the parent process.
+     */
+    private void fetchPostsubmitDownsamplingInformation(IInvocationContext context) {
+        if (isDisabled()) {
+            return;
+        }
+        int receivedFiltersCount = 0;
+        if (!InvocationContext.isPresubmit(context)) {
+            try (TradefedFeatureClient client = new TradefedFeatureClient()) {
+                Map<String, String> args = new HashMap<>();
+                FeatureResponse response =
+                        client.triggerFeature("FetchPostsubmitDownsamplingInformation", args);
+                if (response.hasErrorInfo()) {
+                    InvocationMetricLogger.addInvocationMetrics(
+                            InvocationMetricKey.POSTSUBMIT_DOWNSAMPLING_ERROR_RESPONSE, 1);
+                } else {
+                    for (PartResponse part :
+                            response.getMultiPartResponse().getResponsePartList()) {
+                        String filter = part.getKey();
+                        mDemotionFilters.put(filter, SkipReason.fromString(part.getValue()));
+                        receivedFiltersCount++;
+                    }
+                }
+            }
+        }
+        if (receivedFiltersCount > 0) {
+            InvocationMetricLogger.addInvocationMetrics(
+                    InvocationMetricKey.POSTSUBMIT_DOWNSAMPLING_FILTERS_RECEIVED_COUNT,
+                    receivedFiltersCount);
         }
     }
 

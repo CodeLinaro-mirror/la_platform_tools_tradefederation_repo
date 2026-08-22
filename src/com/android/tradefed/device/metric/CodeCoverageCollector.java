@@ -219,6 +219,10 @@ public final class CodeCoverageCollector extends BaseDeviceMetricCollector
     }
 
     private void flushCoverage(ITestDevice device) throws DeviceNotAvailableException {
+        if (isJavaCoverageEnabled()) {
+            getJavaCoverageFlusher(device).forceCoverageFlushSystemServer();
+        }
+
         if (mConfiguration.getCoverageOptions().isCoverageFlushEnabled()) {
             if (isClangCoverageEnabled()) {
                 getNativeCoverageFlusher(device).forceCoverageFlush();

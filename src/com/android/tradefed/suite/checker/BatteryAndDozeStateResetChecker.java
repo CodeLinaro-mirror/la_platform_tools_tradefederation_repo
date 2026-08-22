@@ -37,6 +37,9 @@ public class BatteryAndDozeStateResetChecker implements ISystemStatusChecker {
         try {
             device.executeShellCommand("cmd battery reset");
             device.executeShellCommand("dumpsys deviceidle unforce");
+            CLog.i(
+                    "BatteryAndDozeStateResetChecker: successfully reset battery state and"
+                            + " unforced doze mode.");
         } catch (DeviceNotAvailableException e) {
             throw e;
         } catch (Exception e) {

@@ -38,6 +38,7 @@ public class DeviceInHomeScreenChecker implements ISystemStatusChecker {
         try {
             device.executeShellCommand(
                     "am start -a android.intent.action.MAIN -c android.intent.category.HOME");
+            CLog.i("DeviceInHomeScreenChecker: successfully returned device to home screen.");
         } catch (DeviceNotAvailableException e) {
             throw e; // We still bubble up device unavailability
         } catch (Exception e) {

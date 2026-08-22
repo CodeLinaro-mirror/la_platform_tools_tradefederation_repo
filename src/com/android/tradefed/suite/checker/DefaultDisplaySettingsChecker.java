@@ -38,6 +38,9 @@ public class DefaultDisplaySettingsChecker implements ISystemStatusChecker {
             device.executeShellCommand("settings put system screen_brightness_mode 0");
             device.executeShellCommand("settings put secure screensaver_enabled 0");
             device.executeShellCommand("cmd statusbar low-light disable");
+            CLog.i(
+                    "DefaultDisplaySettingsChecker: successfully reset display settings"
+                            + " (brightness mode, screensaver, low-light).");
         } catch (DeviceNotAvailableException e) {
             throw e;
         } catch (Exception e) {

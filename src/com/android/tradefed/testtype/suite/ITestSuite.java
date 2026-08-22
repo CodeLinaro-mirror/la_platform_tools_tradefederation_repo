@@ -90,7 +90,6 @@ import com.android.tradefed.testtype.IReportNotExecuted;
 import com.android.tradefed.testtype.IRuntimeHintProvider;
 import com.android.tradefed.testtype.IShardableTest;
 import com.android.tradefed.testtype.ITestCollector;
-import com.android.tradefed.testtype.coverage.CoverageOptions;
 import com.android.tradefed.testtype.suite.SuiteResultCacheUtil.CacheResultDescriptor;
 import com.android.tradefed.util.AbiFormatter;
 import com.android.tradefed.util.AbiUtils;
@@ -601,17 +600,8 @@ public abstract class ITestSuite
             filterPreparers(config.getValue(), mAllowedPreparers);
 
             if (mMainConfiguration != null) {
-                // Copy the CoverageOptions from the main configuration to the module configuration,
-                // preserving any explicit module-level override for coverage-flush.
-                boolean moduleCoverageFlush =
-                        config.getValue().getCoverageOptions().isCoverageFlushEnabled();
-                CoverageOptions moduleCoverageOptions = new CoverageOptions();
-                OptionCopier.copyOptionsNoThrow(
-                        mMainConfiguration.getCoverageOptions(), moduleCoverageOptions);
-                if (!moduleCoverageFlush) {
-                    moduleCoverageOptions.setCoverageFlush(false);
-                }
-                config.getValue().setCoverageOptions(moduleCoverageOptions);
+                // Copy the CoverageOptions from the main configuration to the module configuration.
+                config.getValue().setCoverageOptions(mMainConfiguration.getCoverageOptions());
                 // Copy the CommandOptions from the main configuration to the module configuration.
                 config.getValue().setCommandOptions(mMainConfiguration.getCommandOptions());
             }
