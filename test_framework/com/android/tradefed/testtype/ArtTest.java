@@ -30,7 +30,6 @@ import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.SearchArtifactUtil;
-import com.android.tradefed.util.TarUtil;
 import com.android.tradefed.util.ZipUtil;
 
 import com.google.gson.Gson;
@@ -39,6 +38,7 @@ import com.google.gson.annotations.SerializedName;
 import org.apache.commons.compress.archivers.zip.ZipFile;
 
 import java.io.File;
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayDeque;
@@ -211,8 +211,7 @@ public class ArtTest implements IShardableTest, IAbiReceiver, ITestFilterReceive
 
             try {
                 tmp_dir = FileUtil.createTempDir("art-tf-");
-                mRunnerDir = extractTarBall(tmp_dir);
-                extractZipApex(tmp_dir);
+                mRunnerDir = extractZip(tmp_dir);
                 mTests = loadTests();
             } catch (IOException e) {
                 throw new RuntimeException(e);
@@ -295,18 +294,35 @@ public class ArtTest implements IShardableTest, IAbiReceiver, ITestFilterReceive
         return 4;
     }
 
-    File extractTarBall(File dst_dir) throws IOException {
-        File archive = SearchArtifactUtil.searchFile("art-test-target.tgz", false);
-        TarUtil.unTar(TarUtil.unGzip(archive, dst_dir), dst_dir);
-        return new File(dst_dir, "runner");
+    File extractZip(File dstDir) throws IOException {
+        File archive =
+                SearchArtifactUtil.searchFile(
+                        "art-test-target.zip", false, mAbi, null, null, mTestInfo);
+        if (archive == null) {
+            throw new FileNotFoundException("Could not find art-test-target.zip");
+        }
+        CLog.i(
+                "Found test archive %s for ABI %s (bitness %s)",
+                archive.getAbsolutePath(),
+                mAbi != null ? mAbi.getName() : "unknown",
+                mAbi != null ? mAbi.getBitness() : "unknown");
+        extractNestedZips(archive, dstDir);
+        return new File(dstDir, "runner");
     }
 
-    void extractZipApex(File dstDir) throws IOException {
-        File archive = SearchArtifactUtil.searchFile("art-test-target-apex.zip", false);
-        if (archive != null) {
-            try (ZipFile zipFile = new ZipFile(archive)) {
-                ZipUtil.extractZip(zipFile, dstDir);
+    void extractNestedZips(File outerZip, File dstDir) throws IOException {
+        File tempDir = FileUtil.createTempDir("art-outer-zip-");
+        try {
+            try (ZipFile zip = new ZipFile(outerZip)) {
+                ZipUtil.extractZip(zip, tempDir);
             }
+            for (File nestedZip : FileUtil.findFilesObject(tempDir, ".*\\.zip", false)) {
+                try (ZipFile zip = new ZipFile(nestedZip)) {
+                    ZipUtil.extractZip(zip, dstDir);
+                }
+            }
+        } finally {
+            FileUtil.recursiveDelete(tempDir);
         }
     }
 

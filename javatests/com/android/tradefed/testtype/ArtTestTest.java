@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-
 package com.android.tradefed.testtype;
 
 import static org.junit.Assert.assertEquals;
@@ -95,8 +94,8 @@ public class ArtTestTest {
         }
 
         @Override
-        File extractTarBall(File dst_dir) throws IOException {
-            File runnerDir = new File(dst_dir, "runner");
+        File extractZip(File dstDir) throws IOException {
+            File runnerDir = new File(dstDir, "runner");
             runnerDir.mkdirs();
             try (FileWriter fw = new FileWriter(new File(runnerDir, "tests.json"))) {
                 new Gson().toJson(mockInput(), fw);
@@ -164,7 +163,7 @@ public class ArtTestTest {
             ArtTest shard0 = (ArtTest) ((List<IRemoteTest>) shards).get(0);
             assertEquals(0, shard0.mShardIndex);
             assertEquals(2, shard0.mShardCount);
-            shard0.mRunnerDir = shard0.extractTarBall(new File(tempDir, "shard0_basedir"));
+            shard0.mRunnerDir = shard0.extractZip(new File(tempDir, "shard0_basedir"));
             List<ArtTest.Test> testsShard0 = shard0.loadTests();
             Set<String> names0 = testsShard0.stream().map(t -> t.mName).collect(Collectors.toSet());
             assertEquals(2, names0.size());
@@ -175,7 +174,7 @@ public class ArtTestTest {
             ArtTest shard1 = (ArtTest) ((List<IRemoteTest>) shards).get(1);
             assertEquals(1, shard1.mShardIndex);
             assertEquals(2, shard1.mShardCount);
-            shard1.mRunnerDir = shard1.extractTarBall(new File(tempDir, "shard1_basedir"));
+            shard1.mRunnerDir = shard1.extractZip(new File(tempDir, "shard1_basedir"));
             List<ArtTest.Test> testsShard1 = shard1.loadTests();
             Set<String> names1 = testsShard1.stream().map(t -> t.mName).collect(Collectors.toSet());
             assertEquals(3, names1.size());
@@ -200,7 +199,7 @@ public class ArtTestTest {
         File tempDir = null;
         try {
             tempDir = FileUtil.createTempDir("art-test-sharding");
-            test.mRunnerDir = test.extractTarBall(tempDir);
+            test.mRunnerDir = test.extractZip(tempDir);
             List<ArtTest.Test> tests = test.loadTests();
             Set<String> names = tests.stream().map(t -> t.mName).collect(Collectors.toSet());
             assertEquals(2, tests.size());
@@ -225,7 +224,7 @@ public class ArtTestTest {
         File tempDir = null;
         try {
             tempDir = FileUtil.createTempDir("art-test-sharding");
-            test.mRunnerDir = test.extractTarBall(tempDir);
+            test.mRunnerDir = test.extractZip(tempDir);
             List<ArtTest.Test> tests = test.loadTests();
             Set<String> names = tests.stream().map(t -> t.mName).collect(Collectors.toSet());
             assertEquals(3, tests.size());
