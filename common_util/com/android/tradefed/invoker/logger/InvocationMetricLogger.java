@@ -439,6 +439,9 @@ public class InvocationMetricLogger {
         ERROR_INVOCATION_SKIP("error_invocation_skip", true),
         DEMOTION_FILTERS_RECEIVED_COUNT("demotion_filters_received_count", true),
         DEMOTION_ERROR_RESPONSE("demotion_error_response", true),
+        POSTSUBMIT_DOWNSAMPLING_FILTERS_RECEIVED_COUNT(
+                "postsubmit_downsampling_filters_received_count", true),
+        POSTSUBMIT_DOWNSAMPLING_ERROR_RESPONSE("postsubmit_downsampling_error_response", true),
         SEARCH_ARTIFACT_FAILURE_COUNT("search_artifact_failure_count", true),
         RESOLVE_SYMLINK_COUNT("resolve_symlink_count", true),
 
