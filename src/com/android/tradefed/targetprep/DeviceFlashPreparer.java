@@ -456,6 +456,9 @@ public abstract class DeviceFlashPreparer extends BaseTargetPreparer
                 if (flasher instanceof ITestInformationReceiver) {
                     ((ITestInformationReceiver) flasher).setTestInformation(testInfo);
                 }
+                if (flasher instanceof ITestLoggerReceiver) {
+                    ((ITestLoggerReceiver) flasher).setTestLogger(mTestLogger);
+                }
                 flasher.overrideDeviceOptions(device);
                 flasher.setUserDataFlashOption(mUserDataFlashOption);
                 flasher.setForceSystemFlash(mForceSystemFlash);
