@@ -2453,9 +2453,17 @@ public class NativeDevice
     @Override
     public long getPartitionFreeSpace(String partition) throws DeviceNotAvailableException {
         CLog.i("Checking free space for %s on partition %s", getSerialNumber(), partition);
+        String statOutput =
+                executeShellCommand(String.format("stat -f -c \"%%a %%S\" %s", partition));
+        Long available = parseFreeSpaceFromStat(statOutput);
+        if (available != null) {
+            return available;
+        }
+
+        // Fallback to df
         String output = getDfOutput(partition);
         // Try coreutils/toybox style output first.
-        Long available = parseFreeSpaceFromModernOutput(output);
+        available = parseFreeSpaceFromModernOutput(output);
         if (available != null) {
             return available;
         }
@@ -2490,6 +2498,29 @@ public class NativeDevice
         throw new DeviceUnresponsiveException(String.format(
                 "Device %s not returning output from df command after %d attempts",
                 getSerialNumber(), MAX_RETRY_ATTEMPTS), getSerialNumber());
+    }
+
+    /**
+     * Parses a partition's available space from the output of 'stat -f -c "%a %S" <path>' command.
+     *
+     * @param statOutput the output of stat command to parse
+     * @return the available space in kilobytes or <code>null</code> if output could not be parsed
+     */
+    Long parseFreeSpaceFromStat(String statOutput) {
+        if (statOutput == null) {
+            return null;
+        }
+        String[] tokens = statOutput.trim().split("\\s+");
+        if (tokens.length == 2) {
+            try {
+                long freeBlocks = Long.parseLong(tokens[0]);
+                long blockSize = Long.parseLong(tokens[1]);
+                return (freeBlocks * blockSize) / 1024L;
+            } catch (NumberFormatException e) {
+                // fall through
+            }
+        }
+        return null;
     }
 
     /**
