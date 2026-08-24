@@ -99,6 +99,7 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
     private static final String STATS_E2E_TIME_KEY = "e2e_time_ms";
     private static final String STATS_CACHE_LOCK_WAIT_KEY = "cache_lock_wait_time_ms";
     private static final String STATS_NOTES_KEY = "notes";
+    private static final String STATS_CAS_PROXY_KEY = "casproxy";
 
     // The download stats contains "download_error": "TIMED_OUT:..." when casdownloader invoked with
     // timeout flags is timed out.
@@ -1082,6 +1083,12 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
             InvocationMetricLogger.addInvocationMetrics(
                     InvocationMetricKey.CAS_DOWNLOAD_NOTES,
                     statsObject.optString(STATS_NOTES_KEY));
+        }
+        if (statsObject.has(STATS_CAS_PROXY_KEY)
+                && !statsObject.optString(STATS_CAS_PROXY_KEY).isEmpty()) {
+            InvocationMetricLogger.addInvocationMetrics(
+                    InvocationMetricKey.CAS_PROXY_STATUS,
+                    statsObject.optString(STATS_CAS_PROXY_KEY).replace(",", ";"));
         }
     }
 
