@@ -18,6 +18,8 @@ syntax = "proto3";
 
 package luci.resultdb.v1;
 
+import "google/api/field_behavior.proto";
+
 option go_package = "go.chromium.org/luci/resultdb/proto/v1;resultpb";
 option java_package = "com.android.resultdb.proto";
 option java_multiple_files = true;
@@ -300,22 +302,31 @@ message TestIdentifier {
 // coarse_name: ""
 // (coarse name prefix)
 //
-// As the former represents a module-level aggregate and the latter a coarse-name
-// aggregate for coarse name "".
+// As the former represents a module-level portion of the test ID space and the latter
+// a coarse-name portion of the test ID space.
+//
+// In case of aggregates, while we generally avoid displaying aggregates for empty coarse
+// and fine names on the UI (proceeding instead to the next non-empty level), they exist
+// in the data model in the interest of uniformity and simplicity. This motivates needing
+// to semantically distinguish between the two cases.
 message TestIdentifierPrefix {
   // The aggregation level represented by the prefix.
   AggregationLevel level = 1;
 
   // The test identifier. This may have only some fields set, based on the
   // selected aggregation level.
-  // If an AggregationLevel of Invocation is set, identifier must be unset or all its fields must be empty.
-  // If an AggregationLevel of Module is set, all module fields must be set.
-  // If an AggregationLevel of Coarse is set, all module fields and the coarse_name field must be set.
-  // If an AggregationLevel of Fine is set, all module fields, and the coarse_name and fine_name fields must be set.
-  // If an AggregationLevel of Case is set, all fields must be set.
+  // If `level` is Invocation, all fields must be unset.
+  // If `level` is Module, only module fields should be set.
+  // If `level` is Coarse, only module fields and the coarse_name fields should be set.
+  // If `level` is Fine, only module fields, and the coarse_name and fine_name fields should be set.
+  // If `level` is Case, all fields should be set.
   //
   // In case of coarse_name and fine_name, as empty ("") is a valid value, the fields
   // are taken to be set according to the set AggregationLevel.
+  //
+  // Where TestIdentifierPrefix is used to specify a filter for a query and the
+  // `level` is Module or finer, either module_variant or module_variant_hash may
+  // be set (it is not required to set both).
   TestIdentifier id = 2;
 }
 
@@ -351,6 +362,26 @@ message ModuleIdentifier {
   //
   // See TestIdentifier.module_variant_hash for more details.
   string module_variant_hash = 4;
+}
+
+// FlatTestIdentifier is a flattened form of TestIdentifier.
+//
+// This style of test identifier was common before structured test identifiers
+// were introduced. Often the fields in this message are directly embedded in a
+// resource (e.g. test result) but can be convenient to package them as a message
+// for queries that accept either structured or flat test identifiers.
+message FlatTestIdentifier {
+  // The unique identifier of the test in a LUCI project. See the comment on
+  // TestResult.test_id for full documentation.
+  string test_id = 1;
+
+  // Reserved for variant in future.
+  reserved 2;
+  reserved "variant";
+
+  // Hash of the variant. See the comment on TestResult.variant_hash for full
+  // documentation.
+  string variant_hash = 3;
 }
 
 // GitilesCommit specifies the position of the gitiles commit an invocation
@@ -400,11 +431,14 @@ message GerritChange {
 // build that uses only changes that have been submitted to a branch.
 message SubmittedAndroidBuild {
   // The Android Build API data realm.
-  // This is usually `prod`.
+  // This is usually `prod`. For a list of available data realms, see
+  // https://chrome-internal.googlesource.com/infradata/config/+/HEAD/configs/luci-resultdb/config.cfg.
+  // Required.
   string data_realm = 1;
 
   // The Android Build branch.
   // E.g. `git_main`.
+  // Required.
   string branch = 2;
 
   // The build ID of the *submitted* build.
@@ -416,6 +450,7 @@ message SubmittedAndroidBuild {
   // - A higher number means a newer version of sources were used in a build.
   // - An equal number means the same version of sources used in a build.
   // - A smaller number means an earlier version of sources were used in a build.
+  // Required.
   int64 build_id = 3;
 }
 
@@ -504,7 +539,8 @@ message GitilesRef {
 // Represents a branch in Android Build API.
 message AndroidBuildBranch {
   // The Android Build API data realm.
-  // This is usually `prod`.
+  // This is usually `prod`. For a list of available data realms, see
+  // https://chrome-internal.googlesource.com/infradata/config/+/HEAD/configs/luci-resultdb/config.cfg.
   string data_realm = 1;
 
   // The Android Build branch.
@@ -549,6 +585,19 @@ enum WorkUnitView {
   WORK_UNIT_VIEW_FULL = 2;
 }
 
+// TestVerdictView represents the set of test verdict fields to be retrieved.
+// See https://google.aip.dev/157.
+enum TestVerdictView {
+  // The default value / unset value.
+  TEST_VERDICT_VIEW_UNSPECIFIED = 0;
+
+  // Only the test identifier and status* fields are returned.
+  TEST_VERDICT_VIEW_BASIC = 1;
+
+  // Include all fields.
+  TEST_VERDICT_VIEW_FULL = 2;
+}
+
 // Represents the process definition of a root invocation.
 message RootInvocationDefinition {
   // The system name that namespaces the process definition name.
@@ -582,7 +631,7 @@ message RootInvocationDefinition {
     map<string, string> def = 1;
   }
 
-  // A key-value map of properties the scheduler uses to differentiate between
+  // A key-value map of properties used to differentiate between
   // definitions with the same name and system. For example 'cluster_id' and
   // 'run_target' for ATP.
   //
@@ -599,13 +648,25 @@ message RootInvocationDefinition {
   string properties_hash = 4;
 }
 
-// Represents a set of artifacts produced from source code.
+// Represents a set of artifacts produced from source code, e.g.
+// a built software binary and associated content.
 message BuildDescriptor {
   oneof definition {
     AndroidBuildDescriptor android_build = 1;
     // In future, other build definitions, can be defined here,
     // such as those based on buildbucket builds or GCS folders.
   }
+
+  // The URL at which the build can be viewed.
+  //
+  // In case of AndroidBuildDescriptor, generated from data_realm, branch, build_target and build_id
+  // fields using configuration in the ResultDB service configuration.
+  // This field may be blank for builds that do not have a UI that allow viewing.
+  //
+  // Output only.
+  string url = 2 [
+    (google.api.field_behavior) = OUTPUT_ONLY
+  ];
 }
 
 // Represents a build from Android Build (go/ab).
@@ -624,7 +685,9 @@ message BuildDescriptor {
 //   otherwise leave it blank.
 message AndroidBuildDescriptor {
   // The Android Build API data realm.
-  // This is usually `prod`.
+  //
+  // This is usually `prod`. For a list of available data realms, see
+  // https://chrome-internal.googlesource.com/infradata/config/+/HEAD/configs/luci-resultdb/config.cfg.
   // Required.
   string data_realm = 1;
 
@@ -657,10 +720,6 @@ message AndroidBuildDescriptor {
 //   harder for downstream systems to understand the type of producer resource
 //   (and to e.g. filter to only ATP runs). API endpoints are also unstable
 //   and subject to change.
-// Rather than invent a new set of API service names, we use a short name that
-// cannot be confused with an endpoint. While use of DNS names is superior solution
-// in large systems to deconflict naming, we operate a relatively smaller scale
-// so believe a short name is workable.
 message ProducerResource {
   // The name of the system that is producing the resource.
   //
@@ -669,16 +728,29 @@ message ProducerResource {
   //
   // Values should use kebab-case as per https://google.aip.dev/126#alternatives.
   //
+  // Please contact ResultDB owners or update ResultDB config in
+  // https://chrome-internal.googlesource.com/infradata/config/+/HEAD/configs/luci-resultdb/config.cfg
+  // when adding a new system to specify:
+  // - the expected data realm and resource name formats, and
+  // - configure how URLs for backlinking should be generated.
+  //
+  // Producer systems can be configured to be "restricted" and not open to all callers.
+  // To use such a system, the caller will need resultdb.workUnits.setProducerResource
+  // or resultdb.rootInvocations.setProducerResource permission (depending on the context).
+  // This helps protect the integrity of backlinks for that system.
+  //
   // Total length limited to 50 bytes. Required.
   string system = 1;
 
   // The data realm of the producing resource.
   //
-  // This is used to identify the location of the producing resource, i.e. whether it is
-  // in the production data set, or a test data set, or another data set, for linking
-  // purposes.
+  // This is used to identify the data store the resource specified at `name` is stored in,
+  // for backlinking purposes. I.E. is it in the production deployments, or is it in one
+  // of the test deployments.
   //
-  // For Google3, prefer to use a value from go/data-realm in lower-case (e.g. "prod").
+  // For systems with only only a single prod and test instance, the names "prod" and
+  // "test" are preferred.
+  //
   // For buildbucket, use the value "prod" for production and "test" for development.
   // For swarming, use the swarming instance name (e.g. "chromeos-swarming" or "chromium-swarm-dev").
   //
@@ -693,11 +765,29 @@ message ProducerResource {
   // system does not follow AIP-122, an AIP-122-like format is invented for it.
   //
   // Examples:
-  // - atp: `runs/{RUN_ID}`
+  // - atp: `testRuns/{RUN_ID}`
   // - swarming: `tasks/deadbeef`
   // - buildbucket: 'builds/1234567890`
+  //
+  // Producing systems can register their expected formats via a `producer_systems` entry in
+  // https://chrome-internal.googlesource.com/infradata/config/+/HEAD/configs/luci-resultdb/config.cfg
   //
   // Total length limited to 1000 bytes. Resource names must be in Unicode
   // normalization form C. Required.
   string name = 3;
+
+  // The URL at which the producer resource can be viewed.
+  //
+  // Generated from data_realm and name fields using producer system-specific configuration
+  // in the ResultDB service configuration. This field may be blank for producing systems
+  // that do not have a UI.
+  //
+  // Producing systems can specify how URLs for backlinking should be generated via a
+  // `producer_systems` entry in
+  // https://chrome-internal.googlesource.com/infradata/config/+/HEAD/configs/luci-resultdb/config.cfg
+  //
+  // Output only.
+  string url = 4 [
+    (google.api.field_behavior) = OUTPUT_ONLY
+  ];
 }

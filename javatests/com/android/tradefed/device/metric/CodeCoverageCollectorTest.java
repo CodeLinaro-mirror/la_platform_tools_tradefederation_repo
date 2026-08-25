@@ -217,6 +217,24 @@ public class CodeCoverageCollectorTest {
     }
 
     @Test
+    public void testJavaCollector_noTests_noOp() throws Exception {
+        enableJavaCoverage();
+        HashMap<String, Metric> runMetrics = createMetricsWithCoverageMeasurement(DEVICE_PATH);
+        mockCoverageFileOnDevice(DEVICE_PATH);
+        doReturn("").when(mMockDevice).executeShellCommand(anyString());
+
+        // Simulate a test run with 0 test count.
+        mCodeCoverageCollector.init(mMockContext, mFakeListener);
+        mCodeCoverageCollector.testRunStarted(RUN_NAME, 0);
+        mCodeCoverageCollector.testRunEnded(ELAPSED_TIME, runMetrics);
+
+        // Verify testLog(..) was not called and device was not interacted with to pull files.
+        verify(mFakeListener, never())
+                .testLog(anyString(), any(LogDataType.class), any(ByteString.class));
+        verify(mMockDevice, never()).pullFile(anyString());
+    }
+
+    @Test
     public void testJavaCollector_pullCrossProcessCoverageFilesWithUserDefinedTimeout()
             throws Exception {
         enableJavaCoverage();
@@ -883,6 +901,33 @@ public class CodeCoverageCollectorTest {
         mCodeCoverageCollector.invocationEnded(ELAPSED_TIME);
 
         assertThat(mFakeListener.getLogs()).isEmpty();
+    }
+
+    @Test
+    public void testClangCollector_whenNoTests_noCoverageLogs() throws Exception {
+        mCoverageOptionsSetter.setOptionValue("coverage", "true");
+        mCoverageOptionsSetter.setOptionValue("coverage-toolchain", "CLANG");
+        mCoverageOptionsSetter.setOptionValue("coverage-flush", "true");
+        Map<String, String> metric = new HashMap<>();
+
+        mCodeCoverageCollector.init(mMockContext, mFakeListener);
+
+        // Simulate a test run with 0 tests.
+        mCodeCoverageCollector.testRunStarted(RUN_NAME, 0);
+        mCodeCoverageCollector.testRunEnded(ELAPSED_TIME, TfMetricProtoUtil.upgradeConvert(metric));
+        mCodeCoverageCollector.invocationEnded(ELAPSED_TIME);
+
+        // Verify testLog(..) was not called, flush was not called, and no pull occurred.
+        assertThat(mFakeListener.getLogs()).isEmpty();
+        verify(mMockDevice, never()).executeShellCommand("kill -37 123");
+        verify(mMockDevice, never())
+                .executeShellV2Command(
+                        contains("tar -czf"),
+                        any(),
+                        any(),
+                        anyLong(),
+                        any(TimeUnit.class),
+                        anyInt());
     }
 
     @Test

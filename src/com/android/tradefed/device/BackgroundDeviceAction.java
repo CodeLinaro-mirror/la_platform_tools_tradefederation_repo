@@ -25,7 +25,9 @@ import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.RunInterruptedException;
 import com.android.tradefed.util.RunUtil;
+import com.android.tradefed.util.TimeUtil;
 
+import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Strings;
 
 import java.io.IOException;
@@ -56,6 +58,7 @@ public class BackgroundDeviceAction extends Thread {
     private boolean mIsCancelled;
     private int mLogStartDelay;
     private boolean mNoRepetitiveLogging;
+    private long mLastInterruptionTime = 0;
 
     /**
      * Creates a {@link BackgroundDeviceAction}
@@ -86,6 +89,38 @@ public class BackgroundDeviceAction extends Thread {
     }
 
     /**
+     * Creates the separator string inserted before command output.
+     *
+     * @param firstAttempt whether this is the first execution attempt
+     * @return formatted separator string
+     */
+    @VisibleForTesting
+    String createSeparator(boolean firstAttempt) {
+        if (firstAttempt) {
+            return String.format(
+                    "\n========== beginning of new [%s] output (started at %s) ==========\n",
+                    mDescriptor, TimeUtil.formatTimeStamp(System.currentTimeMillis()));
+        } else {
+            long resumedTime = System.currentTimeMillis();
+            String resumedTimeStr = TimeUtil.formatTimeStamp(resumedTime);
+            if (mLastInterruptionTime > 0) {
+                String interruptionTimeStr = TimeUtil.formatTimeStamp(mLastInterruptionTime);
+                String durationStr =
+                        TimeUtil.formatElapsedTime(resumedTime - mLastInterruptionTime);
+                mLastInterruptionTime = 0;
+                return String.format(
+                        "\n========== beginning of new [%s] output (interrupted at %s, resumed at"
+                                + " %s, gap: %s) ==========\n",
+                        mDescriptor, interruptionTimeStr, resumedTimeStr, durationStr);
+            } else {
+                return String.format(
+                        "\n========== beginning of new [%s] output (resumed at %s) ==========\n",
+                        mDescriptor, resumedTimeStr);
+            }
+        }
+    }
+
+    /**
      * {@inheritDoc}
      * <p>
      * Repeats the command until canceled.
@@ -97,9 +132,6 @@ public class BackgroundDeviceAction extends Thread {
             getRunUtil().allowInterrupt(true);
             boolean loggedStarting = false;
             boolean firstAttempt = true;
-            String separator =
-                    String.format(
-                            "\n========== beginning of new [%s] output ==========\n", mDescriptor);
             while (!isCancelled()) {
                 try (CloseableTraceScope ignore = new CloseableTraceScope()) {
                     if (mLogStartDelay > 0) {
@@ -115,6 +147,7 @@ public class BackgroundDeviceAction extends Thread {
                     }
                     if (!mNoRepetitiveLogging || !loggedStarting) {
                         CLog.d("Starting %s for %s.", mDescriptor, mTestDevice.getSerialNumber());
+                        String separator = createSeparator(firstAttempt);
                         mReceiver.addOutput(separator.getBytes(), 0, separator.length());
                         loggedStarting = true;
                     }
@@ -150,9 +183,21 @@ public class BackgroundDeviceAction extends Thread {
      * @param exceptionType
      */
     protected void waitForDeviceRecovery(String exceptionType) {
+        mLastInterruptionTime = System.currentTimeMillis();
         CLog.d("%s while running %s on %s. May see duplicated content in log.", exceptionType,
                 mDescriptor, mTestDevice.getSerialNumber());
         blockUntilOnlineNoThrow(true);
+    }
+
+    /** Returns the timestamp in milliseconds when the last interruption occurred. */
+    @VisibleForTesting
+    long getLastInterruptionTime() {
+        return mLastInterruptionTime;
+    }
+
+    @VisibleForTesting
+    void setLastInterruptionTime(long lastInterruptionTime) {
+        mLastInterruptionTime = lastInterruptionTime;
     }
 
     /**

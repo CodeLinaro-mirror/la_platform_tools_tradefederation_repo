@@ -542,6 +542,24 @@ public class LaunchControlProviderTest {
     }
 
     @Test
+    public void testCreateLaunchControlDownloader_casProxyAddr() throws Exception {
+        LaunchControlProvider lcp = new LaunchControlProvider();
+        OptionSetter setter = new OptionSetter(lcp);
+        setter.setOptionValue("cas-proxy-addr", "127.0.0.1:8080");
+
+        IFileDownloader downloader = lcp.createLaunchControlDownloader(null);
+        try {
+            assertThat(downloader).isInstanceOf(CasFileDownloader.class);
+            assertThat(((CasFileDownloader) downloader).getCasProxyAddr())
+                    .isEqualTo("127.0.0.1:8080");
+        } finally {
+            if (downloader instanceof AutoCloseable) {
+                ((AutoCloseable) downloader).close();
+            }
+        }
+    }
+
+    @Test
     public void testCreateLaunchControlDownloader_forceDisableCas_createCacheWrapper() throws Exception {
         OptionSetter optionSetter =
                 new OptionSetter(GlobalConfiguration.getInstance().getHostOptions());

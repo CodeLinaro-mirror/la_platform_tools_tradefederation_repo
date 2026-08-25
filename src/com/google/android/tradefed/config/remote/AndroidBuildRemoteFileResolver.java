@@ -166,6 +166,13 @@ public class AndroidBuildRemoteFileResolver implements IRemoteFileResolver {
     private Boolean mNoCasFallback = null;
 
     @Option(
+            name = "cas-proxy-addr",
+            description =
+                    "CAS proxy address to use for downloads. Overrides the option in CasOptions if"
+                            + " specified.")
+    private String mCasProxyAddr = null;
+
+    @Option(
             name = ENABLE_RESOLVE_SYM_LINKS,
             description = "Enable relative symlinks inside zip files on partial download")
     private boolean mEnableResolveSymlinks = true;
@@ -527,6 +534,9 @@ public class AndroidBuildRemoteFileResolver implements IRemoteFileResolver {
             }
             if (mNoCasFallback != null) {
                 cas.setNoCasFallback(mNoCasFallback);
+            }
+            if (mCasProxyAddr != null) {
+                cas.setCasProxyAddr(mCasProxyAddr);
             }
             cas.setCasRpcTimeout(
                     mCasRpcTimeout,

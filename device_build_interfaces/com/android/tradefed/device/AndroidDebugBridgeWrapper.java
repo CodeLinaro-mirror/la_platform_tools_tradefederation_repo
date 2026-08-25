@@ -15,7 +15,6 @@
  */
 package com.android.tradefed.device;
 
-import com.google.common.annotations.VisibleForTesting;
 import com.android.ddmlib.DdmPreferences;
 import com.android.ddmlib.IDevice;
 import com.android.tradefed.device.server.AndroidDebugBridge;
@@ -25,6 +24,8 @@ import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.RunUtil;
+
+import com.google.common.annotations.VisibleForTesting;
 
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;

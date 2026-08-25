@@ -56,8 +56,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Iterator;
 import java.util.Collections;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -99,6 +99,7 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
     private static final String STATS_E2E_TIME_KEY = "e2e_time_ms";
     private static final String STATS_CACHE_LOCK_WAIT_KEY = "cache_lock_wait_time_ms";
     private static final String STATS_NOTES_KEY = "notes";
+    private static final String STATS_CAS_PROXY_KEY = "casproxy";
 
     // The download stats contains "download_error": "TIMED_OUT:..." when casdownloader invoked with
     // timeout flags is timed out.
@@ -142,6 +143,7 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
     private long mCasConcurrency = getCasOptions().getCasConcurrency();
     private boolean mCasEnableStreamz = getCasOptions().isStreamzEnabled();
     private boolean mNoCasFallback = getCasOptions().noCasFallback();
+    private String mCasProxyAddr = getCasOptions().getCasProxyAddr();
 
     // Cas download chunks processing options
     private boolean mCanFuseMountArtifact = false; // Overrules mCasKeepChunks and mCasChunksOnly.
@@ -151,6 +153,16 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
     private static final String ADC_CREDENTIALS_RES = "/util/adc_credentials.sh";
     private boolean mAdcCredentialsLogged = false;
     boolean mUseCasDownloaderTimeout = false;
+    boolean mUseCasDownloaderProxyAddr = false;
+
+    public void setCasProxyAddr(String casProxyAddr) {
+        mCasProxyAddr = casProxyAddr;
+    }
+
+    @VisibleForTesting
+    public String getCasProxyAddr() {
+        return mCasProxyAddr;
+    }
 
     public void setCasEnableStreamz(boolean enableStreamz) {
         mCasEnableStreamz = enableStreamz;
@@ -995,6 +1007,10 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
         if (mCasEnableStreamz) {
             commandArgs.add("-enable-streamz");
         }
+        if (mUseCasDownloaderProxyAddr && !Strings.isNullOrEmpty(mCasProxyAddr)) {
+            commandArgs.add("-cas-proxy-addr");
+            commandArgs.add(mCasProxyAddr);
+        }
     }
 
 
@@ -1068,6 +1084,12 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
                     InvocationMetricKey.CAS_DOWNLOAD_NOTES,
                     statsObject.optString(STATS_NOTES_KEY));
         }
+        if (statsObject.has(STATS_CAS_PROXY_KEY)
+                && !statsObject.optString(STATS_CAS_PROXY_KEY).isEmpty()) {
+            InvocationMetricLogger.addInvocationMetrics(
+                    InvocationMetricKey.CAS_PROXY_STATUS,
+                    statsObject.optString(STATS_CAS_PROXY_KEY).replace(",", ";"));
+        }
     }
 
     private void loadDigests(Path digestPath) throws JSONException, IOException {
@@ -1103,6 +1125,9 @@ public class CasFileDownloader implements IFileDownloader, AutoCloseable {
                         flags -> {
                             if (flags.contains("download-timeout")) {
                                 mUseCasDownloaderTimeout = true;
+                            }
+                            if (flags.contains("cas-proxy-addr")) {
+                                mUseCasDownloaderProxyAddr = true;
                             }
                         });
                 return client;

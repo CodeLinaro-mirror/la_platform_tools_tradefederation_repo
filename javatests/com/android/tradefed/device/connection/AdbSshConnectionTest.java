@@ -16,6 +16,7 @@
 package com.android.tradefed.device.connection;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
@@ -27,15 +28,18 @@ import static org.mockito.Mockito.when;
 import com.android.ddmlib.IDevice;
 import com.android.ddmlib.IDevice.DeviceState;
 import com.android.tradefed.build.IBuildInfo;
+import com.android.tradefed.config.Configuration;
 import com.android.tradefed.config.ConfigurationException;
 import com.android.tradefed.config.GlobalConfiguration;
+import com.android.tradefed.config.IConfiguration;
 import com.android.tradefed.config.OptionSetter;
 import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.IConfigurableVirtualDevice;
 import com.android.tradefed.device.IDeviceStateMonitor;
-import com.android.tradefed.device.IManagedTestDevice;
 import com.android.tradefed.device.ITestDevice;
+import com.android.tradefed.device.NullDevice;
 import com.android.tradefed.device.RemoteAvdIDevice;
+import com.android.tradefed.device.TestDevice;
 import com.android.tradefed.device.TestDeviceOptions;
 import com.android.tradefed.device.cloud.AbstractTunnelMonitor;
 import com.android.tradefed.device.cloud.GceAvdInfo;
@@ -83,7 +87,7 @@ public class AdbSshConnectionTest {
     private AdbSshConnection mConnection;
 
     private TestDeviceOptions mOptions;
-    @Mock IManagedTestDevice mMockDevice;
+    @Mock TestDevice mMockDevice;
     @Mock TestableConfigurableVirtualDevice mMockIDevice;
     @Mock IDeviceStateMonitor mMockMonitor;
     @Mock IRunUtil mMockRunUtil;
@@ -1388,5 +1392,104 @@ public class AdbSshConnectionTest {
             assertEquals("No adb connection after 120000ms.", e.getMessage());
             assertEquals(4, adbConnectAttempts[0]);
         }
+    }
+
+    @Test
+    public void testInitializeConnection_devicelessRemoteExec() throws Exception {
+        IConfiguration config = new Configuration("test", "test");
+        config.getCommandOptions().setRemoteInvocationDeviceless(true);
+        when(mMockDevice.getConfiguration()).thenReturn(config);
+        when(mMockIDevice.getKnownDeviceIp()).thenReturn("10.0.16.199");
+        when(mMockIDevice.getKnownUser()).thenReturn("vsoc-50");
+        when(mMockIDevice.getDeviceNumOffset()).thenReturn(49);
+
+        mConnection =
+                new AdbSshConnection(
+                        new ConnectionBuilder(
+                                mMockRunUtil, mMockDevice, mMockBuildInfo, mMockLogger)) {
+                    @Override
+                    GceManager getGceHandler() {
+                        return mGceHandler;
+                    }
+                };
+
+        mConnection.initializeConnection();
+
+        GceAvdInfo avdInfo = mConnection.getAvdInfo();
+        assertNotNull(avdInfo);
+        assertEquals(GceStatus.SUCCESS, avdInfo.getStatus());
+        assertEquals("10.0.16.199", avdInfo.hostAndPort().getHost());
+        assertEquals("vsoc-50", avdInfo.getInstanceUser());
+        assertEquals(Integer.valueOf(49), avdInfo.getDeviceOffset());
+        assertTrue(avdInfo.getSkipDeviceLogCollection());
+        assertEquals("vsoc-50", mOptions.getInstanceUser());
+        verify(mGceHandler, Mockito.never())
+                .startGce(
+                        Mockito.any(),
+                        Mockito.any(),
+                        Mockito.any(),
+                        Mockito.any(),
+                        Mockito.any(),
+                        Mockito.any());
+    }
+
+    @Test
+    public void testInitializeConnection_devicelessRemoteExec_nullDeviceWithGceSerial()
+            throws Exception {
+        IConfiguration config = new Configuration("test", "test");
+        config.getCommandOptions().setRemoteInvocationDeviceless(true);
+        when(mMockDevice.getConfiguration()).thenReturn(config);
+        when(mMockDevice.getSerialNumber()).thenReturn("gce-device-10.0.16.203-17-vsoc-18");
+        when(mMockDevice.getIDevice())
+                .thenReturn(new NullDevice("gce-device-10.0.16.203-17-vsoc-18"));
+
+        mConnection =
+                new AdbSshConnection(
+                        new ConnectionBuilder(
+                                mMockRunUtil, mMockDevice, mMockBuildInfo, mMockLogger)) {
+                    @Override
+                    GceManager getGceHandler() {
+                        return mGceHandler;
+                    }
+                };
+
+        mConnection.initializeConnection();
+
+        GceAvdInfo avdInfo = mConnection.getAvdInfo();
+        assertNotNull(avdInfo);
+        assertEquals(GceStatus.SUCCESS, avdInfo.getStatus());
+        assertEquals("10.0.16.203", avdInfo.hostAndPort().getHost());
+        assertEquals("vsoc-18", avdInfo.getInstanceUser());
+        assertEquals(Integer.valueOf(17), avdInfo.getDeviceOffset());
+        assertTrue(avdInfo.getSkipDeviceLogCollection());
+        assertEquals("vsoc-18", mOptions.getInstanceUser());
+        verify(mGceHandler, Mockito.never())
+                .startGce(
+                        Mockito.any(),
+                        Mockito.any(),
+                        Mockito.any(),
+                        Mockito.any(),
+                        Mockito.any(),
+                        Mockito.any());
+    }
+
+    @Test
+    public void testTearDownConnection_devicelessRemoteExec() throws Exception {
+        IConfiguration config = new Configuration("test", "test");
+        config.getCommandOptions().setRemoteInvocationDeviceless(true);
+        when(mMockDevice.getConfiguration()).thenReturn(config);
+        mConnection =
+                new AdbSshConnection(
+                        new ConnectionBuilder(
+                                mMockRunUtil, mMockDevice, mMockBuildInfo, mMockLogger)) {
+                    @Override
+                    GceManager getGceHandler() {
+                        return mGceHandler;
+                    }
+                };
+
+        mConnection.tearDownConnection();
+
+        verify(mGceHandler, Mockito.never()).shutdownGce();
     }
 }

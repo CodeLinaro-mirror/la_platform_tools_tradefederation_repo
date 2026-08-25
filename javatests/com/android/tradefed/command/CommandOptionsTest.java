@@ -49,4 +49,13 @@ public class CommandOptionsTest {
         p.parse("--min-loop-time", "5", "--min-loop-time", "0");
         assertEquals(0, co.getLoopTime());
     }
+
+    /** Test that setting --deviceless-remote-exec is parsed properly. */
+    @Test
+    public void testDevicelessRemoteExec() throws ConfigurationException {
+        CommandOptions co = new CommandOptions();
+        ArgsOptionParser p = new ArgsOptionParser(co);
+        p.parse("--deviceless-remote-exec");
+        assertEquals(true, co.isRemoteInvocationDeviceless());
+    }
 }

@@ -2057,9 +2057,18 @@ public abstract class ITestSuite
         }
     }
 
+    private boolean isDevicelessExecution() {
+        if (mMainConfiguration != null && mMainConfiguration.getCommandOptions() != null) {
+            if (mMainConfiguration.getCommandOptions().isRemoteInvocationDeviceless()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Returns the primary abi of the device or host if it's a null device. */
     private String getPrimaryAbi(ITestDevice device) throws DeviceNotAvailableException {
-        if (device.getIDevice() instanceof NullDevice) {
+        if (device.getIDevice() instanceof NullDevice || isDevicelessExecution()) {
             Set<String> hostAbis = getHostAbis();
             return hostAbis.iterator().next();
         }
@@ -2077,7 +2086,7 @@ public abstract class ITestSuite
 
     /** Returns the list of abis supported by the device or host if it's a null device. */
     private List<String> getDeviceAbis(ITestDevice device) throws DeviceNotAvailableException {
-        if (device.getIDevice() instanceof NullDevice) {
+        if (device.getIDevice() instanceof NullDevice || isDevicelessExecution()) {
             return new ArrayList<>(getHostAbis());
         }
         // Make it an arrayList to be able to modify the content.

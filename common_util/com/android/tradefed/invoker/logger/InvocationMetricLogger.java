@@ -305,6 +305,7 @@ public class InvocationMetricLogger {
         CAS_DOWNLOAD_CHUNK_RESTORE_TIME("cas_download_chunk_restore_time_ms", true),
         CAS_DOWNLOAD_E2E_TIME("cas_download_e2e_time_ms", true),
         CAS_DOWNLOAD_NOTES("cas_download_notes", true),
+        CAS_PROXY_STATUS("cas_proxy_status", true),
         // Records CAS viewer metrics
         CAS_MOUNT_UNAVAILABLE_COUNT("cas_mount_unavailable_count", true),
         CAS_MOUNT_POINTS_COUNT("cas_mount_points_count", false),
@@ -438,6 +439,9 @@ public class InvocationMetricLogger {
         ERROR_INVOCATION_SKIP("error_invocation_skip", true),
         DEMOTION_FILTERS_RECEIVED_COUNT("demotion_filters_received_count", true),
         DEMOTION_ERROR_RESPONSE("demotion_error_response", true),
+        POSTSUBMIT_DOWNSAMPLING_FILTERS_RECEIVED_COUNT(
+                "postsubmit_downsampling_filters_received_count", true),
+        POSTSUBMIT_DOWNSAMPLING_ERROR_RESPONSE("postsubmit_downsampling_error_response", true),
         SEARCH_ARTIFACT_FAILURE_COUNT("search_artifact_failure_count", true),
         RESOLVE_SYMLINK_COUNT("resolve_symlink_count", true),
 

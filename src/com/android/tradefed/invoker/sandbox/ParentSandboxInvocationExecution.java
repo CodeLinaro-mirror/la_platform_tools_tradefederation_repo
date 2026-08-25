@@ -15,7 +15,6 @@
  */
 package com.android.tradefed.invoker.sandbox;
 
-import com.google.common.annotations.VisibleForTesting;
 import com.android.tradefed.build.BuildRetrievalError;
 import com.android.tradefed.config.Configuration;
 import com.android.tradefed.config.ConfigurationFactory;
@@ -46,6 +45,8 @@ import com.android.tradefed.targetprep.TargetSetupError;
 import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.QuotationAwareTokenizer;
 import com.android.tradefed.util.RunUtil;
+
+import com.google.common.annotations.VisibleForTesting;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -143,7 +144,7 @@ public class ParentSandboxInvocationExecution extends InvocationExecution {
         try {
             super.doSetup(testInfo, config, listener);
         } catch (DeviceNotAvailableException | TargetSetupError | BuildError | RuntimeException e) {
-            if (parallelSetup) {
+            if (parallelSetup && setupThread != null) {
                 // Join and clean up since run won't be called.
                 try {
                     setupThread.join();
@@ -198,7 +199,7 @@ public class ParentSandboxInvocationExecution extends InvocationExecution {
             try {
                 super.runDevicePreInvocationSetup(context, config, logger);
             } catch (DeviceNotAvailableException | TargetSetupError | RuntimeException e) {
-                if (parallelSetup) {
+                if (parallelSetup && setupThread != null) {
                     // Join and clean up since run won't be called.
                     try {
                         setupThread.join();
@@ -258,7 +259,9 @@ public class ParentSandboxInvocationExecution extends InvocationExecution {
             throws Throwable {
         // Stop background logcat in parent process during the sandbox
         for (String deviceName : info.getContext().getDeviceConfigNames()) {
-            if (!(info.getContext().getDevice(deviceName).getIDevice() instanceof StubDevice)) {
+            if (!(info.getContext().getDevice(deviceName).getIDevice() instanceof StubDevice)
+                    && (config.getCommandOptions() == null
+                            || !config.getCommandOptions().isRemoteInvocationDeviceless())) {
                 info.getContext().getDevice(deviceName).stopLogcat();
                 CLog.i(
                         "Done stopping logcat for %s",
@@ -266,7 +269,7 @@ public class ParentSandboxInvocationExecution extends InvocationExecution {
             }
         }
 
-        if (getSandboxOptions(config).shouldParallelSetup()) {
+        if (getSandboxOptions(config).shouldParallelSetup() && setupThread != null) {
             long startTime = System.currentTimeMillis();
             try {
                 setupThread.join();
@@ -291,6 +294,9 @@ public class ParentSandboxInvocationExecution extends InvocationExecution {
      * Whether or not to run the device pre invocation setup or not.
      */
     private boolean shouldRunDeviceSpecificSetup(IConfiguration config) {
+        if (config.getCommandOptions().isRemoteInvocationDeviceless()) {
+            return false;
+        }
         SandboxOptions options = getSandboxOptions(config);
         if (options != null && options.startAvdInParent()) {
             return true;

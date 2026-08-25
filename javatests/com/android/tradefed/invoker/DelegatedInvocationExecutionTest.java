@@ -32,6 +32,7 @@ import com.android.tradefed.result.ITestInvocationListener;
 import com.android.tradefed.result.proto.StreamProtoReceiver;
 import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
+import com.android.tradefed.util.FileUtil;
 import com.android.tradefed.util.IRunUtil;
 
 import org.junit.Before;
@@ -57,12 +58,14 @@ public class DelegatedInvocationExecutionTest {
     private IRunUtil mMockRunUtil;
     private ITestInvocationListener mMockListener;
     private List<String> mCapturedCmdLine;
+    private List<String> mCapturedRawCmdLine;
 
     @Before
     public void setUp() throws Exception {
         mMockRunUtil = mock(IRunUtil.class);
         mMockListener = mock(ITestInvocationListener.class);
         mCapturedCmdLine = new ArrayList<>();
+        mCapturedRawCmdLine = new ArrayList<>();
 
         mExecution =
                 new DelegatedInvocationExecution() {
@@ -105,13 +108,17 @@ public class DelegatedInvocationExecutionTest {
                 .thenAnswer(
                         invocation -> {
                             Object[] args = invocation.getArguments();
+                            List<String> raw = new ArrayList<>();
                             if (args[3] instanceof String[]) {
-                                mCapturedCmdLine.addAll(Arrays.asList((String[]) args[3]));
+                                raw.addAll(Arrays.asList((String[]) args[3]));
                             } else {
                                 for (int i = 3; i < args.length; i++) {
-                                    mCapturedCmdLine.add((String) args[i]);
+                                    raw.add((String) args[i]);
                                 }
                             }
+                            mCapturedRawCmdLine.addAll(raw);
+                            mCapturedCmdLine.addAll(
+                                    Arrays.asList(expandArgFiles(raw.toArray(new String[0]))));
                             return result;
                         });
     }
@@ -578,5 +585,64 @@ public class DelegatedInvocationExecutionTest {
         assertEquals(2, serials.size());
         assertTrue(serials.contains("S1"));
         assertTrue(serials.contains("S2"));
+    }
+
+    @Test
+    public void testRunTests_usesArgFile() throws Throwable {
+        ITestDevice defaultDevice = mock(ITestDevice.class);
+        when(defaultDevice.getSerialNumber()).thenReturn("DEFAULT_S1");
+        when(defaultDevice.getIDevice()).thenReturn(mock(com.android.ddmlib.IDevice.class));
+
+        mContext.addAllocatedDevice(ConfigurationDef.DEFAULT_DEVICE_NAME, defaultDevice);
+
+        String[] originalCmd = new String[] {"cts", "--some-option", "val"};
+        when(mDelegator.getCommandLine()).thenReturn(originalCmd);
+
+        mExecution.runTests(mTestInfo, mConfig, mMockListener);
+
+        // Verify that java was invoked with @<argFile>
+        assertEquals(2, mCapturedRawCmdLine.size());
+        assertTrue(mCapturedRawCmdLine.get(0).endsWith("java"));
+        assertTrue(mCapturedRawCmdLine.get(1).startsWith("@"));
+
+        // Verify the content inside the argfile
+        File argFile = new File(mCapturedRawCmdLine.get(1).substring(1));
+        assertTrue(argFile.exists());
+        String content = FileUtil.readStringFromFile(argFile);
+        assertTrue(content.contains("-cp"));
+        assertTrue(content.contains("fake_classpath"));
+        assertTrue(content.contains("com.android.tradefed.command.CommandRunner"));
+        assertTrue(content.contains("cts"));
+        assertTrue(content.contains("--some-option"));
+        assertTrue(content.contains("val"));
+        assertTrue(content.contains("-Djdk.util.zip.disableZip64ExtraFieldValidation=true"));
+        assertTrue(content.contains("-Djdk.xml.entityExpansionLimit=10000"));
+    }
+
+    private static String[] expandArgFiles(String[] cmd) throws IOException {
+        List<String> expanded = new ArrayList<>();
+        for (String arg : cmd) {
+            if (arg.startsWith("@")) {
+                File argFile = new File(arg.substring(1));
+                if (argFile.exists()) {
+                    String content = FileUtil.readStringFromFile(argFile);
+                    String[] lines = content.split("\r?\n");
+                    for (String line : lines) {
+                        if (!line.isEmpty()) {
+                            if (line.startsWith("\"") && line.endsWith("\"")) {
+                                line = line.substring(1, line.length() - 1);
+                            }
+                            line = line.replace("\\\"", "\"").replace("\\\\", "\\");
+                            expanded.add(line);
+                        }
+                    }
+                } else {
+                    expanded.add(arg);
+                }
+            } else {
+                expanded.add(arg);
+            }
+        }
+        return expanded.toArray(new String[0]);
     }
 }

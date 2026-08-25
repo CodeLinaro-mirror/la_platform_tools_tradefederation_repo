@@ -211,6 +211,24 @@ public interface IRunUtil {
     public CommandResult runTimedCmdSilently(final long timeout, final String... command);
 
     /**
+     * Helper method to execute a system command, abort if it takes longer than a specified time,
+     * and redirect output to files if specified. When {@link OutputStream} are provided this way,
+     * they will be left open at the end of the function.
+     * Similar to {@link #runTimedCmd(long, OutputStream, OutputStream, String...)}, but does not
+     * log any errors or command execution string.
+     *
+     * @param timeout timeout maximum time to wait in ms. 0 means no timeout.
+     * @param stdout {@link OutputStream} where the std output will be redirected. Can be null.
+     * @param stderr {@link OutputStream} where the error output will be redirected. Can be null.
+     * @param command the specified system command and optionally arguments to exec
+     * @return a {@link CommandResult} containing result from command run
+     */
+    public default CommandResult runTimedCmdSilently(
+            final long timeout, final OutputStream stdout, final OutputStream stderr, final String... command) {
+        throw new UnsupportedOperationException("Optional method not implemented.");
+    }
+
+    /**
      * Helper method to execute a system command, and aborting if it takes longer than a specified
      * time. Similar to {@link #runTimedCmdRetry(long, long, int, String[])},
      * but does not log any errors on exception.

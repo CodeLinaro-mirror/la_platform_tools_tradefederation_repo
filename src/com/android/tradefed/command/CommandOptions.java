@@ -195,7 +195,7 @@ public class CommandOptions implements ICommandOptions {
 
     @Option(
             name = "deviceless-remote-exec",
-            description = "Whether or not to trigger --null-deviec in the remote invocation.")
+            description = "Whether or not to trigger --null-device in the remote invocation.")
     private boolean mDevicelessRemoteExecution = false;
 
     @Deprecated
@@ -769,8 +769,20 @@ public class CommandOptions implements ICommandOptions {
 
     /** {@inheritDoc} */
     @Override
+    public void setUseRemoteSandboxMode(boolean useRemoteSandbox) {
+        mUseRemoteSandbox = useRemoteSandbox;
+    }
+
+    /** {@inheritDoc} */
+    @Override
     public boolean isRemoteInvocationDeviceless() {
         return mDevicelessRemoteExecution;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void setRemoteInvocationDeviceless(boolean deviceless) {
+        mDevicelessRemoteExecution = deviceless;
     }
 
     /** {@inheritDoc} */

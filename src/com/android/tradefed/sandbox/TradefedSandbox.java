@@ -170,7 +170,11 @@ public class TradefedSandbox implements ISandbox {
             // In test mode, re-add the --use-sandbox to trigger a sandbox run again in the process
             mCmdArgs.add("--" + CommandOptions.USE_SANDBOX);
         }
-        if (sandboxOptions.startAvdInParent()) {
+        if (config.getCommandOptions().isRemoteInvocationDeviceless()) {
+            mCmdArgs.add("--null-device");
+        }
+        if (sandboxOptions.startAvdInParent()
+                && !config.getCommandOptions().isRemoteInvocationDeviceless()) {
             Set<String> notifyAsNative = new LinkedHashSet<String>();
             for (IDeviceConfiguration deviceConfig : config.getDeviceConfig()) {
                 if (deviceConfig.getDeviceRequirements().gceDeviceRequested()) {
@@ -752,6 +756,12 @@ public class TradefedSandbox implements ISandbox {
             commandArray =
                     TradefedDelegator.clearCommandlineFromOneArg(
                             commandArray, "subprocess-java-arg");
+            commandArray =
+                    TradefedDelegator.clearCommandlineFromOneArg(
+                            commandArray, "deviceless-remote-exec", true);
+            commandArray =
+                    TradefedDelegator.clearCommandlineFromOneArg(
+                            commandArray, "use-remote-sandbox", true);
             return commandArray;
         } catch (ConfigurationException e) {
             throw new RuntimeException(e);

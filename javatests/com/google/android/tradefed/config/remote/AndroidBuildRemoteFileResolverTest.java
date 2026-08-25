@@ -361,4 +361,27 @@ public class AndroidBuildRemoteFileResolverTest {
             }
         }
     }
+
+    @Test
+    public void testGetAndroidBuildDownloader_casProxyAddr() throws Exception {
+        AndroidBuildRemoteFileResolver resolver = new AndroidBuildRemoteFileResolver();
+        OptionSetter setter = new OptionSetter(resolver);
+        setter.setOptionValue("cas-proxy-addr", "127.0.0.1:8080");
+
+        RemoteBuildInfo info = Mockito.mock(RemoteBuildInfo.class);
+        doReturn("cas_digests.json").when(info).getAttribute(BuildAttributeKey.FILES);
+
+        AndroidBuildDownloader abDownloader = Mockito.mock(AndroidBuildDownloader.class);
+
+        IFileDownloader downloader = resolver.getAndroidBuildDownloader(abDownloader, info, true);
+        try {
+            Truth.assertThat(downloader).isInstanceOf(CasFileDownloader.class);
+            Truth.assertThat(((CasFileDownloader) downloader).getCasProxyAddr())
+                    .isEqualTo("127.0.0.1:8080");
+        } finally {
+            if (downloader instanceof AutoCloseable) {
+                ((AutoCloseable) downloader).close();
+            }
+        }
+    }
 }

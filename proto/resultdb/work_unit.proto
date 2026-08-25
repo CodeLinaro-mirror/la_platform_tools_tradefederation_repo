@@ -32,7 +32,7 @@ option java_multiple_files = true;
 // A process step that contributes results to a root invocation.
 // Work units contain test results, artifacts and exonerations. Work units may
 // also contain other work units and (legacy) invocations.
-// Next ID: 27.
+// Next ID: 28.
 message WorkUnit {
   // The resource name of this work unit.
   // Format: `rootInvocations/{ROOT_INVOCATION_ID}/workUnits/{WORK_UNIT_ID}`
@@ -179,22 +179,23 @@ message WorkUnit {
     ACTIVE = 1;
 
     // The work unit is in the process of moving to the FINALIZED state.
-    // This will happen automatically when `state` transitions to one
-    // of the final states.
     //
     // In this state, the work unit itself is immutable, but its
     // contained work units may still be mutable. When the work unit
     // is immutable, the work unit record may not be updated, and
     // no test results, exonerations or artifacts be created
     // inside it.
+    //
+    // The work unit automatically enters this state when the work unit
+    // `state` transitions to a final state (SUCCEEDED, SKIPPED, FAILED,
+    // CANCELLED).
     FINALIZING = 2;
 
     // The work unit is immutable and no longer accepts new results
     // directly or indirectly.
     //
-    // This will happen automatically soon after the work unit enters
-    // FINALIZING state, and all of its directly or indirectly included
-    // work units become inactive.
+    // This work unit automatically enters this state shortly after it is
+    // FINALIZING and all included work units become FINALIZED.
     FINALIZED = 3;
   }
 
@@ -345,8 +346,6 @@ message WorkUnit {
   ];
 
   // The resource that produced results in this work unit.
-  //
-  // Setting this field requires resultdb.workUnits.setProducerResource permission.
   ProducerResource producer_resource = 26 [ (google.api.field_behavior) = IMMUTABLE ];
 
   // Work unit-level string key-value pairs.
@@ -373,6 +372,29 @@ message WorkUnit {
   //
   // The serialized size must be <= 16 KB.
   google.protobuf.Struct properties = 15;
+
+  // Arbitrary JSON object that contains structured, domain-specific properties
+  // of the work unit that are inherited by its descendants when they are
+  // exported to BigQuery on finalization.
+  //
+  // Inheritance of properties is only supported in BigQuery exports and pubsub.
+  // Reading this field in any ResultDB RPC will only read back the value set on
+  // this specific work unit; it will not calculate properties inherited from any
+  // ancestors.
+  //
+  // The value of this field is fixed at the moment the descendant work unit is
+  // exported, some arbitrary time after finalization of the descendant work
+  // unit. Thus it is the client's responsibility to ensure that the values for
+  // export are set on an ancestor work unit before any of its descendant work
+  // units are exported.
+  //
+  // Properties are interpreted and exported as JSON objects. If multiple
+  // ancestors in a chain specify a value for the same JSON path, the work unit
+  // closest to the leaf will overwrite the work unit closer to the root.
+  // Effectively the same as the typescript inherited = {...grandparent, ...parent}.
+  //
+  // Total size must be <= 16 KB.
+  google.protobuf.Struct inherited_properties = 27;
 
   // Additional JSON object(s) that contain additional structured data about the
   // work unit. Unlike `properties` this field is not included (denormalized)
@@ -492,6 +514,8 @@ message QueryWorkUnitsRequest {
   string parent = 1 [ (google.api.field_behavior) = REQUIRED ];
 
   // The predicate to filter the workunits to be returned.
+  // Pagination is not supported if predicate.AncestorsOf is specified,
+  // page_size and page_token will be ignored.
   WorkUnitPredicate predicate = 2;
 
   // The view to apply to returned work units. Using the view BASIC is
@@ -499,10 +523,30 @@ message QueryWorkUnitsRequest {
   // if FULL is used (as each work unit's extended properties may be up to
   // ~2MB). Defaults to BASIC.
   WorkUnitView view = 3;
+
+  // The maximum number of work units to return.
+  //
+  // The service may return fewer than this value.
+  // If unspecified, at most 100 work units will be returned.
+  // The maximum value is 1000; values above 1000 will be coerced to 1000.
+  int32 page_size = 4;
+
+  // A page token, received from a previous `QueryWorkUnitsRequest` call.
+  // Provide this to retrieve the subsequent page.
+  //
+  // When paginating, all other parameters provided to `QueryWorkUnitsRequest` MUST
+  // match the call that provided the page token.
+  string page_token = 5;
 }
 
 // A response message for the QueryWorkUnits RPC.
 message QueryWorkUnitsResponse {
   // The workunits matching the query.
   repeated WorkUnit work_units = 1;
+
+  // A token, which can be sent as `page_token` to retrieve the next page.
+  // If this field is omitted, there were no subsequent pages at the time of
+  // request.
+  // If the root work unit is not finalized, more results may appear later.
+  string next_page_token = 2;
 }

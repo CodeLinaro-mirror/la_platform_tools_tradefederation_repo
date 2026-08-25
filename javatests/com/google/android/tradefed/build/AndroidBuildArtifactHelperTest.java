@@ -37,6 +37,7 @@ public class AndroidBuildArtifactHelperTest {
   @Test
   public void testGetBuildFlavor() {
     assertEquals("flavor", AndroidBuildArtifactHelper.getBuildFlavor("flavor", "linux"));
+        assertEquals("flavor", AndroidBuildArtifactHelper.getBuildFlavor("flavor", "linux_arm64"));
     assertEquals("flavor", AndroidBuildArtifactHelper.getBuildFlavor("flavor", "mac"));
     assertEquals("flavor", AndroidBuildArtifactHelper.getBuildFlavor("flavor", "mac_arm64"));
     assertEquals(

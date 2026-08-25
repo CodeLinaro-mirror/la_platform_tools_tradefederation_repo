@@ -423,6 +423,13 @@ public class LaunchControlProvider
                             + " before using this experimental option.")
     private Boolean mNoCasFallback = null;
 
+    @Option(
+            name = "cas-proxy-addr",
+            description =
+                    "CAS proxy address to use for downloads. Overrides the option in CasOptions if"
+                            + " specified.")
+    private String mCasProxyAddr = null;
+
     // Remote zip files to be downloaded partially based on test config.
     private Set<String> mRemoteZipFilters = new HashSet<>();
     private Set<String> mOptionalAdditionalFilesFilters = new HashSet<>();
@@ -443,7 +450,7 @@ public class LaunchControlProvider
 
     /** Standard platforms */
     private static final Set<String> STANDARD_PLATFORMS =
-            ImmutableSet.of("linux", "mac", "mac_arm64");
+            ImmutableSet.of("linux", "linux_arm64", "mac", "mac_arm64");
 
     @Override
     public void setTestLogger(ITestLogger testLogger) {
@@ -1500,6 +1507,9 @@ public class LaunchControlProvider
         }
         if (mNoCasFallback != null) {
             cas.setNoCasFallback(mNoCasFallback);
+        }
+        if (mCasProxyAddr != null) {
+            cas.setCasProxyAddr(mCasProxyAddr);
         }
         cas.setCasRpcTimeout(
                 mCasRpcTimeout,

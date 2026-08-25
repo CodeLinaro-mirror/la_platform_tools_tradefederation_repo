@@ -169,6 +169,24 @@ public class JavaCodeCoverageCollectorTest {
     }
 
     @Test
+    public void testRunEnded_noTests_noOp() throws Exception {
+        enableJavaCoverage();
+        HashMap<String, Metric> runMetrics = createMetricsWithCoverageMeasurement(DEVICE_PATH);
+        mockCoverageFileOnDevice(DEVICE_PATH);
+        doReturn("").when(mMockDevice).executeShellCommand(anyString());
+
+        // Simulate a test run with 0 tests.
+        mCodeCoverageCollector.init(mMockContext, mFakeListener);
+        mCodeCoverageCollector.testRunStarted(RUN_NAME, 0);
+        mCodeCoverageCollector.testRunEnded(ELAPSED_TIME, runMetrics);
+
+        // Verify testLog(..) was not called and device was not interacted with to pull files.
+        verify(mFakeListener, never())
+                .testLog(anyString(), any(LogDataType.class), any(ByteString.class));
+        verify(mMockDevice, never()).pullFile(anyString());
+    }
+
+    @Test
     public void testRunEnded_rootEnabled_logsCoverageMeasurement() throws Exception {
         enableJavaCoverage();
         mCoverageOptionsSetter.setOptionValue("pull-timeout", "314159");

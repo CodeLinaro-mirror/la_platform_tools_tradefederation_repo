@@ -26,6 +26,7 @@ import com.android.tradefed.config.IConfigurationReceiver;
 import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.invoker.IInvocationContext;
+import com.android.tradefed.invoker.tracing.CloseableTraceScope;
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.metrics.proto.MetricMeasurement.Metric;
 import com.android.tradefed.result.FileInputStreamSource;
@@ -40,7 +41,6 @@ import com.android.tradefed.util.NativeCodeCoverageFlusher;
 import com.android.tradefed.util.RunUtil;
 import com.android.tradefed.util.TarUtil;
 import com.android.tradefed.util.ZipUtil;
-import com.android.tradefed.invoker.tracing.CloseableTraceScope;
 
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Strings;
@@ -78,6 +78,13 @@ public final class ClangCodeCoverageCollector extends BaseDeviceMetricCollector
     private File mLlvmProfileTool;
 
     private NativeCodeCoverageFlusher mFlusher;
+    private int mTestCount = 0;
+
+    @Override
+    public void onTestRunStart(DeviceMetricData runData, int testCount) {
+        // Capture the test count at the start of the run
+        mTestCount = testCount;
+    }
 
     @Override
     public void extraInit(IInvocationContext context, ITestInvocationListener listener)
@@ -123,6 +130,11 @@ public final class ClangCodeCoverageCollector extends BaseDeviceMetricCollector
     @Override
     public void onTestRunEnd(DeviceMetricData runData, final Map<String, Metric> currentRunMetrics)
             throws DeviceNotAvailableException {
+        // Return early if no tests were expected in this run
+        if (mTestCount == 0) {
+            return;
+        }
+
         if (!isClangCoverageEnabled()) {
             return;
         }

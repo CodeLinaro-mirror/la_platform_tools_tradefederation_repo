@@ -27,6 +27,7 @@ import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -184,6 +185,34 @@ public class ClangCodeCoverageCollectorTest {
 
         // Verify testLog(...) was never called.
         assertThat(mFakeListener.getLogs()).isEmpty();
+    }
+
+    @Test
+    public void testRun_noTests_noOp() throws Exception {
+        mCoverageOptionsSetter.setOptionValue("coverage", "true");
+        mCoverageOptionsSetter.setOptionValue("coverage-toolchain", "CLANG");
+        mCoverageOptionsSetter.setOptionValue("coverage-flush", "true");
+
+        doReturn(true).when(mMockDevice).isAdbRoot();
+
+        mListener.init(mMockContext, mFakeListener);
+
+        // Simulate a test run with 0 tests.
+        mListener.testRunStarted(RUN_NAME, 0);
+        mListener.testRunEnded(ELAPSED_TIME, mMetrics);
+        mListener.invocationEnded(ELAPSED_TIME);
+
+        // Verify testLog(...) was never called and flush was not called.
+        assertThat(mFakeListener.getLogs()).isEmpty();
+        verify(mMockDevice, never()).executeShellCommand("kill -37 123");
+        verify(mMockDevice, never())
+                .executeShellV2Command(
+                        contains("tar -czf"),
+                        any(),
+                        any(),
+                        anyLong(),
+                        any(TimeUnit.class),
+                        anyInt());
     }
 
     @Test

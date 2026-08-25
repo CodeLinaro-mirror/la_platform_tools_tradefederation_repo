@@ -1228,6 +1228,11 @@ public class TestInvocation implements ITestInvocation {
                                 .setDependenciesFolder(mWorkFolder)
                                 .build();
             }
+            for (ITestDevice device : context.getDevices()) {
+                if (device instanceof NativeDevice) {
+                    ((NativeDevice) device).setConfiguration(config);
+                }
+            }
             // Register the test info to the configuration to be usable.
             config.setConfigurationObject(TradefedFeatureServer.TEST_INFORMATION_OBJECT, info);
             CurrentInvocation.addInvocationInfo(
@@ -1345,7 +1350,11 @@ public class TestInvocation implements ITestInvocation {
             if (config.getCommandOptions().shouldUseSandboxing()) {
                 mode = RunMode.PARENT_SANDBOX;
             }
-            if (context.getDevices().get(0) instanceof ManagedRemoteDevice) {
+            if (!SystemUtil.isRemoteEnvironment()
+                    && ((!context.getDevices().isEmpty()
+                                    && context.getDevices().get(0) instanceof ManagedRemoteDevice)
+                            || config.getCommandOptions().shouldUseRemoteSandboxMode()
+                            || config.getCommandOptions().isRemoteInvocationDeviceless())) {
                 mode = RunMode.REMOTE_INVOCATION;
             }
             if (config.getConfigurationObject(TradefedDelegator.DELEGATE_OBJECT) != null) {

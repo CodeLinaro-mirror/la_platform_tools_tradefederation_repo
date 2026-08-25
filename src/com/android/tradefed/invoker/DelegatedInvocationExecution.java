@@ -35,6 +35,7 @@ import com.android.tradefed.result.ITestInvocationListener;
 import com.android.tradefed.result.LogDataType;
 import com.android.tradefed.result.error.InfraErrorIdentifier;
 import com.android.tradefed.result.proto.StreamProtoReceiver;
+import com.android.tradefed.sandbox.SandboxConfigUtil;
 import com.android.tradefed.service.TradefedFeatureServer;
 import com.android.tradefed.targetprep.BuildError;
 import com.android.tradefed.targetprep.TargetSetupError;
@@ -145,22 +146,22 @@ public class DelegatedInvocationExecution extends InvocationExecution {
                             delegator.getTfRootDir()),
                     InfraErrorIdentifier.OPTION_CONFIGURATION_ERROR);
         }
-        List<String> commandLine = new ArrayList<>();
-        commandLine.add(SystemUtil.getRunningJavaBinaryPath().getAbsolutePath());
         mTmpDelegatedDir =
                 FileUtil.createTempDir("delegated-invocation", CurrentInvocation.getWorkFolder());
-        commandLine.add(
+        List<String> commandLine = new ArrayList<>();
+        commandLine.add(SystemUtil.getRunningJavaBinaryPath().getAbsolutePath());
+        List<String> javaArgs = new ArrayList<>();
+        javaArgs.add(
                 String.format("-Doriginal.tf.tmpdir=%s", System.getProperty("java.io.tmpdir")));
-        commandLine.add(String.format("-Djava.io.tmpdir=%s", mTmpDelegatedDir.getAbsolutePath()));
-        commandLine.add("-cp");
+        javaArgs.add(String.format("-Djava.io.tmpdir=%s", mTmpDelegatedDir.getAbsolutePath()));
+        javaArgs.add("-cp");
         // Add classpath
-        commandLine.add(delegator.createClasspath());
+        javaArgs.add(delegator.createClasspath());
         // Carry the updated TF_JAR_DIR to delegate, this will simulate tradefed.sh environment.
-        commandLine.add(
-                String.format("-DTF_JAR_DIR=%s", delegator.getTfRootDir().getAbsolutePath()));
-        commandLine.add("-Djdk.util.zip.disableZip64ExtraFieldValidation=true");
-        commandLine.add("-Djdk.xml.entityExpansionLimit=10000");
-        commandLine.add("com.android.tradefed.command.CommandRunner");
+        javaArgs.add(String.format("-DTF_JAR_DIR=%s", delegator.getTfRootDir().getAbsolutePath()));
+        javaArgs.add("-Djdk.util.zip.disableZip64ExtraFieldValidation=true");
+        javaArgs.add("-Djdk.xml.entityExpansionLimit=10000");
+        javaArgs.add("com.android.tradefed.command.CommandRunner");
         // Add command line
         String[] delegatedCmd = delegator.getCommandLine();
         boolean hasDeviceConfigMap = hasDeviceConfigMapping(delegatedCmd);
@@ -209,10 +210,19 @@ public class DelegatedInvocationExecution extends InvocationExecution {
                     }
                 }
             }
-            commandLine.addAll(delegatedCmdList);
+            javaArgs.addAll(delegatedCmdList);
         } else {
-            commandLine.addAll(Arrays.asList(delegatedCmd));
+            javaArgs.addAll(Arrays.asList(delegatedCmd));
         }
+
+        File argFile = FileUtil.createTempFile("java-args", ".txt", mTmpDelegatedDir);
+        StringBuilder builder = new StringBuilder();
+        for (String javaArg : javaArgs) {
+            builder.append(SandboxConfigUtil.formatArgForArgFile(javaArg)).append("\n");
+        }
+        FileUtil.writeToFile(builder.toString(), argFile);
+        CLog.d("Java command line to run: %s", builder);
+        commandLine.add("@" + argFile.getAbsolutePath());
 
         try (StreamProtoReceiver receiver = createReceiver(listener, info.getContext())) {
             mStdoutFile = FileUtil.createTempFile("stdout_delegate_", ".log", mTmpDelegatedDir);

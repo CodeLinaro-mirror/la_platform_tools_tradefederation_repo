@@ -775,13 +775,53 @@ public class DeviceManager implements IDeviceManager {
         return null;
     }
 
+    @VisibleForTesting
+    boolean isNoAdb() {
+        return "1".equals(System.getenv("NO_ADB"));
+    }
+
+    /**
+     * A mock {@link IAndroidDebugBridge} implementation used for deviceless remote execution where
+     * no physical or virtual Android devices are connected via ADB.
+     */
+    static class StubAndroidDebugBridgeWrapper implements IAndroidDebugBridge {
+        @Override
+        public IDevice[] getDevices() {
+            return new IDevice[0];
+        }
+
+        @Override
+        public void addDeviceChangeListener(IDeviceChangeListener listener) {}
+
+        @Override
+        public void removeDeviceChangeListener(IDeviceChangeListener listener) {}
+
+        @Override
+        public void init(String adbOsLocation) {}
+
+        @Override
+        public String getAdbVersion(String adbOsLocation) {
+            return null;
+        }
+
+        @Override
+        public void terminate() {}
+
+        @Override
+        public void disconnectBridge() {}
+    }
+
     /**
      * Creates the {@link IAndroidDebugBridge} to use.
-     * <p/>
-     * Exposed so tests can mock this.
+     *
+     * <p>Exposed so tests can mock this.
+     *
      * @return the {@link IAndroidDebugBridge}
      */
     synchronized IAndroidDebugBridge createAdbBridge() {
+        if (isNoAdb()) {
+            return new StubAndroidDebugBridgeWrapper();
+        }
         return new AndroidDebugBridgeWrapper();
     }
 
@@ -1659,48 +1699,54 @@ public class DeviceManager implements IDeviceManager {
         public void run() {
             final FastbootHelper fastboot = new FastbootHelper(getRunUtil(), getFastbootPath());
             while (!mQuit) {
-                Map<String, Boolean> serialAndMode = fastboot.getBootloaderAndFastbootdDevices();
+                try {
+                    Map<String, Boolean> serialAndMode =
+                            fastboot.getBootloaderAndFastbootdDevices();
 
-                serialAndMode.putAll(
-                        fastboot.getBootloaderAndFastbootdTcpDevices(
-                                mMonitoringTcpFastbootDevices));
+                    serialAndMode.putAll(
+                            fastboot.getBootloaderAndFastbootdTcpDevices(
+                                    mMonitoringTcpFastbootDevices));
 
-                if (serialAndMode != null) {
-                    // Update known bootloader devices state
-                    Set<String> bootloader = new HashSet<>();
-                    Set<String> fastbootd = new HashSet<>();
-                    for (Entry<String, Boolean> entry : serialAndMode.entrySet()) {
-                        if (entry.getValue() && getHostOptions().isFastbootdEnable()) {
-                            fastbootd.add(entry.getKey());
-                        } else {
-                            bootloader.add(entry.getKey());
+                    if (serialAndMode != null) {
+                        // Update known bootloader devices state
+                        Set<String> bootloader = new HashSet<>();
+                        Set<String> fastbootd = new HashSet<>();
+                        for (Entry<String, Boolean> entry : serialAndMode.entrySet()) {
+                            if (entry.getValue() && getHostOptions().isFastbootdEnable()) {
+                                fastbootd.add(entry.getKey());
+                            } else {
+                                bootloader.add(entry.getKey());
+                            }
+                        }
+                        mManagedDeviceList.updateFastbootStates(bootloader, false);
+                        if (!fastbootd.isEmpty()) {
+                            mManagedDeviceList.updateFastbootStates(fastbootd, true);
+                        }
+                        // Add new fastboot devices.
+                        for (String serial : serialAndMode.keySet()) {
+                            FastbootDevice d = new FastbootDevice(serial);
+                            if (fastbootd.contains(serial)) {
+                                d.setFastbootd(true);
+                            }
+                            if (mGlobalDeviceFilter != null && mGlobalDeviceFilter.matches(d)) {
+                                addFastbootDevice(d);
+                            }
                         }
                     }
-                    mManagedDeviceList.updateFastbootStates(bootloader, false);
-                    if (!fastbootd.isEmpty()) {
-                        mManagedDeviceList.updateFastbootStates(fastbootd, true);
-                    }
-                    // Add new fastboot devices.
-                    for (String serial : serialAndMode.keySet()) {
-                        FastbootDevice d = new FastbootDevice(serial);
-                        if (fastbootd.contains(serial)) {
-                            d.setFastbootd(true);
-                        }
-                        if (mGlobalDeviceFilter != null && mGlobalDeviceFilter.matches(d)) {
-                            addFastbootDevice(d);
+                    if (!mFastbootListeners.isEmpty()) {
+                        // create a copy of listeners for notification to prevent deadlocks
+                        Collection<IFastbootListener> listenersCopy =
+                                new ArrayList<IFastbootListener>(mFastbootListeners.size());
+                        listenersCopy.addAll(mFastbootListeners);
+                        for (IFastbootListener listener : listenersCopy) {
+                            listener.stateUpdated();
                         }
                     }
+                } catch (Throwable e) {
+                    CLog.e("Exception during FastbootMonitor execution: ", e);
+                } finally {
+                    getRunUtil().sleep(FASTBOOT_POLL_WAIT_TIME);
                 }
-                if (!mFastbootListeners.isEmpty()) {
-                    // create a copy of listeners for notification to prevent deadlocks
-                    Collection<IFastbootListener> listenersCopy =
-                            new ArrayList<IFastbootListener>(mFastbootListeners.size());
-                    listenersCopy.addAll(mFastbootListeners);
-                    for (IFastbootListener listener : listenersCopy) {
-                        listener.stateUpdated();
-                    }
-                }
-                getRunUtil().sleep(FASTBOOT_POLL_WAIT_TIME);
             }
         }
     }

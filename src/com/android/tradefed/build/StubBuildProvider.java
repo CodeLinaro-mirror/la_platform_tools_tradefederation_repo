@@ -66,7 +66,7 @@ public class StubBuildProvider implements IBuildProvider {
 
     /** Standard platforms */
     private static final Set<String> STANDARD_PLATFORMS =
-            new HashSet<String>(Arrays.asList("linux", "mac"));
+            new HashSet<String>(Arrays.asList("linux", "linux_arm64", "mac", "mac_arm64"));
 
     /**
      * {@inheritDoc}

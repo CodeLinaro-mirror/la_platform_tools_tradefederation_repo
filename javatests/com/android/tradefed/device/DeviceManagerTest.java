@@ -208,6 +208,13 @@ public class DeviceManagerTest {
         when(mMockRunUtil.runTimedCmdSilently(
                         Mockito.anyLong(), (String) Mockito.any(), (String) Mockito.any()))
                 .thenReturn(new CommandResult());
+        when(mMockRunUtil.runTimedCmdSilently(
+                        Mockito.anyLong(),
+                        Mockito.any(java.io.OutputStream.class),
+                        Mockito.any(java.io.OutputStream.class),
+                        Mockito.<String>any(),
+                        Mockito.<String>any()))
+                .thenReturn(new CommandResult());
         // Avoid any issue related to env. variable.
         mDeviceSelections =
                 new DeviceSelectionOptions() {
@@ -1408,5 +1415,20 @@ public class DeviceManagerTest {
         // Then trigger deviceChanged with DEVICE (ONLINE)
         mDeviceListener.deviceChanged(DEVICE_SERIAL, "DEVICE");
         verify(mMockTestDevice, times(2)).setDeviceState(TestDeviceState.ONLINE);
+    }
+
+    @Test
+    public void testCreateAdbBridge_noAdb() throws Exception {
+        DeviceManager manager =
+                new DeviceManager() {
+                    @Override
+                    boolean isNoAdb() {
+                        return true;
+                    }
+                };
+        IAndroidDebugBridge bridge = manager.createAdbBridge();
+        assertTrue(bridge instanceof DeviceManager.StubAndroidDebugBridgeWrapper);
+        bridge.init("adb");
+        assertEquals(0, bridge.getDevices().length);
     }
 }

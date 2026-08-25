@@ -191,7 +191,7 @@ public class SandboxConfigUtil {
                         exclusionPatterns, new NoOpConfigOptionValueTransformer(), false);
     }
 
-    private static String formatArgForArgFile(String arg) {
+    public static String formatArgForArgFile(String arg) {
         if (arg == null) {
             return "";
         }
