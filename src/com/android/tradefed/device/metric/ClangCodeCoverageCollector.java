@@ -132,6 +132,7 @@ public final class ClangCodeCoverageCollector extends BaseDeviceMetricCollector
             throws DeviceNotAvailableException {
         // Return early if no tests were expected in this run
         if (mTestCount == 0) {
+            CLog.d("Skip coverage collection because no tests were ran.");
             return;
         }
 
