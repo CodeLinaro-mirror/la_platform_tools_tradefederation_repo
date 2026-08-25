@@ -85,6 +85,10 @@ public class LogcatCrashResultForwarder extends ResultForwarder {
         mPackageName = packageName;
     }
 
+    public String getPackageName() {
+        return mPackageName;
+    }
+
     public ITestDevice getDevice() {
         return mDevice;
     }

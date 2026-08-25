@@ -777,6 +777,9 @@ public abstract class ITestSuite
                         .addMetadata(
                                 ConfigurationDescriptor.PRIORITIZE_HOST_CONFIG_KEY,
                                 String.valueOf(mPrioritizeHostConfig));
+                config.getValue()
+                        .getConfigurationDescription()
+                        .addMetadata("fail-fast", String.valueOf(mFailFast));
                 ModuleDefinition module =
                         new ModuleDefinition(
                                 config.getKey(),
