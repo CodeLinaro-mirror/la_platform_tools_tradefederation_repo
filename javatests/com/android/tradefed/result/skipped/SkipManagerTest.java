@@ -15,6 +15,8 @@
  */
 package com.android.tradefed.result.skipped;
 
+import com.android.tradefed.build.content.ContentAnalysisContext;
+import com.android.tradefed.build.content.ContentAnalysisContext.AnalysisMethod;
 import com.android.tradefed.build.content.DeviceImagePartition;
 import com.android.tradefed.cache.DigestCalculator;
 import com.android.tradefed.config.Configuration;
@@ -35,6 +37,8 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -70,6 +74,20 @@ public class SkipManagerTest {
         Truth.assertThat(mManager.shouldSkipInvocation(mTestInformation, null)).isFalse();
         mManager.reportDiscoveryWithNoTests();
         Truth.assertThat(mManager.shouldSkipInvocation(mTestInformation, null)).isTrue();
+    }
+
+    @Test
+    public void testSkipInvocation_abortedAnalysis() {
+        mManager.reportDiscoveryDependencies(
+                Arrays.asList("face_hal_frankel_tuscany_trusty_test"),
+                new ArrayList<>());
+        ContentAnalysisContext context =
+                new ContentAnalysisContext(
+                        "device-tests.zip", null, AnalysisMethod.SANDBOX_WORKDIR);
+        context.invalidateAnalysis();
+        mManager.setTestArtifactsAnalysis(context);
+        Truth.assertThat(mManager.shouldSkipInvocation(mTestInformation, mConfiguration))
+                .isFalse();
     }
 
     @Test

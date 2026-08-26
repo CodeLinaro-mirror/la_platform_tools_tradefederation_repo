@@ -17,6 +17,7 @@ package com.android.tradefed.util;
 
 import com.android.tradefed.build.IBuildInfo;
 import com.android.tradefed.invoker.IInvocationContext;
+import com.android.tradefed.invoker.TestInvocation;
 import com.android.tradefed.invoker.logger.InvocationMetricLogger;
 import com.android.tradefed.invoker.logger.InvocationMetricLogger.InvocationGroupMetricKey;
 import com.android.tradefed.invoker.logger.InvocationMetricLogger.InvocationMetricKey;
@@ -98,6 +99,8 @@ public class SubprocessTestResultsParser implements Closeable {
     private Long mStartTime = null;
     // Ignore the testLog events, rely only on logAssociation
     private boolean mIgnoreTestLog = true;
+    // Whether to filter out redundant subprocess host_log artifacts
+    private boolean mFilterSubprocessHostLog = true;
     // Keep track of which files we received TEST_LOG event from.
     private Set<String> mTestLogged = new HashSet<>();
 
@@ -247,6 +250,20 @@ public class SubprocessTestResultsParser implements Closeable {
     /** Whether or not to ignore testLog events and only rely on logAssociation. */
     public void setIgnoreTestLog(boolean ignoreTestLog) {
         mIgnoreTestLog = ignoreTestLog;
+    }
+
+    /** Sets whether or not we should filter redundant subprocess host logs. */
+    public void setFilterSubprocessHostLog(boolean filter) {
+        mFilterSubprocessHostLog = filter;
+    }
+
+    private boolean isRedundantSubprocessLog(String dataName) {
+        if (!mFilterSubprocessHostLog) {
+            return false;
+        }
+        return TestInvocation.TRADEFED_LOG_NAME.equals(dataName)
+                || TestInvocation.TRADEFED_END_HOST_LOG.equals(dataName)
+                || TestInvocation.TRADEFED_INVOC_COMPLETE_HOST_LOG.equals(dataName);
     }
 
     @Override
@@ -540,7 +557,7 @@ public class SubprocessTestResultsParser implements Closeable {
         @Override
         public void handleEvent(String eventJson) throws JSONException {
             TestLogEventInfo logInfo = new TestLogEventInfo(new JSONObject(eventJson));
-            if (mIgnoreTestLog) {
+            if (mIgnoreTestLog || isRedundantSubprocessLog(logInfo.mDataName)) {
                 FileUtil.deleteFile(logInfo.mDataFile);
                 return;
             }
@@ -565,6 +582,11 @@ public class SubprocessTestResultsParser implements Closeable {
             File path = new File(file.getPath());
             String name = String.format("subprocess-%s", assosInfo.mDataName);
             if (Strings.isNullOrEmpty(file.getUrl()) && path.exists()) {
+                if (isRedundantSubprocessLog(assosInfo.mDataName)) {
+                    CLog.d("Filtering redundant log association: %s", assosInfo.mDataName);
+                    FileUtil.deleteFile(path);
+                    return;
+                }
                 if (mTestLogged.contains(assosInfo.mDataName)) {
                     CLog.d(
                             "Already called testLog on %s, ignoring the logAssociation.",
@@ -582,6 +604,10 @@ public class SubprocessTestResultsParser implements Closeable {
                     mListener.testLog(name, type, source);
                 }
             } else {
+                if (isRedundantSubprocessLog(assosInfo.mDataName)) {
+                    CLog.d("Filtering redundant log association: %s", assosInfo.mDataName);
+                    return;
+                }
                 CLog.d(
                         "Logging %s from subprocess. url: %s, path: %s",
                         name, file.getUrl(), file.getPath());

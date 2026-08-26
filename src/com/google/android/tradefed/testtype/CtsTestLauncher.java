@@ -873,20 +873,31 @@ public class CtsTestLauncher
         SubprocessTestResultsParser eventParser = null;
         StreamProtoReceiver protoReceiver = null;
         try {
-            stdoutFile = FileUtil.createTempFile("stdout_subprocess_", ".txt", getWorkDir());
+            boolean shouldFilterHostLog =
+                    mConfig != null
+                            ? mConfig.getCommandOptions().shouldFilterSubprocessHostLog()
+                            : true;
+            if (shouldFilterHostLog) {
+                stdoutFile = FileUtil.createTempFile("subprocess-host_log_", ".txt", getWorkDir());
+            } else {
+                stdoutFile = FileUtil.createTempFile("stdout_subprocess_", ".txt", getWorkDir());
+            }
             stderrFile = FileUtil.createTempFile("stderr_subprocess_", ".txt", getWorkDir());
             if (mUseProtoReporting) {
                 protoReceiver = new StreamProtoReceiver(listener, mContext, false, false);
+                protoReceiver.setFilterSubprocessHostLog(shouldFilterHostLog);
                 args.add("--" + StreamProtoResultReporter.PROTO_REPORT_PORT_OPTION);
                 args.add(Integer.toString(protoReceiver.getSocketServerPort()));
             } else {
                 if (mEventStreaming) {
                     eventParser = new SubprocessTestResultsParser(listener, true, mContext);
+                    eventParser.setFilterSubprocessHostLog(shouldFilterHostLog);
                     args.add("--subprocess-report-port");
                     args.add(Integer.toString(eventParser.getSocketServerPort()));
                 } else if (mReportSubprocessEvents) {
                     eventFile = FileUtil.createTempFile("event_subprocess_", ".log");
                     eventParser = new SubprocessTestResultsParser(listener, false, mContext);
+                    eventParser.setFilterSubprocessHostLog(shouldFilterHostLog);
                     args.add("--subprocess-report-file");
                     args.add(eventFile.getAbsolutePath());
                 }
@@ -982,15 +993,15 @@ public class CtsTestLauncher
             // Parse events first if we weren't streaming.
             if (eventFile != null) {
                 eventParser.parseFile(eventFile);
-                logAndCleanFile(eventFile, listener);
+                logAndCleanFile(eventFile, listener, LogDataType.TEXT);
             }
             // Report and clean the logs
-            logAndCleanFile(stdoutFile, listener);
-            logAndCleanFile(stderrFile, listener);
+            logAndCleanFile(stdoutFile, listener, LogDataType.HOST_LOG);
+            logAndCleanFile(stderrFile, listener, LogDataType.TEXT);
             StreamUtil.close(eventParser);
             StreamUtil.close(protoReceiver);
             if (mFilteredGlobalConfig != null) {
-                logAndCleanFile(mFilteredGlobalConfig, listener);
+                logAndCleanFile(mFilteredGlobalConfig, listener, LogDataType.TEXT);
             } else {
                 CLog.d(
                         "No filtered global config is saved. (\"inject-global-config\" = %s)",
@@ -1002,10 +1013,11 @@ public class CtsTestLauncher
         }
     }
 
-    private void logAndCleanFile(File fileToExport, ITestInvocationListener listener) {
+    private void logAndCleanFile(
+            File fileToExport, ITestInvocationListener listener, LogDataType dataType) {
         if (fileToExport != null) {
             try (FileInputStreamSource stderrInputStream = new FileInputStreamSource(fileToExport)) {
-                listener.testLog(fileToExport.getName(), LogDataType.TEXT, stderrInputStream);
+                listener.testLog(fileToExport.getName(), dataType, stderrInputStream);
             }
             FileUtil.deleteFile(fileToExport);
         }

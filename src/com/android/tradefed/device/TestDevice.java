@@ -3432,6 +3432,10 @@ public class TestDevice extends NativeDevice {
         }
         // microdroid can be slow to become unavailable after root. (b/259208275)
         microdroid.getOptions().setAdbRootUnavailableTimeout(4 * 1000);
+        // Microdroid is a minimal guest VM without package manager or bootloader.
+        // Set recovery mode to ONLINE so TradeFed reconnects via ADB without attempting
+        // destructive package manager responsiveness checks or reboots (WaitDeviceRecovery).
+        microdroid.setRecoveryMode(RecoveryMode.ONLINE);
         builder.mTestDeviceOptions.put("enable-device-connection", "true");
         builder.mTestDeviceOptions.put(
                 TestDeviceOptions.INSTANCE_TYPE_OPTION, getOptions().getInstanceType().toString());

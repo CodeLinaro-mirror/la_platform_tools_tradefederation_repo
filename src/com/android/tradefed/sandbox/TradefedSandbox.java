@@ -287,7 +287,11 @@ public class TradefedSandbox implements ISandbox {
             // Log stdout and stderr
             if (mStdoutFile != null) {
                 try (InputStreamSource sourceStdOut = new FileInputStreamSource(mStdoutFile)) {
-                    logger.testLog("sandbox-stdout", LogDataType.HARNESS_STD_LOG, sourceStdOut);
+                    if (config.getCommandOptions().shouldFilterSubprocessHostLog()) {
+                        logger.testLog("sandbox-host_log", LogDataType.HOST_LOG, sourceStdOut);
+                    } else {
+                        logger.testLog("sandbox-stdout", LogDataType.HARNESS_STD_LOG, sourceStdOut);
+                    }
                 }
             }
             try (InputStreamSource sourceStdErr = new FileInputStreamSource(mStderrFile)) {
@@ -476,10 +480,14 @@ public class TradefedSandbox implements ISandbox {
             if (getSandboxOptions(config).shouldUseProtoReporter()) {
                 mProtoReceiver =
                         new StreamProtoReceiver(listener, context, false, false, SANDBOX_PREFIX);
+                mProtoReceiver.setFilterSubprocessHostLog(
+                        config.getCommandOptions().shouldFilterSubprocessHostLog());
                 // Force the child to the same mode as the parent.
                 commandLine = commandLine + " --" + SandboxOptions.USE_PROTO_REPORTER;
             } else {
                 mEventParser = new SubprocessTestResultsParser(listener, true, context);
+                mEventParser.setFilterSubprocessHostLog(
+                        config.getCommandOptions().shouldFilterSubprocessHostLog());
                 commandLine = commandLine + " --no-" + SandboxOptions.USE_PROTO_REPORTER;
             }
             String[] args =

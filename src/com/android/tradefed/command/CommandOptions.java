@@ -235,6 +235,13 @@ public class CommandOptions implements ICommandOptions {
     )
     private boolean mReportModuleProgression = false;
 
+    @Option(
+            name = "filter-subprocess-host-log",
+            description =
+                    "Whether to filter out redundant subprocess host_log artifacts in favor of"
+                            + " parent-captured stdout.")
+    private boolean mFilterSubprocessHostLog = true;
+
     @Deprecated
     @Option(
             name = "extra-postsubmit-remote-instance",
@@ -1162,6 +1169,12 @@ public class CommandOptions implements ICommandOptions {
 
     /** {@inheritDoc} */
     @Override
+    public boolean shouldFilterSubprocessHostLog() {
+        return mFilterSubprocessHostLog;
+    }
+
+    /** {@inheritDoc} */
+    @Override
     public void setLogDeviceSyncInfo(boolean logDeviceSyncInfo) {
         mLogDeviceSyncInfo = logDeviceSyncInfo;
     }
@@ -1176,5 +1189,11 @@ public class CommandOptions implements ICommandOptions {
     @Override
     public void setDeviceSyncInfoInterval(long interval) {
         mLogDeviceSyncInfoInterval = interval;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void setFilterSubprocessHostLog(boolean filter) {
+        mFilterSubprocessHostLog = filter;
     }
 }

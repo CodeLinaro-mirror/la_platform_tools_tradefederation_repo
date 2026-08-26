@@ -18,6 +18,7 @@ package com.android.tradefed.result.proto;
 import com.android.tradefed.build.IBuildInfo;
 import com.android.tradefed.invoker.IInvocationContext;
 import com.android.tradefed.invoker.InvocationContext;
+import com.android.tradefed.invoker.TestInvocation;
 import com.android.tradefed.invoker.logger.InvocationMetricLogger;
 import com.android.tradefed.invoker.logger.InvocationMetricLogger.InvocationGroupMetricKey;
 import com.android.tradefed.invoker.logger.InvocationMetricLogger.InvocationMetricKey;
@@ -82,6 +83,10 @@ public class ProtoResultParser {
     private boolean mReportInvocation = false;
     /** In some cases we do not need to forward the logs. */
     private boolean mReportLogs = true;
+
+    /** Whether to filter out redundant subprocess host_log artifacts. */
+    private boolean mFilterSubprocessHostLog = true;
+
     /** Prefix that will be added to the files logged through the parser. */
     private String mFilePrefix;
     /** The context from the invocation in progress, not the proto one. */
@@ -143,6 +148,20 @@ public class ProtoResultParser {
     /** Sets whether or not we should report the logs. */
     public void setReportLogs(boolean reportLogs) {
         mReportLogs = reportLogs;
+    }
+
+    /** Sets whether or not we should filter redundant subprocess host logs. */
+    public void setFilterSubprocessHostLog(boolean filter) {
+        mFilterSubprocessHostLog = filter;
+    }
+
+    private boolean isRedundantSubprocessLog(String dataName) {
+        if (!mFilterSubprocessHostLog) {
+            return false;
+        }
+        return TestInvocation.TRADEFED_LOG_NAME.equals(dataName)
+                || TestInvocation.TRADEFED_END_HOST_LOG.equals(dataName)
+                || TestInvocation.TRADEFED_INVOC_COMPLETE_HOST_LOG.equals(dataName);
     }
 
     /**
@@ -647,6 +666,11 @@ public class ProtoResultParser {
                 File path = new File(file.getPath());
                 if (Strings.isNullOrEmpty(file.getUrl()) && path.exists()) {
                     LogDataType type = file.getType();
+                    if (isRedundantSubprocessLog(entry.getKey())) {
+                        CLog.d("Filtering out redundant subprocess log: %s", entry.getKey());
+                        FileUtil.deleteFile(path);
+                        continue;
+                    }
                     if (mReportLogs) {
                         try (InputStreamSource source = new FileInputStreamSource(path)) {
                             log(
@@ -662,6 +686,10 @@ public class ProtoResultParser {
                         FileUtil.deleteFile(path);
                     }
                 } else {
+                    if (isRedundantSubprocessLog(entry.getKey())) {
+                        CLog.d("Filtering out redundant subprocess log: %s", entry.getKey());
+                        continue;
+                    }
                     if (entry.getKey().startsWith(ActiveTrace.TRACE_KEY)
                             && LogDataType.PERFETTO.equals(file.getType())
                             && path.exists()) {
