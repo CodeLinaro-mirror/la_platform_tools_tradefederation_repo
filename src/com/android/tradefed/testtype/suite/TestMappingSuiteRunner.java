@@ -206,16 +206,16 @@ public class TestMappingSuiteRunner extends BaseTestSuite {
     @Option(
             name = "device-hint-param",
             description =
-                    "Key-value pair for custom/future hint matching (e.g. soc=tensor). "
-                            + "Used for prototyping new hint types without requiring a TradeFed release.")
+                    "Key-value pair for custom/future hint matching (e.g. soc=tensor). Used for"
+                            + " prototyping new hint types without requiring a TradeFed release.")
     private Map<String, String> mCustomDeviceHints = new HashMap<>();
 
     @Option(
             name = "device-hint",
             description =
-                    "The composite device hint shorthand (e.g. virtual:phone:google:x86_64) for "
-                            + "prototyping and local testing. If specified, only tests with matching "
-                            + "device_hint will be run.")
+                    "The composite device hint shorthand (e.g. virtual:phone:google:x86_64) for"
+                        + " prototyping and local testing. If specified, only tests with matching"
+                        + " device_hint will be run.")
     private String mDeviceHint = null;
 
     /** Special definition in the test mapping structure. */
@@ -445,8 +445,8 @@ public class TestMappingSuiteRunner extends BaseTestSuite {
      * Add test mapping's path into module configuration.
      *
      * @param config The {@link IConfiguration} of the module config.
-     * @param tests The {@link List<IRemoteTest>} of the tests.
-     * @param sources The {@link Set<String>} of test mapping sources.
+     * @param tests The {@code List<IRemoteTest>} of the tests.
+     * @param sources The {@code Set<String>} of test mapping sources.
      */
     private void addTestSourcesToConfig(
             IConfiguration config, List<IRemoteTest> tests, Set<String> sources) {

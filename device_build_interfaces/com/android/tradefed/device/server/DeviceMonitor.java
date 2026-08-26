@@ -37,14 +37,14 @@ import java.util.Set;
  * The {@link DeviceMonitor} monitors devices attached to adb.
  *
  * <p>On one thread, it runs the {@link DeviceListMonitorTask}. This establishes a socket connection
- * to the adb host, and issues a {@link DeviceListMonitorTask.ADB_TRACK_DEVICES_COMMAND}. It then
+ * to the adb host, and issues a {@link DeviceListMonitorTask#ADB_TRACK_DEVICES_COMMAND}. It then
  * monitors that socket for all changes about device connection and device state. If {@link
- * AndroidDebugBridge::getClientSupport} is not enabled the {@link DeviceClientMonitorTask} is not
+ * AndroidDebugBridge#getClientSupport} is not enabled the {@link DeviceClientMonitorTask} is not
  * run, and devices are not registered.
  *
  * <p>On another thread it runs the {@link DeviceClientMonitorTask}. This establishes a socket
  * connection to the adb host per registered device and issues a {@link
- * DeviceClientMonitorTask.ADB_TRACK_JDWP_COMMAND}. On this connection, it monitors active clients
+ * DeviceClientMonitorTask#ADB_TRACK_JDWP_COMMAND}. On this connection, it monitors active clients
  * on the device. Note: a single thread monitors jdwp connections from all devices. The different
  * socket connections to adb (one per device) are multiplexed over a single selector.
  */

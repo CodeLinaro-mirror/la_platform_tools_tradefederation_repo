@@ -179,7 +179,7 @@ public final class CoverageOptions {
     /**
      * Returns the timeout in milliseconds for pulling coverage metrics from the device.
      *
-     * @return a {@link long} as timeout in milliseconds.
+     * @return a {@code long} as timeout in milliseconds.
      */
     public long getPullTimeout() {
         return mPullTimeout;

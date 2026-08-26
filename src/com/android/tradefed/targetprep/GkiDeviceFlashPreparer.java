@@ -712,7 +712,7 @@ public class GkiDeviceFlashPreparer extends BaseTargetPreparer implements ILabPr
      * extract the kernel version in a standardized format.
      *
      * @param image The {@link File} to the boot image file (e.g., boot.img).
-     * @return A {@link String[]} containing the parsed kernel version info: [kernelVersion,
+     * @return A {@code String[]} containing the parsed kernel version info: [kernelVersion,
      *     patchLevel, pageSize]. Returns null if the version string cannot be parsed.
      */
     @VisibleForTesting
@@ -738,7 +738,7 @@ public class GkiDeviceFlashPreparer extends BaseTargetPreparer implements ILabPr
      * Get device kernel version from the device before flashing.
      *
      * @param device The {@link ITestDevice} to get kernel version from.
-     * @return A {@link String[]} containing the parsed kernel version info: [kernelVersion,
+     * @return A {@code String[]} containing the parsed kernel version info: [kernelVersion,
      *     patchLevel, pageSize]. Returns null if the version string cannot be parsed.2
      */
     @VisibleForTesting
@@ -785,7 +785,7 @@ public class GkiDeviceFlashPreparer extends BaseTargetPreparer implements ILabPr
 
     /**
      * Extracts the system_dlkm tar gzip file into the system_dlkm_staging folder. This function is
-     * a wrapper around {@link TarUtil.extractTarGzipToTemp} in order to stub out the untarring for
+     * a wrapper around {@link TarUtil#extractTarGzipToTemp} in order to stub out the untarring for
      * unit testing.
      *
      * @param systemDlkmArchive the system_dlkm tar gzip file containing GKI modules.

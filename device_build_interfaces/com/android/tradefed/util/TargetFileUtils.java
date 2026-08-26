@@ -21,6 +21,7 @@ import com.android.ddmlib.Log;
 import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.log.LogUtil.CLog;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -132,14 +133,14 @@ public class TargetFileUtils {
     }
 
     /**
-     * Helper method which executes a adb shell find command and returns the results as an {@link
+     * Helper method which executes a adb shell find command and returns the results as an {@code
      * ArrayList<String>}.
      *
      * @param path The path to search on device.
      * @param namePattern The file name pattern.
      * @param options A {@link List} of {@link String} for other options pass to find.
      * @param device The test device.
-     * @return The result in {@link ArrayList<String>}.
+     * @return The result in {@code ArrayList<String>}.
      * @throws DeviceNotAvailableException if connection with device is lost and cannot be
      *     recovered.
      */

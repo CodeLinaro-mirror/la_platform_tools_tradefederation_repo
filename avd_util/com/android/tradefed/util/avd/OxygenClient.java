@@ -110,7 +110,7 @@ public class OxygenClient {
     /**
      * The constructor of OxygenClient class.
      *
-     * @param cmdArgs a {@link List<String>} of commands to run Oxygen client.
+     * @param cmdArgs a {@code List<String>} of commands to run Oxygen client.
      * @param runUtil a {@link IRunUtil} to execute commands.
      */
     @VisibleForTesting
@@ -122,7 +122,7 @@ public class OxygenClient {
     /**
      * The constructor of OxygenClient class.
      *
-     * @param cmdArgs a {@link List<String>} of commands to run Oxygen client.
+     * @param cmdArgs a {@code List<String>} of commands to run Oxygen client.
      */
     public OxygenClient(List<String> cmdArgs) {
         mCmdArgs.addAll(cmdArgs);
@@ -160,8 +160,8 @@ public class OxygenClient {
      * @param targetRegion target region for Oxygen instance
      * @param accountingUser Oxygen accounting user email
      * @param leaseLength number of ms for the lease duration
-     * @param gceDriverParams {@link List<String>} of gce driver params
-     * @param extraOxygenArgs {@link MultiMap<String, String>} of extra Oxygen lease args
+     * @param gceDriverParams {@code List<String>} of gce driver params
+     * @param extraOxygenArgs {@code MultiMap<String, String>} of extra Oxygen lease args
      * @param attributes attributes associated with current invocation
      * @param gceCmdTimeout number of ms for the command line timeout
      * @param useOxygenation whether the device is leased from OmniLab Infra or not.
@@ -245,14 +245,14 @@ public class OxygenClient {
     /**
      * Attempt to lease multiple devices by calling Oxygen client binary.
      *
-     * @param buildTargets a {@link List<String>} of build targets
-     * @param buildBranches a {@link List<String>} of build branches
-     * @param buildIds a {@link List<String>} of build IDs
+     * @param buildTargets a {@code List<String>} of build targets
+     * @param buildBranches a {@code List<String>} of build branches
+     * @param buildIds a {@code List<String>} of build IDs
      * @param targetRegion target region for Oxygen instance
      * @param accountingUser Oxygen accounting user email
      * @param leaseLength number of ms for the lease duration
-     * @param gceDriverParams {@link List<String>} of gce driver params
-     * @param extraOxygenArgs {@link MultiMap<String, String>} of extra Oxygen lease args
+     * @param gceDriverParams {@code List<String>} of gce driver params
+     * @param extraOxygenArgs {@code MultiMap<String, String>} of extra Oxygen lease args
      * @param attributes attributes associated with current invocation
      * @param gceCmdTimeout number of ms for the command line timeout
      * @param useOxygenation whether the device is leased from OmniLab Infra or not.
@@ -315,7 +315,7 @@ public class OxygenClient {
      * @param host hostname of the Oxygen instance
      * @param targetRegion target region
      * @param accountingUser name of accounting user email
-     * @param extraOxygenArgs {@link MultiMap<String, String>} of extra Oxygen args
+     * @param extraOxygenArgs {@code MultiMap<String, String>} of extra Oxygen args
      * @param gceCmdTimeout number of ms for the command line timeout
      * @param useOxygenation whether the device is leased from OmniLab Infra or not.
      * @return a {@link CommandResult} that Oxygen binary returned.
@@ -368,7 +368,7 @@ public class OxygenClient {
      * @param targetRegion The target region for Oxygen instance
      * @param accountingUser Oxygen accounting user email
      * @param oxygenationDeviceId The device id returned by lease method in oxygenation.
-     * @param extraOxygenArgs {@link MultiMap<String, String>} of extra Oxygen lease args
+     * @param extraOxygenArgs {@code MultiMap<String, String>} of extra Oxygen lease args
      * @param tunnelLog {@link FileOutputStream} for storing logs.
      * @return {@link Process} of the adb over LHP tunnel.
      */
