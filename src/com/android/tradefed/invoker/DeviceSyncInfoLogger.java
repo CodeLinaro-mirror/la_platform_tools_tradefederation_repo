@@ -137,25 +137,24 @@ public class DeviceSyncInfoLogger implements ITestInvocationListener {
 
         @Override
         public void run() {
-            getRunUtil().allowInterrupt(true);
-            while (!mCancel) {
-                try {
-                    getRunUtil().allowInterrupt(false);
-                    logSyncInfoForDevices();
-                } finally {
-                    getRunUtil().allowInterrupt(true);
-                }
+            try {
+                getRunUtil().allowInterrupt(true);
+                while (!mCancel) {
+                    try {
+                        getRunUtil().allowInterrupt(false);
+                        logSyncInfoForDevices();
+                    } finally {
+                        getRunUtil().allowInterrupt(true);
+                    }
 
-                try {
                     if (mCancel) {
                         return;
                     }
                     getRunUtil().sleep(mFrequency);
-                } catch (RunInterruptedException e) {
-                    if (!mCancel) {
-                        throw e;
-                    }
-                    return;
+                }
+            } catch (RunInterruptedException e) {
+                if (!mCancel) {
+                    throw e;
                 }
             }
         }
