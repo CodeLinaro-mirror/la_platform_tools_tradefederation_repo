@@ -1474,10 +1474,148 @@ public class AdbSshConnectionTest {
     }
 
     @Test
+    public void testInitializeConnection_devicelessRemoteExec_unparseableSerial_launchesGce()
+            throws Exception {
+        IConfiguration config = new Configuration("test", "test");
+        config.getCommandOptions().setRemoteInvocationDeviceless(true);
+        when(mMockDevice.getConfiguration()).thenReturn(config);
+        when(mMockDevice.getSerialNumber())
+                .thenReturn("avdi-acloud-device-staging-set0-1:gce-device-0");
+        RemoteAvdIDevice mockRemoteAvdIDevice = Mockito.mock(RemoteAvdIDevice.class);
+        when(mockRemoteAvdIDevice.getState()).thenReturn(DeviceState.ONLINE);
+        when(mMockDevice.getIDevice()).thenReturn(mockRemoteAvdIDevice);
+
+        GceAvdInfo gceAvd =
+                new GceAvdInfo(
+                        "ins-1", HostAndPort.fromHost("127.0.0.1"), null, null, GceStatus.SUCCESS);
+        doReturn(gceAvd)
+                .when(mGceHandler)
+                .startGce(
+                        Mockito.any(),
+                        Mockito.any(),
+                        Mockito.any(),
+                        Mockito.any(),
+                        Mockito.any(),
+                        Mockito.eq(mMockLogger));
+        when(mMockMonitor.waitForDeviceAvailable(Mockito.anyLong())).thenReturn(mMockIDevice);
+        when(mMockIDevice.getState()).thenReturn(DeviceState.ONLINE);
+
+        mConnection =
+                new AdbSshConnection(
+                        new ConnectionBuilder(
+                                mMockRunUtil, mMockDevice, mMockBuildInfo, mMockLogger)) {
+                    @Override
+                    GceManager getGceHandler() {
+                        return mGceHandler;
+                    }
+
+                    @Override
+                    public AbstractTunnelMonitor getGceTunnelMonitor() {
+                        return mGceSshMonitor;
+                    }
+
+                    @Override
+                    void createGceTunnelMonitor(
+                            ITestDevice device,
+                            IBuildInfo buildInfo,
+                            GceAvdInfo gceAvdInfo,
+                            TestDeviceOptions deviceOptions) {
+                        // Ignore
+                    }
+
+                    @Override
+                    protected void waitForAdbConnect(String serial, long waitTime)
+                            throws DeviceNotAvailableException {
+                        // Ignore
+                    }
+                };
+
+        mConnection.initializeConnection();
+
+        verify(mGceHandler, times(1))
+                .startGce(
+                        Mockito.any(),
+                        Mockito.any(),
+                        Mockito.any(),
+                        Mockito.any(),
+                        Mockito.any(),
+                        Mockito.eq(mMockLogger));
+    }
+
+    @Test
+    public void testInitializeConnection_devicelessRemoteExec_gcePlaceholderSerial_launchesGce()
+            throws Exception {
+        IConfiguration config = new Configuration("test", "test");
+        config.getCommandOptions().setRemoteInvocationDeviceless(true);
+        when(mMockDevice.getConfiguration()).thenReturn(config);
+        when(mMockDevice.getSerialNumber()).thenReturn("gce-device-0");
+        RemoteAvdIDevice mockRemoteAvdIDevice = Mockito.mock(RemoteAvdIDevice.class);
+        when(mockRemoteAvdIDevice.getState()).thenReturn(DeviceState.ONLINE);
+        when(mMockDevice.getIDevice()).thenReturn(mockRemoteAvdIDevice);
+
+        GceAvdInfo gceAvd =
+                new GceAvdInfo(
+                        "ins-1", HostAndPort.fromHost("127.0.0.1"), null, null, GceStatus.SUCCESS);
+        doReturn(gceAvd)
+                .when(mGceHandler)
+                .startGce(
+                        Mockito.any(),
+                        Mockito.any(),
+                        Mockito.any(),
+                        Mockito.any(),
+                        Mockito.any(),
+                        Mockito.eq(mMockLogger));
+        when(mMockMonitor.waitForDeviceAvailable(Mockito.anyLong())).thenReturn(mMockIDevice);
+        when(mMockIDevice.getState()).thenReturn(DeviceState.ONLINE);
+
+        mConnection =
+                new AdbSshConnection(
+                        new ConnectionBuilder(
+                                mMockRunUtil, mMockDevice, mMockBuildInfo, mMockLogger)) {
+                    @Override
+                    GceManager getGceHandler() {
+                        return mGceHandler;
+                    }
+
+                    @Override
+                    public AbstractTunnelMonitor getGceTunnelMonitor() {
+                        return mGceSshMonitor;
+                    }
+
+                    @Override
+                    void createGceTunnelMonitor(
+                            ITestDevice device,
+                            IBuildInfo buildInfo,
+                            GceAvdInfo gceAvdInfo,
+                            TestDeviceOptions deviceOptions) {
+                        // Ignore
+                    }
+
+                    @Override
+                    protected void waitForAdbConnect(String serial, long waitTime)
+                            throws DeviceNotAvailableException {
+                        // Ignore
+                    }
+                };
+
+        mConnection.initializeConnection();
+
+        verify(mGceHandler, times(1))
+                .startGce(
+                        Mockito.any(),
+                        Mockito.any(),
+                        Mockito.any(),
+                        Mockito.any(),
+                        Mockito.any(),
+                        Mockito.eq(mMockLogger));
+    }
+
+    @Test
     public void testTearDownConnection_devicelessRemoteExec() throws Exception {
         IConfiguration config = new Configuration("test", "test");
         config.getCommandOptions().setRemoteInvocationDeviceless(true);
         when(mMockDevice.getConfiguration()).thenReturn(config);
+        when(mMockIDevice.getKnownDeviceIp()).thenReturn("10.0.16.199");
         mConnection =
                 new AdbSshConnection(
                         new ConnectionBuilder(
@@ -1491,5 +1629,74 @@ public class AdbSshConnectionTest {
         mConnection.tearDownConnection();
 
         verify(mGceHandler, Mockito.never()).shutdownGce();
+    }
+
+    @Test
+    public void testTearDownConnection_devicelessRemoteExec_unparseableSerial_shutsDownGce()
+            throws Exception {
+        IConfiguration config = new Configuration("test", "test");
+        config.getCommandOptions().setRemoteInvocationDeviceless(true);
+        when(mMockDevice.getConfiguration()).thenReturn(config);
+        when(mMockDevice.getSerialNumber())
+                .thenReturn("avdi-acloud-device-staging-set0-1:gce-device-0");
+        RemoteAvdIDevice mockRemoteAvdIDevice = Mockito.mock(RemoteAvdIDevice.class);
+        when(mockRemoteAvdIDevice.getState()).thenReturn(DeviceState.ONLINE);
+        when(mMockDevice.getIDevice()).thenReturn(mockRemoteAvdIDevice);
+
+        GceAvdInfo gceAvd =
+                new GceAvdInfo(
+                        "ins-1", HostAndPort.fromHost("127.0.0.1"), null, null, GceStatus.SUCCESS);
+        doReturn(gceAvd)
+                .when(mGceHandler)
+                .startGce(
+                        Mockito.any(),
+                        Mockito.any(),
+                        Mockito.any(),
+                        Mockito.any(),
+                        Mockito.any(),
+                        Mockito.eq(mMockLogger));
+        when(mMockMonitor.waitForDeviceAvailable(Mockito.anyLong())).thenReturn(mMockIDevice);
+        when(mMockIDevice.getState()).thenReturn(DeviceState.ONLINE);
+        CommandResult cmdFailed = new CommandResult(CommandStatus.FAILED);
+        when(mMockRunUtil.runTimedCmd(
+                        Mockito.anyLong(), Mockito.any(), Mockito.any(), (String[]) Mockito.any()))
+                .thenReturn(cmdFailed);
+        when(mMockRunUtil.runTimedCmd(Mockito.anyLong(), (String[]) Mockito.any()))
+                .thenReturn(cmdFailed);
+
+        mConnection =
+                new AdbSshConnection(
+                        new ConnectionBuilder(
+                                mMockRunUtil, mMockDevice, mMockBuildInfo, mMockLogger)) {
+                    @Override
+                    GceManager getGceHandler() {
+                        return mGceHandler;
+                    }
+
+                    @Override
+                    public AbstractTunnelMonitor getGceTunnelMonitor() {
+                        return mGceSshMonitor;
+                    }
+
+                    @Override
+                    void createGceTunnelMonitor(
+                            ITestDevice device,
+                            IBuildInfo buildInfo,
+                            GceAvdInfo gceAvdInfo,
+                            TestDeviceOptions deviceOptions) {
+                        // Ignore
+                    }
+
+                    @Override
+                    protected void waitForAdbConnect(String serial, long waitTime)
+                            throws DeviceNotAvailableException {
+                        // Ignore
+                    }
+                };
+
+        mConnection.initializeConnection();
+        mConnection.tearDownConnection();
+
+        verify(mGceHandler, times(1)).shutdownGce();
     }
 }

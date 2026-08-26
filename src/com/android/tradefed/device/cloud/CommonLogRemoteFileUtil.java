@@ -435,6 +435,8 @@ public class CommonLogRemoteFileUtil {
         } catch (IOException e) {
             CLog.e("Failed to zip the tombstones:");
             CLog.e(e);
+        } finally {
+            FileUtil.recursiveDelete(tombstonesDir);
         }
     }
 
