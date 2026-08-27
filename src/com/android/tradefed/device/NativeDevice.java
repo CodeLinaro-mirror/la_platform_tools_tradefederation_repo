@@ -191,7 +191,7 @@ public class NativeDevice
     private static final String SIM_OPERATOR_PROP = "gsm.operator.alpha";
 
     static final String MAC_ADDRESS_PATTERN = "([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}";
-    static final String MAC_ADDRESS_COMMAND = "su root cat /sys/class/net/wlan0/address";
+    static final String MAC_ADDRESS_COMMAND = "cat /sys/class/net/wlan0/address";
     static final String ETHERNET_MAC_ADDRESS_COMMAND = "cat /sys/class/net/eth0/address";
 
     static final int ETHER_ADDR_LEN = 6;
@@ -6908,6 +6908,19 @@ public class NativeDevice
             // Only query MAC addresses from online devices.
             return null;
         }
+        boolean adbRoot = false;
+        try {
+            adbRoot = isAdbRoot();
+            if (!adbRoot) {
+                if (!enableAdbRoot()) {
+                    return null;
+                }
+            }
+        } catch (DeviceNotAvailableException e) {
+            CLog.w("Failed to check or enable adb root for %s", getSerialNumber());
+            CLog.w(e);
+            return null;
+        }
         CollectingOutputReceiver receiver = new CollectingOutputReceiver();
         ShellOutputReceiverStream outputReceiverStream = new ShellOutputReceiverStream(receiver);
         try {
@@ -6922,6 +6935,15 @@ public class NativeDevice
         } catch (DeviceNotAvailableException e) {
             CLog.w("Failed to query MAC address for %s by '%s'", getSerialNumber(), command);
             CLog.w(e);
+        } finally {
+            if (!adbRoot) {
+                try {
+                    disableAdbRoot();
+                } catch (DeviceNotAvailableException e) {
+                    CLog.w("Failed to disable adb root for %s", getSerialNumber());
+                    CLog.w(e);
+                }
+            }
         }
         String output = receiver.getOutput().trim();
         if (isMacAddress(output)) {

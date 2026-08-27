@@ -3416,6 +3416,67 @@ public class NativeDeviceTest {
         assertEquals(address, mTestDevice.getMacAddress());
     }
 
+    /** Test querying a device MAC address on non-root builds where enableAdbRoot fails. */
+    @Test
+    public void testGetMacAddress_nonRoot() throws Exception {
+        mTestDevice =
+                new TestableAndroidNativeDevice() {
+                    @Override
+                    public boolean isAdbRoot() throws DeviceNotAvailableException {
+                        return false;
+                    }
+
+                    @Override
+                    public boolean enableAdbRoot() throws DeviceNotAvailableException {
+                        return false;
+                    }
+                };
+
+        assertNull(mTestDevice.getMacAddress());
+    }
+
+    /** Test querying a device MAC address with root enabled temporarily. */
+    @Test
+    public void testGetMacAddress_enableRoot() throws Exception {
+        String address = "58:a2:b5:7d:49:24";
+        mTestDevice =
+                new TestableAndroidNativeDevice() {
+                    @Override
+                    public boolean isAdbRoot() throws DeviceNotAvailableException {
+                        return false;
+                    }
+
+                    @Override
+                    public boolean enableAdbRoot() throws DeviceNotAvailableException {
+                        return true;
+                    }
+
+                    @Override
+                    public boolean disableAdbRoot() throws DeviceNotAvailableException {
+                        return true;
+                    }
+
+                    @Override
+                    public CommandResult executeShellV2Command(
+                            String command,
+                            File pipeAsInput,
+                            OutputStream output,
+                            long maxTimeoutForCommand,
+                            TimeUnit timeUnit,
+                            int retryAttempts)
+                            throws DeviceNotAvailableException {
+                        try {
+                            output.write(address.getBytes(), 0, address.length());
+                        } catch (IOException e) {
+                            return null;
+                        }
+                        return null;
+                    }
+                };
+
+        assertEquals(address, mTestDevice.getMacAddress());
+    }
+
     /** Test querying a device MAC address when the device is in fastboot */
     @Test
     public void testGetMacAddress_fastboot() throws Exception {
