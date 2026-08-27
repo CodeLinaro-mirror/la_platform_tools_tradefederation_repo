@@ -90,6 +90,7 @@ public class AdbSshConnection extends AdbTcpConnection {
 
     private boolean mIsRemote = false;
     private String mKnownIp = null;
+    private boolean mDeviceLeaseRequested = false;
 
     private static final long CHECK_WAIT_DEVICE_AVAIL_MS = 30 * 1000;
     private static final int WAIT_TIME_DIVISION = 4;
@@ -121,7 +122,7 @@ public class AdbSshConnection extends AdbTcpConnection {
             mKnownIp = ((VmRemoteDevice) getDevice().getIDevice()).getKnownDeviceIp();
         }
 
-        if (isDevicelessExecution()) {
+        if (isDevicelessExecution() && canParseIpAndPort()) {
             CLog.i("Skipping device lease as requested.");
             String ip = getInitialIp();
             if (ip == null && getDevice().getIDevice() instanceof IConfigurableVirtualDevice) {
@@ -402,7 +403,7 @@ public class AdbSshConnection extends AdbTcpConnection {
 
             // Cleanup GCE first to make sure ssh tunnel has nowhere to go.
             if (!getDevice().getOptions().shouldSkipTearDown()
-                    && !isDevicelessExecution()
+                    && mDeviceLeaseRequested
                     && getGceHandler() != null) {
                 getGceHandler().shutdownGce();
             }
@@ -453,10 +454,20 @@ public class AdbSshConnection extends AdbTcpConnection {
         if (getDevice() instanceof NativeDevice) {
             IConfiguration config = ((NativeDevice) getDevice()).getConfiguration();
             if (config != null && config.getCommandOptions() != null) {
-                if (config.getCommandOptions().isRemoteInvocationDeviceless()) {
-                    return true;
-                }
+                return config.getCommandOptions().isRemoteInvocationDeviceless();
             }
+        }
+        return false;
+    }
+
+    private boolean canParseIpAndPort() {
+        if (getInitialIp() != null) {
+            return true;
+        }
+        if (getDevice().getIDevice() instanceof IConfigurableVirtualDevice
+                && ((IConfigurableVirtualDevice) getDevice().getIDevice()).getKnownDeviceIp()
+                        != null) {
+            return true;
         }
         return false;
     }
@@ -464,6 +475,7 @@ public class AdbSshConnection extends AdbTcpConnection {
     /** Launch the actual gce device based on the build info. */
     protected void launchGce(IBuildInfo buildInfo, MultiMap<String, String> attributes)
             throws TargetSetupError {
+        mDeviceLeaseRequested = true;
         TargetSetupError exception = null;
         for (int attempt = 0; attempt < getDevice().getOptions().getGceMaxAttempt(); attempt++) {
             try {

@@ -2289,4 +2289,9 @@ public abstract class ITestSuite
     public void setInLocalRetry(boolean inLocalRetry) {
         mInLocalRetry = inLocalRetry;
     }
+
+    @VisibleForTesting
+    public boolean isInLocalRetry() {
+        return mInLocalRetry;
+    }
 }

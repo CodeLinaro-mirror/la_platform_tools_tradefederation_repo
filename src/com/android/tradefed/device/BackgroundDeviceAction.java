@@ -22,6 +22,7 @@ import com.android.ddmlib.TimeoutException;
 import com.android.tradefed.invoker.tracing.CloseableTraceScope;
 import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.util.CommandResult;
+import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.IRunUtil;
 import com.android.tradefed.util.RunInterruptedException;
 import com.android.tradefed.util.RunUtil;
@@ -29,6 +30,7 @@ import com.android.tradefed.util.TimeUtil;
 
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Strings;
+import com.google.common.primitives.Doubles;
 
 import java.io.IOException;
 import java.util.concurrent.TimeUnit;
@@ -89,6 +91,41 @@ public class BackgroundDeviceAction extends Thread {
     }
 
     /**
+     * Gets the device uptime formatted as a readable string, or null if unavailable.
+     */
+    @VisibleForTesting
+    String getDeviceUptime() {
+        try {
+            if (mTestDevice != null
+                    && mTestDevice.getIDevice() != null
+                    && !(mTestDevice.getIDevice() instanceof StubDevice)) {
+                CommandResult result =
+                        mTestDevice.executeShellV2CommandNoRecovery(
+                                "cat /proc/uptime", 5000L, TimeUnit.MILLISECONDS);
+                if (result != null
+                        && CommandStatus.SUCCESS.equals(result.getStatus())
+                        && !Strings.isNullOrEmpty(result.getStdout())) {
+                    // /proc/uptime outputs "<uptime_seconds> <idle_seconds>" (e.g. "123.45 678.90").
+                    String stdout = result.getStdout().trim();
+                    String[] parts = stdout.split("\\s+");
+                    if (parts.length > 0) {
+                        Double uptimeSec = Doubles.tryParse(parts[0]);
+                        if (uptimeSec != null) {
+                            return TimeUtil.formatElapsedTime((long) (uptimeSec * 1000));
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            CLog.d(
+                    "Could not retrieve device uptime for %s: %s",
+                    mTestDevice != null ? mTestDevice.getSerialNumber() : "unknown",
+                    e);
+        }
+        return null;
+    }
+
+    /**
      * Creates the separator string inserted before command output.
      *
      * @param firstAttempt whether this is the first execution attempt
@@ -96,26 +133,45 @@ public class BackgroundDeviceAction extends Thread {
      */
     @VisibleForTesting
     String createSeparator(boolean firstAttempt) {
+        String activeCmd =
+                (firstAttempt || Strings.isNullOrEmpty(mSubsequentCommand))
+                        ? mCommand
+                        : mSubsequentCommand;
+        String cmdPrefix = "";
+        if (!Strings.isNullOrEmpty(activeCmd)) {
+            cmdPrefix = String.format("cmd: '%s', ", activeCmd);
+        }
         if (firstAttempt) {
             return String.format(
-                    "\n========== beginning of new [%s] output (started at %s) ==========\n",
-                    mDescriptor, TimeUtil.formatTimeStamp(System.currentTimeMillis()));
+                    "\n========== beginning of new [%s] output (%sstarted at %s) ==========\n",
+                    mDescriptor, cmdPrefix, TimeUtil.formatTimeStamp(System.currentTimeMillis()));
         } else {
             long resumedTime = System.currentTimeMillis();
             String resumedTimeStr = TimeUtil.formatTimeStamp(resumedTime);
+            String uptimeStr = getDeviceUptime();
+            String uptimeInfo =
+                    !Strings.isNullOrEmpty(uptimeStr)
+                            ? String.format(", device uptime: %s", uptimeStr)
+                            : "";
             if (mLastInterruptionTime > 0) {
                 String interruptionTimeStr = TimeUtil.formatTimeStamp(mLastInterruptionTime);
                 String durationStr =
                         TimeUtil.formatElapsedTime(resumedTime - mLastInterruptionTime);
                 mLastInterruptionTime = 0;
                 return String.format(
-                        "\n========== beginning of new [%s] output (interrupted at %s, resumed at"
-                                + " %s, gap: %s) ==========\n",
-                        mDescriptor, interruptionTimeStr, resumedTimeStr, durationStr);
+                        "\n========== beginning of new [%s] output (%sinterrupted at %s, resumed at"
+                                + " %s, gap: %s%s; note: logs may contain duplicate buffer content)"
+                                + " ==========\n",
+                        mDescriptor,
+                        cmdPrefix,
+                        interruptionTimeStr,
+                        resumedTimeStr,
+                        durationStr,
+                        uptimeInfo);
             } else {
                 return String.format(
-                        "\n========== beginning of new [%s] output (resumed at %s) ==========\n",
-                        mDescriptor, resumedTimeStr);
+                        "\n========== beginning of new [%s] output (%sresumed at %s%s; note: logs may contain duplicate buffer content) ==========\n",
+                        mDescriptor, cmdPrefix, resumedTimeStr, uptimeInfo);
             }
         }
     }
@@ -152,13 +208,19 @@ public class BackgroundDeviceAction extends Thread {
                         loggedStarting = true;
                     }
                     try {
-                        if (firstAttempt || Strings.isNullOrEmpty(mSubsequentCommand)) {
-                            firstAttempt = false;
-                            mTestDevice.executeShellV2CommandNoRecovery(
-                                    mCommand, mReceiver, 0, TimeUnit.MILLISECONDS);
-                        } else {
-                            mTestDevice.executeShellV2CommandNoRecovery(
-                                    mSubsequentCommand, mReceiver, 0, TimeUnit.MILLISECONDS);
+                        try {
+                            if (firstAttempt || Strings.isNullOrEmpty(mSubsequentCommand)) {
+                                firstAttempt = false;
+                                mTestDevice.executeShellV2CommandNoRecovery(
+                                        mCommand, mReceiver, 0L, TimeUnit.MILLISECONDS);
+                            } else {
+                                mTestDevice.executeShellV2CommandNoRecovery(
+                                        mSubsequentCommand, mReceiver, 0L, TimeUnit.MILLISECONDS);
+                            }
+                        } finally {
+                            if (!isCancelled()) {
+                                mLastInterruptionTime = System.currentTimeMillis();
+                            }
                         }
                     } catch (IOException | TimeoutException e) {
                         waitForDeviceRecovery(e.getClass().getName());
@@ -178,12 +240,12 @@ public class BackgroundDeviceAction extends Thread {
     }
 
     /**
-     * If device goes offline for any reason, the recovery will be triggered from the main
-     * so we just have to block until it recovers or invocation fails for device unavailable.
-     * @param exceptionType
+     * If device goes offline for any reason, the recovery will be triggered from the main so we
+     * just have to block until it recovers or invocation fails for device unavailable.
+     *
+     * @param exceptionType the class name or description of the exception triggering recovery
      */
     protected void waitForDeviceRecovery(String exceptionType) {
-        mLastInterruptionTime = System.currentTimeMillis();
         CLog.d("%s while running %s on %s. May see duplicated content in log.", exceptionType,
                 mDescriptor, mTestDevice.getSerialNumber());
         blockUntilOnlineNoThrow(true);

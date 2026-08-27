@@ -44,10 +44,13 @@ import com.android.tradefed.testtype.suite.params.ModuleParametersHelper;
 import com.android.tradefed.testtype.suite.params.NegativeHandler;
 import com.android.tradefed.util.ArrayUtil;
 import com.android.tradefed.util.FileUtil;
+import com.android.tradefed.util.xml.AbstractXmlParser.ParseException;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -64,6 +67,7 @@ public class BaseTestSuite extends ITestSuite {
 
     public static final String INCLUDE_FILTER_OPTION = "include-filter";
     public static final String EXCLUDE_FILTER_OPTION = "exclude-filter";
+    public static final String SUBPLAN_OPTION = "subplan";
     public static final String MODULE_OPTION = "module";
     public static final char MODULE_OPTION_SHORT_NAME = 'm';
     public static final String TEST_ARG_OPTION = "test-arg";
@@ -128,6 +132,13 @@ public class BaseTestSuite extends ITestSuite {
                             + "\"<test-class>:<arg-name>:[<arg-key>:=]<arg-value>\"",
             importance = Importance.ALWAYS)
     private List<String> mTestArgs = new ArrayList<>();
+
+    @Option(
+            name = SUBPLAN_OPTION,
+            description =
+                    "Path to subplan XML file(s) or legacy subplan names. Can be repeated or"
+                            + " point to gs:// URLs.")
+    private Set<File> mSubPlans = new LinkedHashSet<>();
 
     @Option(
             name = "runtime-exclude-module",
@@ -525,6 +536,27 @@ public class BaseTestSuite extends ITestSuite {
         return new HashSet<String>(mExcludeFilters);
     }
 
+    /** Sets subplans for the test suite, replacing any existing ones */
+    public void setSubPlans(Set<File> subPlans) {
+        mSubPlans.clear();
+        mSubPlans.addAll(subPlans);
+    }
+
+    /** Adds subplans to the test suite */
+    public void addSubPlans(Set<File> subPlans) {
+        mSubPlans.addAll(subPlans);
+    }
+
+    /** Gets a copy of subplans for the test suite */
+    public Set<File> getSubPlans() {
+        return new LinkedHashSet<File>(mSubPlans);
+    }
+
+    /** Clears all subplans */
+    public void clearSubPlans() {
+        mSubPlans.clear();
+    }
+
     /** Returns the current {@link SuiteModuleLoader}. */
     public SuiteModuleLoader getModuleLoader() {
         return mModuleRepo;
@@ -597,11 +629,39 @@ public class BaseTestSuite extends ITestSuite {
     }
 
     /**
-     * Sets the include/exclude filters up based on if a module name was given.
+     * Sets the include/exclude filters up based on if a module name or subplans were given.
      *
      * @throws FileNotFoundException if any file is not found.
      */
     protected void setupFilters(File testsDir) throws FileNotFoundException {
+        if (!mSubPlans.isEmpty()) {
+            for (File subPlanFile : mSubPlans) {
+                if (!subPlanFile.exists()) {
+                    File legacySubPlan = findLegacySubPlanFile(testsDir, subPlanFile.getName());
+                    if (legacySubPlan != null && legacySubPlan.exists()) {
+                        subPlanFile = legacySubPlan;
+                    } else {
+                        throw new HarnessRuntimeException(
+                                String.format(
+                                        "Could not retrieve subplan \"%s\"", subPlanFile.getPath()),
+                                InfraErrorIdentifier.OPTION_CONFIGURATION_ERROR);
+                    }
+                }
+                try (InputStream subPlanInputStream = new FileInputStream(subPlanFile)) {
+                    ISubPlan subPlan = new SubPlan();
+                    subPlan.parse(subPlanInputStream);
+                    mIncludeFilters.addAll(subPlan.getIncludeFilters());
+                    mExcludeFilters.addAll(subPlan.getExcludeFilters());
+                } catch (IOException | ParseException e) {
+                    throw new HarnessRuntimeException(
+                            String.format(
+                                    "Unable to find or parse subplan %s",
+                                    subPlanFile.getAbsolutePath()),
+                            e,
+                            InfraErrorIdentifier.OPTION_CONFIGURATION_ERROR);
+                }
+            }
+        }
         if (mModuleName == null) {
             if (mTestName != null) {
                 throw new IllegalArgumentException(
@@ -689,6 +749,32 @@ public class BaseTestSuite extends ITestSuite {
         }
     }
 
+    private File findLegacySubPlanFile(File testsDir, String name) {
+        String filename = name.endsWith(".xml") ? name : name + ".xml";
+        if (testsDir != null) {
+            File subplans = new File(testsDir, "subplans");
+            File subPlanFile = new File(subplans, filename);
+            if (subPlanFile.exists()) {
+                return subPlanFile;
+            }
+            if (testsDir.getParentFile() != null) {
+                subplans = new File(testsDir.getParentFile(), "subplans");
+                subPlanFile = new File(subplans, filename);
+                if (subPlanFile.exists()) {
+                    return subPlanFile;
+                }
+            }
+        }
+        IBuildInfo build = getBuildInfo();
+        if (build != null && build.getFile("subplans") != null) {
+            File subPlanFile = new File(build.getFile("subplans"), filename);
+            if (subPlanFile.exists()) {
+                return subPlanFile;
+            }
+        }
+        return null;
+    }
+
     @Override
     public void cleanUpSuiteSetup() {
         super.cleanUpSuiteSetup();
@@ -698,6 +784,7 @@ public class BaseTestSuite extends ITestSuite {
         mExcludeFilters.clear();
         mIncludeFiltersParsed.clear();
         mExcludeFiltersParsed.clear();
+        mSubPlans.clear();
     }
 
     /**

@@ -38,6 +38,7 @@ import com.android.tradefed.invoker.IInvocationContext;
 import com.android.tradefed.invoker.InvocationContext;
 import com.android.tradefed.invoker.TestInformation;
 import com.android.tradefed.log.ITestLogger;
+import com.android.tradefed.result.error.InfraErrorIdentifier;
 import com.android.tradefed.targetprep.CreateUserPreparer;
 import com.android.tradefed.testtype.Abi;
 import com.android.tradefed.testtype.IAbi;
@@ -856,6 +857,124 @@ public class BaseTestSuiteTest {
         assertTrue(result.startsWith("{\n  "));
         assertTrue(result.contains("module1=[x86_64 module1]"));
         assertTrue(result.endsWith("\n}"));
+    }
+
+    @Test
+    public void testSubPlan_localFile() throws Exception {
+        File subPlanFile = mTempFolder.newFile("test_subplan.xml");
+        String xml =
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                        + "<SubPlan version=\"2.0\">\n"
+                        + "  <Entry include=\"CtsCameraTestCases\" />\n"
+                        + "  <Entry exclude=\"CtsSecurityTestCases\" />\n"
+                        + "</SubPlan>";
+        FileUtil.writeToFile(xml, subPlanFile);
+
+        OptionSetter runnerSetter = new OptionSetter(mRunner);
+        runnerSetter.setOptionValue("subplan", subPlanFile.getAbsolutePath());
+
+        mRunner.setupFilters(mBuildInfo.getTestsDir());
+
+        assertTrue(mRunner.getIncludeFilter().contains("CtsCameraTestCases"));
+        assertTrue(mRunner.getExcludeFilter().contains("CtsSecurityTestCases"));
+    }
+
+    @Test
+    public void testSubPlan_multipleFiles_chaining() throws Exception {
+        File subPlan1 = mTempFolder.newFile("subplan1.xml");
+        String xml1 =
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                        + "<SubPlan version=\"2.0\">\n"
+                        + "  <Entry include=\"CtsCameraTestCases\" />\n"
+                        + "  <Entry exclude=\"CtsSecurityTestCases\" />\n"
+                        + "</SubPlan>";
+        FileUtil.writeToFile(xml1, subPlan1);
+
+        File subPlan2 = mTempFolder.newFile("subplan2.xml");
+        String xml2 =
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                        + "<SubPlan version=\"2.0\">\n"
+                        + "  <Entry include=\"CtsMediaTestCases\" />\n"
+                        + "  <Entry exclude=\"CtsDeqpTestCases\" />\n"
+                        + "</SubPlan>";
+        FileUtil.writeToFile(xml2, subPlan2);
+
+        OptionSetter runnerSetter = new OptionSetter(mRunner);
+        runnerSetter.setOptionValue("subplan", subPlan1.getAbsolutePath());
+        runnerSetter.setOptionValue("subplan", subPlan2.getAbsolutePath());
+
+        mRunner.setupFilters(mBuildInfo.getTestsDir());
+
+        Set<String> includes = mRunner.getIncludeFilter();
+        Set<String> excludes = mRunner.getExcludeFilter();
+
+        assertEquals(2, includes.size());
+        assertTrue(includes.contains("CtsCameraTestCases"));
+        assertTrue(includes.contains("CtsMediaTestCases"));
+
+        assertEquals(2, excludes.size());
+        assertTrue(excludes.contains("CtsSecurityTestCases"));
+        assertTrue(excludes.contains("CtsDeqpTestCases"));
+    }
+
+    @Test
+    public void testSubPlan_legacyFallback() throws Exception {
+        File subplansDir = new File(mBuildInfo.getTestsDir(), "subplans");
+        subplansDir.mkdirs();
+        File legacyFile = new File(subplansDir, "cts-camera.xml");
+        String xml =
+                String.join(
+                        "\n",
+                        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
+                        "<SubPlan version=\"2.0\">",
+                        "  <Entry include=\"CtsCameraTestCases\" />",
+                        "</SubPlan>");
+        FileUtil.writeToFile(xml, legacyFile);
+
+        OptionSetter runnerSetter = new OptionSetter(mRunner);
+        runnerSetter.setOptionValue("subplan", "cts-camera");
+
+        mRunner.setupFilters(mBuildInfo.getTestsDir());
+
+        assertTrue(mRunner.getIncludeFilter().contains("CtsCameraTestCases"));
+    }
+
+    @Test
+    public void testSubPlan_missingFileThrowsException() throws Exception {
+        OptionSetter runnerSetter = new OptionSetter(mRunner);
+        runnerSetter.setOptionValue("subplan", "non_existent_subplan");
+
+        try {
+            mRunner.setupFilters(mBuildInfo.getTestsDir());
+            fail("Should have thrown HarnessRuntimeException for missing subplan.");
+        } catch (HarnessRuntimeException e) {
+            assertTrue(e.getMessage().contains("Could not retrieve subplan"));
+            assertEquals(InfraErrorIdentifier.OPTION_CONFIGURATION_ERROR, e.getErrorId());
+        }
+    }
+
+    @Test
+    public void testSubPlan_additiveWithInlineFilters() throws Exception {
+        File subPlanFile = mTempFolder.newFile("additive_subplan.xml");
+        String xml =
+                String.join(
+                        "\n",
+                        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
+                        "<SubPlan version=\"2.0\">",
+                        "  <Entry exclude=\"CtsSecurityTestCases\" />",
+                        "</SubPlan>");
+        FileUtil.writeToFile(xml, subPlanFile);
+
+        OptionSetter runnerSetter = new OptionSetter(mRunner);
+        runnerSetter.setOptionValue("subplan", subPlanFile.getAbsolutePath());
+        runnerSetter.setOptionValue("exclude-filter", "CtsDeqpTestCases");
+
+        mRunner.setupFilters(mBuildInfo.getTestsDir());
+
+        Set<String> excludes = mRunner.getExcludeFilter();
+        assertEquals(2, excludes.size());
+        assertTrue(excludes.contains("CtsSecurityTestCases"));
+        assertTrue(excludes.contains("CtsDeqpTestCases"));
     }
 
     private void createConfig(File tmpDir, String name) throws IOException {

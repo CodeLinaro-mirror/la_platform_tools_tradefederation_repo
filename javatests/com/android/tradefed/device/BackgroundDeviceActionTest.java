@@ -21,7 +21,10 @@ import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 
+import com.android.ddmlib.IDevice;
 import com.android.ddmlib.IShellOutputReceiver;
+import com.android.tradefed.util.CommandResult;
+import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.RunUtil;
 
 import org.junit.Before;
@@ -190,25 +193,33 @@ public class BackgroundDeviceActionTest {
         assertFalse(mBackgroundAction.isAlive());
     }
 
-    /** Test that createSeparator includes started at timestamp on first attempt. */
+    /** Test that createSeparator includes command and started at timestamp on first attempt. */
     @Test
     public void testCreateSeparator_firstAttempt() {
         mBackgroundAction =
-                new BackgroundDeviceAction("logcat", "logcat", mMockTestDevice, mMockReceiver, 0);
+                new BackgroundDeviceAction(
+                        "logcat -b all -v threadtime", "logcat", mMockTestDevice, mMockReceiver, 0);
         String separator = mBackgroundAction.createSeparator(true);
         assertTrue(
                 "Separator should contain 'started at'",
-                separator.contains("========== beginning of new [logcat] output (started at "));
+                separator.contains("started at "));
+        assertTrue(
+                "Separator should contain command string",
+                separator.contains("cmd: 'logcat -b all -v threadtime'"));
     }
 
-    /** Test that createSeparator includes interruption timestamp, resume timestamp, and gap duration. */
+    /** Test that createSeparator includes interruption timestamp, resume timestamp, gap, and note. */
     @Test
     public void testCreateSeparator_resumedWithInterruption() {
         mBackgroundAction =
-                new BackgroundDeviceAction("logcat", "logcat", mMockTestDevice, mMockReceiver, 0);
+                new BackgroundDeviceAction(
+                        "logcat -b all", "logcat", mMockTestDevice, mMockReceiver, 0);
         long now = System.currentTimeMillis();
         mBackgroundAction.setLastInterruptionTime(now - 5000);
         String separator = mBackgroundAction.createSeparator(false);
+        assertTrue(
+                "Separator should contain command string",
+                separator.contains("cmd: 'logcat -b all'"));
         assertTrue(
                 "Separator should contain 'interrupted at'",
                 separator.contains("interrupted at "));
@@ -217,37 +228,190 @@ public class BackgroundDeviceActionTest {
                 separator.contains(", resumed at "));
         assertTrue(
                 "Separator should contain 'gap: 5s'",
-                separator.contains(", gap: 5s)"));
+                separator.contains(", gap: 5s"));
+        assertTrue(
+                "Separator should contain note about potential duplicate logs",
+                separator.contains("note: logs may contain duplicate buffer content"));
         assertEquals(
                 "Interruption timestamp should be reset to 0 after consumption",
                 0,
                 mBackgroundAction.getLastInterruptionTime());
     }
 
-    /** Test that waitForDeviceRecovery records the interruption timestamp. */
+    /** Test that createSeparator includes device uptime when available upon reconnection. */
     @Test
-    public void testWaitForDeviceRecovery_recordsTimestamp() {
-        when(mMockTestDevice.getDeviceState()).thenReturn(TestDeviceState.ONLINE);
+    public void testCreateSeparator_resumedWithUptime() throws Exception {
         mBackgroundAction =
-                new BackgroundDeviceAction("logcat", "logcat", mMockTestDevice, mMockReceiver, 0);
-        assertEquals(0, mBackgroundAction.getLastInterruptionTime());
-        mBackgroundAction.waitForDeviceRecovery("IOException");
+                new BackgroundDeviceAction(
+                        "logcat -b all", "logcat", mMockTestDevice, mMockReceiver, 0);
+        IDevice mockIDevice = Mockito.mock(IDevice.class);
+        when(mMockTestDevice.getIDevice()).thenReturn(mockIDevice);
+        CommandResult uptimeResult = new CommandResult(CommandStatus.SUCCESS);
+        uptimeResult.setStdout("125.5 500.0\n");
+        when(mMockTestDevice.executeShellV2CommandNoRecovery(
+                        Mockito.eq("cat /proc/uptime"),
+                        Mockito.anyLong(),
+                        Mockito.eq(TimeUnit.MILLISECONDS)))
+                .thenReturn(uptimeResult);
+
+        long now = System.currentTimeMillis();
+        mBackgroundAction.setLastInterruptionTime(now - 3000);
+        String separator = mBackgroundAction.createSeparator(false);
         assertTrue(
-                "Interruption time should be recorded",
-                mBackgroundAction.getLastInterruptionTime() > 0);
+                "Separator should contain device uptime",
+                separator.contains(", device uptime: 2m 5s"));
+        assertTrue(
+                "Separator should contain gap",
+                separator.contains("gap: 3s"));
     }
 
-    /** Test that createSeparator shows only resumed timestamp when no interruption was recorded. */
+    /** Test that createSeparator gracefully handles missing or invalid uptime output. */
+    @Test
+    public void testCreateSeparator_resumedWithUptime_uptimeUnavailable() throws Exception {
+        mBackgroundAction =
+                new BackgroundDeviceAction(
+                        "logcat -b all", "logcat", mMockTestDevice, mMockReceiver, 0);
+        IDevice mockIDevice = Mockito.mock(IDevice.class);
+        when(mMockTestDevice.getIDevice()).thenReturn(mockIDevice);
+        CommandResult failureResult = new CommandResult(CommandStatus.FAILED);
+        failureResult.setStdout("");
+        when(mMockTestDevice.executeShellV2CommandNoRecovery(
+                        Mockito.eq("cat /proc/uptime"),
+                        Mockito.anyLong(),
+                        Mockito.eq(TimeUnit.MILLISECONDS)))
+                .thenReturn(failureResult);
+
+        long now = System.currentTimeMillis();
+        mBackgroundAction.setLastInterruptionTime(now - 3000);
+        String separator = mBackgroundAction.createSeparator(false);
+        assertFalse(
+                "Separator should not contain device uptime on failure",
+                separator.contains("device uptime"));
+        assertTrue(
+                "Separator should still contain gap",
+                separator.contains("gap: 3s"));
+    }
+
+    /** Test that createSeparator skips querying uptime for StubDevice. */
+    @Test
+    public void testCreateSeparator_resumedWithUptime_stubDevice() throws Exception {
+        mBackgroundAction =
+                new BackgroundDeviceAction(
+                        "logcat -b all", "logcat", mMockTestDevice, mMockReceiver, 0);
+        StubDevice stubDevice = Mockito.mock(StubDevice.class);
+        when(mMockTestDevice.getIDevice()).thenReturn(stubDevice);
+
+        long now = System.currentTimeMillis();
+        mBackgroundAction.setLastInterruptionTime(now - 3000);
+        String separator = mBackgroundAction.createSeparator(false);
+        assertFalse(
+                "Separator should not contain device uptime for StubDevice",
+                separator.contains("device uptime"));
+        Mockito.verify(mMockTestDevice, Mockito.never())
+                .executeShellV2CommandNoRecovery(
+                        Mockito.eq("cat /proc/uptime"),
+                        Mockito.anyLong(),
+                        Mockito.eq(TimeUnit.MILLISECONDS));
+    }
+
+    /** Test that createSeparator gracefully handles exceptions thrown when querying uptime. */
+    @Test
+    public void testCreateSeparator_resumedWithUptime_exceptionThrown() throws Exception {
+        mBackgroundAction =
+                new BackgroundDeviceAction(
+                        "logcat -b all", "logcat", mMockTestDevice, mMockReceiver, 0);
+        IDevice mockIDevice = Mockito.mock(IDevice.class);
+        when(mMockTestDevice.getIDevice()).thenReturn(mockIDevice);
+        when(mMockTestDevice.executeShellV2CommandNoRecovery(
+                        Mockito.eq("cat /proc/uptime"),
+                        Mockito.anyLong(),
+                        Mockito.eq(TimeUnit.MILLISECONDS)))
+                .thenThrow(new IOException("ADB connection reset"));
+
+        long now = System.currentTimeMillis();
+        mBackgroundAction.setLastInterruptionTime(now - 3000);
+        String separator = mBackgroundAction.createSeparator(false);
+        assertFalse(
+                "Separator should not contain device uptime on exception",
+                separator.contains("device uptime"));
+        assertTrue(
+                "Separator should still contain gap",
+                separator.contains("gap: 3s"));
+    }
+
+    /** Test that createSeparator includes note about duplicate logs even without interruption timestamp. */
     @Test
     public void testCreateSeparator_resumedWithoutInterruption() {
         mBackgroundAction =
-                new BackgroundDeviceAction("logcat", "logcat", mMockTestDevice, mMockReceiver, 0);
+                new BackgroundDeviceAction(
+                        "logcat -b all", "logcat", mMockTestDevice, mMockReceiver, 0);
         String separator = mBackgroundAction.createSeparator(false);
+        assertTrue(
+                "Separator should contain command string",
+                separator.contains("cmd: 'logcat -b all'"));
         assertTrue(
                 "Separator should contain 'resumed at'",
                 separator.contains("resumed at "));
         assertFalse(
-                "Separator should NOT contain 'interrupted at'",
-                separator.contains("interrupted at"));
+                "Separator should not contain 'interrupted at'",
+                separator.contains("interrupted at "));
+        assertTrue(
+                "Separator should contain note about potential duplicate logs",
+                separator.contains("note: logs may contain duplicate buffer content"));
     }
+
+    /** Test that createSeparator accurately reflects subsequent command on resume. */
+    @Test
+    public void testCreateSeparator_subsequentCommand() {
+        mBackgroundAction =
+                new BackgroundDeviceAction(
+                        "logcat -b all -T 150", "logcat", mMockTestDevice, mMockReceiver, 0);
+        mBackgroundAction.setSubsequentCommand("logcat -b all");
+
+        String initialSeparator = mBackgroundAction.createSeparator(true);
+        assertTrue(
+                "Initial separator should contain initial command",
+                initialSeparator.contains("cmd: 'logcat -b all -T 150'"));
+
+        String resumeSeparator = mBackgroundAction.createSeparator(false);
+        assertTrue(
+                "Resume separator should contain subsequent command",
+                resumeSeparator.contains("cmd: 'logcat -b all'"));
+    }
+
+    /** Test that running the background action records the interruption timestamp on exception. */
+    @Test
+    public void testRun_recordsInterruptionTimestampOnException() throws Exception {
+        String action = "";
+        when(mMockTestDevice.getDeviceState()).thenReturn(mDeviceState);
+        doThrow(new IOException())
+                .when(mMockTestDevice)
+                .executeShellV2CommandNoRecovery(
+                        Mockito.eq(action),
+                        Mockito.same(mMockReceiver),
+                        Mockito.anyLong(),
+                        Mockito.eq(TimeUnit.MILLISECONDS));
+
+        final long[] interruptionTimeInRecovery = new long[1];
+        mBackgroundAction =
+                new BackgroundDeviceAction(action, "desc", mMockTestDevice, mMockReceiver, 0) {
+                    @Override
+                    protected void waitForDeviceRecovery(String exceptionType) {
+                        if (interruptionTimeInRecovery[0] == 0) {
+                            interruptionTimeInRecovery[0] = getLastInterruptionTime();
+                        }
+                        mDeviceState = TestDeviceState.NOT_AVAILABLE;
+                    }
+                };
+        assertEquals(0, mBackgroundAction.getLastInterruptionTime());
+        mBackgroundAction.start();
+        RunUtil.getDefault().sleep(SHORT_WAIT_TIME_MS);
+        mBackgroundAction.cancel();
+        mBackgroundAction.join(JOIN_WAIT_TIME_MS);
+        mBackgroundAction.interrupt();
+        assertTrue(
+                "Interruption time should be recorded when command fails",
+                interruptionTimeInRecovery[0] > 0);
+    }
+
 }
