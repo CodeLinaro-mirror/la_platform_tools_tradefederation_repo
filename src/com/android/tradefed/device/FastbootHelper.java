@@ -21,6 +21,8 @@ import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.IRunUtil;
 
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -63,7 +65,7 @@ public class FastbootHelper {
     public boolean isFastbootAvailable() {
         // Run "fastboot help" to check the existence and the version of fastboot
         // (Old versions do not support "help" command).
-        CommandResult fastbootResult = mRunUtil.runTimedCmdSilently(15000, mFastbootPath, "help");
+        CommandResult fastbootResult = runCmdWithStreams(15000, mFastbootPath, "help");
         if (CommandStatus.SUCCESS.equals(fastbootResult.getStatus())) {
             return true;
         }
@@ -85,7 +87,7 @@ public class FastbootHelper {
      */
     public Set<String> getDevices() {
         CommandResult fastbootResult =
-                mRunUtil.runTimedCmdSilently(FASTBOOT_CMD_TIMEOUT, mFastbootPath, "devices");
+                runCmdWithStreams(FASTBOOT_CMD_TIMEOUT, mFastbootPath, "devices");
         if (fastbootResult.getStatus().equals(CommandStatus.SUCCESS)) {
             CLog.v("fastboot devices returned\n %s",
                     fastbootResult.getStdout());
@@ -104,7 +106,7 @@ public class FastbootHelper {
      */
     public Map<String, Boolean> getBootloaderAndFastbootdDevices() {
         CommandResult fastbootResult =
-                mRunUtil.runTimedCmdSilently(FASTBOOT_CMD_TIMEOUT, mFastbootPath, "devices");
+                runCmdWithStreams(FASTBOOT_CMD_TIMEOUT, mFastbootPath, "devices");
         if (fastbootResult.getStatus().equals(CommandStatus.SUCCESS)) {
             CLog.v("fastboot devices returned\n %s", fastbootResult.getStdout());
             Set<String> fastboot = parseDevices(fastbootResult.getStdout(), false);
@@ -141,7 +143,7 @@ public class FastbootHelper {
                     "Run 'fastboot -s %s getvar is-userspace' command",
                     entry.getValue());
             CommandResult fastbootResult =
-                    mRunUtil.runTimedCmdSilently(
+                    runCmdWithStreams(
                             TIMEOUT,
                             mFastbootPath,
                             "-s",
@@ -214,5 +216,16 @@ public class FastbootHelper {
             return true;
         }
         return false;
+    }
+
+    private CommandResult runCmdWithStreams(long timeout, String... command) {
+        ByteArrayOutputStream stdout = new ByteArrayOutputStream();
+        ByteArrayOutputStream stderr = new ByteArrayOutputStream();
+        CommandResult result = mRunUtil.runTimedCmdSilently(timeout, stdout, stderr, command);
+        if (result != null) {
+            result.setStdout(stdout.toString(StandardCharsets.UTF_8));
+            result.setStderr(stderr.toString(StandardCharsets.UTF_8));
+        }
+        return result;
     }
 }

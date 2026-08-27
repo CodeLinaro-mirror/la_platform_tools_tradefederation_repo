@@ -400,12 +400,26 @@ public class RunUtil implements IRunUtil {
         return result;
     }
 
-    /**
-     * {@inheritDoc}
-     */
+    /** {@inheritDoc} */
     @Override
-    public CommandResult runTimedCmdSilentlyRetry(long timeout, long retryInterval, int attempts,
-            String... command) {
+    public CommandResult runTimedCmdSilently(
+            final long timeout,
+            final OutputStream stdout,
+            final OutputStream stderr,
+            final String... command) {
+        RunnableResult osRunnable =
+                new RunnableResult(
+                        null, createProcessBuilder(command), stdout, stderr, null, false);
+        CommandStatus status = runTimed(timeout, osRunnable, false);
+        CommandResult result = osRunnable.getResult();
+        result.setStatus(status);
+        return result;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public CommandResult runTimedCmdSilentlyRetry(
+            long timeout, long retryInterval, int attempts, String... command) {
         CommandResult result = null;
         int counter = 0;
         while (counter < attempts) {
