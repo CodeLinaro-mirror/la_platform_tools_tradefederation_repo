@@ -22,6 +22,19 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.mockito.Mockito.when;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.junit.runners.JUnit4;
+import org.mockito.Mock;
+import org.mockito.Mockito;
+import org.mockito.MockitoAnnotations;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
@@ -31,9 +44,6 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
-import org.mockito.Mock;
-import org.mockito.Mockito;
-import org.mockito.MockitoAnnotations;
 
 import java.util.Collection;
 import java.util.Map;
@@ -129,11 +139,7 @@ public class FastbootHelperTest {
         CommandResult fakeRes = new CommandResult(CommandStatus.FAILED);
         fakeRes.setStderr("Help doesn't exists. usage: fastboot");
         when(mMockRunUtil.runTimedCmdSilently(
-                        Mockito.anyLong(),
-                        Mockito.any(java.io.OutputStream.class),
-                        Mockito.any(java.io.OutputStream.class),
-                        Mockito.eq("fastboot"),
-                        Mockito.eq("help")))
+                        Mockito.anyLong(), Mockito.eq("fastboot"), Mockito.eq("help")))
                 .thenReturn(fakeRes);
 
         assertTrue(mFastbootHelper.isFastbootAvailable());
@@ -145,11 +151,7 @@ public class FastbootHelperTest {
         CommandResult fakeRes = new CommandResult(CommandStatus.FAILED);
         fakeRes.setStderr("No command 'fastboot' found");
         when(mMockRunUtil.runTimedCmdSilently(
-                        Mockito.anyLong(),
-                        Mockito.any(java.io.OutputStream.class),
-                        Mockito.any(java.io.OutputStream.class),
-                        Mockito.eq("fastboot"),
-                        Mockito.eq("help")))
+                        Mockito.anyLong(), Mockito.eq("fastboot"), Mockito.eq("help")))
                 .thenReturn(fakeRes);
 
         assertFalse(mFastbootHelper.isFastbootAvailable());
@@ -162,11 +164,7 @@ public class FastbootHelperTest {
         fakeRes.setStdout("");
         fakeRes.setStderr("");
         when(mMockRunUtil.runTimedCmdSilently(
-                        Mockito.anyLong(),
-                        Mockito.any(java.io.OutputStream.class),
-                        Mockito.any(java.io.OutputStream.class),
-                        Mockito.eq("fastboot"),
-                        Mockito.eq("devices")))
+                        Mockito.anyLong(), Mockito.eq("fastboot"), Mockito.eq("devices")))
                 .thenReturn(fakeRes);
 
         assertTrue(mFastbootHelper.getDevices().isEmpty());
@@ -211,11 +209,7 @@ public class FastbootHelperTest {
         fakeRes.setStdout("04035EEB0B01F01C        fastboot\n" + "HT99PP800024    fastbootd\n");
         fakeRes.setStderr("");
         when(mMockRunUtil.runTimedCmdSilently(
-                        Mockito.anyLong(),
-                        Mockito.any(java.io.OutputStream.class),
-                        Mockito.any(java.io.OutputStream.class),
-                        Mockito.eq("fastboot"),
-                        Mockito.eq("devices")))
+                        Mockito.anyLong(), Mockito.eq("fastboot"), Mockito.eq("devices")))
                 .thenReturn(fakeRes);
 
         Map<String, Boolean> result = mFastbootHelper.getBootloaderAndFastbootdDevices();
