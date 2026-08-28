@@ -117,7 +117,7 @@ public interface ICommandScheduler {
      * Directly execute command on already allocated devices.
      *
      * @param listener the {@link ICommandScheduler.IScheduledInvocationListener} to be informed
-     * @param devices the {@link List<ITestDevice>} to use
+     * @param devices the {@code List<ITestDevice>} to use
      * @param args the command arguments
      * @return The invocation id of the scheduled command.
      * @throws ConfigurationException if command was invalid

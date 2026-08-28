@@ -71,6 +71,14 @@ public class AtestRunner extends BaseTestSuite {
     private List<String> mIncludeFilters = new ArrayList<>();
 
     @Option(
+        name = "prioritize-filter",
+        description =
+                "Test method filters to run first within the module before remaining tests. "
+                        + "Expected format: <module-name>:<class>#<method>"
+    )
+    private List<String> mPrioritizeFilters = new ArrayList<>();
+
+    @Option(
         name = "tf-config-path",
         description =
                 "Allows to run a specific TF configuration path."
@@ -136,6 +144,7 @@ public class AtestRunner extends BaseTestSuite {
             }
         }
         AtestUtils.applyIncludeFilters(configMap, mIncludeFilters);
+        AtestUtils.applyPrioritizeFilters(configMap, mPrioritizeFilters);
 
         return configMap;
     }

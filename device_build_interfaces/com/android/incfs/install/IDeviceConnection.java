@@ -40,8 +40,8 @@ public interface IDeviceConnection extends AutoCloseable {
      * @param buffer where to store data read from the socket
      * @param timeOutMs timeout in milliseconds (for the full operation to complete)
      * @return The number of bytes read, possibly zero, or -1 if the command has ended.
-     * @see {@link java.nio.channels.Selector#select(long timeoutMs)}
-     * @see {@link java.nio.channels.SocketChannel#read(ByteBuffer buffer)}
+     * @see java.nio.channels.Selector#select(long)
+     * @see java.nio.channels.SocketChannel#read(ByteBuffer)
      */
     int read(@NonNull ByteBuffer buffer, long timeOutMs) throws IOException;
 
@@ -54,8 +54,8 @@ public interface IDeviceConnection extends AutoCloseable {
      * @param buffer data to be sent
      * @param timeOutMs timeout in milliseconds (for the full operation to complete)
      * @return The number of bytes written, possibly zero, or -1 if the command has ended.
-     * @see {@link java.nio.channels.Selector#select(long timeoutMs)}
-     * @see {@link java.nio.channels.SocketChannel#write(ByteBuffer buffer)}
+     * @see java.nio.channels.Selector#select(long)
+     * @see java.nio.channels.SocketChannel#write(ByteBuffer)
      */
     int write(@NonNull ByteBuffer buffer, long timeOutMs) throws IOException;
 }

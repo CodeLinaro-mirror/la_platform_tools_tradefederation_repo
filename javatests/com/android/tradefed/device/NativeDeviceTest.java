@@ -2406,6 +2406,42 @@ public class NativeDeviceTest {
         assertTrue(mTestDevice.unlockDevice());
     }
 
+    /** Test {NativeDevice#parseFreeSpaceFromStat(String)} with valid stat output. */
+    @Test
+    public void testParseFreeSpaceFromStat() {
+        String statOutput = "7763528 4096\n";
+        Long res = mTestDevice.parseFreeSpaceFromStat(statOutput);
+        assertNotNull(res);
+        assertEquals(31054112L, res.longValue());
+    }
+
+    /**
+     * Test {NativeDevice#parseFreeSpaceFromStat(String)} with valid stat output and 1024 block
+     * size.
+     */
+    @Test
+    public void testParseFreeSpaceFromStat_1kBlock() {
+        String statOutput = "2581184 1024";
+        Long res = mTestDevice.parseFreeSpaceFromStat(statOutput);
+        assertNotNull(res);
+        assertEquals(2581184L, res.longValue());
+    }
+
+    /** Test {NativeDevice#parseFreeSpaceFromStat(String)} with invalid stat output. */
+    @Test
+    public void testParseFreeSpaceFromStat_invalid() {
+        String statOutput = "invalid output";
+        Long res = mTestDevice.parseFreeSpaceFromStat(statOutput);
+        assertNull(res);
+    }
+
+    /** Test {NativeDevice#parseFreeSpaceFromStat(String)} with empty/null stat output. */
+    @Test
+    public void testParseFreeSpaceFromStat_empty() {
+        assertNull(mTestDevice.parseFreeSpaceFromStat(""));
+        assertNull(mTestDevice.parseFreeSpaceFromStat(null));
+    }
+
     /**
      * Test {NativeDevice#parseFreeSpaceFromModernOutput(String)} with a regular df output and mount
      * name of numbers.

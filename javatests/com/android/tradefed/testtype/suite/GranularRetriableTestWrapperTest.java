@@ -165,7 +165,7 @@ public class GranularRetriableTestWrapperTest {
 
         @Override
         public void run(TestInformation testInfo, ITestInvocationListener listener)
-                throws DeviceUnresponsiveException {
+                throws DeviceNotAvailableException {
             listener.testRunStarted(RUN_NAME, mTestCases.size());
             for (TestDescription td : mTestCases) {
                 if (shouldRun(td)) {
@@ -203,10 +203,13 @@ public class GranularRetriableTestWrapperTest {
 
         @Override
         public boolean shouldRun(TestDescription test) {
-            if (mExcludeFilters.contains(test.toString())) {
+            if (mExcludeFilters.contains(test.toString())
+                    || mExcludeFilters.contains(test.getClassName())) {
                 return false;
             }
-            if (!mIncludeFilters.isEmpty() && !mIncludeFilters.contains(test.toString())) {
+            if (!mIncludeFilters.isEmpty()
+                    && !mIncludeFilters.contains(test.toString())
+                    && !mIncludeFilters.contains(test.getClassName())) {
                 return false;
             }
             return true;
@@ -1291,5 +1294,297 @@ public class GranularRetriableTestWrapperTest {
                     Metric.newBuilder()
                             .setMeasurements(Measurements.newBuilder().setSingleString(mName)));
         }
+    }
+
+    @Test
+    public void testPrioritizeFilters_allPass() throws Exception {
+        TestDescription test1 = new TestDescription("ClassA", "test1");
+        TestDescription test2 = new TestDescription("ClassA", "test2");
+        ArrayList<TestDescription> testCases = new ArrayList<>(Arrays.asList(test1, test2));
+        FakeTest test = new FakeTest(testCases);
+
+        GranularRetriableTestWrapper wrapper = createGranularTestWrapper(test, 1);
+        wrapper.setFailFast(true);
+        Set<String> priorityFilters = new HashSet<>();
+        priorityFilters.add(test2.toString());
+        wrapper.setPrioritizeFilters(priorityFilters);
+
+        CollectingTestListener listener = new CollectingTestListener();
+        wrapper.run(mModuleInfo, listener);
+
+        var allTestResults = wrapper.getTestRunResultCollected().get(RUN_NAME);
+        var testResults = allTestResults.get(0).getTestResults();
+        assertEquals(2, testResults.size());
+        assertTestStatus(testResults, test1, TestStatus.PASSED);
+        assertTestStatus(testResults, test2, TestStatus.PASSED);
+    }
+
+    @Test
+    public void testPrioritizeFilters_priorityFails_failFastAbortsRemaining() throws Exception {
+        TestDescription test1 = new TestDescription("ClassA", "test1");
+        TestDescription test2 = new TestDescription("ClassA", "test2");
+        ArrayList<TestDescription> testCases = new ArrayList<>(Arrays.asList(test1, test2));
+        FakeTest test = new FakeTest(testCases);
+        test.mShouldFail.put(test2, true); // test2 fails
+
+        GranularRetriableTestWrapper wrapper = createGranularTestWrapper(test, 1);
+        wrapper.setFailFast(true);
+
+        Set<String> priorityFilters = new HashSet<>();
+        priorityFilters.add(test2.toString());
+        wrapper.setPrioritizeFilters(priorityFilters);
+
+        CollectingTestListener listener = new CollectingTestListener();
+        wrapper.run(mModuleInfo, listener);
+
+        var allTestResults = wrapper.getTestRunResultCollected().get(RUN_NAME);
+        var testResults = allTestResults.get(0).getTestResults();
+        // Only test2 should have run; test1 should be aborted immediately
+        assertEquals(1, testResults.size());
+        assertTestStatus(testResults, test2, TestStatus.FAILURE);
+        assertFalse(testResults.containsKey(test1));
+    }
+
+    @Test
+    public void testPrioritizeFilters_priorityPasses_remainingRuns() throws Exception {
+        TestDescription test1 = new TestDescription("ClassA", "test1");
+        TestDescription test2 = new TestDescription("ClassA", "test2");
+        ArrayList<TestDescription> testCases = new ArrayList<>(Arrays.asList(test1, test2));
+        FakeTest test = new FakeTest(testCases);
+
+        GranularRetriableTestWrapper wrapper = createGranularTestWrapper(test, 1);
+        wrapper.setFailFast(true);
+
+        Set<String> priorityFilters = new HashSet<>();
+        priorityFilters.add(test2.toString());
+        wrapper.setPrioritizeFilters(priorityFilters);
+
+        CollectingTestListener listener = new CollectingTestListener();
+        wrapper.run(mModuleInfo, listener);
+
+        var allTestResults = wrapper.getTestRunResultCollected().get(RUN_NAME);
+        var testResults = allTestResults.get(0).getTestResults();
+        // Both test2 (priority) and test1 (remaining) should have run and passed
+        assertEquals(2, testResults.size());
+        assertTestStatus(testResults, test2, TestStatus.PASSED);
+        assertTestStatus(testResults, test1, TestStatus.PASSED);
+    }
+
+    @Test
+    public void testPrioritizeFilters_priorityPasses_remainingFails_failFastAbortsRetries()
+            throws Exception {
+        TestDescription test1 = new TestDescription("ClassA", "test1");
+        TestDescription test2 = new TestDescription("ClassA", "test2");
+        ArrayList<TestDescription> testCases = new ArrayList<>(Arrays.asList(test1, test2));
+        FakeTest test = new FakeTest(testCases);
+        test.mShouldFail.put(test1, true); // test1 (remaining) fails, test2 (priority) passes
+
+        // Allow up to 3 retry attempts, but fail-fast should abort without retrying
+        GranularRetriableTestWrapper wrapper = createGranularTestWrapper(test, 3);
+        wrapper.setFailFast(true);
+
+        Set<String> priorityFilters = new HashSet<>();
+        priorityFilters.add(test2.toString());
+        wrapper.setPrioritizeFilters(priorityFilters);
+
+        CollectingTestListener listener = new CollectingTestListener();
+        wrapper.run(mModuleInfo, listener);
+
+        var allTestResults = wrapper.getTestRunResultCollected().get(RUN_NAME);
+        var testResults = allTestResults.get(0).getTestResults();
+        assertEquals(2, testResults.size());
+        assertTestStatus(testResults, test2, TestStatus.PASSED);
+        assertTestStatus(testResults, test1, TestStatus.FAILURE);
+        // Only 2 test runs occurred (Step 1 and Step 2 of attempt 0); retries were aborted
+        assertEquals(2, test.mAttempts);
+    }
+
+    @Test
+    public void testPrioritizeFilters_runFails_failFastAbortsRemaining() throws Exception {
+        TestDescription test1 = new TestDescription("ClassA", "test1");
+        TestDescription test2 = new TestDescription("ClassA", "test2");
+        ArrayList<TestDescription> testCases = new ArrayList<>(Arrays.asList(test1, test2));
+        FakeTest test = new FakeTest(testCases);
+        test.setRunFailure("Priority test run crashed");
+
+        GranularRetriableTestWrapper wrapper = createGranularTestWrapper(test, 1);
+        wrapper.setFailFast(true);
+
+        Set<String> priorityFilters = new HashSet<>();
+        priorityFilters.add(test2.toString());
+        wrapper.setPrioritizeFilters(priorityFilters);
+
+        CollectingTestListener listener = new CollectingTestListener();
+        wrapper.run(mModuleInfo, listener);
+
+        // Only Step 1 ran (test.mAttempts == 1); remaining step was aborted due to run failure
+        assertEquals(1, test.mAttempts);
+        var allTestResults = wrapper.getTestRunResultCollected().get(RUN_NAME);
+        assertTrue(allTestResults.get(0).isRunFailure());
+    }
+
+    @Test
+    public void testPrioritizeFilters_origIncludesMatchesPriority_skipsSecondRun() throws Exception {
+        TestDescription test1 = new TestDescription("ClassA", "test1");
+        TestDescription test2 = new TestDescription("ClassA", "test2");
+        ArrayList<TestDescription> testCases = new ArrayList<>(Arrays.asList(test1, test2));
+        FakeTest test = new FakeTest(testCases);
+
+        Set<String> requestedFilters = new HashSet<>();
+        requestedFilters.add(test2.toString());
+        test.addAllIncludeFilters(requestedFilters);
+
+        GranularRetriableTestWrapper wrapper = createGranularTestWrapper(test, 1);
+        wrapper.setFailFast(true);
+        wrapper.setPrioritizeFilters(requestedFilters);
+
+        CollectingTestListener listener = new CollectingTestListener();
+        wrapper.run(mModuleInfo, listener);
+
+        // Since origIncludes matches prioritize filters, Step 2 is skipped completely
+        assertEquals(1, test.mAttempts);
+        var allTestResults = wrapper.getTestRunResultCollected().get(RUN_NAME);
+        var testResults = allTestResults.get(0).getTestResults();
+        assertEquals(1, testResults.size());
+        assertTestStatus(testResults, test2, TestStatus.PASSED);
+    }
+
+    @Test
+    public void testPrioritizeFilters_exceptionInStep1_restoresFilters() throws Exception {
+        TestDescription test1 = new TestDescription("ClassA", "test1");
+        TestDescription test2 = new TestDescription("ClassA", "test2");
+        ArrayList<TestDescription> testCases = new ArrayList<>(Arrays.asList(test1, test2));
+
+        FakeTest test =
+                new FakeTest(testCases) {
+                    @Override
+                    public void run(TestInformation testInfo, ITestInvocationListener listener)
+                            throws DeviceNotAvailableException {
+                        super.run(testInfo, listener);
+                        throw new DeviceNotAvailableException("device lost", "serial-1");
+                    }
+                };
+
+        Set<String> origIncludes = new HashSet<>(Arrays.asList("ClassA#test1", "ClassA#test2"));
+        Set<String> origExcludes = new HashSet<>(Arrays.asList("ClassA#test3"));
+        test.addAllIncludeFilters(origIncludes);
+        test.addAllExcludeFilters(origExcludes);
+
+        ModuleDefinition module = Mockito.mock(ModuleDefinition.class);
+        Mockito.when(module.shouldRecoverVirtualDevice()).thenReturn(false);
+        Mockito.when(module.getModuleInvocationContext()).thenReturn(mModuleInvocationContext);
+
+        GranularRetriableTestWrapper wrapper =
+                createGranularTestWrapper(test, 1, new ArrayList<>(), module);
+        wrapper.setFailFast(true);
+        Set<String> priorityFilters = new HashSet<>();
+        priorityFilters.add("ClassA#test2");
+        wrapper.setPrioritizeFilters(priorityFilters);
+
+        CollectingTestListener listener = new CollectingTestListener();
+        try {
+            wrapper.run(mModuleInfo, listener);
+            fail("Expected DeviceNotAvailableException to be thrown");
+        } catch (DeviceNotAvailableException expected) {
+            // Expected
+        }
+
+        // Verify filters are restored despite the exception in Step 1
+        assertEquals(origIncludes, test.getIncludeFilters());
+        assertEquals(origExcludes, test.getExcludeFilters());
+    }
+
+    @Test
+    public void testPrioritizeFilters_priorityNotInOrigIncludes_ignoredAndRunsRequestedOnly()
+            throws Exception {
+        TestDescription test1 = new TestDescription("ClassA", "test1");
+        TestDescription test2 = new TestDescription("ClassB", "test2");
+        ArrayList<TestDescription> testCases = new ArrayList<>(Arrays.asList(test1, test2));
+        FakeTest test = new FakeTest(testCases);
+
+        // User requested ONLY ClassA#test1
+        Set<String> origIncludes = new HashSet<>();
+        origIncludes.add(test1.toString());
+        test.addAllIncludeFilters(origIncludes);
+
+        // Prioritize filter specifies ClassB#test2 (not in user's includes)
+        GranularRetriableTestWrapper wrapper = createGranularTestWrapper(test, 1);
+        wrapper.setFailFast(true);
+        Set<String> priorityFilters = new HashSet<>();
+        priorityFilters.add(test2.toString());
+        wrapper.setPrioritizeFilters(priorityFilters);
+
+        CollectingTestListener listener = new CollectingTestListener();
+        wrapper.run(mModuleInfo, listener);
+
+        // Since ClassB#test2 is not in origIncludes, it must NOT run; only ClassA#test1 runs
+        assertEquals(1, test.mAttempts);
+        var allTestResults = wrapper.getTestRunResultCollected().get(RUN_NAME);
+        var testResults = allTestResults.get(0).getTestResults();
+        assertEquals(1, testResults.size());
+        assertTestStatus(testResults, test1, TestStatus.PASSED);
+        assertFalse(testResults.containsKey(test2));
+    }
+
+    @Test
+    public void testPrioritizeFilters_classLevelIncludeMatchesMethodLevelPriority()
+            throws Exception {
+        TestDescription test1 = new TestDescription("ClassA", "test1");
+        TestDescription test2 = new TestDescription("ClassA", "test2");
+        ArrayList<TestDescription> testCases = new ArrayList<>(Arrays.asList(test1, test2));
+        FakeTest test = new FakeTest(testCases);
+
+        // User requested class ClassA
+        Set<String> origIncludes = new HashSet<>();
+        origIncludes.add("ClassA");
+        test.addAllIncludeFilters(origIncludes);
+
+        // Prioritize filter specifies ClassA#test2
+        GranularRetriableTestWrapper wrapper = createGranularTestWrapper(test, 1);
+        wrapper.setFailFast(true);
+        Set<String> priorityFilters = new HashSet<>();
+        priorityFilters.add(test2.toString());
+        wrapper.setPrioritizeFilters(priorityFilters);
+
+        CollectingTestListener listener = new CollectingTestListener();
+        wrapper.run(mModuleInfo, listener);
+
+        // Step 1 runs ClassA#test2, Step 2 runs ClassA#test1 (total 2 runs)
+        assertEquals(2, test.mAttempts);
+        var allTestResults = wrapper.getTestRunResultCollected().get(RUN_NAME);
+        var testResults = allTestResults.get(0).getTestResults();
+        assertEquals(2, testResults.size());
+        assertTestStatus(testResults, test2, TestStatus.PASSED);
+        assertTestStatus(testResults, test1, TestStatus.PASSED);
+    }
+
+    @Test
+    public void testPrioritizeFilters_failFastFalse_doesNotPrioritize() throws Exception {
+        TestDescription test1 = new TestDescription("ClassA", "test1");
+        TestDescription test2 = new TestDescription("ClassA", "test2");
+        ArrayList<TestDescription> testCases = new ArrayList<>(Arrays.asList(test1, test2));
+        FakeTest test = new FakeTest(testCases);
+
+        // User requested class ClassA
+        Set<String> origIncludes = new HashSet<>();
+        origIncludes.add("ClassA");
+        test.addAllIncludeFilters(origIncludes);
+
+        // Prioritize filter specified, but fail-fast is false (default)
+        GranularRetriableTestWrapper wrapper = createGranularTestWrapper(test, 1);
+        Set<String> priorityFilters = new HashSet<>();
+        priorityFilters.add(test2.toString());
+        wrapper.setPrioritizeFilters(priorityFilters);
+
+        CollectingTestListener listener = new CollectingTestListener();
+        wrapper.run(mModuleInfo, listener);
+
+        // Without fail-fast, it runs normally in 1 step without priority splitting
+        assertEquals(1, test.mAttempts);
+        var allTestResults = wrapper.getTestRunResultCollected().get(RUN_NAME);
+        var testResults = allTestResults.get(0).getTestResults();
+        assertEquals(2, testResults.size());
+        assertTestStatus(testResults, test1, TestStatus.PASSED);
+        assertTestStatus(testResults, test2, TestStatus.PASSED);
     }
 }

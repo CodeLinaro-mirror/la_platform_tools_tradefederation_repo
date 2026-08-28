@@ -68,6 +68,9 @@ final class InstrumentationListener extends LogcatCrashResultForwarder {
     private TestDescription mLastTest = null;
     private TestDescription mLastStartedTest = null;
 
+    private boolean mFailFast = false;
+    private boolean mForceStoppedForFailFast = false;
+
     private CloseableTraceScope mMethodScope = null;
     private boolean mFailOnEmptyInstrumentation;
 
@@ -105,8 +108,13 @@ final class InstrumentationListener extends LogcatCrashResultForwarder {
         mReportUnexecutedTests = enable;
     }
 
+    public void setFailFast(boolean failFast) {
+        mFailFast = failFast;
+    }
+
     @Override
     public void testRunStarted(String runName, int testCount) {
+        mForceStoppedForFailFast = false;
         mUnexecutedTestsReported = false;
         // In case of crash, run will attempt to report with 0
         if (testCount == 0 && mExpectedTests != null && !mExpectedTests.isEmpty()) {
@@ -134,6 +142,19 @@ final class InstrumentationListener extends LogcatCrashResultForwarder {
             failure.setErrorIdentifier(TestErrorIdentifier.TEST_TIMEOUT).setRetriable(false);
         }
         super.testFailed(test, failure);
+        if (mFailFast && getPackageName() != null) {
+            try {
+                mForceStoppedForFailFast = true;
+                CLog.i(
+                        "Fail-fast active and test failure detected (%s). Force-stopping package"
+                                + " %s",
+                        test, getPackageName());
+                getDevice().executeShellCommand("am force-stop " + getPackageName());
+                testEnded(test, System.currentTimeMillis(), new HashMap<String, Metric>());
+            } catch (DeviceNotAvailableException e) {
+                CLog.e(e);
+            }
+        }
     }
 
     @Override
@@ -147,6 +168,10 @@ final class InstrumentationListener extends LogcatCrashResultForwarder {
 
     @Override
     public void testEnded(TestDescription test, long endTime, HashMap<String, Metric> testMetrics) {
+        if (mLastStartedTest == null && test.equals(mLastTest)) {
+            // Already ended (e.g. prematurely ended due to fail-fast force-stop)
+            return;
+        }
         mLastTest = test;
         mLastStartedTest = null;
         super.testEnded(test, endTime, testMetrics);
@@ -158,6 +183,13 @@ final class InstrumentationListener extends LogcatCrashResultForwarder {
 
     @Override
     public void testRunFailed(FailureDescription error) {
+        if (mForceStoppedForFailFast) {
+            mForceStoppedForFailFast = false;
+            CLog.i(
+                    "Suppressing run failure because process was intentionally halted under"
+                            + " fail-fast.");
+            return;
+        }
         if (error.getErrorMessage().startsWith(DDMLIB_INSTRU_FAILURE_MSG)) {
             if (mExpectedTests != null) {
                 Set<TestDescription> expected = new LinkedHashSet<>(mExpectedTests);
@@ -223,6 +255,7 @@ final class InstrumentationListener extends LogcatCrashResultForwarder {
 
     @Override
     public void testRunEnded(long elapsedTime, HashMap<String, Metric> runMetrics) {
+        mForceStoppedForFailFast = false;
         // check if last test was completed. It's possible that the instrumentation ended abruptly
         // after a test starts (likely due to device issue).
         if (mLastStartedTest != null) {

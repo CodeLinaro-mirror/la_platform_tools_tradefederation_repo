@@ -440,7 +440,7 @@ public class MixKernelTargetPreparer extends BaseTargetPreparer
      * Extracts the kernel version from a boot/vendor_boot/system_dlkm/vendor_dlkm image files.
      *
      * @param image The {@link File} to the image file.
-     * @return A {@link String[]} containing the parsed kernel version info: [kernelVersion,
+     * @return A {@code String[]} containing the parsed kernel version info: [kernelVersion,
      *     patchLevel, pageSize]. Returns null if the version string cannot be parsed.
      */
     @VisibleForTesting

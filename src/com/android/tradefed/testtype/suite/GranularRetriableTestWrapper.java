@@ -118,6 +118,8 @@ public class GranularRetriableTestWrapper implements IRemoteTest, ITestCollector
     private boolean mCollectKernelLog = false;
     private int mTargetPreparerRetryCount;
     private StartEndCollector mCurrentStartEndCollector;
+    private Set<String> mPrioritizeFilters = new LinkedHashSet<>();
+    private boolean mFailFast = false;
 
     public GranularRetriableTestWrapper(
             IRemoteTest test,
@@ -216,6 +218,28 @@ public class GranularRetriableTestWrapper implements IRemoteTest, ITestCollector
      */
     public void setInvocationContext(IInvocationContext moduleInvocationContext) {
         mModuleInvocationContext = moduleInvocationContext;
+    }
+
+    /** Set the prioritize filters to run first within the module. */
+    public void setPrioritizeFilters(Set<String> prioritizeFilters) {
+        if (prioritizeFilters != null) {
+            mPrioritizeFilters = new LinkedHashSet<>(prioritizeFilters);
+        }
+    }
+
+    /** Get the prioritize filters. */
+    public Set<String> getPrioritizeFilters() {
+        return mPrioritizeFilters;
+    }
+
+    /** Set whether fail-fast is enabled. */
+    public void setFailFast(boolean failFast) {
+        mFailFast = failFast;
+    }
+
+    /** Returns whether fail-fast is enabled. */
+    public boolean isFailFast() {
+        return mFailFast;
     }
 
     /**
@@ -355,7 +379,7 @@ public class GranularRetriableTestWrapper implements IRemoteTest, ITestCollector
         if (mMaxRunLimit <= 1) {
             // TODO: If module is the last one and there is no retry quota, it won't need to do
             //  device recovery.
-            if (dnae == null || !mModule.shouldRecoverVirtualDevice()) {
+            if (dnae == null || mModule == null || !mModule.shouldRecoverVirtualDevice()) {
                 if (dnae != null) {
                     throw dnae;
                 }
@@ -369,6 +393,12 @@ public class GranularRetriableTestWrapper implements IRemoteTest, ITestCollector
         }
 
         // Bail out early if there is no need to retry at all.
+        if (mFailFast
+                && (mMainGranularRunListener.hasFailedTests()
+                        || mMainGranularRunListener.getNumAllFailedTestRuns() > 0)) {
+            CLog.i("Fail-fast enabled; skipping retry.");
+            return;
+        }
         if (!mRetryDecision.shouldRetry(
                 mTest, mModule, 0, mMainGranularRunListener.getTestRunForAttempts(0), dnae)) {
             return;
@@ -437,7 +467,7 @@ public class GranularRetriableTestWrapper implements IRemoteTest, ITestCollector
             if (mTest instanceof IMetricCollectorReceiver) {
                 ((IMetricCollectorReceiver) mTest).setMetricCollectors(clonedCollectors);
                 // If test can receive collectors then let it handle how to set them up
-                mTest.run(testInfo, runListener);
+                executeTestRun(testInfo, runListener, attempt);
             } else {
                 if (mModuleConfiguration.getCommandOptions().reportTestCaseCount()) {
                     CountTestCasesCollector counter = new CountTestCasesCollector(mTest);
@@ -461,7 +491,7 @@ public class GranularRetriableTestWrapper implements IRemoteTest, ITestCollector
                         }
                     }
                 }
-                mTest.run(testInfo, runListener);
+                executeTestRun(testInfo, runListener, attempt);
             }
         } catch (RuntimeException | AssertionError re) {
             CLog.e("Module '%s' - test '%s' threw exception:", mModuleId, mTest.getClass());
@@ -621,6 +651,96 @@ public class GranularRetriableTestWrapper implements IRemoteTest, ITestCollector
      */
     public final int getExpectedTestsCount() {
         return mMainGranularRunListener.getExpectedTests();
+    }
+
+    /**
+     * Executes the test run. If fail-fast priority filters are configured on the initial attempt,
+     * this executes the prioritized tests first (Step 1). If any prioritized test fails, remaining
+     * tests are aborted immediately. Otherwise, the remaining non-prioritized suite is executed in
+     * Step 2.
+     */
+    private void executeTestRun(
+            TestInformation testInfo, ITestInvocationListener runListener, int attempt)
+            throws DeviceNotAvailableException {
+        // Standard execution if not on initial attempt, fail-fast is disabled,
+        // no priority filters are configured, or test runner is not filterable.
+        if (attempt != 0
+                || !mFailFast
+                || mPrioritizeFilters.isEmpty()
+                || !(mTest instanceof ITestFilterReceiver)) {
+            mTest.run(testInfo, runListener);
+            return;
+        }
+
+        ITestFilterReceiver filterableTest = (ITestFilterReceiver) mTest;
+        Set<String> origIncludes = new LinkedHashSet<>(filterableTest.getIncludeFilters());
+        Set<String> origExcludes = new LinkedHashSet<>(filterableTest.getExcludeFilters());
+        // Determine which prioritize filters are applicable given the original include/exclude
+        // filters
+        Set<String> effectivePriorityFilters = new LinkedHashSet<>();
+        if (origIncludes.isEmpty()) {
+            for (String priority : mPrioritizeFilters) {
+                if (!origExcludes.contains(priority)) {
+                    effectivePriorityFilters.add(priority);
+                }
+            }
+        } else {
+            for (String priority : mPrioritizeFilters) {
+                if (origExcludes.contains(priority)) {
+                    continue;
+                }
+                for (String include : origIncludes) {
+                    if (priority.equals(include) || priority.startsWith(include + "#")) {
+                        effectivePriorityFilters.add(priority);
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (effectivePriorityFilters.isEmpty()) {
+            mTest.run(testInfo, runListener);
+            return;
+        }
+
+        try {
+            // Step 1: Run ONLY prioritized failure filters
+            filterableTest.clearIncludeFilters();
+            filterableTest.addAllIncludeFilters(effectivePriorityFilters);
+            mTest.run(testInfo, runListener);
+
+            // Fail-Fast Check: If priority test failed or crashed under fail-fast, abort remaining tests immediately
+            boolean hasFailure =
+                    (mMainGranularRunListener.hasFailedTests()
+                            || mMainGranularRunListener.getNumAllFailedTestRuns() > 0);
+            if (hasFailure) {
+                CLog.i(
+                        "Priority test failed or crashed under fail-fast; aborting remaining"
+                                + " suite.");
+                return;
+            }
+
+            // Step 2: Run remaining suite (original include filters, excluding the priority filters)
+            if (!origIncludes.isEmpty() && effectivePriorityFilters.containsAll(origIncludes)) {
+                CLog.i(
+                        "All requested test filters were executed in priority step; skipping"
+                                + " remaining step.");
+                return;
+            }
+            filterableTest.clearIncludeFilters();
+            if (!origIncludes.isEmpty()) {
+                filterableTest.addAllIncludeFilters(origIncludes);
+            }
+            filterableTest.addAllExcludeFilters(origExcludes);
+            filterableTest.addAllExcludeFilters(effectivePriorityFilters);
+            mTest.run(testInfo, runListener);
+        } finally {
+            // Restore original filters
+            filterableTest.clearIncludeFilters();
+            filterableTest.addAllIncludeFilters(origIncludes);
+            filterableTest.clearExcludeFilters();
+            filterableTest.addAllExcludeFilters(origExcludes);
+        }
     }
 
     public final Set<TestDescription> getPassedTests() {

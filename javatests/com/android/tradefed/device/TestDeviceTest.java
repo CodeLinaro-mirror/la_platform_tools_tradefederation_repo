@@ -1215,76 +1215,89 @@ public class TestDeviceTest {
     /**
      * Unit test for {@link TestDevice#getExternalStoreFreeSpace()}.
      *
-     * <p>Verify that output of 'adb shell df' command is parsed correctly.
+     * <p>Verify that output of 'adb shell stat' command is parsed correctly.
      */
     @Test
     public void testGetExternalStoreFreeSpace() throws Exception {
-        final String dfOutput =
-                "/mnt/sdcard: 3864064K total, 1282880K used, 2581184K available (block size 32768)";
-        assertGetExternalStoreFreeSpace(dfOutput, 2581184);
+        final String statOutput = "2581184 1024\n";
+        assertGetExternalStoreFreeSpace(statOutput, 2581184);
     }
 
     /**
      * Unit test for {@link TestDevice#getExternalStoreFreeSpace()}.
      *
-     * <p>Verify that the table-based output of 'adb shell df' command is parsed correctly.
+     * <p>Verify that output of 'adb shell stat' command with 4K block size is parsed correctly.
      */
     @Test
-    public void testGetExternalStoreFreeSpace_table() throws Exception {
+    public void testGetExternalStoreFreeSpace_4kBlock() throws Exception {
+        final String statOutput = "2566797 4096\n";
+        assertGetExternalStoreFreeSpace(statOutput, 10267188);
+    }
+
+    /**
+     * Unit test for {@link TestDevice#getExternalStoreFreeSpace()}.
+     *
+     * <p>Verify that fallback to pre-gingerbread 'df' output works when 'stat' fails.
+     */
+    @Test
+    public void testGetExternalStoreFreeSpace_fallbackDfLegacy() throws Exception {
+        final String dfOutput =
+                "/mnt/sdcard: 3864064K total, 1282880K used, 2581184K available (block size 32768)";
+        assertGetExternalStoreFreeSpaceWithFallback(dfOutput, 2581184);
+    }
+
+    /**
+     * Unit test for {@link TestDevice#getExternalStoreFreeSpace()}.
+     *
+     * <p>Verify that fallback to table-based 'df' output works when 'stat' fails.
+     */
+    @Test
+    public void testGetExternalStoreFreeSpace_fallbackDfTable() throws Exception {
         final String dfOutput =
                 "Filesystem             Size   Used   Free   Blksize\n"
                         + "/mnt/sdcard              3G   787M     2G   4096";
-        assertGetExternalStoreFreeSpace(dfOutput, 2 * 1024 * 1024);
+        assertGetExternalStoreFreeSpaceWithFallback(dfOutput, 2 * 1024 * 1024);
     }
 
     /**
      * Unit test for {@link TestDevice#getExternalStoreFreeSpace()}.
      *
-     * <p>Verify that the coreutils-like output of 'adb shell df' command is parsed correctly.
+     * <p>Verify that fallback to modern toybox 'df' output works when 'stat' fails.
      */
     @Test
-    public void testGetExternalStoreFreeSpace_toybox() throws Exception {
+    public void testGetExternalStoreFreeSpace_fallbackDfToybox() throws Exception {
         final String dfOutput =
                 "Filesystem      1K-blocks	Used  Available Use% Mounted on\n"
                         + "/dev/fuse        11585536    1316348   10269188  12% /mnt/sdcard";
-        assertGetExternalStoreFreeSpace(dfOutput, 10269188);
+        assertGetExternalStoreFreeSpaceWithFallback(dfOutput, 10269188);
     }
 
     /**
      * Unit test for {@link TestDevice#getExternalStoreFreeSpace()}.
      *
-     * <p>Verify that the coreutils-like output of 'adb shell df' command is parsed correctly. This
-     * variant tests the fact that the returned mount point in last column of command output may not
-     * match the original path provided as parameter to df.
+     * <p>Verify that fallback to modern toybox 'df' output works when mount point differs.
      */
     @Test
-    public void testGetExternalStoreFreeSpace_toybox2() throws Exception {
+    public void testGetExternalStoreFreeSpace_fallbackDfToybox2() throws Exception {
         final String dfOutput =
                 "Filesystem     1K-blocks   Used Available Use% Mounted on\n"
                         + "/dev/fuse       27240188 988872  26251316   4% /storage/emulated";
-        assertGetExternalStoreFreeSpace(dfOutput, 26251316);
+        assertGetExternalStoreFreeSpaceWithFallback(dfOutput, 26251316);
     }
 
     /**
      * Unit test for {@link TestDevice#getExternalStoreFreeSpace()}.
      *
-     * <p>Verify behavior when 'df' command returns unexpected content
+     * <p>Verify behavior when both 'stat' and 'df' commands return unexpected content.
      */
     @Test
     public void testGetExternalStoreFreeSpace_badOutput() throws Exception {
-        final String dfOutput = "/mnt/sdcard: blaH";
-        assertGetExternalStoreFreeSpace(dfOutput, 0);
-    }
-
-    /**
-     * Unit test for {@link TestDevice#getExternalStoreFreeSpace()}.
-     *
-     * <p>Verify behavior when first 'df' attempt returns empty output
-     */
-    @Test
-    public void testGetExternalStoreFreeSpace_emptyOutput() throws Exception {
         final String mntPoint = "/mnt/sdcard";
-        final String expectedCmd = "df " + mntPoint;
+        final String statCmd = "stat -f -c \"%a %S\" " + mntPoint;
+        final String dfCmd = "df " + mntPoint;
+        injectShellResponse(statCmd, "stat: invalid");
+        injectShellResponse(dfCmd, "/mnt/sdcard: blaH");
+
         CommandResult echoResult = new CommandResult(CommandStatus.SUCCESS);
         echoResult.setStdout(mntPoint);
         when(mMockRunUtil.runTimedCmd(
@@ -1298,12 +1311,42 @@ public class TestDeviceTest {
                         Mockito.eq("echo"),
                         Mockito.eq("$EXTERNAL_STORAGE")))
                 .thenReturn(echoResult);
-        // expect shell command to be called, and return the empty df output
+
+        assertEquals(0, mTestDevice.getExternalStoreFreeSpace());
+    }
+
+    /**
+     * Unit test for {@link TestDevice#getExternalStoreFreeSpace()}.
+     *
+     * <p>Verify behavior when first 'df' attempt returns empty output during fallback.
+     */
+    @Test
+    public void testGetExternalStoreFreeSpace_emptyOutput() throws Exception {
+        final String mntPoint = "/mnt/sdcard";
+        final String statCmd = "stat -f -c \"%a %S\" " + mntPoint;
+        final String dfCmd = "df " + mntPoint;
+        injectShellResponse(statCmd, "");
+
+        CommandResult echoResult = new CommandResult(CommandStatus.SUCCESS);
+        echoResult.setStdout(mntPoint);
+        when(mMockRunUtil.runTimedCmd(
+                        Mockito.anyLong(),
+                        (OutputStream) Mockito.isNull(),
+                        (OutputStream) Mockito.isNull(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq(MOCK_DEVICE_SERIAL),
+                        Mockito.eq("shell"),
+                        Mockito.eq("echo"),
+                        Mockito.eq("$EXTERNAL_STORAGE")))
+                .thenReturn(echoResult);
+
+        // expect df command to be called, and return empty then valid df output
         mMockShellResponse = mock(IShellResponse.class);
         final String dfOutput =
                 "/mnt/sdcard: 3864064K total, 1282880K used, 2581184K available (block size 32768)";
         when(mMockShellResponse.getResponse()).thenReturn("", dfOutput);
-        injectShellResponse(expectedCmd, mMockShellResponse);
+        injectShellResponse(dfCmd, mMockShellResponse);
 
         assertEquals(2581184, mTestDevice.getExternalStoreFreeSpace());
     }
@@ -1312,19 +1355,45 @@ public class TestDeviceTest {
      * Helper method to verify the {@link TestDevice#getExternalStoreFreeSpace()} method under
      * different conditions.
      *
-     * @param dfOutput the test output to inject
+     * @param statOutput the test output to inject
      * @param expectedFreeSpaceKB the expected free space
      */
-    private void assertGetExternalStoreFreeSpace(final String dfOutput, long expectedFreeSpaceKB)
+    private void assertGetExternalStoreFreeSpace(final String statOutput, long expectedFreeSpaceKB)
             throws Exception {
         final String mntPoint = "/mnt/sdcard";
-        final String expectedCmd = "df " + mntPoint;
+        final String expectedCmd = "stat -f -c \"%a %S\" " + mntPoint;
         mMockShellResponse = mock(IShellResponse.class);
 
-        when(mMockShellResponse.getResponse()).thenReturn(dfOutput);
+        when(mMockShellResponse.getResponse()).thenReturn(statOutput);
         injectShellResponse(expectedCmd, mMockShellResponse);
 
-        // expect shell command to be called, and return the test df output
+        // expect shell command to be called, and return the test stat output
+        CommandResult echoResult = new CommandResult(CommandStatus.SUCCESS);
+        echoResult.setStdout(mntPoint);
+        when(mMockRunUtil.runTimedCmd(
+                        Mockito.anyLong(),
+                        (OutputStream) Mockito.isNull(),
+                        (OutputStream) Mockito.isNull(),
+                        Mockito.eq("adb"),
+                        Mockito.eq("-s"),
+                        Mockito.eq(MOCK_DEVICE_SERIAL),
+                        Mockito.eq("shell"),
+                        Mockito.eq("echo"),
+                        Mockito.eq("$EXTERNAL_STORAGE")))
+                .thenReturn(echoResult);
+
+        assertEquals(expectedFreeSpaceKB, mTestDevice.getExternalStoreFreeSpace());
+    }
+
+    private void assertGetExternalStoreFreeSpaceWithFallback(
+            final String dfOutput, long expectedFreeSpaceKB) throws Exception {
+        final String mntPoint = "/mnt/sdcard";
+        final String statCmd = "stat -f -c \"%a %S\" " + mntPoint;
+        final String dfCmd = "df " + mntPoint;
+
+        injectShellResponse(statCmd, "stat: not found");
+        injectShellResponse(dfCmd, dfOutput);
+
         CommandResult echoResult = new CommandResult(CommandStatus.SUCCESS);
         echoResult.setStdout(mntPoint);
         when(mMockRunUtil.runTimedCmd(

@@ -94,8 +94,8 @@ public class TestMapping {
     /**
      * Constructor to create a {@link TestMapping} object.
      *
-     * @param testMappingRelativePaths The {@link List<String>} to the TEST_MAPPING file paths.
-     * @param ignoreTestMappingImports The {@link boolean} to ignore imports.
+     * @param testMappingRelativePaths The {@code List<String>} to the TEST_MAPPING file paths.
+     * @param ignoreTestMappingImports The {@code boolean} to ignore imports.
      */
     public TestMapping(List<String> testMappingRelativePaths, boolean ignoreTestMappingImports) {
         mTestMappingRelativePaths = testMappingRelativePaths;
@@ -107,7 +107,7 @@ public class TestMapping {
      *
      * @param path The {@link Path} to a TEST_MAPPING file.
      * @param testMappingsDir The {@link Path} to the folder of all TEST_MAPPING files for a build.
-     * @param matchedPatternPaths The {@link Set<String>} to file paths matched patterns.
+     * @param matchedPatternPaths The {@code Set<String>} to file paths matched patterns.
      * @param testGroup A {@link String} of the test group.
      * @return A {@link Map} of test collection.
      */
@@ -250,8 +250,8 @@ public class TestMapping {
      * Helper to check whether the given matched-pattern-paths matches the file patterns.
      *
      * @param testMappingDir A {@link String} to TEST_MAPPING directory path.
-     * @param matchedPatternPaths A {@link Set<String>} to file paths matched patterns.
-     * @param filePatterns A {@link Set<String>} to filePatterns from a TEST_MAPPING file.
+     * @param matchedPatternPaths A {@code Set<String>} to file paths matched patterns.
+     * @param filePatterns A {@code Set<String>} to filePatterns from a TEST_MAPPING file.
      * @return A {@link Boolean} of matched result.
      */
     private boolean isMatchedFilePatterns(
@@ -311,7 +311,7 @@ public class TestMapping {
      * @param testMappingDir The {@link Path} to a TEST_MAPPING file parent directory.
      * @param testMappingsRootDir The {@link Path} to the folder of all TEST_MAPPING files for a
      *     build.
-     * @param filePaths A {@link Set<Path>} to store all TEST_MAPPING paths.
+     * @param filePaths A {@code Set<Path>} to store all TEST_MAPPING paths.
      * @param testGroup A {@link String} of the test group.
      */
     @VisibleForTesting
@@ -416,16 +416,14 @@ public class TestMapping {
      * @param imports A {@link JSONArray} of imports to process.
      * @param testMappingsRootDir The {@link Path} to the folder of all TEST_MAPPING files for a
      *     build.
-     * @param filePaths A {@link Set<Path>} of resolved TEST_MAPPING paths to be updated.
+     * @param filePaths A {@code Set<Path>} of resolved TEST_MAPPING paths to be updated.
      * @param testGroup A {@link String} of the test group context.
      * @throws JSONException if parsing JSON fails.
      */
     @VisibleForTesting
     void processImports(
-            JSONArray imports,
-            Path testMappingsRootDir,
-            Set<Path> filePaths,
-            String testGroup) throws JSONException {
+            JSONArray imports, Path testMappingsRootDir, Set<Path> filePaths, String testGroup)
+            throws JSONException {
         for (int i = 0; i < imports.length(); i++) {
             JSONObject importObj = imports.getJSONObject(i);
             if (!importObj.has(KEY_IMPORT_PATH)) {
@@ -544,7 +542,7 @@ public class TestMapping {
      * @param ignoreKeywords A set of {@link String} of keywords to be ignored.
      * @param extraZipNames A set of {@link String} for the name of additional test_mappings.zip
      *     that will be merged.
-     * @param matchedPatternPaths The {@link Set<String>} to file paths matched patterns.
+     * @param matchedPatternPaths The {@code Set<String>} to file paths matched patterns.
      * @return A {@code Set<TestInfo>} of tests set in the build artifact, test_mappings.zip.
      */
     public Set<TestInfo> getTests(
@@ -739,7 +737,7 @@ public class TestMapping {
      * Merge additional test mapping zips into the given directory.
      *
      * @param buildInfo the {@link IBuildInfo} describing the build.
-     * @param extraZips A {@link List<String>} of additional zip file paths.
+     * @param extraZips A {@code List<String>} of additional zip file paths.
      * @param baseFile A {@link File} of base test mapping zip.
      * @param baseDir A {@link File} pointing to the temp directory for base test mappings zip.
      */
@@ -777,8 +775,8 @@ public class TestMapping {
     /**
      * Helper to validate whether there exists collision of the path of Test Mapping files.
      *
-     * @param base A {@link Set<String>} of the file paths.
-     * @param target A {@link Set<String>} of the file paths.
+     * @param base A {@code Set<String>} of the file paths.
+     * @param target A {@code Set<String>} of the file paths.
      * @param zipName A {@link String} of the zip file path.
      */
     private void validateSources(Set<String> base, Set<String> target, String zipName) {
@@ -795,7 +793,7 @@ public class TestMapping {
      * Helper to collect the path of Test Mapping files with a given zip file.
      *
      * @param zipFile A {@link File} of the test mappings zip.
-     * @return A {@link Set<String>} for file paths from the test mappings zip.
+     * @return A {@code Set<String>} for file paths from the test mappings zip.
      */
     @VisibleForTesting
     Set<String> getTestMappingSources(File zipFile) {

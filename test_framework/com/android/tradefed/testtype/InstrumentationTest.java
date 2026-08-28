@@ -1240,6 +1240,7 @@ public class InstrumentationTest
                     getDevice().getProcessByName("system_server"));
         }
         instrumentationListener.setReportUnexecutedTests(mReportUnexecuted);
+        instrumentationListener.setFailFast(mFailFast);
         if (mFailFast) {
             mRunner.addInstrumentationArg("failfast", "true");
         }

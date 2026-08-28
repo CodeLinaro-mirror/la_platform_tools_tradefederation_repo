@@ -223,12 +223,8 @@ public class FastbootHelper {
         ByteArrayOutputStream stderr = new ByteArrayOutputStream();
         CommandResult result = mRunUtil.runTimedCmdSilently(timeout, stdout, stderr, command);
         if (result != null) {
-            if (result.getStdout() == null) {
-                result.setStdout(stdout.toString(StandardCharsets.UTF_8));
-            }
-            if (result.getStderr() == null) {
-                result.setStderr(stderr.toString(StandardCharsets.UTF_8));
-            }
+            result.setStdout(stdout.toString(StandardCharsets.UTF_8));
+            result.setStderr(stderr.toString(StandardCharsets.UTF_8));
         }
         return result;
     }

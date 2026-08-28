@@ -39,17 +39,17 @@ public class AcloudUtil {
      * @param ipDevice IP address of the remote host
      * @param hostUser Name of the user to use for the remote host, must be set if ipDevice is set
      * @param sshKeyPath path to the private ssh key file
-     * @param extraArgs a {@link List<String>} of extra command line args
+     * @param extraArgs a {@code List<String>} of extra command line args
      * @param serviceAccountKeyPath path to the service account json key file
      * @param offset integer of the device offset
      * @param gceAccount account for the GCP project
-     * @param gceDriverParams a {@link List<String>} of parameters from gce-driver-param option
-     * @param gceDriverFileParams a {@link MultiMap<String, File>} of parameters from
+     * @param gceDriverParams a {@code List<String>} of parameters from gce-driver-param option
+     * @param gceDriverFileParams a {@code MultiMap<String, File>} of parameters from
      *     gce-driver-file-param option
-     * @param extraFiles a {@link MultiMap<File, String>} of extra files fromg gce-extra-files
+     * @param extraFiles a {@code MultiMap<File, String>} of extra files fromg gce-extra-files
      *     option, which contains the files to upload GCE instance during Acloud create. Key is
      *     local file, value is GCE destination path.
-     * @return a {@link List<String>} of command line args
+     * @return a {@code List<String>} of command line args
      */
     public static List<String> buildGceCmd(
             String binary,

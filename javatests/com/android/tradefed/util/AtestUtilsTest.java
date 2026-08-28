@@ -219,4 +219,45 @@ public class AtestUtilsTest {
         // Missing ':'
         AtestUtils.applyIncludeFilters(configMap, Arrays.asList("module1filter1"));
     }
+
+    @Test
+    public void testApplyPrioritizeFilters_multipleModulesAndFilters() {
+        LinkedHashMap<String, IConfiguration> configMap = new LinkedHashMap<>();
+
+        IConfiguration mockConfig1 = mock(IConfiguration.class);
+        com.android.tradefed.config.ConfigurationDescriptor descriptor1 =
+                new com.android.tradefed.config.ConfigurationDescriptor();
+        when(mockConfig1.getName()).thenReturn("module1");
+        when(mockConfig1.getConfigurationDescription()).thenReturn(descriptor1);
+        configMap.put("module1", mockConfig1);
+
+        IConfiguration mockConfig2 = mock(IConfiguration.class);
+        com.android.tradefed.config.ConfigurationDescriptor descriptor2 =
+                new com.android.tradefed.config.ConfigurationDescriptor();
+        when(mockConfig2.getName()).thenReturn("module2");
+        when(mockConfig2.getConfigurationDescription()).thenReturn(descriptor2);
+        configMap.put("module2", mockConfig2);
+
+        List<String> filters =
+                Arrays.asList("module1:ClassA#test1", "module1:ClassA#test2", "module2:ClassB#test3");
+
+        AtestUtils.applyPrioritizeFilters(configMap, filters);
+
+        List<String> module1Metadata = descriptor1.getMetaData("prioritize-filter");
+        List<String> module2Metadata = descriptor2.getMetaData("prioritize-filter");
+
+        org.junit.Assert.assertEquals(
+                Arrays.asList("ClassA#test1", "ClassA#test2"), module1Metadata);
+        org.junit.Assert.assertEquals(Arrays.asList("ClassB#test3"), module2Metadata);
+    }
+
+    @Test
+    public void testApplyPrioritizeFilters_emptyFilters() {
+        LinkedHashMap<String, IConfiguration> configMap = new LinkedHashMap<>();
+        configMap.put("module1", mMockConfig);
+
+        AtestUtils.applyPrioritizeFilters(configMap, new ArrayList<>());
+
+        verify(mMockConfig, Mockito.never()).getConfigurationDescription();
+    }
 }

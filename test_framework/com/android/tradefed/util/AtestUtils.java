@@ -174,4 +174,27 @@ public class AtestUtils {
             }
         }
     }
+
+    /**
+     * Helper to apply prioritize filters to the tests in the config map.
+     *
+     * @param configMap The map of loaded configurations.
+     * @param prioritizeFilters The list of prioritize filters to apply.
+     */
+    public static void applyPrioritizeFilters(
+            LinkedHashMap<String, IConfiguration> configMap, List<String> prioritizeFilters) {
+        if (prioritizeFilters == null || prioritizeFilters.isEmpty()) {
+            return;
+        }
+        LinkedHashMap<String, HashSet<String>> parsedFilters = getIncludeFilters(prioritizeFilters);
+        for (IConfiguration testConfig : configMap.values()) {
+            HashSet<String> moduleFilters =
+                    parsedFilters.get(canonicalizeConfigName(testConfig.getName()));
+            if (moduleFilters != null) {
+                for (String filter : moduleFilters) {
+                    testConfig.getConfigurationDescription().addMetadata("prioritize-filter", filter);
+                }
+            }
+        }
+    }
 }

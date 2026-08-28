@@ -229,6 +229,8 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
     private boolean mCollectKernelLog = false;
     private boolean mHasFailures = false;
     private Set<Digest> mFilterDigest = null;
+    private Set<String> mPrioritizeFilters = new LinkedHashSet<>();
+    private boolean mFailFast = false;
 
     @VisibleForTesting
     public ModuleDefinition() {
@@ -329,6 +331,38 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
                 mRequiredTokens.add(TokenProperty.valueOf(token.toUpperCase()));
             }
         }
+
+        List<String> priorityFilters = configDescriptor.getMetaData("prioritize-filter");
+        if (priorityFilters != null) {
+            mPrioritizeFilters.addAll(priorityFilters);
+        }
+
+        List<String> failFastMeta = configDescriptor.getMetaData("fail-fast");
+        if (failFastMeta != null && !failFastMeta.isEmpty()) {
+            mFailFast = Boolean.parseBoolean(failFastMeta.get(0));
+        }
+    }
+
+    /** Sets the prioritize filters to run first within the module. */
+    public void setPrioritizeFilters(Set<String> prioritizeFilters) {
+        if (prioritizeFilters != null) {
+            mPrioritizeFilters = new LinkedHashSet<>(prioritizeFilters);
+        }
+    }
+
+    /** Returns the prioritize filters. */
+    public Set<String> getPrioritizeFilters() {
+        return mPrioritizeFilters;
+    }
+
+    /** Sets whether fail-fast is enabled for the module. */
+    public void setFailFast(boolean failFast) {
+        mFailFast = failFast;
+    }
+
+    /** Returns whether fail-fast is enabled. */
+    public boolean isFailFast() {
+        return mFailFast;
     }
 
     public void setIntraModuleInformation(int shardCount, int shardIndex) {
@@ -913,6 +947,8 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
         retriableTest.setInvocationContext(mModuleInvocationContext);
         retriableTest.setLogSaver(mLogSaver);
         retriableTest.setRetryDecision(mRetryDecision);
+        retriableTest.setPrioritizeFilters(mPrioritizeFilters);
+        retriableTest.setFailFast(mFailFast);
         return retriableTest;
     }
 

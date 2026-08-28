@@ -1416,6 +1416,7 @@ public class InstrumentationTestTest {
         mInstrumentationTest.run(mTestInfo, mMockListener);
 
         verify(mockRunner).addInstrumentationArg("failfast", "true");
+        verify(mMockTestDevice).executeShellCommand("am force-stop " + TEST_PACKAGE_VALUE);
         verify(mMockListener, times(1)).testFailed(eq(TEST1), any(FailureDescription.class));
     }
 
@@ -1462,6 +1463,7 @@ public class InstrumentationTestTest {
         verify(mMockTestDevice, times(2))
                 .runInstrumentationTests(
                         any(IRemoteAndroidTestRunner.class), any(ITestLifeCycleReceiver.class));
+        verify(mMockTestDevice).executeShellCommand("am force-stop " + TEST_PACKAGE_VALUE);
         verify(mMockListener, times(1)).testFailed(eq(TEST1), any(FailureDescription.class));
     }
 

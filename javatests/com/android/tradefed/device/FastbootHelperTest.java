@@ -45,6 +45,20 @@ public class FastbootHelperTest {
     @Mock IRunUtil mMockRunUtil;
     private FastbootHelper mFastbootHelper;
 
+    private org.mockito.stubbing.Answer<CommandResult> createStreamAnswer(CommandResult result) {
+        return invocation -> {
+            java.io.OutputStream stdout = invocation.getArgument(1);
+            java.io.OutputStream stderr = invocation.getArgument(2);
+            if (result.getStdout() != null) {
+                stdout.write(result.getStdout().getBytes());
+            }
+            if (result.getStderr() != null) {
+                stderr.write(result.getStderr().getBytes());
+            }
+            return result;
+        };
+    }
+
     @Before
     public void setUp() throws Exception {
         MockitoAnnotations.initMocks(this);
@@ -134,7 +148,7 @@ public class FastbootHelperTest {
                         Mockito.any(java.io.OutputStream.class),
                         Mockito.eq("fastboot"),
                         Mockito.eq("help")))
-                .thenReturn(fakeRes);
+                .thenAnswer(createStreamAnswer(fakeRes));
 
         assertTrue(mFastbootHelper.isFastbootAvailable());
     }
@@ -150,7 +164,7 @@ public class FastbootHelperTest {
                         Mockito.any(java.io.OutputStream.class),
                         Mockito.eq("fastboot"),
                         Mockito.eq("help")))
-                .thenReturn(fakeRes);
+                .thenAnswer(createStreamAnswer(fakeRes));
 
         assertFalse(mFastbootHelper.isFastbootAvailable());
     }
@@ -167,7 +181,7 @@ public class FastbootHelperTest {
                         Mockito.any(java.io.OutputStream.class),
                         Mockito.eq("fastboot"),
                         Mockito.eq("devices")))
-                .thenReturn(fakeRes);
+                .thenAnswer(createStreamAnswer(fakeRes));
 
         assertTrue(mFastbootHelper.getDevices().isEmpty());
     }
@@ -216,7 +230,7 @@ public class FastbootHelperTest {
                         Mockito.any(java.io.OutputStream.class),
                         Mockito.eq("fastboot"),
                         Mockito.eq("devices")))
-                .thenReturn(fakeRes);
+                .thenAnswer(createStreamAnswer(fakeRes));
 
         Map<String, Boolean> result = mFastbootHelper.getBootloaderAndFastbootdDevices();
         assertEquals(2, result.size());

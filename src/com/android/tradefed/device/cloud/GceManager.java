@@ -296,9 +296,9 @@ public class GceManager {
     /**
      * Attempt to start multi devices gce instance with Oxygen.
      *
-     * @param buildInfos {@link List<IBuildInfo>}
+     * @param buildInfos {@code List<IBuildInfo>}
      * @param attributes attributes associated with current invocation
-     * @return a {@link List<GceAvdInfo>} describing the GCE Avd Info.
+     * @return a {@code List<GceAvdInfo>} describing the GCE Avd Info.
      */
     public List<GceAvdInfo> startMultiDevicesGce(
             List<IBuildInfo> buildInfos, MultiMap<String, String> attributes)
