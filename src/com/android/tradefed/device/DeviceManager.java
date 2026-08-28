@@ -199,7 +199,7 @@ public class DeviceManager implements IDeviceManager {
             description =
                     "Use the new AdbDeviceTracker for device detection instead of the ddmlib"
                             + " listener.")
-    private boolean mEnableAdbDeviceTracker = false;
+    private boolean mEnableAdbDeviceTracker = true;
 
     private AdbDeviceTracker mAdbDeviceTracker;
     private Thread mAdbDeviceTrackerThread;
