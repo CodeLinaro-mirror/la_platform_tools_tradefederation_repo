@@ -51,10 +51,9 @@ public final class CoverageOptions {
     }
 
     @Option(
-        name = "coverage-flush",
-        description = "Forces coverage data to be flushed at the end of the native test."
-    )
-    private boolean mCoverageFlush = true;
+            name = "coverage-flush",
+            description = "Forces coverage data to be flushed at the end of the native test.")
+    private Boolean mCoverageFlush = null;
 
     @Option(
         name = "coverage-processes",
@@ -100,6 +99,31 @@ public final class CoverageOptions {
     private List<String> mDeviceCoveragePaths =
             new ArrayList<>(ImmutableList.of("/data/misc/trace", "/data/local/tmp"));
 
+    /** Default constructor. */
+    public CoverageOptions() {}
+
+    /**
+     * Copy constructor that creates a copy of another {@link CoverageOptions} instance.
+     *
+     * @param other the {@link CoverageOptions} to copy from
+     */
+    public CoverageOptions(CoverageOptions other) {
+        if (other != null) {
+            this.mCoverage = other.mCoverage;
+            this.mToolchains = new ArrayList<>(other.mToolchains);
+            this.mCoverageFlush = other.mCoverageFlush;
+            this.mCoverageProcesses = new ArrayList<>(other.mCoverageProcesses);
+            this.mMergeCoverage = other.mMergeCoverage;
+            this.mJacocoResolveNameConflicts = other.mJacocoResolveNameConflicts;
+            this.mResetCoverageBeforeTest = other.mResetCoverageBeforeTest;
+            this.mLlvmProfdataPath = other.mLlvmProfdataPath;
+            this.mProfrawFilter = other.mProfrawFilter;
+            this.mPullTimeout = other.mPullTimeout;
+            this.mJaCoCoAgentPath = other.mJaCoCoAgentPath;
+            this.mDeviceCoveragePaths = new ArrayList<>(other.mDeviceCoveragePaths);
+        }
+    }
+
     /**
      * Returns whether coverage measurements should be collected from this run.
      *
@@ -125,7 +149,25 @@ public final class CoverageOptions {
      * @return whether to flush processes for coverage measurements after the test
      */
     public boolean isCoverageFlushEnabled() {
-        return mCoverageFlush;
+        return mCoverageFlush != null ? mCoverageFlush : true;
+    }
+
+    /**
+     * Returns whether coverage flush was explicitly configured.
+     *
+     * @return {@code true} if coverage-flush was explicitly set, {@code false} otherwise
+     */
+    public boolean isCoverageFlushExplicitlySet() {
+        return mCoverageFlush != null;
+    }
+
+    /**
+     * Sets whether coverage data should be flushed at the end of the native test.
+     *
+     * @param coverageFlush whether to flush coverage data
+     */
+    public void setCoverageFlush(boolean coverageFlush) {
+        mCoverageFlush = coverageFlush;
     }
 
     /**

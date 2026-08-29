@@ -39,6 +39,8 @@ import com.android.tradefed.config.OptionSetter;
 import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.invoker.IInvocationContext;
+import com.android.tradefed.invoker.InvocationContext;
+import com.android.tradefed.invoker.logger.CurrentInvocation;
 import com.android.tradefed.metrics.proto.MetricMeasurement;
 import com.android.tradefed.result.ITestInvocationListener;
 import com.android.tradefed.result.InputStreamSource;
@@ -234,6 +236,35 @@ public class ClangCodeCoverageCollectorTest {
 
         // Verify flush-coverage command was called at the end of the test run.
         verify(mMockDevice).executeShellCommand("kill -37 123");
+    }
+
+    @Test
+    public void coverageFlushEnabled_moduleContextDisabled_flushNotCalled() throws Exception {
+        mCoverageOptionsSetter.setOptionValue("coverage", "true");
+        mCoverageOptionsSetter.setOptionValue("coverage-toolchain", "CLANG");
+        mCoverageOptionsSetter.setOptionValue("coverage-flush", "true");
+
+        IInvocationContext moduleContext = new InvocationContext();
+        moduleContext.addInvocationAttribute("coverage-flush", "false");
+        CurrentInvocation.setModuleContext(moduleContext);
+
+        try {
+            // Setup mocks.
+            doReturn(true).when(mMockDevice).isAdbRoot();
+            returnFileContentsOnShellCommand(mMockDevice, "/data/misc/trace", emptyTarGz);
+            returnFileContentsOnShellCommand(mMockDevice, "/data/local/tmp", emptyTarGz);
+
+            // Simulate a test run.
+            mListener.init(mMockContext, mFakeListener);
+            mListener.testRunStarted(RUN_NAME, TEST_COUNT);
+            mListener.testRunEnded(ELAPSED_TIME, mMetrics);
+            mListener.invocationEnded(ELAPSED_TIME);
+
+            // Verify flush-coverage command was NOT called because module disabled it.
+            verify(mMockDevice, never()).executeShellCommand("kill -37 123");
+        } finally {
+            CurrentInvocation.setModuleContext(null);
+        }
     }
 
     @Test

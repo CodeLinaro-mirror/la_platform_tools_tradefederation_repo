@@ -29,6 +29,8 @@ import com.android.tradefed.config.IConfiguration;
 import com.android.tradefed.config.OptionSetter;
 import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.invoker.IInvocationContext;
+import com.android.tradefed.invoker.InvocationContext;
+import com.android.tradefed.invoker.logger.CurrentInvocation;
 import com.android.tradefed.result.ITestInvocationListener;
 import com.android.tradefed.result.InputStreamSource;
 import com.android.tradefed.result.LogDataType;
@@ -36,6 +38,7 @@ import com.android.tradefed.testtype.coverage.CoverageOptions;
 import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.IRunUtil;
+import com.android.tradefed.util.MultiMap;
 import com.android.tradefed.util.proto.TfMetricProtoUtil;
 
 import com.google.common.collect.ImmutableList;
@@ -109,6 +112,7 @@ public class GcovCodeCoverageCollectorTest {
 
         doReturn(mCoverageOptions).when(mMockConfiguration).getCoverageOptions();
         doReturn(ImmutableList.of(mMockDevice)).when(mMockContext).getDevices();
+        when(mMockContext.getAttributes()).thenReturn(new MultiMap<>());
 
         doReturn(PS_OUTPUT).when(mMockDevice).executeShellCommand("ps -e");
 
@@ -306,6 +310,57 @@ public class GcovCodeCoverageCollectorTest {
         inOrder.verify(mMockDevice).executeShellCommand("kill -37 123");
         inOrder.verify(mMockDevice, times(4)).executeShellCommand(anyString());
         inOrder.verify(mMockDevice).disableAdbRoot();
+    }
+
+    @Test
+    public void testCoverageFlushDisabled_flushCommandNotCalled() throws Exception {
+        enableGcovCoverage();
+        mCoverageOptionsSetter.setOptionValue("coverage-flush", "false");
+
+        // Setup mocks.
+        doReturn(true).when(mMockDevice).isAdbRoot();
+        File tar = createTar(ImmutableMap.of());
+        doReturn(tar).when(mMockDevice).pullFile(anyString());
+
+        // Simulate a test run.
+        mCodeCoverageListener.init(mMockContext, mFakeListener);
+        mCodeCoverageListener.testRunStarted(RUN_NAME, TEST_COUNT);
+        mCodeCoverageListener.testRunEnded(
+                ELAPSED_TIME, TfMetricProtoUtil.upgradeConvert(new HashMap<>()));
+        mCodeCoverageListener.invocationEnded(ELAPSED_TIME);
+
+        // Verify flush-coverage command was called only once on init(...) and NOT at test run end.
+        verify(mMockDevice, times(1)).executeShellCommand("kill -37 123");
+    }
+
+    @Test
+    public void testCoverageFlushModuleExplicitlyDisabled_flushCommandNotCalled() throws Exception {
+        enableGcovCoverage();
+        mCoverageOptionsSetter.setOptionValue("coverage-flush", "true");
+
+        IInvocationContext moduleContext = new InvocationContext();
+        moduleContext.addInvocationAttribute("coverage-flush", "false");
+        CurrentInvocation.setModuleContext(moduleContext);
+
+        try {
+            // Setup mocks.
+            doReturn(true).when(mMockDevice).isAdbRoot();
+            File tar = createTar(ImmutableMap.of());
+            doReturn(tar).when(mMockDevice).pullFile(anyString());
+
+            // Simulate a test run.
+            mCodeCoverageListener.init(mMockContext, mFakeListener);
+            mCodeCoverageListener.testRunStarted(RUN_NAME, TEST_COUNT);
+            mCodeCoverageListener.testRunEnded(
+                    ELAPSED_TIME, TfMetricProtoUtil.upgradeConvert(new HashMap<>()));
+            mCodeCoverageListener.invocationEnded(ELAPSED_TIME);
+
+            // Verify flush-coverage command was called only once on init(...) and NOT at test run
+            // end because module disabled it.
+            verify(mMockDevice, times(1)).executeShellCommand("kill -37 123");
+        } finally {
+            CurrentInvocation.setModuleContext(null);
+        }
     }
 
     /** An {@link ITestInvocationListener} which reads test log data streams for verification. */

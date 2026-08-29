@@ -302,6 +302,14 @@ public class ModuleDefinition implements Comparable<ModuleDefinition>, ITestColl
         // If there is no specific abi, module-id should be module-name
         mModuleInvocationContext.addInvocationAttribute(MODULE_ID, mId);
 
+        // Propagate module-level coverage flush setting to module context
+        if (moduleConfig.getCoverageOptions() != null) {
+            boolean coverageFlush = moduleConfig.getCoverageOptions().isCoverageFlushEnabled();
+            mModuleInvocationContext.addInvocationAttribute(
+                    "coverage-flush", Boolean.toString(coverageFlush));
+            CLog.d("Module '%s' coverage-flush option: %b", mId, coverageFlush);
+        }
+
         // Add External Dependencies of this module to the module context
         Set<ExternalDependency> externalDependencies = new LinkedHashSet<>();
         for (IDeviceConfiguration deviceConfig : moduleConfig.getDeviceConfig()) {

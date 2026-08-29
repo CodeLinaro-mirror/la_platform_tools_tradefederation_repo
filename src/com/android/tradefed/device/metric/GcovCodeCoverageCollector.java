@@ -25,6 +25,8 @@ import com.android.tradefed.config.IConfigurationReceiver;
 import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.invoker.IInvocationContext;
+import com.android.tradefed.invoker.logger.CurrentInvocation;
+import com.android.tradefed.log.LogUtil.CLog;
 import com.android.tradefed.metrics.proto.MetricMeasurement.Metric;
 import com.android.tradefed.result.FileInputStreamSource;
 import com.android.tradefed.result.ITestInvocationListener;
@@ -42,6 +44,7 @@ import com.google.common.annotations.VisibleForTesting;
 import java.io.File;
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -146,8 +149,15 @@ public final class GcovCodeCoverageCollector extends BaseDeviceMetricCollector
         // Enable abd root on the device, otherwise the following commands will fail.
         try (AdbRootElevator adbRoot = new AdbRootElevator(device)) {
             // Flush cross-process coverage.
-            if (mConfiguration.getCoverageOptions().isCoverageFlushEnabled()) {
+            if (isCoverageFlushEnabled()) {
+                CLog.i(
+                        "Flushing Gcov coverage for module '%s' on device %s",
+                        getModuleName(), device.getSerialNumber());
                 getCoverageFlusher(device).forceCoverageFlush();
+            } else {
+                CLog.i(
+                        "Coverage flush is disabled for module '%s', skipping flush on device %s",
+                        getModuleName(), device.getSerialNumber());
             }
 
             // Compress coverage measurements on the device before pulling.
@@ -191,5 +201,16 @@ public final class GcovCodeCoverageCollector extends BaseDeviceMetricCollector
         } finally {
             FileUtil.recursiveDelete(untarDir);
         }
+    }
+
+    private boolean isCoverageFlushEnabled() {
+        IInvocationContext moduleContext = CurrentInvocation.getModuleContext();
+        if (moduleContext != null && moduleContext.getAttributes() != null) {
+            List<String> values = moduleContext.getAttributes().get("coverage-flush");
+            if (values != null && !values.isEmpty()) {
+                return Boolean.parseBoolean(values.get(0));
+            }
+        }
+        return mConfiguration.getCoverageOptions().isCoverageFlushEnabled();
     }
 }

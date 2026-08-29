@@ -42,6 +42,8 @@ import com.android.tradefed.config.OptionSetter;
 import com.android.tradefed.device.DeviceNotAvailableException;
 import com.android.tradefed.device.ITestDevice;
 import com.android.tradefed.invoker.IInvocationContext;
+import com.android.tradefed.invoker.InvocationContext;
+import com.android.tradefed.invoker.logger.CurrentInvocation;
 import com.android.tradefed.metrics.proto.MetricMeasurement.Metric;
 import com.android.tradefed.result.ITestInvocationListener;
 import com.android.tradefed.result.InputStreamSource;
@@ -951,6 +953,39 @@ public class CodeCoverageCollectorTest {
 
         // Verify flush-coverage command was called at the end of the test run.
         verify(mMockDevice).executeShellCommand("kill -37 123");
+    }
+
+    @Test
+    public void testClangCollector_whenModuleCoverageFlushDisabled_flushNotCalled()
+            throws Exception {
+        mCoverageOptionsSetter.setOptionValue("coverage", "true");
+        mCoverageOptionsSetter.setOptionValue("coverage-toolchain", "CLANG");
+        mCoverageOptionsSetter.setOptionValue("coverage-flush", "true");
+        Map<String, String> metric = new HashMap<>();
+
+        IInvocationContext moduleContext = new InvocationContext();
+        moduleContext.addInvocationAttribute("coverage-flush", "false");
+        CurrentInvocation.setModuleContext(moduleContext);
+
+        try {
+            // Setup mocks.
+            doReturn(true).when(mMockDevice).isAdbRoot();
+            File emptyTarGz = createTarGz(ImmutableMap.of());
+            returnFileContentsOnShellCommand(mMockDevice, "/data/misc/trace", emptyTarGz);
+            returnFileContentsOnShellCommand(mMockDevice, "/data/local/tmp", emptyTarGz);
+
+            // Simulate a test run.
+            mCodeCoverageCollector.init(mMockContext, mFakeListener);
+            mCodeCoverageCollector.testRunStarted(RUN_NAME, TEST_COUNT);
+            mCodeCoverageCollector.testRunEnded(
+                    ELAPSED_TIME, TfMetricProtoUtil.upgradeConvert(metric));
+            mCodeCoverageCollector.invocationEnded(ELAPSED_TIME);
+
+            // Verify flush-coverage command was NOT called because module disabled it.
+            verify(mMockDevice, never()).executeShellCommand("kill -37 123");
+        } finally {
+            CurrentInvocation.setModuleContext(null);
+        }
     }
 
     @Test
