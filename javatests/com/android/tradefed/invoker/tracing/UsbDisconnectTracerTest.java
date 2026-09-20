@@ -21,13 +21,17 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.android.tradefed.util.CommandResult;
 import com.android.tradefed.util.CommandStatus;
 import com.android.tradefed.util.IRunUtil;
 
+import org.junit.After;
+import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
@@ -41,100 +45,197 @@ import java.util.Map;
 @RunWith(JUnit4.class)
 public class UsbDisconnectTracerTest {
 
-  @Test
-  public void testTraceUsbDisconnectInternal_success() {
-    ActiveTrace mockTrace = mock(ActiveTrace.class);
-    IRunUtil mockRunUtil = mock(IRunUtil.class);
+    @Before
+    public void setUp() {
+        UsbDisconnectTracer.setDisableSudo(false);
+        UsbDisconnectTracer.setDisable(false);
+    }
 
-    CommandResult fakeRes = new CommandResult();
-    fakeRes.setStatus(CommandStatus.SUCCESS);
-    fakeRes.setStdout("fake dmesg output");
-        when(mockRunUtil.runTimedCmd(anyLong(), eq("sudo"), eq("dmesg"))).thenReturn(fakeRes);
+    @After
+    public void tearDown() {
+        UsbDisconnectTracer.setDisableSudo(false);
+        UsbDisconnectTracer.setDisable(false);
+    }
 
-    UsbDisconnectTracer.traceUsbDisconnectInternal(mockTrace, "serial1", mockRunUtil);
+    @Test
+    public void testTraceUsbDisconnectInternal_success() {
+        ActiveTrace mockTrace = mock(ActiveTrace.class);
+        IRunUtil mockRunUtil = mock(IRunUtil.class);
 
-    @SuppressWarnings("unchecked")
-    ArgumentCaptor<Map<String, String>> argsCaptor = ArgumentCaptor.forClass(Map.class);
+        CommandResult fakeRes = new CommandResult();
+        fakeRes.setStatus(CommandStatus.SUCCESS);
+        fakeRes.setStdout("fake dmesg output");
+        when(mockRunUtil.runTimedCmd(anyLong(), eq("sudo"), eq("-n"), eq("dmesg")))
+                .thenReturn(fakeRes);
 
-    verify(mockTrace)
-        .reportTraceEvent(
-            eq("hardware_fault"),
-            eq("device_drop_detected"),
-            anyInt(),
-            anyString(),
-            eq(TrackEvent.Type.TYPE_INSTANT),
-            argsCaptor.capture());
+        UsbDisconnectTracer.traceUsbDisconnectInternal(mockTrace, "serial1", mockRunUtil);
 
-    Map<String, String> args = argsCaptor.getValue();
-    assertEquals("success", args.get("dmesg_status"));
-    assertEquals("unknown", args.get("dmesg_usb_error"));
-    assertEquals("serial1", args.get("serial"));
-    assertEquals("fake dmesg output", args.get("dmesg_output"));
-  }
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, String>> argsCaptor = ArgumentCaptor.forClass(Map.class);
 
-  @Test
-  public void testTraceUsbDisconnectInternal_permissionDenied() {
-    ActiveTrace mockTrace = mock(ActiveTrace.class);
-    IRunUtil mockRunUtil = mock(IRunUtil.class);
+        verify(mockTrace)
+                .reportTraceEvent(
+                        eq("hardware_fault"),
+                        eq("device_drop_detected"),
+                        anyInt(),
+                        anyString(),
+                        eq(TrackEvent.Type.TYPE_INSTANT),
+                        argsCaptor.capture());
 
-    CommandResult fakeRes = new CommandResult();
-    fakeRes.setStatus(CommandStatus.FAILED);
-    fakeRes.setStderr("dmesg: read kernel buffer failed: Operation not permitted");
-        when(mockRunUtil.runTimedCmd(anyLong(), eq("sudo"), eq("dmesg"))).thenReturn(fakeRes);
+        Map<String, String> args = argsCaptor.getValue();
+        assertEquals("success", args.get("dmesg_status"));
+        assertEquals("unknown", args.get("dmesg_usb_error"));
+        assertEquals("serial1", args.get("serial"));
+        assertEquals("fake dmesg output", args.get("dmesg_output"));
+    }
 
-    UsbDisconnectTracer.traceUsbDisconnectInternal(mockTrace, "serial2", mockRunUtil);
+    @Test
+    public void testTraceUsbDisconnectInternal_sudoFailed_fallbackSuccess() {
+        ActiveTrace mockTrace = mock(ActiveTrace.class);
+        IRunUtil mockRunUtil = mock(IRunUtil.class);
 
-    @SuppressWarnings("unchecked")
-    ArgumentCaptor<Map<String, String>> argsCaptor = ArgumentCaptor.forClass(Map.class);
+        CommandResult sudoFailedRes = new CommandResult();
+        sudoFailedRes.setStatus(CommandStatus.FAILED);
+        sudoFailedRes.setStderr("sudo: a password is required");
+        when(mockRunUtil.runTimedCmd(anyLong(), eq("sudo"), eq("-n"), eq("dmesg")))
+                .thenReturn(sudoFailedRes);
 
-    verify(mockTrace)
-        .reportTraceEvent(
-            eq("hardware_fault"),
-            eq("device_drop_detected"),
-            anyInt(),
-            anyString(),
-            eq(TrackEvent.Type.TYPE_INSTANT),
-            argsCaptor.capture());
+        CommandResult fallbackRes = new CommandResult();
+        fallbackRes.setStatus(CommandStatus.SUCCESS);
+        fallbackRes.setStdout("fallback dmesg output");
+        when(mockRunUtil.runTimedCmd(anyLong(), eq("dmesg"))).thenReturn(fallbackRes);
 
-    Map<String, String> args = argsCaptor.getValue();
-    assertEquals("permission_denied", args.get("dmesg_status"));
+        UsbDisconnectTracer.traceUsbDisconnectInternal(mockTrace, "serial1", mockRunUtil);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, String>> argsCaptor = ArgumentCaptor.forClass(Map.class);
+
+        verify(mockTrace)
+                .reportTraceEvent(
+                        eq("hardware_fault"),
+                        eq("device_drop_detected"),
+                        anyInt(),
+                        anyString(),
+                        eq(TrackEvent.Type.TYPE_INSTANT),
+                        argsCaptor.capture());
+
+        Map<String, String> args = argsCaptor.getValue();
+        assertEquals("success", args.get("dmesg_status"));
+        assertEquals("fallback dmesg output", args.get("dmesg_output"));
+    }
+
+    @Test
+    public void testTraceUsbDisconnectInternal_disableSudo_success() {
+        ActiveTrace mockTrace = mock(ActiveTrace.class);
+        IRunUtil mockRunUtil = mock(IRunUtil.class);
+
+        UsbDisconnectTracer.setDisableSudo(true);
+
+        CommandResult fakeRes = new CommandResult();
+        fakeRes.setStatus(CommandStatus.SUCCESS);
+        fakeRes.setStdout("direct dmesg output");
+        when(mockRunUtil.runTimedCmd(anyLong(), eq("dmesg"))).thenReturn(fakeRes);
+
+        UsbDisconnectTracer.traceUsbDisconnectInternal(mockTrace, "serial1", mockRunUtil);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, String>> argsCaptor = ArgumentCaptor.forClass(Map.class);
+
+        verify(mockTrace)
+                .reportTraceEvent(
+                        eq("hardware_fault"),
+                        eq("device_drop_detected"),
+                        anyInt(),
+                        anyString(),
+                        eq(TrackEvent.Type.TYPE_INSTANT),
+                        argsCaptor.capture());
+
+        Map<String, String> args = argsCaptor.getValue();
+        assertEquals("success", args.get("dmesg_status"));
+        assertEquals("direct dmesg output", args.get("dmesg_output"));
+        verify(mockRunUtil, never()).runTimedCmd(anyLong(), eq("sudo"), eq("-n"), eq("dmesg"));
+    }
+
+    @Test
+    public void testTraceUsbDisconnectInternal_disabled() {
+        ActiveTrace mockTrace = mock(ActiveTrace.class);
+        IRunUtil mockRunUtil = mock(IRunUtil.class);
+
+        UsbDisconnectTracer.setDisable(true);
+
+        UsbDisconnectTracer.traceUsbDisconnectInternal(mockTrace, "serial1", mockRunUtil);
+
+        verifyNoInteractions(mockTrace);
+        verifyNoInteractions(mockRunUtil);
+    }
+
+    @Test
+    public void testTraceUsbDisconnectInternal_permissionDenied() {
+        ActiveTrace mockTrace = mock(ActiveTrace.class);
+        IRunUtil mockRunUtil = mock(IRunUtil.class);
+
+        CommandResult fakeRes = new CommandResult();
+        fakeRes.setStatus(CommandStatus.FAILED);
+        fakeRes.setStderr("dmesg: read kernel buffer failed: Operation not permitted");
+        when(mockRunUtil.runTimedCmd(anyLong(), eq("sudo"), eq("-n"), eq("dmesg")))
+                .thenReturn(fakeRes);
+        when(mockRunUtil.runTimedCmd(anyLong(), eq("dmesg"))).thenReturn(fakeRes);
+
+        UsbDisconnectTracer.traceUsbDisconnectInternal(mockTrace, "serial2", mockRunUtil);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, String>> argsCaptor = ArgumentCaptor.forClass(Map.class);
+
+        verify(mockTrace)
+                .reportTraceEvent(
+                        eq("hardware_fault"),
+                        eq("device_drop_detected"),
+                        anyInt(),
+                        anyString(),
+                        eq(TrackEvent.Type.TYPE_INSTANT),
+                        argsCaptor.capture());
+
+        Map<String, String> args = argsCaptor.getValue();
+        assertEquals("permission_denied", args.get("dmesg_status"));
         assertEquals(
                 "dmesg: read kernel buffer failed: Operation not permitted",
                 args.get("dmesg_error"));
-  }
+    }
 
-  @Test
-  public void testTraceUsbDisconnectInternal_otherFailure() {
-    ActiveTrace mockTrace = mock(ActiveTrace.class);
-    IRunUtil mockRunUtil = mock(IRunUtil.class);
+    @Test
+    public void testTraceUsbDisconnectInternal_otherFailure() {
+        ActiveTrace mockTrace = mock(ActiveTrace.class);
+        IRunUtil mockRunUtil = mock(IRunUtil.class);
 
-    CommandResult fakeRes = new CommandResult();
-    fakeRes.setStatus(CommandStatus.FAILED);
-    fakeRes.setStderr("command not found");
-        when(mockRunUtil.runTimedCmd(anyLong(), eq("sudo"), eq("dmesg"))).thenReturn(fakeRes);
+        CommandResult fakeRes = new CommandResult();
+        fakeRes.setStatus(CommandStatus.FAILED);
+        fakeRes.setStderr("command not found");
+        when(mockRunUtil.runTimedCmd(anyLong(), eq("sudo"), eq("-n"), eq("dmesg")))
+                .thenReturn(fakeRes);
+        when(mockRunUtil.runTimedCmd(anyLong(), eq("dmesg"))).thenReturn(fakeRes);
 
-    UsbDisconnectTracer.traceUsbDisconnectInternal(mockTrace, "serial3", mockRunUtil);
+        UsbDisconnectTracer.traceUsbDisconnectInternal(mockTrace, "serial3", mockRunUtil);
 
-    @SuppressWarnings("unchecked")
-    ArgumentCaptor<Map<String, String>> argsCaptor = ArgumentCaptor.forClass(Map.class);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, String>> argsCaptor = ArgumentCaptor.forClass(Map.class);
 
-    verify(mockTrace)
-        .reportTraceEvent(
-            eq("hardware_fault"),
-            eq("device_drop_detected"),
-            anyInt(),
-            anyString(),
-            eq(TrackEvent.Type.TYPE_INSTANT),
-            argsCaptor.capture());
+        verify(mockTrace)
+                .reportTraceEvent(
+                        eq("hardware_fault"),
+                        eq("device_drop_detected"),
+                        anyInt(),
+                        anyString(),
+                        eq(TrackEvent.Type.TYPE_INSTANT),
+                        argsCaptor.capture());
 
-    Map<String, String> args = argsCaptor.getValue();
-    assertEquals("failed", args.get("dmesg_status"));
-    assertEquals("command not found", args.get("dmesg_error"));
-  }
+        Map<String, String> args = argsCaptor.getValue();
+        assertEquals("failed", args.get("dmesg_status"));
+        assertEquals("command not found", args.get("dmesg_error"));
+    }
 
-  @Test
-  public void testTraceIfUsbDisconnect_noCrash() {
-    UsbDisconnectTracer.traceIfUsbDisconnect("12345");
-    // Ensure no exception is thrown
-  }
+    @Test
+    public void testTraceIfUsbDisconnect_noCrash() {
+        UsbDisconnectTracer.traceIfUsbDisconnect("12345");
+        // Ensure no exception is thrown
+    }
 }
